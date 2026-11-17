@@ -78,7 +78,7 @@ class _FakeGeolocator extends GeolocatorPlatform
   }
 }
 
-Position _position() => Position(
+Position _position({bool isMocked = false}) => Position(
       latitude: 9.03,
       longitude: 38.74,
       timestamp: DateTime.utc(2026, 11, 13, 6),
@@ -89,6 +89,7 @@ Position _position() => Position(
       headingAccuracy: 0,
       speed: 0,
       speedAccuracy: 0,
+      isMocked: isMocked,
     );
 
 void main() {
@@ -119,6 +120,21 @@ void main() {
       expect(platform.settings?.accuracy, LocationAccuracy.high);
       expect(platform.settings?.timeLimit, limit);
       expect(platform.requests, 0);
+      expect(result.isMocked, isFalse);
+    });
+
+    test('FUP-289: a fix the platform flagged as a mock location says so',
+        () async {
+      platform.fix = _position(isMocked: true);
+
+      final result = await capture(phone());
+
+      expect(result.isAvailable, isTrue);
+      expect(result.isMocked, isTrue);
+      expect(
+        const GpsCaptureResult.unavailable('no').isMocked,
+        isFalse,
+      );
     });
 
     test('a fix that never comes ends within the limit, web and phone',

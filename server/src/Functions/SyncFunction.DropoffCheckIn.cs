@@ -190,10 +190,11 @@ public partial class SyncFunction
                 orderId, PickupJudgement.Entry(checkIn, callerId, nowUtc, distanceKm, late), late, context);
             if (attemptKept)
             {
+                await RecordMockedCheckInAsync(checkIn, callerId, context);
                 var attemptStatus = ItemString(order, "status");
                 await EmitTxAuditAsync(context, orderId, "order", orderId, "handoff_check_in", attemptStatus, attemptStatus,
                     metadata: $"kind={PickupJudgement.Kind.ArrivedDropoff};outOfRange=true;distanceKm={DropoffJudgement.Km(km)}"
-                              + (late ? ";late=true" : string.Empty));
+                              + (late ? ";late=true" : string.Empty) + MockedNote(checkIn));
             }
 
             if (late && attemptKept)
@@ -237,10 +238,13 @@ public partial class SyncFunction
             }
         }
 
-        var measured = distanceKm != null;
+        // FUP-289: a mocked fix is kept unmeasured, so T9 never confirms on it (a silent_buyer dispute instead).
+        await RecordMockedCheckInAsync(checkIn, callerId, context);
+        var measured = PickupJudgement.Measured(checkIn, distanceKm);
         var status = ItemString(order, "status");
         await EmitTxAuditAsync(context, orderId, "order", orderId, "handoff_check_in", status, status,
-            metadata: $"kind={PickupJudgement.Kind.ArrivedDropoff};distanceChecked={(measured ? "true" : "false")};late={(late ? "true" : "false")}");
+            metadata: $"kind={PickupJudgement.Kind.ArrivedDropoff};distanceChecked={(measured ? "true" : "false")};late={(late ? "true" : "false")}"
+                      + MockedNote(checkIn));
 
         if (!late)
         {

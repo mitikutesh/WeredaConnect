@@ -1,7 +1,7 @@
 # Sync Protocol Contract
 
 ## Version
-1.74.0
+1.75.0
 
 ## Parties
 - **Mobile** (client) — enqueues operations offline, syncs when connected
@@ -1627,6 +1627,13 @@ check-ins and the pickup judgement"). A new create-only entity `handoff_check_in
 - `kind`: `arrived_pickup` (the order's trucker; the buyer of a self-pickup order) with GPS, or
   `crops_ready` (the order's farmer), GPS optional. `entityId` is `{orderId}#{kind}`. `version` may be
   echoed and is ignored.
+- `mocked` (1.75.0, FUP-289; `delivery-verification-api.md` 2.22.0 P.2 "A mocked fix"): `true` when the
+  phone flagged the fix as a mock location, as on `location_ping`; absent or `null` is false, any other
+  value is `CHECKIN_VALIDATION: mocked must be a boolean.`, and without a fix it is ignored. The answer
+  is the same as for any check-in (the 5 km rule still refuses an arrival that far); the server keeps it
+  unmeasured (`distanceChecked: false` on the order's `checkIns`) and flags the sender with
+  `GPS_MOCKED`. Any kind, `arrived_dropoff` included. A server before 1.75.0 takes no `mocked`
+  (`CHECKIN_VALIDATION: Unknown fields: mocked.`, permanent), so the server ships before the apps.
 - With the flag off the entity does not exist: the answer is the unsupported entity error every
   unknown `entityType` gets (`Unsupported entity type: 'handoff_check_in'.`, prefixed `SYNC_VALIDATION: ` since 1.72.0), with no order read and no
   fraud signal, exactly as before 1.55.0.
@@ -1660,7 +1667,8 @@ and "Crops are ready" to the farmer from `pickupDate` minus 24 hours (a self-pic
 acceptance) to `pickupDeadlineAt` by the device clock. The arrival takes a GPS fix and is not sent
 without one inside the box above; the farmer's waits at most 5 seconds for a fix and goes without it
 (a fix the server would refuse is left out). The data is exactly `orderId`, `kind`, `capturedAt` (the
-tap, UTC) and, with a fix, `latitude`, `longitude` and `accuracyM`; no `version`. Mobile queues it (the
+tap, UTC) and, with a fix, `latitude`, `longitude` and `accuracyM`, plus `mocked: true` only when the
+platform flagged the fix (`Position.isMocked`; never on web, 1.75.0); no `version`. Mobile queues it (the
 queued operation is the local mark, shown as "saved on this phone" until the order's next read brings
 `checkIns`; only the signed-in user's own queued check-ins show, and while one waits for the server's
 copy the order screen reads the order again after each sync, so a sent one says so and a refused one
@@ -2027,6 +2035,7 @@ which the same operation always got anyway. Either side may deploy first.
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.75.0 | 2026-11-30 | A mocked fix on a check-in (FUP-289, `delivery-verification-api.md` 2.22.0): `handoff_check_in` takes `mocked` with its fix, as `location_ping` does (absent or `null` is false, a non-boolean is `CHECKIN_VALIDATION`, ignored without a fix); a mocked check-in gets the answer any check-in gets, is stored unmeasured (`distanceChecked: false` in the order's `checkIns`) and writes `GPS_MOCKED` on its sender. Mobile sends `mocked: true` only when the platform flagged the fix (`Position.isMocked`), for the arrival, "Crops are ready" and the drop-off check-in, queued as before; web never sends it (the browser has no such flag). A server before 1.75.0 refuses the field (`Unknown fields: mocked.`, a permanent refusal that drops the check-in), so the server ships before the apps. See "Arrival check-ins" |
 | 1.74.0 | 2026-11-30 | Handoff soft signals, server only (FUP-510, FUP-335; `fraud-detection-architecture.md` 3.48.0, `delivery-verification-api.md` 2.21.0). A `delivery` operation that carried a handoff field its status does not write still has it dropped and logged as before, and now also writes the soft signal `HANDOFF_FIELD_DROPPED` on its sender (one row per operation, at most one per user and hour); the answer is unchanged. A buyer's `d.`-tagged drop-off scan that differs from the trucker's stored code and was scanned after it waits (`deferred`) 6 hours instead of 14 days, counted from the latest of the delivery's creation, the stored code's time and the scan's plausible `timestamp`, then answers `DELIVERY_NONCE_MISMATCH` (retryable on the phone, as before) with `QR_HANDOFF_FAILURE`, not `DELIVERY_NONCE_MISSING`. The 14-day wait and its `DELIVERY_NONCE_MISSING` while no trucker's code is stored are unchanged. No client change: shipped apps send no dropped field, and the phone already retries the mismatch |
 | 1.73.0 | 2026-11-27 | Order and delivery profile refusals (FUP-553; `order-lifecycle.md` 2.27.0, `delivery-verification-api.md` 2.20.0) and the web cancel and drop-out step-up (FUP-552). Server: an order create whose buyer profile cannot be read answers `ORDER_PROFILE_UNAVAILABLE`, one whose profile has no name `ORDER_PROFILE_INCOMPLETE` (both were `ORDER_VALIDATION`); a delivery create whose party profile cannot be read answers `DELIVERY_PROFILE_UNAVAILABLE`, one with no name known `DELIVERY_PROFILE_INCOMPLETE` (both were `DELIVERY_VALIDATION`). Mobile: the two order codes, and the same texts under an older server's `ORDER_VALIDATION`, are retried and the local order kept, the only `ORDER_*` refusals besides `ORDER_KYC_REQUIRED` that are; every `DELIVERY_VALIDATION` is permanent and not reverted, but the two profile texts of an older server; the delivery codes are retried. Web: a farmer's cancel of an accepted order or a trucker's drop-out answered `AUTH_040:` opens the password prompt in neutral words and is sent once more after it. Either side may deploy first. See Order and delivery profile refusals, and Step-up leftovers on the clients |
 | 1.72.0 | 2026-11-27 | Profile refusals and the unsupported entity (FUP-74, FUP-315; `crop-listing-api.md` 1.18.0, `trip-listing-api.md` 2.11.0). Server: a crop or trip create whose owner's profile cannot be read answers `CROP_PROFILE_UNAVAILABLE` or `TRIP_PROFILE_UNAVAILABLE`, one whose profile has no name `CROP_PROFILE_INCOMPLETE` or `TRIP_PROFILE_INCOMPLETE` (both were `CROP_VALIDATION` or `TRIP_VALIDATION`); an unrouted `entityType` answers `SYNC_VALIDATION: Unsupported entity type: '<type>'.` (was unprefixed), so a build before FUP-18 stops resending `cropListing`. Mobile: every `CROP_VALIDATION` and `TRIP_VALIDATION` is permanent and not reverted, but the two profile texts of an older server; `USER_PROFILE_VALIDATION` and `AUTH_027` on a `user` operation are permanent and put the phone's copy of the profile and the session back from `GET /user/profile`, with the edits still waiting on top; the check-in rules read the unsupported answer with or without the prefix. Web unchanged (a refused profile save changes nothing on the device). Either side may deploy first. See Profile refusals and the unsupported entity, and Profile text |
@@ -2108,4 +2117,4 @@ which the same operation always got anyway. Either side may deploy first.
 ---
 
 **Last Updated**: 2026-11-30
-**Version**: 1.74.0
+**Version**: 1.75.0

@@ -384,7 +384,8 @@ public static class LocationPingRules
         return !double.IsNaN(number) && !double.IsInfinity(number);
     }
 
-    private static bool TryReadBool(object value, out bool result)
+    /// <summary>A JSON boolean (or a bool); false for anything else. Also <c>handoff_check_in</c>'s <c>mocked</c> (FUP-289).</summary>
+    internal static bool TryReadBool(object value, out bool result)
     {
         switch (value)
         {

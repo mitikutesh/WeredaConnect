@@ -1,7 +1,7 @@
 # Delivery Verification API Contract
 
 ## Version
-2.21.0
+2.22.0
 
 ## Parties
 - **Mobile** (client) -- farmers, truckers, and buyers verifying delivery handoffs
@@ -1642,6 +1642,17 @@ as a delivery with `deliveryType: "self_pickup"`:
   check-in of a kind is kept; the write moves neither `version` nor `updatedAt`, and it is conditioned
   on the order still being `accepted` with `pickupJudgement: pending`, so a check-in can never land
   after the judgement as if it had counted.
+- **A mocked fix** (2.22.0, FUP-289; `sync-protocol.md` 1.75.0): a check-in may carry `mocked: true` with
+  its fix, as `location_ping` does (the phone flagged the fix as a mock location; absent or `null` is
+  false, anything but a boolean is `CHECKIN_VALIDATION`, and without a fix it is ignored). The check-in
+  is taken as any other (the 5 km rule still refuses an arrival that far), but it is stored unmeasured
+  (`distanceChecked: false`, with `mocked: true` and the distance kept as evidence), so a farmer no-show
+  resting on a mocked arrival goes to the admin queue (`unchecked_check_in`) instead of cancelling the
+  order and costing the farmer the `NO_SHOW` points. A stored mocked check-in, of any kind, also writes
+  `GPS_MOCKED` on its sender (the trucker, the self-pickup buyer or the farmer) with the order as the
+  entity, through the writer the live-trip check-ins use (`fraud-detection-architecture.md` section 15);
+  a repeat or a refused check-in writes nothing. The transaction-audit `handoff_check_in` row adds
+  `;mocked=true`. The parties' view is unchanged (`distanceChecked: false`, no flag).
 - **What the parties read.** `GET /orders`, `GET /orders/{id}` and the `/sync` order rows return
   `pickupJudgement`, `pickupJudgedAt` and `checkIns` per kind as `{receivedAt, capturedAt?,
   distanceChecked, late}`: no coordinates, no accuracy, no sender. The stamped point is never returned.
@@ -1673,7 +1684,7 @@ as a delivery with `deliveryType: "self_pickup"`:
   - self-pickup buyer no-show: the same with `cancelReason: buyer_no_show`, `faultParty: buyer`, no
     points;
   - both present, or a farmer no-show resting on an arrival that could not be measured (no point to
-    measure against): the order stays `accepted`, stamped, and enters the admin queue
+    measure against, or since 2.22.0 a fix flagged `mocked: true`): the order stays `accepted`, stamped, and enters the admin queue
     (`both_present_no_scan`, `unchecked_check_in`); the money stays held;
   - an absent party with a late check-in on record: the judgement stands and the order also enters the
     admin queue as `late_pickup_evidence`.
@@ -2023,7 +2034,9 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
   the transaction timeline (the `handoff_check_in` row: `outOfRange=true`, the distance, the receipt time) and the
   arrival photo on the transaction and dispute views. With no point to
   measure against it is kept unmeasured
-  (`distanceChecked: false`), and T9 then never confirms automatically. It is taken while the order is
+  (`distanceChecked: false`), and T9 then never confirms automatically. Since 2.22.0 (FUP-289) so is one
+  whose fix the phone flagged `mocked: true` (P.2 "A mocked fix"): T9 opens the `silent_buyer` dispute
+  instead of confirming, and the trucker gets `GPS_MOCKED`; a kept out-of-range attempt keeps the flag too. It is taken while the order is
   `pickup_confirmed` or `in_transit` with `dropoffJudgement: pending`, the delivery on the road, and the
   server clock not past T8; else `CHECKIN_NOT_OPEN`. The first one is stored as the server-only
   `dropoffCheckIn` (the entry fields of P.2) without moving `version` or `updatedAt`; the same write moves the
@@ -2146,6 +2159,7 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.22.0 | 2026-11-30 | A mocked fix on a handoff check-in (FUP-289, P.2 "A mocked fix", P.4; `sync-protocol.md` 1.75.0). `handoff_check_in` takes `mocked` with its fix, read as `location_ping` reads it (absent or `null` is false, a non-boolean is `CHECKIN_VALIDATION`, ignored without a fix). A mocked check-in is taken as before (the 5 km rule unchanged) but stored unmeasured (`distanceChecked: false`, `mocked: true` and the distance kept): a farmer no-show resting on a mocked arrival goes to the admin queue (`unchecked_check_in`) instead of `farmer_no_show` and its points, and a mocked drop-off check-in never lets T9 confirm (a `silent_buyer` dispute instead). Every stored mocked check-in writes `GPS_MOCKED` on its sender with the order as the entity (`fraud-detection-architecture.md` 3.49.0); a repeat or a refusal writes nothing; the audit row adds `;mocked=true`. Clients send `mocked: true` only when the platform flagged the fix (`Position.isMocked`; never on web). A server before 2.22.0 refuses the field as unknown, so the server ships first |
 | 2.21.0 | 2026-11-30 | Handoff soft signals (FUP-510, FUP-335; `sync-protocol.md` 1.74.0, fraud spec 3.48.0), server only: a dropped handoff field (Validation Rules 6) also writes the soft signal `HANDOFF_FIELD_DROPPED` on the sender; a `d.`-tagged drop-off scan that differs from the trucker's stored code waits 6 hours instead of 14 days and is then `DELIVERY_NONCE_MISMATCH` with `QR_HANDOFF_FAILURE` (QR Secret Storage, "Offline, and codes that changed"); the 14-day `DELIVERY_NONCE_MISSING` while no trucker's code is stored is unchanged. No client change |
 | 2.20.0 | 2026-11-27 | Party profile refusals of a create (FUP-553, `sync-protocol.md` 1.73.0; Validation Rules 4): a party whose profile cannot be read is `DELIVERY_PROFILE_UNAVAILABLE`, one with no name known `DELIVERY_PROFILE_INCOMPLETE`, with the same sentences (both were `DELIVERY_VALIDATION`). `DELIVERY_VALIDATION` now judges only the operation and the rows it names, and the mobile queue treats it as permanent, not reverted; the two profile codes, and the same texts from an older server, are retried. Web unchanged (a failure). Footer drift fixed (it still said 2.18.0). |
 | 2.19.0 | 2026-11-26 | Handoff evidence (FUP-440, GCR-01, GCR-02; SPK-01 sections 2 and 6, `good-conduct-rewards.md` section 8 items 1 to 3; `sync-protocol.md` 1.71.0, `escrow-protocol.md` 2.30.0, `data-models.md` 1.24.0, `account-deletion.md` 1.7.4). A handoff may send `gpsStatus` in `data`, `capturedAt` and `accuracyM` inside its point, and the operation's `platform`; the server stamps, server-only and in the transition's own write, `{leg}GpsStatus`, `{leg}GpsCapturedAt`, `{leg}GpsAccuracyM`, `{leg}Method` (`qr` or `code`, from the nonce check), `{leg}Platform` and `dropoffCapturedAt` (Create/Update Delivery "Handoff evidence"). A bad value is left out, never refused; old clients are accepted with only the method stamped; never returned to a client, and a client value is an unknown field. The stored point stays latitude and longitude. Deploy the server first: an older one refuses `gpsStatus` as an unknown field. |
@@ -2204,5 +2218,5 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 ---
 
 **Last Updated**: 2026-11-30
-**Version**: 2.21.0
+**Version**: 2.22.0
 **Status**: Draft (Phase R4.2)

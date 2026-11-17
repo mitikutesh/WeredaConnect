@@ -354,7 +354,29 @@ void main() {
         expect(event.deliveryId, _deliveryId);
         expect(event.fix.latitude, 9.031);
         expect(event.fix.accuracyM, 20);
+        expect(event.fix.mocked, isFalse);
         expect(event.arrivalPhotoRef, photoResult.photoRef);
+      });
+
+      testWidgets('FUP-289 trucker: a mocked fix goes with its flag',
+          (tester) async {
+        gps.result = const GpsCaptureResult.success(
+          latitude: 9.031,
+          longitude: 38.74,
+          accuracy: 20,
+          isMocked: true,
+        );
+        await show(
+          tester,
+          _order(),
+          UserRole.trucker,
+          'trucker-001',
+          platform: platform,
+        );
+
+        await tap(tester, find.text(en.dropoffCheckInButton));
+
+        expect(checkInsSoFar().single.fix.mocked, isTrue);
       });
 
       testWidgets('trucker: a delivery with its photo takes no other',

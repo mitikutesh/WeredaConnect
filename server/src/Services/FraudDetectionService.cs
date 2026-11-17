@@ -938,7 +938,10 @@ public sealed class FraudDetectionService : IFraudDetectionService
     /// <summary>Two consecutive check-ins of a trip more than 1 km apart at over 130 km/h. A GPS glitch can do it too.</summary>
     internal const string GpsJumpSignal = "GPS_JUMP";
 
-    /// <summary>A check-in the phone flagged as a mock location (a location-faking app is in use).</summary>
+    /// <summary>
+    /// A check-in the phone flagged as a mock location (a location-faking app is in use). FUP-289: also a stored
+    /// <c>handoff_check_in</c> flagged so, on its sender with the order as the entity.
+    /// </summary>
     internal const string GpsMockedSignal = "GPS_MOCKED";
 
     // FRD-09 transaction pattern signals (section 15.1). Flag-only: each observes a write that already

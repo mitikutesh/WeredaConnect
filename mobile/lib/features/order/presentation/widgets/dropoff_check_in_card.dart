@@ -445,6 +445,7 @@ class _DropoffCheckInCardState extends State<DropoffCheckInCard> {
         latitude: latitude,
         longitude: longitude,
         accuracyM: result.accuracy,
+        mocked: result.isMocked,
       );
       return (fix: isUsableCheckInFix(fix) ? fix : null, deniedForever: false);
     } on Object {

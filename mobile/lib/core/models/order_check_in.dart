@@ -234,6 +234,7 @@ class HandoffCheckInFix {
     required this.latitude,
     required this.longitude,
     this.accuracyM,
+    this.mocked = false,
   });
 
   final double latitude;
@@ -241,6 +242,10 @@ class HandoffCheckInFix {
 
   /// Horizontal accuracy in metres, when the platform gave one.
   final double? accuracyM;
+
+  /// FUP-289: the platform flagged the fix as a mock location. The server
+  /// keeps such a check-in unmeasured and flags its sender.
+  final bool mocked;
 }
 
 /// Whether the server takes [fix]: inside its box and no rougher than
@@ -263,7 +268,9 @@ bool isUsableCheckInFix(HandoffCheckInFix? fix) {
 }
 
 /// The `data` of a `handoff_check_in` operation: exactly the fields the
-/// server takes (it refuses any other), the fix only when usable.
+/// server takes (it refuses any other), the fix only when usable. FUP-289:
+/// `mocked` only when true, as `location_ping` sends it, so an honest
+/// check-in carries nothing a server from before FUP-289 would refuse.
 Map<String, Object> handoffCheckInData({
   required String orderId,
   required String kind,
@@ -278,6 +285,7 @@ Map<String, Object> handoffCheckInData({
         'latitude': fix.latitude,
         'longitude': fix.longitude,
         if (fix.accuracyM != null) 'accuracyM': fix.accuracyM!,
+        if (fix.mocked) 'mocked': true,
       },
     };
 

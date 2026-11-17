@@ -461,6 +461,39 @@ void main() {
       expect(data.containsKey('accuracyM'), isFalse);
       expect(data['latitude'], 8.75);
     });
+
+    test('FUP-289: mocked only when true, as location_ping sends it', () {
+      Map<String, Object> dataOf(HandoffCheckInFix fix) => handoffCheckInData(
+            orderId: 'ord-1',
+            kind: 'arrived_pickup',
+            capturedAt: at,
+            fix: fix,
+          );
+
+      expect(
+        dataOf(
+          const HandoffCheckInFix(
+            latitude: 8.75,
+            longitude: 38.97,
+            accuracyM: 20,
+            mocked: true,
+          ),
+        )['mocked'],
+        isTrue,
+      );
+      expect(dataOf(_fix).containsKey('mocked'), isFalse);
+      // A fix the server would refuse is left out with its flag.
+      expect(
+        dataOf(
+          const HandoffCheckInFix(
+            latitude: 51.5,
+            longitude: -0.12,
+            mocked: true,
+          ),
+        ).containsKey('mocked'),
+        isFalse,
+      );
+    });
   });
 
   group("the buyer's deadline cancel", () {

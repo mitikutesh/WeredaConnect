@@ -91,6 +91,7 @@ class GpsCaptureService {
         accuracy: position.accuracy,
         capturedAt: position.timestamp.toUtc(),
         approximate: await _isApproximate(),
+        isMocked: position.isMocked,
       );
     } on LocationServiceDisabledException {
       return const GpsCaptureResult.unavailable(
@@ -207,6 +208,10 @@ class GpsCaptureResult {
   /// Android granted only approximate location, so the fix is coarse
   /// (FUP-440). False without a fix and on web.
   final bool approximate;
+
+  /// The platform flagged the fix as a mock location (`Position.isMocked`;
+  /// always false on web). FUP-289: a check-in sends it as `mocked`.
+  final bool isMocked;
   final String? unavailableReason;
 
   const GpsCaptureResult.success({
@@ -215,6 +220,7 @@ class GpsCaptureResult {
     required this.accuracy,
     this.capturedAt,
     this.approximate = false,
+    this.isMocked = false,
   })  : isAvailable = true,
         unavailableReason = null;
 
@@ -224,7 +230,8 @@ class GpsCaptureResult {
         longitude = null,
         accuracy = null,
         capturedAt = null,
-        approximate = false;
+        approximate = false,
+        isMocked = false;
 
   /// The [unavailableReason] when the location permission was denied for
   /// good: only the app settings (the browser's site settings on web) can
