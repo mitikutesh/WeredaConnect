@@ -389,6 +389,8 @@ public partial class SyncFunction
         DropoffJudgement.AttemptField, DropoffJudgement.TripReadField,
         // FUP-286 and FUP-338: the order cron's check-in and silent buyer reminder markers.
         PickupJudgement.ReminderAtField, DropoffJudgement.ReminderAtField,
+        // GCR-12: the order cron's rating reminder marker (a client may neither plant nor clear it).
+        RatingRules.ReminderAtField,
         // ESC-16: the order's next deadline (DeadlineIndex); every order write derives it itself.
         OrderDeadlines.AtField, OrderDeadlines.KindField, OrderDeadlines.ShardField
     };
@@ -1908,13 +1910,10 @@ public partial class SyncFunction
     /// <summary>
     /// The refusal for a rating of a <c>delivered</c> order whose escrow is <c>disputed</c> or
     /// <c>dispute_resolved</c>: <c>RATING_FORBIDDEN</c>. The escrow is found as the delivery confirm
-    /// and the QR gate find it: the order's own (<c>escrow-order-{orderId}</c>, strongly consistent),
-    /// else, when the order has none, the one the <c>DeliveryIndex</c> names for the order's active
-    /// delivery (paid through <c>POST /escrow/initiate</c>, which is refused once an order escrow
-    /// exists, so there is never one of each). An escrow <c>held</c> for review counts by the status
-    /// it was held from: a hold on a recorded verdict is still a dispute. An escrow that cannot be
-    /// read refuses for now with an unprefixed, retryable message. Null when the rating may go ahead
-    /// (no escrow repository, no escrow, or one in any other status).
+    /// and the QR gate find it, and a <c>held</c> one counts by the status it was held from
+    /// (<see cref="RatingRules.EscrowStatusAsync"/>, which GCR-12's rating reminder reads too). An
+    /// escrow that cannot be read refuses for now with an unprefixed, retryable message. Null when the
+    /// rating may go ahead (no escrow repository, no escrow, or one in any other status).
     /// </summary>
     private async Task<SyncOperationResult?> RefuseRatingOfDisputedEscrowAsync(
         SyncOperationRequest operation, Dictionary<string, object> order, string orderId, ILambdaContext context)
@@ -1927,19 +1926,7 @@ public partial class SyncFunction
         string? escrowStatus;
         try
         {
-            var escrow = await _escrowRepo.GetByIdAsync($"escrow-order-{orderId}", consistentRead: true);
-            if (escrow == null
-                && order.TryGetValue("activeDeliveryId", out var activeDelivery)
-                && activeDelivery?.ToString() is { Length: > 0 } activeDeliveryId)
-            {
-                escrow = await _escrowRepo.GetByDeliveryIdAsync(activeDeliveryId);
-            }
-
-            escrowStatus = escrow != null && escrow.TryGetValue("status", out var es) ? es?.ToString() : null;
-            if (escrowStatus == EscrowHoldFields.Status)
-            {
-                escrowStatus = escrow!.TryGetValue(EscrowHoldFields.HeldFromStatus, out var heldFrom) ? heldFrom?.ToString() : null;
-            }
+            escrowStatus = await RatingRules.EscrowStatusAsync(_escrowRepo, order, orderId);
         }
         catch (Exception ex)
         {
@@ -1953,7 +1940,7 @@ public partial class SyncFunction
             };
         }
 
-        return escrowStatus is "disputed" or "dispute_resolved"
+        return RatingRules.IsDisputed(escrowStatus)
             ? new SyncOperationResult
             {
                 OperationId = operation.OperationId,

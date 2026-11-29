@@ -2176,7 +2176,7 @@ export class ApiStack extends cdk.Stack {
     const orderCronFn = new WeredaLambda(this, "OrderCronFunction", {
       functionName: `${prefix}-order-cron`,
       description:
-        "Scheduled order jobs: auto-cancel expired unpaid orders, settle commitment deadlines, flag relationship patterns, run the daily reputation job, replay parked reputation records",
+        "Scheduled order jobs: auto-cancel expired unpaid orders, settle commitment deadlines, flag relationship patterns, run the daily reputation job, replay parked reputation records, remind buyers to rate",
       handlerName: "OrderCronFunction",
       environment: {
         ORDERS_TABLE: props.ordersTable.tableName,
@@ -2228,10 +2228,10 @@ export class ApiStack extends cdk.Stack {
       },
       timeout: cdk.Duration.minutes(5),
       memorySize: 256,
-      // Six rules invoke it: auto-cancel and relationship patterns hourly, commitment_deadlines every
-      // 15 minutes (ESC-16), deadline_repair daily, and ESC-28's hourly reputation_unpark and daily
-      // reputation_daily, so a run of each fits at once.
-      reservedConcurrentExecutions: 6,
+      // Seven rules invoke it: auto-cancel and relationship patterns hourly, commitment_deadlines every
+      // 15 minutes (ESC-16), deadline_repair daily, ESC-28's hourly reputation_unpark and daily
+      // reputation_daily, and GCR-12's hourly rating_reminders, so a run of each fits at once.
+      reservedConcurrentExecutions: 7,
     });
     // ESC-16: the read grant covers the table's indexes, so the sweep's Query on DeadlineIndex too.
     props.ordersTable.grantReadWriteData(orderCronFn.function);
@@ -2440,6 +2440,25 @@ export class ApiStack extends cdk.Stack {
           // Wrapped as `body` so it lands in APIGatewayProxyRequest.Body (Review C3).
           event: events.RuleTargetInput.fromObject({
             body: JSON.stringify({ action: "reputation_unpark" }),
+          }),
+        }),
+      ],
+    });
+
+    // EventBridge: GCR-12, the rating reminder every hour (notifications-api.md 1.9.0). It reads the deliveries
+    // confirmed 48 to 51 hours ago (the deliveries' StatusIndex, covered by the read grant above), each order, its
+    // escrow and its users rows, and the ratee's ratings through RateeIdCreatedAtIndex (the Query grant above),
+    // then stamps ratingReminderAt on an order whose buyer has not rated every ratee (an orders UpdateItem). No new
+    // grant and no flag; the order notifier turns the marker into the buyer's rating_reminder.
+    new events.Rule(this, "OrderCronRatingReminders", {
+      ruleName: `${prefix}-order-cron-rating-reminders`,
+      description: "Remind buyers to rate an order 48 hours after delivery, once per order (GCR-12)",
+      schedule: events.Schedule.rate(cdk.Duration.hours(1)),
+      targets: [
+        new targets.LambdaFunction(orderCronFn.function, {
+          // Wrapped as `body` so it lands in APIGatewayProxyRequest.Body (Review C3).
+          event: events.RuleTargetInput.fromObject({
+            body: JSON.stringify({ action: "rating_reminders" }),
           }),
         }),
       ],

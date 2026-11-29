@@ -51,4 +51,14 @@ public interface IRatingRepository
     /// walking every page. Used for the summary figure.
     /// </summary>
     Task<(double Average, int Count)> GetSummaryAsync(string rateeId, string? rateeRole = null);
+
+    /// <summary>
+    /// GCR-12: whether the rating <paramref name="ratingId"/> (<c>{orderId}:{rateeId}</c>) exists among the
+    /// ratings <paramref name="rateeId"/> received at or after <paramref name="sinceIso"/> (the server-stamped
+    /// <c>createdAt</c>, ISO 8601 UTC). A Query of <c>RateeIdCreatedAtIndex</c> with the time in the key
+    /// condition and the id as a filter, paged until it is found or the pages run out (at most 50); the order
+    /// cron holds a Query grant on that index and no GetItem on the table. Eventually consistent like every
+    /// index read.
+    /// </summary>
+    Task<bool> HasRatingSinceAsync(string rateeId, string ratingId, string sinceIso);
 }

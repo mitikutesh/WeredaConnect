@@ -3498,6 +3498,8 @@
   "notifDeliveryArrivedBody": "{trucker} bakka buusuu ga'uu isaa mirkaneesseera. Maaloo geejjiba mirkaneessaa ykn rakkoo gabaasaa. Hanga yeroo armaan gadii lamaan yoo hin goone, isiniif mirkanaa'uu danda'a.",
   "notifDeliveryConfirmReminderTitle": "Geejjiba mirkaneessaa",
   "notifDeliveryConfirmReminderBody": "Maaloo geejjiba mirkaneessaa ykn rakkoo gabaasaa. Hanga yeroo armaan gadii lamaan yoo hin goone, isiniif mirkanaa'uu danda'a.",
+  "notifRateReminderTitle": "Ajaja keessan sadarkeessaa",
+  "notifRateReminderBody": "Ajajni keessan akkam akka ture warra kaaniif himaa.",
   "notifTruckerNoShowTitle": "Konkolaataan hin mirkaneessine",
   "notifTruckerNoShowBuyerBody": "Konkolaataan hanga yeroo dhumaatti maasiitti ga'uu hin mirkaneessine. Maaloo murteessaa: haquun maallaqa guutuu deebifachuu dandeessu.",
   "notifTruckerNoShowFarmerBody": "Konkolaataan hanga yeroo dhumaatti maasii keessanitti ga'uu hin mirkaneessine. Hanga bitataan murteessutti maaloo midhaan qabadhaa.",

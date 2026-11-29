@@ -1,7 +1,7 @@
 # Notifications API Contract
 
 ## Version
-1.8.0
+1.9.0
 
 ## Parties
 - **Mobile** (client): pulls the inbox, renders the entries and the Action-needed cards, receives the Android push, opens the order on tap
@@ -224,6 +224,7 @@ card; the set is `NotificationTypes.ActionRequired`.
 | check-in reminder marker stamped (`pickupReminderAt`, before `pickupDeadlineAt`; 1.6.0) | `pickup_reminder` on a self-pickup, when the buyer's arrival is missing | `pickup_reminder` when "Crops are ready" is missing | `pickup_reminder` when the arrival is missing | each party told, until `pickupDeadlineAt` |
 | the trucker's drop-off check-in stored and counted (`dropoffCheckIn` appears, received by T8, not `late`, `dropoffJudgement: pending`; 1.6.0) | `delivery_arrived` (`deadlineAt` = T9) | - | - (the actor) | buyer, until T9 |
 | silent buyer reminder marker stamped (`dropoffReminderAt`, before T9; 1.6.0) | `delivery_confirm_reminder` (`deadlineAt` = T9) | - | - | buyer, until T9 |
+| rating reminder marker stamped (`ratingReminderAt`, 48 to 51 hours after the delivery's `confirmedAt`; 1.9.0) | `rating_reminder` | - | - | none |
 
 **Check-ins and judgements (1.6.0, FUP-286 and FUP-338, spec 4.12).** They exist only behind the
 flags: the check-ins, their reminders and the judgements are written only with `pickupClassification`
@@ -255,6 +256,20 @@ conditional and made once, so each party is told once (a retried record finds it
   drop-off's system confirm says so to the buyer and the farmer; its system disputes tell all three
   parties with the reason, from the order row. Never the GPS fix, the distance or another party's
   private data: names, crop, quantity, the party's own amount and the times only.
+
+**Rating reminder (1.9.0, GCR-12).** Not behind a flag. The order cron's hourly `rating_reminders`
+reads the deliveries confirmed 48 to 51 hours ago (three hourly tries each; nothing older is
+backfilled) and stamps `ratingReminderAt` once on an order whose buyer has not rated the farmer or,
+on a trip order, the trucker (never on a self-pickup). It stamps nothing while the order is not
+`delivered`, `disbursing` or `settled`, when any dispute shows (an escrow `disputed` or
+`dispute_resolved`, a held one by the status it was held from, `disputedAt`, `disputedBy` or
+`disputeResolution` on the delivery, `disputeOverride*` on the order), when the buyer's account is
+being deleted or the buyer is no longer a buyer, when the delivery is not the order's active one,
+or when every ratee is rated; a ratee whose account is being deleted cannot be rated and does not
+count (`order-lifecycle.md`). Only the buyer is told, once, when the marker appears. The text names
+nobody: which ratee is unrated is not on the order row (the farmer and the trucker read it, and it
+would tell them whether the buyer rated the other), so the notifier cannot know. A tap opens the
+order, where the rate section is.
 
 ### Deliveries table (`INSERT`, and the `MODIFY` that stamps `nearbyNotifiedAt`)
 
@@ -426,6 +441,12 @@ is the server's rendering of the same `type` + `params` at send time and is not 
   says the decision without the note (a lock screen is not private). A build before it reads
   "Order update" and its tap opens nothing (no `orderId`). am and om are machine drafted (native
   review owed).
+- Since 1.9.0 (GCR-12) `rating_reminder` reads "Rate your order": "Tell others how your order went."
+  (the push says the same in en, am and om), with the order's facts on the detail line and no due
+  time: it is not action-required, so its push lives 24 hours. It names nobody (section 3). The
+  push may take the place of an earlier push of the same order in the tray (one `tag` per order);
+  the inbox keeps both. A build before it reads "Order update" and its tap still opens the order.
+  am and om are machine drafted (native review owed, GCR-14).
 - Since 1.7.0 `order_commission_changed` reads "Order total changed" and names the new rate and
   total ("The platform commission on this order is now 2.5%. New total: 3,809.01 ETB. Nothing has
   been paid yet."); without a readable `commissionRate` or `orderTotal` it asks the buyer to open
@@ -472,6 +493,7 @@ is the server's rendering of the same `type` + `params` at send time and is not 
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.9.0 | 2026-11-29 | `rating_reminder` (GCR-12, `good-conduct-rewards.md` section 6): to the buyer only, once per order, 48 hours after the delivery was confirmed while the farmer or, on a trip order, the trucker has no rating for it. Derived from the orders `MODIFY` that adds the new server-only marker `ratingReminderAt` (`order-lifecycle.md` 2.28.0), which the order cron's hourly `rating_reminders` stamps; never while the order is in or was in a dispute, for a buyer whose account is being deleted, or once every ratee that can still be rated is rated (section 3). Not behind a flag. The existing orders filter passes it; infra: one EventBridge rule, the order cron's reserved concurrency 6 to 7, no new grant (the ratings are read through the cron's Query grant on `RateeIdCreatedAtIndex`). No params beyond the usual order ones; the text names nobody. Push text in en, am and om, inbox text on both clients (am and om machine drafted, native review owed). Not action-required. |
 | 1.8.0 | 2026-11-27 | `appeal_decided` (FUP-195, `reputation-api.md` 1.11.0): to the party (a farmer or a trucker, never a buyer) when an admin excuses or upholds one of their events. Derived from the reputation-events `MODIFY` of the event row: the decision write stamps `decidedVersion` and the rules keep the record whose `decidedVersion` equals `version`, with no open appeal (the new image is all the stream carries). Infra: a second filter on the reputation-events source (`MODIFY`, `decidedVersion` present, `appealStatus` absent); no new grant. Params `eventId`, `code`, `decision` (`excused` or `upheld`), `note` (the admin's note, phone-length digit runs cut). Entity `reputation`, no `orderId`; the inbox entry opens My reputation. Push text in en, am and om says the decision, never the note; inbox text on both clients shows the note (am and om machine drafted, native review owed). Not action-required. |
 | 1.7.1 | 2026-11-27 | Client (FUP-205): a tapped `penalty_recorded` or `tier_changed` push opens My reputation on the phone, from the background and after a cold start, for a signed-in farmer or trucker; the foreground push pulls the inbox (no order to pull). No server or wire change |
 | 1.7.0 | 2026-11-26 | `order_commission_changed`: to the buyer only, when an admin agreed another commission on their unpaid order (`POST /admin/orders/{orderId}/commission`, `order-lifecycle.md` 2.26.0). Derived from the orders `MODIFY` whose `commissionRate` moved while the status stays `created` or `pending_payment` (the existing filter already passes it; no infra change). Params `commissionRate`, `orderTotal`, `orderTotalBefore` (and `amountEtb`, the new total). Push text in en, am and om, inbox text on both clients (am and om machine drafted, native review owed). Not action-required. |
@@ -487,6 +509,6 @@ is the server's rendering of the same `type` + `params` at send time and is not 
 
 ---
 
-**Last Updated**: 2026-11-27
-**Version**: 1.8.0
+**Last Updated**: 2026-11-29
+**Version**: 1.9.0
 **Status**: Draft

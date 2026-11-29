@@ -511,11 +511,19 @@ public static partial class NotificationRules
     }
 
     /// <summary>
-    /// The cron's markers: a reminder 6 hours before a party's answer is due, and the pickup that
-    /// did not happen by <c>pickupDeadlineAt</c>. Each fires once, when the attribute appears.
+    /// The cron's markers: a reminder 6 hours before a party's answer is due, the pickup that
+    /// did not happen by <c>pickupDeadlineAt</c>, and (GCR-12) the rating reminder. Each fires once,
+    /// when the attribute appears.
     /// </summary>
     private static void OrderMarkers(EventSet events, StreamImage old, StreamImage row)
     {
+        // GCR-12: to the buyer only, the one who rates. The cron stamps it 48 hours after the delivery was confirmed
+        // while a ratee had no rating and nothing was disputed; the text names nobody, since nothing here reads ratings.
+        if (Appeared(old, row, RatingRules.ReminderAtField))
+        {
+            events.Add(row.String("buyerId"), NotificationTypes.RatingReminder);
+        }
+
         if (Appeared(old, row, FarmerReminderAtField))
         {
             events.AddWithDeadline(row.String("farmerId"), NotificationTypes.RequestReminder, row, FarmerDeadlineAtField);

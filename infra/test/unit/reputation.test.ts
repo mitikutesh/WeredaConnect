@@ -719,7 +719,7 @@ describe('ESC-28 reputation core (ApiStack)', () => {
 });
 
 describe('ESC-28 reputation core outside dev', () => {
-  test('reserved concurrency: reputation-stream 10, order-cron 6 (six rules)', () => {
+  test('reserved concurrency: reputation-stream 10, order-cron 7 (seven rules since GCR-12)', () => {
     const { api } = stacks(environments['staging'], 'staging');
     api.hasResourceProperties('AWS::Lambda::Function', {
       FunctionName: 'wereda-connect-staging-reputation-stream',
@@ -727,7 +727,7 @@ describe('ESC-28 reputation core outside dev', () => {
     });
     api.hasResourceProperties('AWS::Lambda::Function', {
       FunctionName: 'wereda-connect-staging-order-cron',
-      ReservedConcurrentExecutions: 6,
+      ReservedConcurrentExecutions: 7,
     });
     // ESC-29: the reputation reads and the appeal.
     api.hasResourceProperties('AWS::Lambda::Function', {

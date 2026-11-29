@@ -3513,6 +3513,8 @@
   "notifDeliveryArrivedBody": "{trucker} ማውረጃ ቦታ መድረሳቸውን አረጋግጠዋል። እባክዎ ርክክቡን ያረጋግጡ ወይም ችግር ያሳውቁ። ከታች ባለው ሰዓት ሁለቱንም ካላደረጉ ለእርስዎ ሊረጋገጥ ይችላል።",
   "notifDeliveryConfirmReminderTitle": "ርክክቡን ያረጋግጡ",
   "notifDeliveryConfirmReminderBody": "እባክዎ ርክክቡን ያረጋግጡ ወይም ችግር ያሳውቁ። ከታች ባለው ሰዓት ሁለቱንም ካላደረጉ ለእርስዎ ሊረጋገጥ ይችላል።",
+  "notifRateReminderTitle": "ትዕዛዝዎን ደረጃ ይስጡ",
+  "notifRateReminderBody": "ትዕዛዝዎ እንዴት እንደነበር ለሌሎች ያሳውቁ።",
   "notifTruckerNoShowTitle": "የጭነት መኪና ሹፌሩ አላረጋገጠም",
   "notifTruckerNoShowBuyerBody": "የጭነት መኪና ሹፌሩ እስከ መጨረሻው ጊዜ እርሻው ላይ መድረሱን አላረጋገጠም። እባክዎ ይወስኑ፤ ሰርዘው ገንዘብዎን ሙሉ በሙሉ ማስመለስ ይችላሉ።",
   "notifTruckerNoShowFarmerBody": "የጭነት መኪና ሹፌሩ እስከ መጨረሻው ጊዜ እርሻዎ ላይ መድረሱን አላረጋገጠም። ገዢው እስኪወስን ድረስ እባክዎ ሰብሉን ይያዙ።",

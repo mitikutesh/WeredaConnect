@@ -6386,6 +6386,13 @@ class AppLocalizationsOm extends AppLocalizations {
       'Maaloo geejjiba mirkaneessaa ykn rakkoo gabaasaa. Hanga yeroo armaan gadii lamaan yoo hin goone, isiniif mirkanaa\'uu danda\'a.';
 
   @override
+  String get notifRateReminderTitle => 'Ajaja keessan sadarkeessaa';
+
+  @override
+  String get notifRateReminderBody =>
+      'Ajajni keessan akkam akka ture warra kaaniif himaa.';
+
+  @override
   String get notifTruckerNoShowTitle => 'Konkolaataan hin mirkaneessine';
 
   @override

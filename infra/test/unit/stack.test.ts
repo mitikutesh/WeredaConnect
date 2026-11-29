@@ -2070,6 +2070,27 @@ describe('ApiStack (Telebirr live gateway, gated)', () => {
     });
   });
 
+  test('an hourly rule invokes the order cron with the rating_reminders body, with no new grant (GCR-12)', () => {
+    const t = buildTemplate(false);
+    t.hasResourceProperties('AWS::Events::Rule', {
+      Name: 'wereda-connect-dev-order-cron-rating-reminders',
+      ScheduleExpression: 'rate(1 hour)',
+      State: 'ENABLED',
+      Targets: [
+        Match.objectLike({
+          Arn: { 'Fn::GetAtt': [Match.stringLikeRegexp('^OrderCronFunction'), 'Arn'] },
+          Input: JSON.stringify({ body: JSON.stringify({ action: 'rating_reminders' }) }),
+        }),
+      ],
+    });
+    // The reminder reads the ratings through the ratee index only: no GetItem on the ratings table.
+    const onRatings = orderCronStatements(t)
+      .filter((s) => JSON.stringify(s.Resource).includes('RatingsTable'))
+      .flatMap((s) => ([] as unknown[]).concat(s.Action) as string[]);
+    expect(onRatings).toContain('dynamodb:Query');
+    expect(onRatings).not.toContain('dynamodb:GetItem');
+  });
+
   test.each([false, true])(
     'order cron writes fraud signals with a base-table Query and PutItem only (live=%s, FRD-15)',
     (live) => {

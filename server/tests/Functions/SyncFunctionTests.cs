@@ -8075,6 +8075,27 @@ public partial class SyncFunctionTests
     }
 
     [Fact]
+    public async Task OrderUpdate_RatingReminderMarker_IsStripped_NotRejected()
+    {
+        // GCR-12: only the order cron stamps ratingReminderAt; a client planting one (to keep the reminder away)
+        // is stripped and the rest of the update goes through.
+        SetupExistingOrder(status: "pending_payment");
+        SetupOrderUpdateSucceeds();
+
+        var body = await UpdateOrderAs("buyer-001", "buyer", new Dictionary<string, object>
+        {
+            { "paymentMethod", "telebirr" },
+            { RatingRules.ReminderAtField, "2026-11-29T08:00:00.0000000Z" },
+            { "version", 1 }
+        });
+
+        Assert.Contains("\"status\":\"success\"", body);
+        Assert.NotNull(_updatedOrderData);
+        Assert.False(_updatedOrderData!.ContainsKey(RatingRules.ReminderAtField));
+        Assert.Equal("telebirr", _updatedOrderData["paymentMethod"].ToString());
+    }
+
+    [Fact]
     public async Task OrderUpdate_PaymentSubmittedAt_IsStrippedOutsideAPaymentSubmit()
     {
         SetupExistingOrder(status: "created");

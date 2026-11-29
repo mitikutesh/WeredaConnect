@@ -122,7 +122,7 @@ Per settled order and per party the server stamps two integers: `offered` (the s
 | Banked credit | farmer, trucker | a fully earned order with no active points banks one credit (at most 2 held); a later 1 point penalty spends a credit instead of landing | P2 |
 | Buyer standing | buyer | "Reliable buyer" line on the farmer's and the trucker's accept screen for that order | P3, D2 |
 | Nudges | all three | one line on the scan screen and after settle: what counts and what was missed | P3 |
-| Rating reminder | buyer | one push 48 hours after delivery when no rating exists | P3 |
+| Rating reminder | buyer | one push 48 hours after delivery when the farmer or the trucker has no rating, never during a dispute, once per order (GCR-12, built: the order cron's hourly `rating_reminders` stamps `ratingReminderAt`, the notifier sends `rating_reminder`, `notifications-api.md` 1.9.0) | P3 |
 
 ## 7. Experience per role
 
@@ -188,7 +188,7 @@ The buyer standing travels only on order rows the farmer or the trucker already 
 | `conductPayoutSooner` | "Paid a day sooner: verified handoffs" |
 | `conductBuyerReliable` | "Reliable buyer: {pct}% verified handoffs" |
 | `conductBuyerNew` | "New buyer" |
-| `notifRateReminderTitle` / `Body` | "Rate your order" / "Tell others how {name} did" |
+| `notifRateReminderTitle` / `Body` | "Rate your order" / "Tell others how your order went." (GCR-12: no `{name}`; which ratee is unrated is not on the order row, since the farmer and the trucker read it, so the notifier cannot name one) |
 
 Amharic and Afaan Oromo are machine drafted and need a native review ticket, as the reputation texts did.
 

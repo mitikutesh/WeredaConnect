@@ -6163,6 +6163,12 @@ class AppLocalizationsAm extends AppLocalizations {
       'እባክዎ ርክክቡን ያረጋግጡ ወይም ችግር ያሳውቁ። ከታች ባለው ሰዓት ሁለቱንም ካላደረጉ ለእርስዎ ሊረጋገጥ ይችላል።';
 
   @override
+  String get notifRateReminderTitle => 'ትዕዛዝዎን ደረጃ ይስጡ';
+
+  @override
+  String get notifRateReminderBody => 'ትዕዛዝዎ እንዴት እንደነበር ለሌሎች ያሳውቁ።';
+
+  @override
   String get notifTruckerNoShowTitle => 'የጭነት መኪና ሹፌሩ አላረጋገጠም';
 
   @override

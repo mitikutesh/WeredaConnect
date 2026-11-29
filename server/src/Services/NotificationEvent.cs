@@ -87,6 +87,12 @@ public static class NotificationTypes
     /// <summary>To the buyer: T9 comes soon and the delivery is neither confirmed nor disputed (<c>dropoffReminderAt</c> stamped).</summary>
     public const string DeliveryConfirmReminder = "delivery_confirm_reminder";
 
+    /// <summary>
+    /// GCR-12: to the buyer, 48 hours after the delivery was confirmed, while the farmer or the trucker has no rating
+    /// for the order (<c>ratingReminderAt</c> stamped by the order cron). Names nobody: the notifier cannot read ratings.
+    /// </summary>
+    public const string RatingReminder = "rating_reminder";
+
     public const string Delivered = "delivered";
     public const string DeliveredPayoutPending = "delivered_payout_pending";
 
@@ -125,7 +131,8 @@ public static class NotificationTypes
         OrderSettled, RefundSent, PayoutSent, PayoutBlocked, PayoutProcessing,
         DisputeOpened, DisputeReceived, DisputeResolved, UnderReview,
         PenaltyRecorded, TierChanged, AppealDecided,
-        PickupReminder, TruckerArrived, BuyerArrived, CropsReady, DeliveryArrived, DeliveryConfirmReminder
+        PickupReminder, TruckerArrived, BuyerArrived, CropsReady, DeliveryArrived, DeliveryConfirmReminder,
+        RatingReminder
     };
 
     /// <summary>Types that ask the recipient to do something; their push carries a deadline-bound time to live.</summary>

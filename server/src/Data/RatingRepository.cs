@@ -367,6 +367,50 @@ public sealed class RatingRepository : IRatingRepository
         return (average, count);
     }
 
+    /// <inheritdoc />
+    public async Task<bool> HasRatingSinceAsync(string rateeId, string ratingId, string sinceIso)
+    {
+        var request = new QueryRequest
+        {
+            TableName = _tableName,
+            IndexName = RateeIndex,
+            KeyConditionExpression = "#ratee = :ratee AND #createdAt >= :since",
+            FilterExpression = "#id = :id",
+            ProjectionExpression = "#id",
+            ExpressionAttributeNames = new Dictionary<string, string>
+            {
+                { "#ratee", "rateeId" },
+                { "#createdAt", "createdAt" },
+                { "#id", "ratingId" }
+            },
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+            {
+                { ":ratee", new AttributeValue { S = rateeId } },
+                { ":since", new AttributeValue { S = sinceIso } },
+                { ":id", new AttributeValue { S = ratingId } }
+            }
+        };
+
+        // The key condition keeps the read to the ratings received since the delivery (one page in
+        // practice); the cap only bounds a walk that could not end.
+        var pages = 0;
+        QueryResponse response;
+        do
+        {
+            response = await _dynamoDb.QueryAsync(request);
+            if (response.Items?.Count > 0)
+            {
+                return true;
+            }
+
+            request.ExclusiveStartKey = response.LastEvaluatedKey;
+            pages++;
+        }
+        while (response.LastEvaluatedKey?.Count > 0 && pages < MaxQueryPages);
+
+        return false;
+    }
+
     /// <summary>
     /// ESC-29 (rating-api.md 1.2.0): only the ratings received in one role (the index projects
     /// <c>ALL</c>, so the filter sees <c>rateeRole</c>). No role, no filter.

@@ -680,6 +680,37 @@ public class NotificationRulesTests
             (Buyer, T.PickupOverdue), (Farmer, T.PickupMissed));
     }
 
+    [Theory]
+    [InlineData("delivered")]
+    [InlineData("settled")]
+    public void RatingReminderMarker_TellsTheBuyerOnly_NamingNobody(string status)
+    {
+        // GCR-12: the farmer and the trucker are never told; the buyer's entry has no deadline (informational).
+        var old = TripOrder(status);
+        var events = OrderChange(old, With(old, (RatingRules.ReminderAtField, Iso(RecordTime))));
+
+        Tells(events, (Buyer, T.RatingReminder));
+        var buyer = For(events, Buyer);
+        buyer.Push.Should().BeTrue();
+        buyer.DeadlineUtc.Should().BeNull();
+        buyer.OrderId.Should().Be("order-1");
+        buyer.Params[P.CropType].Should().Be("teff");
+        buyer.Params.Should().NotContainKey(P.DeadlineAt);
+        T.ActionRequired.Should().NotContain(T.RatingReminder);
+
+        var selfOld = SelfPickupOrder(status);
+        Tells(OrderChange(selfOld, With(selfOld, (RatingRules.ReminderAtField, Iso(RecordTime)))), (Buyer, T.RatingReminder));
+    }
+
+    [Fact]
+    public void RatingReminderMarker_StampedAgain_TellsNobody()
+    {
+        var old = TripOrder("delivered", (RatingRules.ReminderAtField, Iso(RecordTime.AddHours(-1))));
+
+        OrderChange(old, With(old, (RatingRules.ReminderAtField, Iso(RecordTime)))).Should().BeEmpty();
+        OrderChange(old, With(old, ("updatedAt", "2026-10-26T10:00:00Z"))).Should().BeEmpty();
+    }
+
     [Fact]
     public void OneWrite_TellsEachPartyOnce_TheStrongestRowWins()
     {
