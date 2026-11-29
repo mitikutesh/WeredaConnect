@@ -67,6 +67,21 @@ public interface IDeliveryRepository
         Dictionary<string, AttributeValue>? exclusiveStartKey = null);
 
     /// <summary>
+    /// GCR-12: one page of the deliveries in <paramref name="status"/> whose <c>confirmedAt</c> lies
+    /// between <paramref name="fromIso"/> and <paramref name="toIso"/> (both included; ISO 8601 UTC in the
+    /// round-trip format the writers stamp), oldest confirmation first, via the <c>StatusIndex</c> GSI
+    /// (<c>status</c> + <c>confirmedAt</c>, sparse on <c>confirmedAt</c>). Soft-deleted rows are left out.
+    /// Eventually consistent like every index read.
+    /// </summary>
+    /// <param name="limit">Page size, 1 to 50 (anything else reads 50).</param>
+    Task<(List<Dictionary<string, object>> Items, Dictionary<string, AttributeValue>? LastEvaluatedKey)> QueryConfirmedBetweenAsync(
+        string status,
+        string fromIso,
+        string toIso,
+        int limit = 50,
+        Dictionary<string, AttributeValue>? exclusiveStartKey = null);
+
+    /// <summary>
     /// Get a delivery by ID. Returns null if not found.
     /// </summary>
     Task<Dictionary<string, object>?> GetByIdAsync(string deliveryId);

@@ -42,6 +42,8 @@ namespace WeredaConnect.Server.Functions;
 ///   - backfill_delivery_photo_copies (by hand, once per environment, FUP-140): copy the handoff photos
 ///     attached before delivery-verification-api 2.14.0 to their kept keys (<see cref="DeliveryPhotoCopyBackfill"/>);
 ///     <c>{"scanFrom": "..."}</c> resumes the deliveries Scan from the <c>scanCursor</c> of a run that stopped
+///   - rating_reminders (hourly, GCR-12): stamp the rating reminder marker on the orders delivered 48 to 51 hours
+///     ago whose buyer has not rated every ratee, never during a dispute (<see cref="HandleRatingRemindersAsync"/>)
 ///
 /// Error codes:
 /// - 400: ORDER_CRON_VALIDATION - Invalid or missing action
@@ -111,8 +113,8 @@ public partial class OrderCronFunction
 
     private const string ExpectedActions =
         "auto_cancel_expired, commitment_deadlines, deadline_repair, relationship_patterns, reputation_daily, "
-        + "reputation_unpark, reputation_recompute_all, reputation_backfill_ratings, reputation_stamp_owner_copies "
-        + "or backfill_delivery_photo_copies";
+        + "reputation_unpark, reputation_recompute_all, reputation_backfill_ratings, reputation_stamp_owner_copies, "
+        + "backfill_delivery_photo_copies or rating_reminders";
 
     /// <summary>ESC-28: each reputation action's share of the 5 minute Lambda (8.2: 4 minutes, the rest for the summary).</summary>
     internal static readonly TimeSpan ReputationRunTime = TimeSpan.FromMinutes(4);
@@ -234,6 +236,8 @@ public partial class OrderCronFunction
 
         // ESC-28: the rating backfill runs with every flag off (rollout step 2).
         var ratingsTable = Environment.GetEnvironmentVariable("RATINGS_TABLE");
+        // GCR-12: the rating reminder reads the ratee index (no flag); it also needs the deliveries, users and escrows.
+        RatingRepo = !string.IsNullOrEmpty(ratingsTable) ? new RatingRepository(dynamoDb, ratingsTable) : null;
         if (!string.IsNullOrEmpty(usersTable) && !string.IsNullOrEmpty(ratingsTable))
         {
             RatingBackfill = new RatingAggregateBackfill(dynamoDb, usersTable, ratingsTable);
@@ -405,6 +409,7 @@ public partial class OrderCronFunction
                 RatingBackfillAction => await HandleRatingBackfillAsync(scanFrom, context),
                 OwnerStampAction => await HandleOwnerStampAsync(startAt, context),
                 DeliveryPhotoCopyBackfill.Action => await HandlePhotoCopyBackfillAsync(scanFrom, context),
+                RatingRemindersAction => await HandleRatingRemindersAsync(context),
                 _ => LambdaResponse.Error(400, "ORDER_CRON_VALIDATION",
                     $"Unknown action '{safeAction}'. Expected: {ExpectedActions}.")
             };

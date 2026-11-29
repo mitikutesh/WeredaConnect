@@ -794,7 +794,11 @@ public static class PushText
             "Trucker {trucker} has arrived. Please confirm or report a problem[ by {deadline}]; after that it may be confirmed for you."),
         [NotificationTypes.DeliveryConfirmReminder] = new(
             "Reminder: confirm your delivery",
-            "Please confirm the delivery[ of {qty} {crop}] or report a problem[ by {deadline}]. If you do neither, it may be confirmed for you.")
+            "Please confirm the delivery[ of {qty} {crop}] or report a problem[ by {deadline}]. If you do neither, it may be confirmed for you."),
+        // GCR-12: one text, no name (the notifier cannot know which ratee is unrated).
+        [NotificationTypes.RatingReminder] = new(
+            "Rate your order",
+            "Tell others how your order went.")
     };
 
     /// <summary>
@@ -1014,7 +1018,11 @@ public static class PushText
             "የጭነት መኪና ሹፌር {trucker} ደርሰዋል። እባክዎ[ እስከ {deadline}] ያረጋግጡ ወይም ችግር ያሳውቁ፤ ከዚያ በኋላ ለእርስዎ ሊረጋገጥ ይችላል።"),
         [NotificationTypes.DeliveryConfirmReminder] = new(
             "ማስታወሻ: ርክክቡን ያረጋግጡ",
-            "እባክዎ[ የ{qty} {crop}] ርክክቡን[ እስከ {deadline}] ያረጋግጡ ወይም ችግር ያሳውቁ። ሁለቱንም ካላደረጉ ለእርስዎ ሊረጋገጥ ይችላል።")
+            "እባክዎ[ የ{qty} {crop}] ርክክቡን[ እስከ {deadline}] ያረጋግጡ ወይም ችግር ያሳውቁ። ሁለቱንም ካላደረጉ ለእርስዎ ሊረጋገጥ ይችላል።"),
+        // GCR-12 (machine drafted, native review owed: GCR-14).
+        [NotificationTypes.RatingReminder] = new(
+            "ትዕዛዝዎን ደረጃ ይስጡ",
+            "ትዕዛዝዎ እንዴት እንደነበር ለሌሎች ያሳውቁ።")
     };
 
     private static readonly Template AmPickupReview = new(
@@ -1191,7 +1199,11 @@ public static class PushText
             "{trucker} ga'eera.[ Hanga {deadline} tti] mirkaneessaa ykn rakkoo gabaasaa; sana booda isiniif mirkanaa'uu danda'a."),
         [NotificationTypes.DeliveryConfirmReminder] = new(
             "Yaadachiisa: geejjiba mirkaneessaa",
-            "Maaloo geejjiba[ hanga {deadline} tti] mirkaneessaa ykn rakkoo gabaasaa; sana booda isiniif mirkanaa'uu danda'a.")
+            "Maaloo geejjiba[ hanga {deadline} tti] mirkaneessaa ykn rakkoo gabaasaa; sana booda isiniif mirkanaa'uu danda'a."),
+        // GCR-12 (machine drafted, native review owed: GCR-14).
+        [NotificationTypes.RatingReminder] = new(
+            "Ajaja keessan sadarkeessaa",
+            "Ajajni keessan akkam akka ture warra kaaniif himaa.")
     };
 
     private static readonly Template OmPickupReview = new(

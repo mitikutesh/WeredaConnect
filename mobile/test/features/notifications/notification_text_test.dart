@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:wereda_connect/core/models/app_notification.dart';
@@ -24,12 +24,13 @@ AppNotification _entry(String type, [Map<String, String> params = const {}]) =>
 void main() {
   const locales = [Locale('en'), Locale('am'), Locale('om')];
 
-  test('the type list matches the server (43 types, no repeats)', () {
+  test('the type list matches the server (44 types, no repeats)', () {
     // 33 order types, since ESC-31 the two reputation types, since FUP-286
-    // and FUP-338 the six check-in types, the agreed commission, and since
-    // FUP-195 the admin's decision on a record.
-    expect(notificationTypes, hasLength(43));
-    expect(notificationTypes.toSet(), hasLength(43));
+    // and FUP-338 the six check-in types, the agreed commission, since
+    // FUP-195 the admin's decision on a record, and since GCR-12 the rating
+    // reminder.
+    expect(notificationTypes, hasLength(44));
+    expect(notificationTypes.toSet(), hasLength(44));
     expect(
       notificationTypes.toSet().containsAll(reputationNotificationTypes),
       isTrue,
@@ -351,6 +352,60 @@ void main() {
       expect(
         actionRequiredNotificationTypes,
         isNot(contains('order_commission_changed')),
+      );
+    });
+  });
+
+  // GCR-12 (notifications-api.md 1.9.0): the buyer's rating reminder.
+  group('rating_reminder', () {
+    for (final locale in locales) {
+      final l10n = lookupAppLocalizations(locale);
+      final code = locale.languageCode;
+
+      test('$code: its own words, naming nobody', () {
+        final text = notificationText(
+          l10n,
+          _entry('rating_reminder', const {
+            'buyerName': 'Abebe',
+            'farmerName': 'Chaltu',
+            'truckerName': 'Dawit',
+          }),
+        );
+        expect(text.title, l10n.notifRateReminderTitle);
+        expect(text.body, l10n.notifRateReminderBody);
+        expect(text.title, isNot(l10n.notifGenericTitle));
+        for (final name in ['Abebe', 'Chaltu', 'Dawit']) {
+          expect(text.body, isNot(contains(name)));
+        }
+      });
+    }
+
+    test('English says what to do', () {
+      final en = lookupAppLocalizations(const Locale('en'));
+      final text = notificationText(en, _entry('rating_reminder'));
+      expect(text.title, 'Rate your order');
+      expect(text.body, 'Tell others how your order went.');
+    });
+
+    test('asks for no action: no due time, only the order facts', () {
+      expect(
+        actionRequiredNotificationTypes,
+        isNot(contains('rating_reminder')),
+      );
+      final en = lookupAppLocalizations(const Locale('en'));
+      final line = notificationDetailLine(
+        en,
+        ClockFormat.resolve(en, ClockPreference.auto),
+        _entry('rating_reminder', {'quantityKg': '500'}),
+      )!;
+      expect(line.toString(), en.quantityKg('500'));
+    });
+
+    test('a star, not the generic bell', () {
+      expect(notificationStyle('rating_reminder').icon, Icons.star_outline);
+      expect(
+        notificationStyle('rating_reminder').icon,
+        isNot(notificationStyle('something_new').icon),
       );
     });
   });

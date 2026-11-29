@@ -10691,6 +10691,18 @@ abstract class AppLocalizations {
   /// **'Please confirm the delivery or report a problem. If you do neither by the time below, it may be confirmed for you.'**
   String get notifDeliveryConfirmReminderBody;
 
+  /// GCR-12 rating reminder (notifications-api.md 1.9.0). am and om machine drafted, native review owed (GCR-14). Inbox title of rating_reminder, to the buyer 48 hours after delivery while the farmer or the trucker has no rating; tapping it opens the order, where the rate section is
+  ///
+  /// In en, this message translates to:
+  /// **'Rate your order'**
+  String get notifRateReminderTitle;
+
+  /// GCR-12 rating reminder (notifications-api.md 1.9.0). am and om machine drafted, native review owed (GCR-14). Inbox body of rating_reminder. Names nobody on purpose: the server cannot say which party is unrated without telling the farmer and the trucker whether the buyer rated the other
+  ///
+  /// In en, this message translates to:
+  /// **'Tell others how your order went.'**
+  String get notifRateReminderBody;
+
   /// FUP-286 and FUP-338 check-in notifications (notifications-api.md 1.6.0). am and om machine drafted, native review owed. Inbox title of transport_failed and transport_failed_keep_crops with reason trucker_no_show. Plain, no blame
   ///
   /// In en, this message translates to:

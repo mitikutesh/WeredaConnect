@@ -63,6 +63,8 @@ const List<String> notificationTypes = [
   'crops_ready',
   'delivery_arrived',
   'delivery_confirm_reminder',
+  // GCR-12 (notifications-api.md 1.9.0): the buyer's rating reminder.
+  'rating_reminder',
 ];
 
 /// ESC-31: the types about the recipient's own reputation. They name no
@@ -280,6 +282,12 @@ const Set<String> actionRequiredNotificationTypes = {
     'delivery_confirm_reminder' => (
         title: l10n.notifDeliveryConfirmReminderTitle,
         body: l10n.notifDeliveryConfirmReminderBody,
+      ),
+    // GCR-12: names nobody, as the push (the server cannot say who is
+    // unrated).
+    'rating_reminder' => (
+        title: l10n.notifRateReminderTitle,
+        body: l10n.notifRateReminderBody,
       ),
     _ => (title: l10n.notifGenericTitle, body: l10n.notifGenericBody),
   };
@@ -502,6 +510,7 @@ ClockLabel? notificationDetailLine(
     'dispute_resolved' ||
     'under_review' =>
       (icon: Icons.gavel_outlined, color: AppTheme.statusWarning),
+    'rating_reminder' => (icon: Icons.star_outline, color: AppTheme.statusInfo),
     _ => (icon: Icons.notifications_outlined, color: AppTheme.statusInfo),
   };
 }

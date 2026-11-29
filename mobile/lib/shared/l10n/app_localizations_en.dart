@@ -6320,6 +6320,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Please confirm the delivery or report a problem. If you do neither by the time below, it may be confirmed for you.';
 
   @override
+  String get notifRateReminderTitle => 'Rate your order';
+
+  @override
+  String get notifRateReminderBody => 'Tell others how your order went.';
+
+  @override
   String get notifTruckerNoShowTitle => 'The trucker did not check in';
 
   @override
