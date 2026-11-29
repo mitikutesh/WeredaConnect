@@ -273,6 +273,359 @@ public class ReputationServiceTests
         _repo.Row("farmer-1", "CANCEL#o1").EarnedBack.Should().Be(0);
     }
 
+    // ===== banked credit (GCR-10, reputation-api.md 1.13.0 section 1.6) =====
+
+    private readonly FakeConductStamps _stamps = new();
+
+    /// <summary>A service with <c>conductRewards</c> on (or off) and the stamp reads (or none).</summary>
+    private ReputationService Rewards(
+        ReputationPolicySettings? settings = null, bool on = true, bool stamps = true, FakeReputationRepository? repo = null)
+        => new(repo ?? _repo, settings ?? ReputationPolicySettings.Defaults, _fraud, _clock, _ => Task.CompletedTask)
+        {
+            ConductStamps = stamps ? _stamps : null,
+            ConductRewards = on
+        };
+
+    /// <summary>The party's conduct stamp of an order: fully earned and counted unless told otherwise.</summary>
+    private void Stamp(string orderId, int offered = 2, int earned = 2, bool counted = true, string party = "farmer", string user = "farmer-1")
+        => _stamps.Rows[(user, orderId)] = new ConductStamp
+        {
+            UserId = user,
+            OrderId = orderId,
+            Party = party,
+            FarmerId = "farmer-1",
+            BuyerId = "buyer-1",
+            Offered = offered,
+            Earned = earned,
+            Counted = counted,
+            NotCountedReason = counted ? null : "disputed",
+            OrderTotal = 600m,
+            OccurredAt = T0
+        };
+
+    /// <summary>A fully earned completion of 600 ETB with its stamp.</summary>
+    private ReputationCandidate Banking(string orderId, DateTime at, string buyer = "buyer-1")
+    {
+        Stamp(orderId);
+        return Candidate(ReputationCodes.OrderCompleted, "COMPLETED#" + orderId, at, buyer: buyer, total: 600m);
+    }
+
+    private IReadOnlyList<ReputationEvent> Held(FakeReputationRepository? repo = null)
+        => ReputationPolicy.HeldCredits((repo ?? _repo).RowsOf("farmer-1"), _clock.Now, ReputationPolicySettings.Defaults);
+
+    [Fact]
+    public async Task AFullyEarnedCleanCompletion_WithNoActivePoints_BanksACredit()
+    {
+        (await Record(Banking("o1", T0), Rewards())).Should().Be(ReputationRecordResult.Recorded);
+
+        var row = _repo.Row("farmer-1", "COMPLETED#o1");
+        row.CreditBanked.Should().BeTrue();
+        row.EarnBackEventId.Should().BeNull();
+        row.Points.Should().Be(0);
+        var write = _repo.Committed.Single();
+        write.EarnBack.Should().BeNull();
+        write.NewSystemRows.Should().BeEmpty("a bank adds no transaction item");
+        write.Map.Aggregate.ActivePoints.Should().Be(0);
+        Held().Select(e => e.EventId).Should().Equal("COMPLETED#o1");
+        _logger.Buffer.ToString().Should().Contain("code=ORDER_COMPLETED points=0 tier=good credit=banked");
+    }
+
+    [Fact]
+    public async Task ATruckersFullyEarnedStamp_BanksToo()
+    {
+        _repo.AddUser("trucker-1", "trucker");
+        Stamp("o1", offered: 5, earned: 5, party: "trucker", user: "trucker-1");
+
+        await Record(Candidate(ReputationCodes.OrderCompleted, "COMPLETED#o1", T0, user: "trucker-1", total: 600m) with { Party = "trucker" },
+            Rewards());
+
+        _repo.Row("trucker-1", "COMPLETED#o1").CreditBanked.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AtTwoCreditsHeld_NothingMoreIsBanked()
+    {
+        var service = Rewards();
+        await Record(Banking("o1", T0.AddDays(-60)), service);
+        await Record(Banking("o2", T0.AddDays(-20), buyer: "buyer-2"), service);
+
+        await Record(Banking("o3", T0, buyer: "buyer-3"), service);
+
+        _repo.Row("farmer-1", "COMPLETED#o3").CreditBanked.Should().BeFalse();
+        Held().Select(e => e.EventId).Should().Equal("COMPLETED#o1", "COMPLETED#o2");
+    }
+
+    [Fact]
+    public async Task WithActivePoints_TheCompletionEarnsBack_AndBanksNothing()
+    {
+        var service = Rewards();
+        await Record(Candidate(ReputationCodes.CancelledAfterAccept, "CANCEL#p1", T0.AddDays(-10)), service);
+
+        await Record(Banking("o1", T0), service);
+
+        var row = _repo.Row("farmer-1", "COMPLETED#o1");
+        row.EarnBackEventId.Should().Be("CANCEL#p1");
+        row.CreditBanked.Should().BeFalse();
+        Held().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("no_stamp")]
+    [InlineData("not_counted")]
+    [InlineData("not_fully_earned")]
+    [InlineData("nothing_offered")]
+    [InlineData("buyer_stamp")]
+    public async Task AStampThatIsMissing_NotCounted_OrNotFullyEarned_BanksNothing(string stamp)
+    {
+        switch (stamp)
+        {
+            case "not_counted":
+                Stamp("o1", counted: false);
+                break;
+            case "not_fully_earned":
+                Stamp("o1", offered: 2, earned: 1);
+                break;
+            case "nothing_offered":
+                Stamp("o1", offered: 0, earned: 0);
+                break;
+            case "buyer_stamp":
+                Stamp("o1", party: "buyer");
+                break;
+        }
+
+        await Record(Candidate(ReputationCodes.OrderCompleted, "COMPLETED#o1", T0, total: 600m), Rewards());
+
+        _repo.Row("farmer-1", "COMPLETED#o1").CreditBanked.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("flag_off")]
+    [InlineData("no_stamp_reads")]
+    [InlineData("below_500")]
+    [InlineData("self_trade")]
+    [InlineData("no_fraud_service")]
+    public async Task WithoutTheFlag_TheStampReads_TheMinimum_OrACleanOrder_NothingIsBanked(string missing)
+    {
+        Stamp("o1");
+        var total = missing == "below_500" ? 499m : 600m;
+        if (missing == "self_trade")
+        {
+            _fraud.HasSignalAsync("buyer-1", "SELF_TRADE", "o1").Returns(true);
+        }
+
+        var service = missing switch
+        {
+            "flag_off" => Rewards(on: false),
+            "no_stamp_reads" => Rewards(stamps: false),
+            "no_fraud_service" => new ReputationService(_repo, ReputationPolicySettings.Defaults, fraud: null, _clock, _ => Task.CompletedTask)
+            {
+                ConductStamps = _stamps,
+                ConductRewards = true
+            },
+            _ => Rewards()
+        };
+
+        await Record(Candidate(ReputationCodes.OrderCompleted, "COMPLETED#o1", T0, total: total), service);
+
+        _repo.Row("farmer-1", "COMPLETED#o1").CreditBanked.Should().BeFalse();
+        _stamps.Gets.Should().Be(0, "the stamp is read only when everything else allows a bank");
+    }
+
+    [Fact]
+    public async Task AOnePointPenalty_SpendsTheOldestCredit_AndTheActivePointsStay()
+    {
+        var service = Rewards();
+        await Record(Banking("o1", T0.AddDays(-30)), service);
+        await Record(Banking("o2", T0.AddDays(-1), buyer: "buyer-2"), service);
+
+        await Record(Candidate(ReputationCodes.DeclinedRequest, "REQUEST#o3", T0, buyer: "buyer-3"), service);
+
+        var penalty = _repo.Row("farmer-1", "REQUEST#o3");
+        penalty.Points.Should().Be(1);
+        penalty.EarnedBack.Should().Be(1);
+        penalty.CreditEventId.Should().Be("COMPLETED#o1");
+        penalty.ActivePointsAfter.Should().Be(0);
+        var map = _repo.Users["farmer-1"].Map!;
+        map.Aggregate.ActivePoints.Should().Be(0);
+        map.Aggregate.Tier.Should().Be(ReputationTiers.Good);
+        _repo.RowsOf("farmer-1").Should().NotContain(r => r.Code == ReputationCodes.TierChanged);
+        Held().Select(e => e.EventId).Should().Equal("COMPLETED#o2");
+        _logger.Buffer.ToString().Should().Contain("code=DECLINED_REQUEST points=1 tier=good credit=spent");
+
+        // It still counts for the request caps: a second decline of the same buyer is pair capped.
+        await Record(Candidate(ReputationCodes.DeclinedRequest, "REQUEST#o4", T0.AddHours(1), buyer: "buyer-3"), service);
+        _repo.Row("farmer-1", "REQUEST#o4").ZeroReason.Should().Be(ReputationZeroReasons.PairCap);
+        Held().Should().HaveCount(1, "a capped penalty spends nothing");
+    }
+
+    [Fact]
+    public async Task AThreePointPenalty_SpendsNothing()
+    {
+        var service = Rewards();
+        await Record(Banking("o1", T0.AddDays(-1)), service);
+
+        await Record(Candidate(ReputationCodes.CancelledAfterAccept, "CANCEL#o2", T0), service);
+
+        var penalty = _repo.Row("farmer-1", "CANCEL#o2");
+        penalty.Points.Should().Be(3);
+        penalty.EarnedBack.Should().Be(0);
+        penalty.CreditEventId.Should().BeNull();
+        _repo.Users["farmer-1"].Map!.Aggregate.ActivePoints.Should().Be(3);
+        Held().Should().HaveCount(1);
+    }
+
+    [Theory]
+    [InlineData(ReputationCodes.NoShow, "NO_SHOW#o2")]
+    [InlineData(ReputationCodes.DeliveryOverdue, "OVERDUE#o2")]
+    public async Task ANoShowOrOverdue_TunedToOnePoint_SpendsNothing(string code, string slot)
+    {
+        var settings = ReputationPolicySettings.Defaults with { NoShowPoints = 1, OverduePoints = 1 };
+        var service = Rewards(settings);
+        await Record(Banking("o1", T0.AddDays(-1)), service);
+
+        await Record(Candidate(code, slot, T0), service);
+
+        var penalty = _repo.Row("farmer-1", slot);
+        penalty.Points.Should().Be(1);
+        penalty.EarnedBack.Should().Be(0);
+        penalty.CreditEventId.Should().BeNull();
+        ReputationPolicy.HeldCredits(_repo.RowsOf("farmer-1"), _clock.Now, settings).Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task APenaltyZeroedByARestriction_SpendsNothing()
+    {
+        var service = Rewards();
+        await Record(Banking("o1", T0.AddDays(-2)), service);
+        _repo.Put(new ReputationEvent
+        {
+            UserId = "farmer-1",
+            EventId = "RESTRICTION#admin",
+            Code = ReputationCodes.Restriction,
+            Cause = ReputationCauses.Admin,
+            Since = T0.AddDays(-1),
+            Until = T0.AddDays(10),
+            Status = ReputationStatuses.Active,
+            OccurredAt = T0.AddDays(-1)
+        });
+
+        await Record(Candidate(ReputationCodes.DeclinedRequest, "REQUEST#o2", T0, buyer: "buyer-2"), service);
+
+        var penalty = _repo.Row("farmer-1", "REQUEST#o2");
+        penalty.ZeroReason.Should().Be(ReputationZeroReasons.Restricted);
+        penalty.CreditEventId.Should().BeNull();
+        Held().Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task ASpentPenalty_StartsNoRestriction_EvenAtTheThreshold()
+    {
+        var service = Rewards();
+        await Record(Banking("o1", T0.AddDays(-2)), service);
+        for (var i = 1; i <= 3; i++)
+        {
+            await Record(Candidate(ReputationCodes.CancelledAfterAccept, $"CANCEL#c{i}", T0.AddHours(i)), service);
+        }
+
+        _repo.Users["farmer-1"].Map!.Aggregate.ActivePoints.Should().Be(9);
+
+        // Without the credit this decline would reach restrictAt (10).
+        await Record(Candidate(ReputationCodes.DeclinedRequest, "REQUEST#o2", T0.AddHours(4), buyer: "buyer-2"), service);
+
+        _repo.Row("farmer-1", "REQUEST#o2").CreditEventId.Should().Be("COMPLETED#o1");
+        _repo.RowsOf("farmer-1").Should().NotContain(r => r.Code == ReputationCodes.Restriction);
+        _repo.Users["farmer-1"].Map!.Aggregate.ActivePoints.Should().Be(9);
+    }
+
+    [Fact]
+    public async Task AnExpiredCredit_IsNotSpent()
+    {
+        var service = Rewards();
+        await Record(Banking("o1", T0), service);
+        _clock.Now = T0.AddDays(90).AddMinutes(1);
+
+        await Record(Candidate(ReputationCodes.DeclinedRequest, "REQUEST#o2", _clock.Now.AddMinutes(-1), buyer: "buyer-2"), service);
+
+        var penalty = _repo.Row("farmer-1", "REQUEST#o2");
+        penalty.EarnedBack.Should().Be(0);
+        penalty.CreditEventId.Should().BeNull();
+        _repo.Users["farmer-1"].Map!.Aggregate.ActivePoints.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ExcusingASpentPenalty_GivesTheCreditBack()
+    {
+        var service = Rewards();
+        await Record(Banking("o1", T0.AddDays(-1)), service);
+        await Record(Candidate(ReputationCodes.DeclinedRequest, "REQUEST#o2", T0, buyer: "buyer-2"), service);
+        Held().Should().BeEmpty();
+
+        var decided = await service.DecideAsync(
+            "farmer-1", "REQUEST#o2", ReputationService.DecisionExcuse, "Buyer asked twice.", null, "admin-1", _logger);
+
+        decided.Succeeded.Should().BeTrue();
+        Held().Select(e => e.EventId).Should().Equal("COMPLETED#o1");
+        _repo.Users["farmer-1"].Map!.Aggregate.ActivePoints.Should().Be(0);
+
+        // The credit is spent again by the next 1 point penalty.
+        await Record(Candidate(ReputationCodes.DeclinedRequest, "REQUEST#o3", T0.AddHours(1), buyer: "buyer-3"), service);
+        _repo.Row("farmer-1", "REQUEST#o3").CreditEventId.Should().Be("COMPLETED#o1");
+    }
+
+    [Fact]
+    public async Task CompletionThenPenalty_AndPenaltyThenCompletion_EndTheSame()
+    {
+        var completion = Banking("o1", T0);
+        var penalty = Candidate(ReputationCodes.DeclinedRequest, "REQUEST#o2", T0.AddHours(1), buyer: "buyer-2");
+        var states = new List<(int Points, int Held, int Earners)>();
+        foreach (var order in new[] { new[] { completion, penalty }, new[] { penalty, completion } })
+        {
+            var repo = new FakeReputationRepository();
+            repo.AddUser("farmer-1");
+            var service = Rewards(repo: repo);
+            foreach (var candidate in order)
+            {
+                await Record(candidate, service);
+            }
+
+            var rows = repo.RowsOf("farmer-1");
+            states.Add((repo.Users["farmer-1"].Map!.Aggregate.ActivePoints, Held(repo).Count,
+                rows.Count(r => r.EarnBackEventId != null || r.CreditBanked)));
+            rows.Should().NotContain(r => r.Code == ReputationCodes.Restriction);
+        }
+
+        // Banked then spent, or earned back: no active point and no credit left either way.
+        states.Should().Equal((0, 0, 1), (0, 0, 1));
+    }
+
+    [Fact]
+    public async Task FlagOff_RecordsExactlyWhatItDidBefore()
+    {
+        var candidates = new[]
+        {
+            Banking("o1", T0.AddDays(-2)),
+            Candidate(ReputationCodes.DeclinedRequest, "REQUEST#o2", T0, buyer: "buyer-2"),
+            Banking("o3", T0.AddHours(1), buyer: "buyer-3")
+        };
+        var before = new FakeReputationRepository();
+        before.AddUser("farmer-1");
+        var off = new FakeReputationRepository();
+        off.AddUser("farmer-1");
+        var plain = new ReputationService(before, ReputationPolicySettings.Defaults, _fraud, _clock, _ => Task.CompletedTask);
+        var flagOff = Rewards(on: false, repo: off);
+
+        foreach (var candidate in candidates)
+        {
+            await Record(candidate, plain);
+            await Record(candidate, flagOff);
+        }
+
+        off.RowsOf("farmer-1").Should().Equal(before.RowsOf("farmer-1"));
+        off.RowsOf("farmer-1").Should().NotContain(r => r.CreditBanked || r.CreditEventId != null);
+        off.Committed.Select(w => w.Map.Aggregate).Should().BeEquivalentTo(before.Committed.Select(w => w.Map.Aggregate));
+        _stamps.Gets.Should().Be(0);
+    }
+
     // ===== the read-lag check (6.1) =====
 
     [Fact]

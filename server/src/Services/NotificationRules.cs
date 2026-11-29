@@ -117,7 +117,8 @@ public static partial class NotificationRules
     /// A reputation-events row was inserted: a penalty with points above 0 tells its party
     /// <c>penalty_recorded</c>; a <c>TIER_CHANGED</c> row tells them <c>tier_changed</c>. Every other
     /// row (a zero-point penalty, a completion, a restriction, an override, a heal marker) is silent;
-    /// the stream filter already drops most of them. Only the party is told, never a buyer, and
+    /// GCR-10: so is a penalty a banked credit absorbed (inserted with <c>earnedBack</c> equal to its
+    /// points). The stream filter already drops most of them. Only the party is told, never a buyer, and
     /// there is no order to open: the tap opens My reputation.
     /// </summary>
     private static IReadOnlyList<NotificationEvent> DeriveReputation(StreamImage row)
@@ -134,7 +135,7 @@ public static partial class NotificationRules
         if (Models.ReputationCodes.Penalties.Contains(code))
         {
             var points = row.Number("points") ?? 0;
-            if (points <= 0)
+            if (points - (row.Number("earnedBack") ?? 0) <= 0)
             {
                 return NoEvents;
             }

@@ -101,6 +101,48 @@ public class ReputationStreamConductTests
     }
 
     [Fact]
+    public async Task GCR10_TheStamp_ThenItsCompletion_BanksACredit_AndALaterOnePointPenaltySpendsIt()
+    {
+        var repo = new FakeReputationRepository();
+        repo.AddUser("farmer-1");
+        repo.AddUser("trucker-1", "trucker");
+        var service = new ReputationService(repo, ReputationPolicySettings.Defaults, Substitute.For<IFraudDetectionService>(),
+            new ManualClock(new DateTime(2026, 11, 20, 9, 5, 0, DateTimeKind.Utc)), _ => Task.CompletedTask)
+        {
+            ConductStamps = _stamps,
+            ConductRewards = true
+        };
+        var processor = new ReputationRecordProcessor(service, _ => Task.FromResult(true), timeoutPenaltiesEnabled: false);
+        var fn = new ReputationStreamFunction(processor, null, null, penaltiesEnabled: true, conduct: Conduct());
+
+        // The settle record: the stamp is written first, then the completion reads it.
+        (await fn.ProcessBatchAsync(Input(Settle()), _context)).BatchItemFailures.Should().BeEmpty();
+
+        var stamp = _stamps.Rows[("farmer-1", "order-1")];
+        (stamp.Counted, stamp.Offered, stamp.Earned).Should().Be((true, 2, 2));
+        repo.Row("farmer-1", "COMPLETED#order-1").CreditBanked.Should().BeTrue();
+
+        // The farmer then declines another buyer's order: 1 point, which the credit takes.
+        Dictionary<string, object> Request(string status, string response) => new()
+        {
+            ["orderId"] = "order-2",
+            ["farmerId"] = "farmer-1",
+            ["buyerId"] = "buyer-2",
+            ["status"] = status,
+            ["farmerResponse"] = response,
+            ["updatedAt"] = "2026-11-20T09:03:00.000Z"
+        };
+        var decline = OrderRecords.Modify(Request("funded", "pending"), Request("cancelled", "declined"), "200");
+        (await fn.ProcessBatchAsync(Input(decline), _context)).BatchItemFailures.Should().BeEmpty();
+
+        var penalty = repo.Row("farmer-1", "REQUEST#order-2");
+        (penalty.Points, penalty.EarnedBack, penalty.CreditEventId).Should().Be((1, 1, "COMPLETED#order-1"));
+        repo.Users["farmer-1"].Map!.Aggregate.ActivePoints.Should().Be(0);
+        ReputationPolicy.HeldCredits(repo.RowsOf("farmer-1"), new DateTime(2026, 11, 20, 9, 5, 0, DateTimeKind.Utc),
+            ReputationPolicySettings.Defaults).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task SettledOrder_ReadsTheNewImage_AndSkipsEveryOtherRecord()
     {
         using var settle = System.Text.Json.JsonDocument.Parse(Settle());

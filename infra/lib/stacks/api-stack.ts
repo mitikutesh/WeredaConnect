@@ -504,6 +504,7 @@ export class ApiStack extends cdk.Stack {
     // ESC-29: buyers get the public tier, the effective rating and the reliability (off everywhere).
     const reputationPublicTags = envConfig.reputationPublicTags ? "true" : "false";
     // GCR-04: the reputation reads carry the verified handoffs figure from the conduct stamps (off everywhere).
+    // GCR-10: the same value turns on banked credit where events are recorded (reputation-stream, order-cron's unpark).
     const conductRewards = envConfig.conductRewards ? "true" : "false";
     // ESC-34: the pickup judgement by arrival check-ins (sync takes the check-ins, order-cron judges); off
     // everywhere until its app build is the minimum. It only works with COMMITMENTS_ENABLED.
@@ -1148,6 +1149,10 @@ export class ApiStack extends cdk.Stack {
         TRIPS_TABLE: props.tripsTable.tableName,
         // ESC-33 (section 13): the buyer decline pattern reads the buyer's orders on BuyerIdCreatedAtIndex.
         ORDERS_TABLE: props.ordersTable.tableName,
+        // GCR-10 (reputation-api.md 1.13.0 section 1.6): on, a fully earned completion banks a credit (one
+        // more Query for the party's HANDOFF# stamp, on the events table it already queries) and a 1 point
+        // penalty spends one; off, neither.
+        CONDUCT_REWARDS_ENABLED: conductRewards,
       },
       timeout: cdk.Duration.seconds(30),
       memorySize: 256,
@@ -2220,6 +2225,8 @@ export class ApiStack extends cdk.Stack {
         REPUTATION_POLICY_PARAM: reputationPolicyParam.parameterName,
         REPUTATION_PENALTIES_ENABLED: reputationPenalties,
         REPUTATION_TIMEOUT_PENALTIES_ENABLED: timeoutPenalties,
+        // GCR-10: a replayed completion or penalty banks or spends a credit like a live one.
+        CONDUCT_REWARDS_ENABLED: conductRewards,
         RATINGS_TABLE: props.ratingsTable.tableName,
         DEVICE_TOKENS_TABLE: props.deviceTokensTable.tableName,
         // FUP-140: backfill_delivery_photo_copies (by hand, once per environment) copies the handoff
