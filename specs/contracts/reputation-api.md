@@ -1,10 +1,10 @@
 # Reputation API Contract
 
 ## Version
-1.12.0
+1.13.0
 
 ## Status
-PARTLY BUILT (1.12.0). BUILT in GCR-07 and FUP-576 (1.12.0, server, admin app and infra, no new grant): the verified handoffs figure on the admin read (9.1, whatever `conductRewards` says), the conduct stamps of the order's parties on the admin transaction view (9.5), and the alarm on `CONDUCT_READ_FAILED` (1.9). BUILT in FUP-195 and FUP-199 (1.11.0, server and app): the `appeal_decided` notice of an admin's decision (section 10) and the admin audit row a replay writes when the first write failed (section 9). BUILT in GCR-04 (1.10.0, server, behind `conductRewards`, off everywhere): the verified handoffs figure of section 1.9, `verifiedPct` and `verifiedOrders90d` on the reads of sections 2 and 3. BUILT in GCR-03 (1.9.0, server, not flagged): the conduct stamp of section 1.8 (no read returns a stamp; GCR-04 reads them into the figure). BUILT in FUP-162 (1.8.0): the rating aggregate stamp of the rows without `ratingsAggregatedAt` (section 2 "As built"). BUILT in FUP-160 (1.7.0): the one-off owner stamp of section 7. BUILT in ESC-28: the events, the policy and the aggregate (section 1),
+PARTLY BUILT (1.13.0). BUILT in GCR-10 (1.13.0, server and infra, behind `conductRewards`, off everywhere; no wire change): banked credit (section 1.6). BUILT in GCR-07 and FUP-576 (1.12.0, server, admin app and infra, no new grant): the verified handoffs figure on the admin read (9.1, whatever `conductRewards` says), the conduct stamps of the order's parties on the admin transaction view (9.5), and the alarm on `CONDUCT_READ_FAILED` (1.9). BUILT in FUP-195 and FUP-199 (1.11.0, server and app): the `appeal_decided` notice of an admin's decision (section 10) and the admin audit row a replay writes when the first write failed (section 9). BUILT in GCR-04 (1.10.0, server, behind `conductRewards`, off everywhere): the verified handoffs figure of section 1.9, `verifiedPct` and `verifiedOrders90d` on the reads of sections 2 and 3. BUILT in GCR-03 (1.9.0, server, not flagged): the conduct stamp of section 1.8 (no read returns a stamp; GCR-04 reads them into the figure). BUILT in FUP-162 (1.8.0): the rating aggregate stamp of the rows without `ratingsAggregatedAt` (section 2 "As built"). BUILT in FUP-160 (1.7.0): the one-off owner stamp of section 7. BUILT in ESC-28: the events, the policy and the aggregate (section 1),
 the server side of the two notifications (section 10) and the flags and policy parameter
 (section 11). BUILT in ESC-29 (server): the reads (sections 2 to 4), the appeal photo and the appeal
 (5, 6), the copied owner fields (7) and the gates (8). BUILT in ESC-32: the admin endpoints
@@ -101,7 +101,7 @@ the defaults (proposed values are marked); the live values come from the SSM pol
 | `NO_SHOW` (P3) | farmer, trucker | judged a no-show at pickup (`transportFailure: trucker_no_show`, or `cancelReason: farmer_no_show`; `delivery-verification-api.md` 2.0.0 P.3) | 5 |
 | `DELIVERY_OVERDUE` (P3) | trucker | no delivery by T8 (the order moved to `disputed` with reason `delivery_overdue`) | 5, plus a restriction pending admin review |
 | `CANCELLED_TRANSPORT_FAILED` | farmer | cancelled during `awaiting_transport` (`farmer_cancelled` from that status; the fault recorded when the transport failed stays on the order, spec C9) | 0 (recorded, never penalized) |
-| `ORDER_COMPLETED` | farmer, trucker | the order reached `settled` | 0; counts for reliability and earn-back |
+| `ORDER_COMPLETED` | farmer, trucker | the order reached `settled` | 0; counts for reliability and earn-back; since 1.13.0 (behind `conductRewards`) it may bank a credit (1.6) |
 
 System rows that are not penalties live in the same table and never appear in a party's event
 list: `RESTRICTION`, `ADMIN_TAG`, `ADMIN_UNTAG`, `TIER_CHANGED`, `HEAL` (architecture doc 3.2), and
@@ -201,9 +201,42 @@ With `reputationPenalties` off none of the four runs, and nothing in ESC-33 is l
   (`earnedBack` + 1). It qualifies (proposed values) when the order total is at least 500 ETB,
   the party has had fewer than 2 earn-backs in the last 30 days, the order's buyer gave this
   party no earn-back in the last 90 days, and the order carries no `SELF_TRADE` or
-  `SHARED_DEVICE_TRADE` fraud signal. With no active points nothing is banked.
+  `SHARED_DEVICE_TRADE` fraud signal. With no active points there is nothing to earn back; since
+  1.13.0 such an order may bank a credit instead (below).
 - An order that went through a dispute ends at `dispute_resolved`, never `settled`
   (`order-lifecycle.md`), so it neither completes nor earns back (proposed).
+
+**Banked credit (1.13.0, GCR-10, BUILT server behind `conductRewards`)**. Server-internal: no field on
+any read, event or users map changes. Design: `good-conduct-rewards.md` section 6.
+
+- **Bank**: an `ORDER_COMPLETED` of a farmer or trucker banks one credit when the party has no active
+  points, the order passes the first three earn-back rules above (500 ETB, the 2 in 30 days, the
+  buyer's 90 days), carries no `SELF_TRADE` or `SHARED_DEVICE_TRADE` signal, the party's own conduct
+  stamp of the order (1.8) is counted and fully earned (`offered` above 0 and `earned` equal to
+  `offered`), and the party holds fewer than 2 credits. A bank counts against the earn-back limits like
+  an earn-back, so banks and earn-backs together are at most 2 in any 30 days and one per buyer in 90.
+  The stamp is read once, when the completion is recorded (the stamp is written first, from the same
+  settle record); a later re-evaluation of the stamp does not change a bank. The completion row stores
+  `creditBanked: true`; no other row is written.
+- **Hold**: a credit lasts 90 days (`pointsLifeDays`) from its order's `occurredAt`. At most 2 are held.
+- **Spend**: a penalty whose points after the caps (1.3) are exactly 1 spends the oldest credit held. The
+  row keeps `points: 1` and is recorded with `earnedBack: 1` and `creditEventId` (the completion that
+  banked it), so the active points do not move, no restriction starts (1.5) and no `penalty_recorded` is
+  sent (section 10). The point still counts for the caps of 1.3 and can still be appealed. `NO_SHOW` and
+  `DELIVERY_OVERDUE` never spend a credit, even when the policy sets them to 1 point; a penalty of 2 points
+  or more, or one the caps zeroed, spends nothing. A credit never lifts a restriction, and a later
+  earn-back skips a spent penalty (it has no point left to take).
+- **Excuse**: an admin excuse of a penalty that spent a credit (9.3) gives the credit back while it is
+  within its 90 days; only the newest 2 credits count, so an excuse never takes the party past 2. The
+  expiry of the penalty does not give the credit back.
+- **Arrival order**: a completion then a 1 point penalty (banked, then spent) and the same penalty then
+  the completion (earned back) end alike: no active point and no credit held.
+- **What the party sees**: a spent penalty is listed (section 4) with `points: 1`, `earnedBack: 1` and
+  `remainingPoints: 0`; a completion that only banked is not listed. The server logs `credit=banked` or
+  `credit=spent` on the `REPUTATION_RECORDED` line.
+- **Off** (`conductRewards` false): nothing is banked or spent; credits already banked stay on their rows,
+  unused, and still count against the earn-back limits. It acts only while `reputationPenalties` records
+  events, and banks only once reputation-stream writes the stamps of 1.8 (TASK FUP-550).
 
 ### 1.8 Conduct stamp (GCR-03, BUILT server, 1.9.0)
 
@@ -1198,7 +1231,7 @@ table stream into `OrderNotifyStreamFunction`, like the order events (architectu
 
 | Type | When | `params` | Opens |
 |---|---|---|---|
-| `penalty_recorded` | a penalty row with `points` above 0 is recorded | `eventId`, `code`, `points`, `activePoints` | My reputation |
+| `penalty_recorded` | a penalty row with `points` above 0 is recorded (since 1.13.0, not when a banked credit took its point, section 1.6) | `eventId`, `code`, `points`, `activePoints` | My reputation |
 | `tier_changed` | the tier changed (a `TIER_CHANGED` row) | `fromTier`, `toTier`, `restrictedUntil` when `toTier` is `restricted` | My reputation |
 | `appeal_decided` (1.11.0) | an admin excused or upheld one of the party's events (9.3), appealed or not | `eventId`, `code`, `decision` (`excused` or `upheld`), `note` (the admin's note) | My reputation |
 
@@ -1241,7 +1274,7 @@ proposed change). All four default to off.
 | `reputationPenalties` / `REPUTATION_PENALTIES_ENABLED` | the stream records events; the daily job runs; gates 8.1 to 8.3; appeal and admin writes | the stream acks without writing (no retroactive points, spec 4.11); gates pass; reads show the stored state |
 | `timeoutPenalties` / `REPUTATION_TIMEOUT_PENALTIES_ENABLED` | `RESPONSE_EXPIRED` carries its point (when reachable) | `RESPONSE_EXPIRED` recorded with 0 points, `zeroReason: timeout_penalties_off` |
 | `reputationPublicTags` / `REPUTATION_PUBLIC_TAGS_ENABLED` | buyers get tier, effective rating and reliability (sections 3, 7; `rating-api.md` 1.2.0) | those fields are left out of buyer-facing answers |
-| `conductRewards` / `CONDUCT_REWARDS_ENABLED` (1.10.0, GCR-04) | sections 2 and 3 carry `verifiedPct` and `verifiedOrders90d` (section 1.9) | no stamp is read; the two fields are left out (the stamp of 1.8 is written either way) |
+| `conductRewards` / `CONDUCT_REWARDS_ENABLED` (1.10.0, GCR-04) | sections 2 and 3 carry `verifiedPct` and `verifiedOrders90d` (section 1.9); since 1.13.0 (GCR-10) completions bank credits and 1 point penalties spend them (1.6) | no stamp is read; the two fields are left out; nothing is banked or spent (the stamp of 1.8 is written either way) |
 
 `conductRewards` is independent of the other three (`good-conduct-rewards.md` section 8 item 7): it needs
 no penalty, tag or commitment flag. Turning it on anywhere is the owner's decision D1 of that spec, after
@@ -1262,9 +1295,10 @@ heal marker of 8.4, and since 1.4.0 the admin writes of section 9, with the poli
 Lambdas. With
 `reputationPenalties` off nothing reads the policy parameter, the rating create still keeps the
 stored rating sum and count (`rating-api.md` 1.3.0) and the backfill still runs. `conductRewards`
-(1.10.0) is in the same file, `false` in dev, staging and prod, and reaches the reputation Lambda only
-(`infra/test/unit/reputation.test.ts` pins both); it adds no grant (the reads already hold
-`dynamodb:Query` on the events table).
+(1.10.0) is in the same file, `false` in dev, staging and prod, and reaches the reputation Lambda and,
+since 1.13.0 (GCR-10), reputation-stream and order-cron (the live and the replayed recording of 1.6)
+(`infra/test/unit/reputation.test.ts` pins all three); it adds no grant (each already holds
+`dynamodb:Query` on the events table, which reads a stamp).
 
 ---
 
@@ -1371,6 +1405,7 @@ platform pair).
 
 | Version | Date | Change |
 |---|---|---|
+| 1.13.0 | 2026-11-29 | GCR-10 BUILT (server and infra, behind `conductRewards`, off in dev, staging and prod; no wire change, no new grant). Section 1.6: banked credit replaces "With no active points nothing is banked". A fully earned, counted, clean completion of 500 ETB or more with no active points banks a credit (`creditBanked` on the completion row) when the party holds fewer than 2; banks count against the earn-back limits; a credit lasts 90 days from its order. A penalty of exactly 1 point after the caps (never `NO_SHOW` or `DELIVERY_OVERDUE`) spends the oldest credit: `points: 1`, `earnedBack: 1`, `creditEventId`, so no active point, no restriction and no `penalty_recorded` (section 10). An admin excuse of that penalty gives the credit back. Section 1.1: the `ORDER_COMPLETED` row. Section 11: `conductRewards` also reaches reputation-stream and order-cron. Footer version fixed (it said 1.11.0) |
 | 1.12.0 | 2026-11-27 | GCR-07 and FUP-576 BUILT (server, admin app, infra; no new grant, no party route changed). Section 9.1: the admin read (and the `reputation` of the 9.3 and 9.4 answers) adds `verifiedPct` and `verifiedOrders90d` as section 1.9 computes them, whatever `conductRewards` says, for any role. New section 9.5: `GET /admin/transactions/{orderId}` adds `conduct`, each party's stamp of 1.8 (`offered`, `earned`, `counted`, `notCountedReason`, the steps with their results and left-out reasons, `occurredAt`, `recordedAt`, `reevaluatedAt`), one Query on the full key per party, and `readFailed` when a party's read failed (`ADMIN_CONDUCT_READ_FAILED`). Section 1.9: the alarm `{prefix}-conduct-read-failed` (5 `CONDUCT_READ_FAILED` lines in an hour on the reputation and admin log groups) and the `ConductReadTruncated` count with no alarm |
 | 1.11.0 | 2026-11-27 | FUP-195 and FUP-199 BUILT (server, apps; no endpoint or field change). Section 10: a third notification, `appeal_decided` (params `eventId`, `code`, `decision`, `note`), when an admin excuses or upholds an event; the decision write of 9.3 stamps `decidedVersion` so the notifier (new image only) can tell its own record, and the reputation-events source gains a second filter, the `MODIFY` of a row with `decidedVersion` and no `appealStatus` (`notifications-api.md` 1.8.0). Section 9: the admin audit row is put once at a deterministic key (the user, the change's own time), and a replay (`alreadyDecided`, `alreadyApplied`) writes it when the first write failed, so each change has exactly one row. (1.10.0 is taken by an open branch) |
 | 1.10.1 | 2026-11-27 | Doc only (FUP-205, `notifications-api.md` 1.7.1): a tapped `penalty_recorded` or `tier_changed` push opens My reputation on the phone. No wire change |
@@ -1389,5 +1424,5 @@ platform pair).
 
 ---
 
-**Last Updated**: 2026-11-27
-**Version**: 1.11.0
+**Last Updated**: 2026-11-29
+**Version**: 1.13.0

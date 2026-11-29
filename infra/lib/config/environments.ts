@@ -149,9 +149,11 @@ export interface EnvironmentConfig {
    * CONDUCT_REWARDS_ENABLED on the reputation Lambda (GCR-04, reputation-api.md 1.10.0 section 1.9). On,
    * `GET /reputation/me` and the public summary carry `verifiedPct` and `verifiedOrders90d`, read from the
    * `HANDOFF_QUALITY` conduct stamps (one more Query on the table the Lambda already queries); off, no stamp is
-   * read and no answer changes. Independent of the three reputation flags (good-conduct-rewards.md section 8
-   * item 7). Default false everywhere: turning it on is the owner's decision D1, after FUP-550 and two weeks of
-   * stamps per platform and region (TASK.md EPIC GCR).
+   * read and no answer changes. Also on reputation-stream and order-cron (GCR-10, reputation-api.md 1.13.0
+   * section 1.6): on, a fully earned completion with no active points banks a credit and a 1 point penalty
+   * spends one (it only acts while `reputationPenalties` records events). Independent of the three reputation
+   * flags (good-conduct-rewards.md section 8 item 7). Default false everywhere: turning it on is the owner's
+   * decision D1, after FUP-550 and two weeks of stamps per platform and region (TASK.md EPIC GCR).
    */
   readonly conductRewards?: boolean;
   /**

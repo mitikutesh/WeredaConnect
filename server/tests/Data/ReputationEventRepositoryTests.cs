@@ -331,4 +331,33 @@ public class ReputationEventRepositoryTests
 
         back.Should().BeEquivalentTo(row);
     }
+
+    [Fact]
+    public void GCR10_TheCreditAttributes_RoundTrip_AndAreAbsentWhenUnset()
+    {
+        var spent = Penalty() with { Points = 1, BasePoints = 1, EarnedBack = 1, CreditEventId = "COMPLETED#order-0" };
+        var bank = Penalty() with
+        {
+            EventId = "COMPLETED#order-0",
+            Code = ReputationCodes.OrderCompleted,
+            BasePoints = 0,
+            Points = 0,
+            OrderTotal = 600m,
+            ActivePointsAfter = null,
+            CreditBanked = true
+        };
+
+        var spentItem = ReputationEventRepository.ToItem(spent);
+        var bankItem = ReputationEventRepository.ToItem(bank);
+        spentItem["creditEventId"].S.Should().Be("COMPLETED#order-0");
+        bankItem["creditBanked"].BOOL.Should().BeTrue();
+        ReputationEventRepository.FromItem(spentItem).Should().BeEquivalentTo(spent);
+        ReputationEventRepository.FromItem(bankItem).Should().BeEquivalentTo(bank);
+
+        // Rows with no credit store neither attribute, so they read and write as before GCR-10.
+        var plain = ReputationEventRepository.ToItem(Penalty());
+        plain.Should().NotContainKey("creditBanked").And.NotContainKey("creditEventId");
+        ReputationEventRepository.ToItem(bank with { CreditBanked = false }).Should().NotContainKey("creditBanked");
+        ReputationEventRepository.FromItem(plain).CreditBanked.Should().BeFalse();
+    }
 }

@@ -68,6 +68,23 @@ public class ReputationNotificationTests
         }).Should().BeEmpty();
 
     [Fact]
+    public void GCR10_APenaltyABankedCreditAbsorbed_IsSilent()
+    {
+        Dictionary<string, object?> Row(int earnedBack) => new()
+        {
+            ["userId"] = "farmer-1",
+            ["eventId"] = "REQUEST#order-2",
+            ["code"] = "DECLINED_REQUEST",
+            ["points"] = 1,
+            ["earnedBack"] = earnedBack,
+            ["activePointsAfter"] = 0
+        };
+
+        Derive(Row(earnedBack: 1)).Should().BeEmpty("the credit took the point as it was recorded");
+        Derive(Row(earnedBack: 0)).Should().ContainSingle().Which.Type.Should().Be(NotificationTypes.PenaltyRecorded);
+    }
+
+    [Fact]
     public void ATierRow_TellsTheParty_WithTheRestrictionEnd()
     {
         var restricted = Derive(new Dictionary<string, object?>

@@ -49,6 +49,18 @@ public sealed partial class ReputationService
     /// </summary>
     internal TransactionPatternService? BuyerPatterns { get; init; }
 
+    /// <summary>
+    /// GCR-10: reads the party's conduct stamp of a completed order, which a banked credit needs. Null: no
+    /// completion banks a credit.
+    /// </summary>
+    internal IConductStampRepository? ConductStamps { get; init; }
+
+    /// <summary>
+    /// GCR-10, <c>conductRewards</c>: completions bank credits and 1 point penalties spend them
+    /// (reputation-api.md section 1.6). Off: neither happens.
+    /// </summary>
+    internal bool ConductRewards { get; init; }
+
     public ReputationService(
         IReputationEventRepository repo,
         ReputationPolicySettings settings,
@@ -103,7 +115,8 @@ public sealed partial class ReputationService
                     logger.LogInformation(
                         $"{RecordedToken} user={MoneyAlarmLog.LogId(candidate.UserId)} code={plan.Event.Code} points={plan.Event.Points}"
                         + (plan.Event.ZeroReason != null ? $" zeroReason={plan.Event.ZeroReason}" : string.Empty)
-                        + $" tier={plan.Write.Map.Aggregate.Tier}");
+                        + $" tier={plan.Write.Map.Aggregate.Tier}"
+                        + (plan.Event.CreditBanked ? " credit=banked" : plan.Event.CreditEventId != null ? " credit=spent" : string.Empty));
                     if (plan.Write.HealAt != null)
                     {
                         await TryCopyAsync(user, plan.Write.Map.Aggregate, now, "record", logger);
@@ -131,6 +144,14 @@ public sealed partial class ReputationService
         var s = _settings;
         var score = ReputationPolicy.Score(candidate, rows, user.Suspended, s, timeoutPenaltiesOn);
         var newEvent = EventRow(candidate, score, now);
+
+        // GCR-10: a penalty of exactly 1 point spends the oldest held credit. It keeps its point (the caps
+        // count it and it stays appealable) and earns it back at once, so the active points do not move.
+        if (ConductRewards && SpendsCredit(score) && ReputationPolicy.HeldCredits(rows, now, s) is { Count: > 0 } held)
+        {
+            newEvent = newEvent with { EarnedBack = 1, CreditEventId = held[0].EventId };
+        }
+
         var rowsAfter = new List<ReputationEvent>(rows) { newEvent };
 
         ReputationEarnBackUpdate? earnBack = null;
@@ -143,6 +164,12 @@ public sealed partial class ReputationService
             rowsAfter[^1] = newEvent;
             var index = rowsAfter.FindIndex(r => r.EventId == target.EventId);
             rowsAfter[index] = target with { EarnedBack = target.EarnedBack + 1, Version = target.Version + 1 };
+        }
+        else if (score.Code == ReputationCodes.OrderCompleted && await BanksCreditAsync(candidate, rows, now))
+        {
+            // GCR-10: nothing to earn back, so the fully earned order banks a credit on its own row.
+            newEvent = newEvent with { CreditBanked = true };
+            rowsAfter[^1] = newEvent;
         }
 
         var after = Aggregate(rowsAfter, user, now);
@@ -157,7 +184,8 @@ public sealed partial class ReputationService
             newEvent = newEvent with { AppealStatus = "review", AppealedAt = ReputationPolicy.Iso(now) };
             rowsAfter[rowsAfter.FindIndex(r => r.EventId == newEvent.EventId)] = newEvent;
         }
-        else if (ReputationPolicy.StartsPointsRestriction(score.Code, score.Points, after.ActivePoints, rows, now, s))
+        else if (ReputationPolicy.StartsPointsRestriction(
+                     score.Code, newEvent.Points - newEvent.EarnedBack, after.ActivePoints, rows, now, s))
         {
             restriction = RestrictionRow(candidate.UserId, ReputationCauses.Points, now, now.AddDays(s.RestrictionDays));
         }
@@ -544,6 +572,35 @@ public sealed partial class ReputationService
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// GCR-10: a penalty that can spend a credit: exactly 1 point after the caps, and not a no-show or an
+    /// overdue delivery (a policy may tune those to 1, and they never take a credit).
+    /// </summary>
+    private static bool SpendsCredit(ReputationScore score)
+        => ReputationCodes.Penalties.Contains(score.Code) && !ReputationCodes.NoShows.Contains(score.Code) && score.Points == 1;
+
+    /// <summary>
+    /// GCR-10: whether a completion that earned nothing back banks a credit: <c>conductRewards</c> on, no
+    /// active points, rules 1 to 3 of 5.8 (banks count as earners), fewer than
+    /// <see cref="ReputationPolicy.CreditsHeldMax"/> credits held, a clean order (rule 4), and the party's
+    /// own conduct stamp of the order counted and fully earned (every offered step earned).
+    /// </summary>
+    private async Task<bool> BanksCreditAsync(ReputationCandidate completion, IReadOnlyList<ReputationEvent> rows, DateTime now)
+    {
+        if (!ConductRewards || ConductStamps == null || string.IsNullOrEmpty(completion.OrderId)
+            || ReputationPolicy.ActivePoints(rows, now) != 0
+            || !ReputationPolicy.EarnBackAllowed(completion, rows, _settings)
+            || ReputationPolicy.HeldCredits(rows, now, _settings).Count >= ReputationPolicy.CreditsHeldMax
+            || !await IsCleanOrderAsync(completion))
+        {
+            return false;
+        }
+
+        var stamp = await ConductStamps.GetStampAsync(completion.UserId, completion.OrderId);
+        return stamp is { Counted: true, Offered: > 0 } && stamp.Earned == stamp.Offered
+               && stamp.Party is OrderCommitment.Party.Farmer or OrderCommitment.Party.Trucker;
     }
 
     private ReputationEvent EventRow(ReputationCandidate c, ReputationScore score, DateTime now)

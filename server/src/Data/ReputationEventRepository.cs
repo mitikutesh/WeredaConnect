@@ -796,6 +796,7 @@ public sealed partial class ReputationEventRepository : IReputationEventReposito
         Put(item, "buyerId", e.BuyerId);
         Put(item, "pickupDate", e.PickupDate);
         Put(item, "earnBackEventId", e.EarnBackEventId);
+        Put(item, "creditEventId", e.CreditEventId);
         Put(item, "appealStatus", e.AppealStatus);
         Put(item, "appealedAt", e.AppealedAt);
         Put(item, "appealText", e.AppealText);
@@ -831,6 +832,11 @@ public sealed partial class ReputationEventRepository : IReputationEventReposito
             item["activePointsAfter"] = N(after);
         }
 
+        if (e.CreditBanked)
+        {
+            item["creditBanked"] = new AttributeValue { BOOL = true };
+        }
+
         return item;
     }
 
@@ -855,6 +861,8 @@ public sealed partial class ReputationEventRepository : IReputationEventReposito
         RecordedAt = Time(item, "recordedAt") ?? DateTime.MinValue,
         PointsExpireAt = Time(item, "pointsExpireAt"),
         EarnBackEventId = Str(item, "earnBackEventId"),
+        CreditBanked = item.TryGetValue("creditBanked", out var banked) && banked.IsBOOLSet && banked.BOOL == true,
+        CreditEventId = Str(item, "creditEventId"),
         AppealStatus = Str(item, "appealStatus"),
         AppealedAt = Str(item, "appealedAt"),
         AppealText = Str(item, "appealText"),
