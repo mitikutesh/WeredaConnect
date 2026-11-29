@@ -779,31 +779,37 @@ describe('ESC-28 reputation core outside dev', () => {
   });
 
   test.each(['dev', 'staging', 'prod'])(
-    'GCR-04 %s: conductRewards synthesizes "false" on the reputation Lambda only, with no new grant',
+    'GCR-04, GCR-10 %s: conductRewards synthesizes "false" on the reputation, reputation-stream and order-cron Lambdas only, with no new grant',
     (envName) => {
       expect(environments[envName].conductRewards).toBe(false);
       const { api } = stacks(environments[envName]);
       const fn = `wereda-connect-${envName}-reputation`;
-      expect(envOf(api, fn).CONDUCT_REWARDS_ENABLED).toBe('false');
+      const stream = `wereda-connect-${envName}-reputation-stream`;
+      const cron = `wereda-connect-${envName}-order-cron`;
+      for (const carrier of [fn, stream, cron]) {
+        expect([carrier, envOf(api, carrier).CONDUCT_REWARDS_ENABLED]).toEqual([carrier, 'false']);
+      }
       // No other Lambda reads it yet (the copies of GCR-05 and the ranking of GCR-08 add theirs).
       const carriers = Object.values(api.findResources('AWS::Lambda::Function'))
         .filter((r) => r.Properties.Environment?.Variables?.CONDUCT_REWARDS_ENABLED !== undefined)
         .map((r) => r.Properties.FunctionName);
-      expect(carriers).toEqual([fn]);
+      expect([...carriers].sort()).toEqual([cron, fn, stream]);
       // The figure rides the Query grant the reads already had: the same three actions on the events table.
       expect(actionsOn(api, fn, 'ReputationEventsTable')).toEqual(['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:UpdateItem']);
       expect(actionsOn(api, fn, 'UsersTable')).toEqual(['dynamodb:GetItem']);
+      // GCR-10: the stamp read of a banked credit rides the Query both writers already had on the events table.
+      expect(actionsOn(api, stream, 'ReputationEventsTable')).toContain('dynamodb:Query');
+      expect(actionsOn(api, cron, 'ReputationEventsTable')).toContain('dynamodb:Query');
     },
   );
 
-  test('GCR-04: turning conductRewards on reaches the reputation Lambda and leaves the other flags off', () => {
+  test('GCR-04, GCR-10: turning conductRewards on reaches its three Lambdas and leaves the other flags off', () => {
     const { api } = stacks({ ...devConfig, conductRewards: true });
-    const env = envOf(api, REPUTATION_FN);
-    expect([env.CONDUCT_REWARDS_ENABLED, env.REPUTATION_PENALTIES_ENABLED, env.REPUTATION_PUBLIC_TAGS_ENABLED]).toEqual([
-      'true',
-      'false',
-      'false',
-    ]);
+    for (const fn of [REPUTATION_FN, STREAM_FN, ORDER_CRON_FN]) {
+      const env = envOf(api, fn);
+      expect([fn, env.CONDUCT_REWARDS_ENABLED, env.REPUTATION_PENALTIES_ENABLED]).toEqual([fn, 'true', 'false']);
+    }
+    expect(envOf(api, REPUTATION_FN).REPUTATION_PUBLIC_TAGS_ENABLED).toBe('false');
   });
 });
 

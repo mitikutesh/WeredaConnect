@@ -74,13 +74,16 @@ public class ReputationStreamFunction
         // ESC-33: the buyer decline pattern reads the buyer's orders (BuyerIdCreatedAtIndex). Without the
         // table name (a stack from before ESC-33) that hook does not run.
         var ordersTable = Environment.GetEnvironmentVariable("ORDERS_TABLE");
+        var repo = new ReputationEventRepository(dynamoDb, eventsTable, usersTable);
         var service = new ReputationService(
-            new ReputationEventRepository(dynamoDb, eventsTable, usersTable), settings, fraud,
-            copies: ReputationCopyRepository.FromEnvironment(dynamoDb))
+            repo, settings, fraud, copies: ReputationCopyRepository.FromEnvironment(dynamoDb))
         {
             BuyerPatterns = string.IsNullOrEmpty(ordersTable)
                 ? null
-                : new TransactionPatternService(new OrderRepository(dynamoDb, ordersTable), escrows: null)
+                : new TransactionPatternService(new OrderRepository(dynamoDb, ordersTable), escrows: null),
+            // GCR-10: a banked credit reads the party's conduct stamp from the same table.
+            ConductStamps = repo,
+            ConductRewards = ReputationFlags.ConductRewardsEnabled
         };
         _processor = new ReputationRecordProcessor(
             service, new DeviceReachability(dynamoDb, deviceTokensTable).HasDeviceAsync, ReputationFlags.TimeoutPenaltiesEnabled);

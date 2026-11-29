@@ -252,7 +252,10 @@ public partial class OrderCronFunction
                 repo, settings, fraud, copies: ReputationCopyRepository.FromEnvironment(dynamoDb))
             {
                 // ESC-33: a parked decline replayed here checks the buyer decline pattern like a live one.
-                BuyerPatterns = new TransactionPatternService(_orderRepo, escrows: null)
+                BuyerPatterns = new TransactionPatternService(_orderRepo, escrows: null),
+                // GCR-10: a parked completion or penalty replayed here banks or spends a credit like a live one.
+                ConductStamps = repo,
+                ConductRewards = ReputationFlags.ConductRewardsEnabled
             };
             ReputationDaily = new ReputationDailyJob(service, repo);
 

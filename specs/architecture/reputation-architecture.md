@@ -1,7 +1,7 @@
 # Reputation Architecture
 
 ## Version
-1.12.0 | 2026-11-27 (FUP-195)
+1.13.0 | 2026-11-29 (GCR-10)
 
 ## Status
 PARTLY BUILT. ESC-28 (the core write side) is built and ships dark: sections 3 (the table and
@@ -11,8 +11,8 @@ where the build reads the design. ESC-29 (the server reads and gates) is built a
 reads the design. ESC-32 (the admin actions, 6.5, and the admin app) is built and ships dark:
 section 22. ESC-33 (the fraud hooks) is built: section 13, as built in 13.1, where FUP-203 (the
 trucker's `GPS_ANOMALY` row from the trucker's own check-ins) is built too. FUP-160 (the
-one-off owner stamp, 12.3) and FUP-161 (the unpark's long poll, 7.5) are built. PLANNED: 11
-(ESC-31).
+one-off owner stamp, 12.3) and FUP-161 (the unpark's long poll, 7.5) are built. GCR-10 (banked
+credit, 5.8) is built behind `conductRewards`, off everywhere. PLANNED: 11 (ESC-31).
 
 **Contracts**: `specs/contracts/reputation-api.md` 1.4.0, `rating-api.md` 1.4.0,
 `user-entity.md` 2.1.0, `notifications-api.md` 1.5.0, `account-deletion.md` 1.6.0.
@@ -115,6 +115,8 @@ only needed inside the 90 day windows, and purging them bounds the partition a b
 | `pointsExpireAt` | S | `occurredAt` + 90 days |
 | `dueDay`, `dueAt` | S | `DueIndex` keys while the row will still change state (3.3) |
 | `earnBackEventId` | S | on `ORDER_COMPLETED` that earned a point back: the penalty it reduced |
+| `creditBanked` | BOOL | GCR-10: on `ORDER_COMPLETED` that banked a credit (5.8); stored only when true |
+| `creditEventId` | S | GCR-10: on a penalty that spent a credit (5.8): the `COMPLETED#` slot that banked it; absent otherwise |
 | `appealStatus` | S | `pending` (party appeal) or `review` (`DELIVERY_OVERDUE`), sparse, removed on decision |
 | `appealedAt` | S | `AppealStatusIndex` sort key (for `review` rows: `recordedAt`) |
 | `appealText`, `appealPhotoRef` | S | the party's appeal |
@@ -311,7 +313,29 @@ An `ORDER_COMPLETED` row earns a point back when all hold (proposed values):
 5. some active penalty has `points - earnedBack > 0`.
 
 The target is that penalty with the oldest `occurredAt`; its `earnedBack` goes up by 1 in the
-same transaction.
+same transaction. "Earner" in rules 2 and 3 means a completion row with `earnBackEventId` set or,
+since GCR-10, `creditBanked` true (`ReputationPolicy.EarnBackAllowed` holds rules 1 to 3).
+
+**Banked credit (GCR-10, behind `conductRewards`; `reputation-api.md` 1.13.0 section 1.6)**. When rule 5
+fails because the party has no active points (`ActivePoints == 0`), the completion banks a credit
+(`creditBanked: true` on its own row, no other item) when rules 1 to 4 hold, the party holds fewer than
+`CreditsHeldMax` (2) credits, and the party's `HANDOFF#{orderId}` stamp (3.2, read with
+`IConductStampRepository.GetStampAsync`, one Query on the full key) is for a farmer or trucker and is
+`counted` with `offered > 0` and `earned == offered`. The stamp read comes last, after every cheaper check.
+
+`ReputationPolicy.HeldCredits(events, now)`: the `ORDER_COMPLETED` rows with `creditBanked` whose
+`occurredAt + pointsLifeDays > now`, minus those named by the `creditEventId` of a penalty that is not
+`excused` (an excuse frees its credit, an expiry of the penalty does not), ordered by `occurredAt`, the
+newest 2 kept. The first of them is the one spent.
+
+A penalty whose points after the caps are exactly 1, not a `NO_SHOW` or `DELIVERY_OVERDUE` (either can be
+tuned to 1, so the exclusion is explicit), with a credit held, is written with `points: 1`,
+`earnedBack: 1` and `creditEventId`. That happens before the aggregate is computed, so 5.7 sees no new
+active point, and 5.4 is asked with the net points (0), so no restriction starts. Keeping `points: 1`
+keeps the row counted by the caps of 5.2 and appealable (6.5), and rule 5 above skips it (`points -
+earnedBack` is 0). Nothing requires the bank to come before the penalty: a completion then a penalty
+(banked, spent) and a penalty then a completion (earned back) end with no active point and no credit
+held. Concurrency is the existing map version CAS and slot idempotency; no extra item or condition.
 
 ### 5.9 Settings (SSM `/{prefix}/reputation/policy`, JSON)
 
@@ -991,7 +1015,7 @@ reversible before ESC-28 ships.
 | R6 | `DELIVERY_OVERDUE` restriction | no end date until an admin decides the review; uphold sets 14 days |
 | R7 | Reliability counting | fault cancels and trip cancels (one per trip) and no-shows and overdue deliveries; declines and expiries not counted; whole percent; none below 3 orders |
 | R8 | Completed orders | only `settled`; a disputed order (won or lost) counts neither way |
-| R9 | Earn-back | order total at least 500 ETB, at most 2 in any 30 day window, at most one per buyer within 90 days either way, none on an order with a `SELF_TRADE` or `SHARED_DEVICE_TRADE` signal, nothing banked |
+| R9 | Earn-back | order total at least 500 ETB, at most 2 in any 30 day window, at most one per buyer within 90 days either way, none on an order with a `SELF_TRADE` or `SHARED_DEVICE_TRADE` signal, nothing banked. Since GCR-10 (behind `conductRewards`, owner decision 2026-11-29): with no active points a fully earned completion banks a credit (at most 2 held, 90 days, banks count against these limits) that a later 1 point penalty spends; an excuse gives it back (5.8) |
 | R10 | Late cancel with no `pickupDate` | not late (3 points) |
 | R11 | Trip cancel | accepted orders: one trip event (3 or 4); pending requests: a decline each (caps apply), per B9; not yet asked: nothing |
 | R12 | Reachable by push | at least one device token when the expiry is processed; otherwise 0 points, shown to the party |
@@ -1205,6 +1229,7 @@ How the build reads points the design left open:
 
 | Version | Date | Change |
 |---|---|---|
+| 1.13.0 | 2026-11-29 | GCR-10 built (behind `conductRewards`): 3.2 adds `creditBanked` and `creditEventId` to penalty and completion rows; 5.8 adds banked credit (bank on a fully earned, counted stamp with no active points; banks count as earners for rules 2 and 3; 2 held, 90 days; a 1 point penalty other than `NO_SHOW` and `DELIVERY_OVERDUE` spends the oldest with `earnedBack: 1`, so no active point and no restriction; an excuse gives it back); R9 updated |
 | 1.12.0 | 2026-11-27 | FUP-195: section 9, the `appeal_decided` notice of an admin's decision: the decision write stamps `decidedVersion`, a second source filter passes the `MODIFY` of a decided row with no open appeal, and the rules keep only the decision's own record (`decidedVersion` equal to `version`). |
 | 1.11.0 | 2026-11-27 | FUP-186: section 11 records that `CropDto` and `MatchDto` no longer return `farmerReliability` and the apps no longer parse or store it (`crop-listing-api.md` 1.19.0, `match-api.md` 1.6.0); old crop rows keep the stored attribute |
 | 1.10.0 | 2026-11-13 | FUP-245: 13.1 `GPS_ANOMALY`, with `dropoffClassification` on the trucker's row reads ESC-36's drop-off check-in first (it clears or leaves no row; an out-of-range attempt alone leaves none) and falls back to the road check-ins of FUP-203 only without it (`fraud-detection-architecture.md` 3.38.0). |

@@ -48,7 +48,9 @@ public class ReputationPolicyTests
         string? slot = null,
         string status = ReputationStatuses.Active,
         int earnedBack = 0,
-        string? earnBackEventId = null)
+        string? earnBackEventId = null,
+        bool creditBanked = false,
+        string? creditEventId = null)
         => new()
         {
             UserId = "farmer-1",
@@ -63,7 +65,9 @@ public class ReputationPolicyTests
             PointsExpireAt = at.AddDays(90),
             Status = status,
             EarnedBack = earnedBack,
-            EarnBackEventId = earnBackEventId
+            EarnBackEventId = earnBackEventId,
+            CreditBanked = creditBanked,
+            CreditEventId = creditEventId
         };
 
     private static ReputationEvent Restriction(DateTime since, DateTime? until, string status = ReputationStatuses.Active)
@@ -507,6 +511,117 @@ public class ReputationPolicyTests
 
         var expired = new[] { Row(ReputationCodes.CancelledAfterAccept, T0.AddDays(-91), points: 3, slot: "c") };
         ReputationPolicy.EarnBackTarget(Completion(), expired, T0, S).Should().BeNull();
+    }
+
+    // ===== GCR-10 banked credit =====
+
+    /// <summary>A completion that banked a credit (no points, no earn-back).</summary>
+    private static ReputationEvent Bank(string slot, DateTime at, string buyer = "buyer-x")
+        => Row(ReputationCodes.OrderCompleted, at, points: 0, buyer: buyer, slot: slot, creditBanked: true);
+
+    [Fact]
+    public void EarnBackAllowed_IsRules1To3_WithNoPenaltyNeeded()
+    {
+        ReputationPolicy.EarnBackAllowed(Completion(), Array.Empty<ReputationEvent>(), S).Should().BeTrue();
+        ReputationPolicy.EarnBackAllowed(Completion(total: 499.99m), Array.Empty<ReputationEvent>(), S).Should().BeFalse();
+        ReputationPolicy.EarnBackAllowed(Completion(), Array.Empty<ReputationEvent>(), S with { EarnBackPer30Days = 0 }).Should().BeFalse();
+    }
+
+    [Fact]
+    public void EarnBackAllowed_CountsBanksAsEarners_AtMostTwoInAny30Days()
+    {
+        var rows = new[]
+        {
+            Bank("COMPLETED#a", T0.AddDays(-10), buyer: "b2"),
+            Row(ReputationCodes.OrderCompleted, T0.AddDays(15), points: 0, buyer: "b3", slot: "COMPLETED#b", earnBackEventId: "CANCEL#older")
+        };
+        ReputationPolicy.EarnBackAllowed(Completion(), rows, S).Should().BeFalse();
+        ReputationPolicy.EarnBackTarget(Completion(), Penalties().Concat(rows).ToList(), T0, S).Should().BeNull(
+            "a bank uses up an earn-back of the same window");
+
+        var spread = new[] { Bank("COMPLETED#a", T0.AddDays(-25), buyer: "b2"), Bank("COMPLETED#b", T0.AddDays(25), buyer: "b3") };
+        ReputationPolicy.EarnBackAllowed(Completion(), spread, S).Should().BeTrue();
+
+        // A completion that neither earned back nor banked is no earner.
+        var plain = new[]
+        {
+            Row(ReputationCodes.OrderCompleted, T0.AddDays(-1), points: 0, buyer: "b2", slot: "COMPLETED#a"),
+            Row(ReputationCodes.OrderCompleted, T0.AddDays(1), points: 0, buyer: "b3", slot: "COMPLETED#b")
+        };
+        ReputationPolicy.EarnBackAllowed(Completion(), plain, S).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(-89)]
+    [InlineData(89)]
+    public void EarnBackAllowed_ABankFromTheSameBuyer_Within90Days_BothWays(int days)
+    {
+        ReputationPolicy.EarnBackAllowed(Completion(), new[] { Bank("COMPLETED#x", T0.AddDays(days), buyer: "buyer-1") }, S)
+            .Should().BeFalse();
+        ReputationPolicy.EarnBackAllowed(Completion(), new[] { Bank("COMPLETED#x", T0.AddDays(days > 0 ? 91 : -91), buyer: "buyer-1") }, S)
+            .Should().BeTrue();
+    }
+
+    [Fact]
+    public void EarnBackAllowed_IgnoresTheCandidatesOwnRow()
+        => ReputationPolicy.EarnBackAllowed(
+            Completion(), new[] { Bank("COMPLETED#order-c", T0, buyer: "buyer-1"), Bank("COMPLETED#y", T0.AddDays(-5), buyer: "b2") }, S)
+            .Should().BeTrue();
+
+    [Fact]
+    public void HeldCredits_ExpirePointsLifeDaysAfterTheirOrder()
+    {
+        var rows = new[] { Bank("COMPLETED#a", T0.AddDays(-89)), Bank("COMPLETED#b", T0.AddDays(-90)) };
+
+        ReputationPolicy.HeldCredits(rows, T0, S).Select(e => e.EventId).Should().Equal("COMPLETED#a");
+        ReputationPolicy.HeldCredits(rows, T0, S with { PointsLifeDays = 120 }).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void HeldCredits_ASpendingPenaltyHoldsIt_OnlyAnExcuseGivesItBack()
+    {
+        var bank = Bank("COMPLETED#a", T0.AddDays(-5));
+        IReadOnlyList<ReputationEvent> With(string status) => new[]
+        {
+            bank,
+            Row(ReputationCodes.DeclinedRequest, T0.AddDays(-1), points: 1, earnedBack: 1, slot: "REQUEST#r", status: status, creditEventId: "COMPLETED#a")
+        };
+
+        ReputationPolicy.HeldCredits(With(ReputationStatuses.Active), T0, S).Should().BeEmpty();
+        ReputationPolicy.HeldCredits(With(ReputationStatuses.Expired), T0, S).Should().BeEmpty(
+            "a penalty whose points expired does not hand its credit back");
+        ReputationPolicy.HeldCredits(With(ReputationStatuses.Excused), T0, S).Select(e => e.EventId).Should().Equal("COMPLETED#a");
+    }
+
+    [Fact]
+    public void HeldCredits_KeepTheNewestTwo_OldestFirst()
+    {
+        var rows = new[]
+        {
+            Bank("COMPLETED#c", T0.AddDays(-3)),
+            Bank("COMPLETED#a", T0.AddDays(-40)),
+            Bank("COMPLETED#b", T0.AddDays(-20)),
+            Row(ReputationCodes.OrderCompleted, T0.AddDays(-1), points: 0, slot: "COMPLETED#plain"),
+            Row(ReputationCodes.DeclinedRequest, T0.AddDays(-2), points: 1, earnedBack: 1, slot: "REQUEST#r",
+                status: ReputationStatuses.Excused, creditEventId: "COMPLETED#a")
+        };
+
+        // Three are free (the excuse gave COMPLETED#a back), but the cap keeps the count at two.
+        ReputationPolicy.HeldCredits(rows, T0, S).Select(e => e.EventId).Should().Equal("COMPLETED#b", "COMPLETED#c");
+        ReputationPolicy.CreditsHeldMax.Should().Be(2);
+    }
+
+    [Fact]
+    public void EarnBack_PassesOverAPenaltyACreditAbsorbed()
+    {
+        var rows = new[]
+        {
+            Row(ReputationCodes.DeclinedRequest, T0.AddDays(-30), points: 1, earnedBack: 1, slot: "REQUEST#spent", creditEventId: "COMPLETED#a"),
+            Row(ReputationCodes.CancelledAfterAccept, T0.AddDays(-20), points: 3, slot: "CANCEL#later")
+        };
+
+        ReputationPolicy.EarnBackTarget(Completion(), rows, T0, S)!.EventId.Should().Be("CANCEL#later");
+        ReputationPolicy.ActivePoints(rows, T0).Should().Be(3);
     }
 
     // ===== 5.9 settings =====

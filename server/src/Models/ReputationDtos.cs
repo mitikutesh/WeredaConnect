@@ -55,6 +55,12 @@ public sealed record ReputationEvent
     /// <summary>On an <c>ORDER_COMPLETED</c> row that earned a point back: the penalty it reduced.</summary>
     public string? EarnBackEventId { get; init; }
 
+    /// <summary>GCR-10: on an <c>ORDER_COMPLETED</c> row, true when it banked a credit (stored only when true).</summary>
+    public bool CreditBanked { get; init; }
+
+    /// <summary>GCR-10: on a penalty row that spent a credit, the completion row that banked it.</summary>
+    public string? CreditEventId { get; init; }
+
     /// <summary><c>pending</c> or <c>review</c> while an appeal or a review is open (sparse).</summary>
     public string? AppealStatus { get; init; }
 

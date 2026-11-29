@@ -468,51 +468,98 @@ public static class ReputationPolicy
         return next;
     }
 
-    // ===== earn-back (5.8) =====
+    // ===== earn-back (5.8) and banked credit (GCR-10) =====
+
+    /// <summary>GCR-10: the most credits a party holds at once.</summary>
+    public const int CreditsHeldMax = 2;
 
     /// <summary>
-    /// The penalty an <c>ORDER_COMPLETED</c> candidate takes a point from, or null, checking rules 1,
-    /// 2, 3 and 5 of 5.8 (rule 4, the fraud signal, is a read the service makes after this says yes).
-    /// The target is the active penalty with points left and the oldest <c>occurredAt</c>. Both
-    /// window limits look both ways in time from the candidate.
+    /// Rules 1, 2 and 3 of 5.8 for an <c>ORDER_COMPLETED</c> candidate: the order total is at least
+    /// <c>earnBackMinOrderEtb</c>, fewer than <c>earnBackPer30Days</c> earners in every 30 day window
+    /// that contains it, and no earner from the same buyer within <c>earnBackBuyerRepeatDays</c>
+    /// either way. An earner is a completion that earned a point back or (GCR-10) banked a credit,
+    /// so banks and earn-backs share the limits. Both window limits look both ways in time.
     /// </summary>
-    public static ReputationEvent? EarnBackTarget(
-        ReputationCandidate completion, IReadOnlyList<ReputationEvent> events, DateTime now, ReputationPolicySettings s)
+    public static bool EarnBackAllowed(
+        ReputationCandidate completion, IReadOnlyList<ReputationEvent> events, ReputationPolicySettings s)
     {
         // 1. A large enough order.
         if ((completion.OrderTotal ?? 0m) < s.EarnBackMinOrderEtb || s.EarnBackPer30Days <= 0)
         {
-            return null;
+            return false;
         }
 
         var earners = events
-            .Where(e => e.Code == ReputationCodes.OrderCompleted && !string.IsNullOrEmpty(e.EarnBackEventId)
+            .Where(e => e.Code == ReputationCodes.OrderCompleted
+                        && (!string.IsNullOrEmpty(e.EarnBackEventId) || e.CreditBanked)
                         && e.EventId != completion.EventId)
             .ToList();
 
-        // 2. Fewer than earnBackPer30Days earn-backs in every 30 day window that contains it.
+        // 2. Fewer than earnBackPer30Days earners in every 30 day window that contains it.
         if (MaxWindowSum(earners.Select(e => (e.OccurredAt, 1)), completion.OccurredAt, EarnBackWindow) + 1 > s.EarnBackPer30Days)
         {
-            return null;
+            return false;
         }
 
-        // 3. No earn-back from the same buyer within earnBackBuyerRepeatDays either way.
+        // 3. No earner from the same buyer within earnBackBuyerRepeatDays either way.
         if (!string.IsNullOrEmpty(completion.BuyerId) && s.EarnBackBuyerRepeatDays > 0)
         {
             var repeat = TimeSpan.FromDays(s.EarnBackBuyerRepeatDays);
             if (earners.Any(e => e.BuyerId == completion.BuyerId && Distance(e.OccurredAt, completion.OccurredAt) < repeat))
             {
-                return null;
+                return false;
             }
         }
 
-        // 5. Some active penalty with points left; nothing is banked.
+        return true;
+    }
+
+    /// <summary>
+    /// The penalty an <c>ORDER_COMPLETED</c> candidate takes a point from, or null, checking rules 1,
+    /// 2, 3 (<see cref="EarnBackAllowed"/>) and 5 of 5.8 (rule 4, the fraud signal, is a read the
+    /// service makes after this says yes). The target is the active penalty with points left and the
+    /// oldest <c>occurredAt</c>.
+    /// </summary>
+    public static ReputationEvent? EarnBackTarget(
+        ReputationCandidate completion, IReadOnlyList<ReputationEvent> events, DateTime now, ReputationPolicySettings s)
+    {
+        if (!EarnBackAllowed(completion, events, s))
+        {
+            return null;
+        }
+
+        // 5. Some active penalty with points left (with none, a completion may bank a credit instead).
         return events
             .Where(e => ReputationCodes.Penalties.Contains(e.Code) && e.Status == ReputationStatuses.Active
                         && e.PointsExpireAt is { } expires && expires > now && e.Points - e.EarnedBack > 0)
             .OrderBy(e => e.OccurredAt)
             .ThenBy(e => e.EventId, StringComparer.Ordinal)
             .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// GCR-10: the credits the party holds at <paramref name="now"/>, oldest first (the first is the one
+    /// a penalty spends). A credit is an <c>ORDER_COMPLETED</c> row with <c>creditBanked</c> whose
+    /// <c>occurredAt</c> plus <c>pointsLifeDays</c> is after <paramref name="now"/>, not named by the
+    /// <c>creditEventId</c> of a penalty that was not excused (an excuse gives the credit back; an
+    /// expiry of the penalty does not). Only the newest <see cref="CreditsHeldMax"/> count, so a
+    /// credit an excuse gives back never lifts the count past the cap.
+    /// </summary>
+    public static IReadOnlyList<ReputationEvent> HeldCredits(
+        IReadOnlyList<ReputationEvent> events, DateTime now, ReputationPolicySettings s)
+    {
+        var spent = events
+            .Where(e => ReputationCodes.Penalties.Contains(e.Code) && e.Status != ReputationStatuses.Excused
+                        && !string.IsNullOrEmpty(e.CreditEventId))
+            .Select(e => e.CreditEventId!)
+            .ToHashSet(StringComparer.Ordinal);
+        var held = events
+            .Where(e => e.Code == ReputationCodes.OrderCompleted && e.CreditBanked
+                        && e.OccurredAt + s.PointsLife > now && !spent.Contains(e.EventId))
+            .OrderBy(e => e.OccurredAt)
+            .ThenBy(e => e.EventId, StringComparer.Ordinal)
+            .ToList();
+        return held.Count > CreditsHeldMax ? held.GetRange(held.Count - CreditsHeldMax, CreditsHeldMax) : held;
     }
 
     // ===== helpers =====
