@@ -2078,5 +2078,5 @@ runtime contract is that they never execute.
 ---
 
 *Document version: 2.0 · Last updated: 2026-05-13*
-*Targets: Flutter 3.38.x · Isar 3.1.x · .NET 10 AOT server · DynamoDB · Cognito*
+*Targets: Flutter 3.47.x · Isar 3.1.x · .NET 10 AOT server · DynamoDB · Cognito*
 *Threat model: lost device, shared device, rooted device, MITM, backup-restore, state-actor cold boot*

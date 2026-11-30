@@ -121,7 +121,7 @@ Read this table BEFORE starting work. Load only what you need — don't read eve
 
 ## Technical Constraints
 
-### Mobile (Flutter 3.38.9, Dart 3.10.8)
+### Mobile (Flutter 3.47.9, Dart 3.13.7)
 - **Offline-first**: Isar database for local storage, sync queue for deferred operations
 - **BLoC pattern**: Events → BLoC → States
 - **Localization**: All UI strings in `AppLocalizations.of(context)!.keyName`, 3 `.arb` files

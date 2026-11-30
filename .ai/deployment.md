@@ -53,7 +53,7 @@ Config source: `infra/lib/config/environments.ts`
 3. **GitHub CLI**: `gh auth login`
 4. **.NET 10 SDK** (for local server builds)
 5. **Docker** (for cross-compiling AOT to linux-arm64)
-6. **Flutter 3.38.9** (for webapp builds)
+6. **Flutter 3.47.9** (for webapp builds)
 7. **Node 20** (for CDK and admin dashboard)
 
 ---

@@ -91,25 +91,29 @@ GoRouter createWebRouter(AuthBloc authBloc) {
       GoRoute(
         path: '/login',
         name: RouteNames.login,
-        builder: (context, state) => const LoginScreen(),
+        pageBuilder: _webPage((context, state) => const LoginScreen()),
       ),
       GoRoute(
         path: '/register',
         name: RouteNames.register,
-        builder: (context, state) => const RegisterScreen(),
+        pageBuilder: _webPage((context, state) => const RegisterScreen()),
       ),
       GoRoute(
         path: '/forgot-password',
         name: RouteNames.forgotPassword,
-        builder: (context, state) => ForgotPasswordScreen(
-          initialPhoneNumber: state.uri.queryParameters['phone'],
+        pageBuilder: _webPage(
+          (context, state) => ForgotPasswordScreen(
+            initialPhoneNumber: state.uri.queryParameters['phone'],
+          ),
         ),
       ),
       GoRoute(
         path: '/reset-password',
         name: RouteNames.resetPassword,
-        builder: (context, state) => ResetPasswordScreen(
-          phoneNumber: state.uri.queryParameters['phone'] ?? '',
+        pageBuilder: _webPage(
+          (context, state) => ResetPasswordScreen(
+            phoneNumber: state.uri.queryParameters['phone'] ?? '',
+          ),
         ),
       ),
 
@@ -117,19 +121,22 @@ GoRouter createWebRouter(AuthBloc authBloc) {
       // an in-app banner when a chat message lands while the web app is open.
       ShellRoute(
         observers: [pushedRoutes],
-        builder: (context, state, child) => MessageArrivalListener(
-          child: SecurityPromptListener(
-            // FUP-104: a write refused while the account's deletion is
-            // unfinished offers "Finish deleting".
-            child: FinishDeletionListener(
-              // LT-09: a trucker's first pickup scan of a trip asks whether
-              // to share where the truck is.
-              child: ShareConsentListener(
-                child: AdaptiveShell(
-                  pushedRoutes: pushedRoutes,
-                  // FUP-75: "reload for the latest app" above every page
-                  // while the server refuses this bundle's orders.
-                  child: AppUpdateBanner(child: child),
+        pageBuilder: (context, state, child) => webPageFor(
+          state,
+          MessageArrivalListener(
+            child: SecurityPromptListener(
+              // FUP-104: a write refused while the account's deletion is
+              // unfinished offers "Finish deleting".
+              child: FinishDeletionListener(
+                // LT-09: a trucker's first pickup scan of a trip asks whether
+                // to share where the truck is.
+                child: ShareConsentListener(
+                  child: AdaptiveShell(
+                    pushedRoutes: pushedRoutes,
+                    // FUP-75: "reload for the latest app" above every page
+                    // while the server refuses this bundle's orders.
+                    child: AppUpdateBanner(child: child),
+                  ),
                 ),
               ),
             ),
@@ -139,41 +146,50 @@ GoRouter createWebRouter(AuthBloc authBloc) {
           GoRoute(
             path: '/',
             name: RouteNames.home,
-            builder: (context, state) => const HomeScreen(),
+            pageBuilder: _webPage((context, state) => const HomeScreen()),
           ),
           GoRoute(
             path: '/my-crops',
             name: RouteNames.myCrops,
-            builder: (context, state) =>
-                const BrowseListingsScreen(ownerMode: true, embedded: true),
+            pageBuilder: _webPage(
+              (context, state) =>
+                  const BrowseListingsScreen(ownerMode: true, embedded: true),
+            ),
           ),
           GoRoute(
             path: '/find-crops',
             name: RouteNames.findCrops,
-            builder: (context, state) => const FindCropsScreen(embedded: true),
+            pageBuilder: _webPage(
+              (context, state) => const FindCropsScreen(embedded: true),
+            ),
           ),
           GoRoute(
             path: '/trips',
             name: RouteNames.trips,
-            builder: (context, state) =>
-                const BrowseTripsScreen(embedded: true),
+            pageBuilder: _webPage(
+              (context, state) => const BrowseTripsScreen(embedded: true),
+            ),
           ),
           // Keep legacy routes for backward compatibility
           GoRoute(
             path: '/listings',
             name: RouteNames.listings,
-            builder: (context, state) =>
-                const BrowseListingsScreen(ownerMode: true, embedded: true),
+            pageBuilder: _webPage(
+              (context, state) =>
+                  const BrowseListingsScreen(ownerMode: true, embedded: true),
+            ),
           ),
           GoRoute(
             path: '/marketplace',
             name: RouteNames.marketplace,
-            builder: (context, state) => const FindCropsScreen(embedded: true),
+            pageBuilder: _webPage(
+              (context, state) => const FindCropsScreen(embedded: true),
+            ),
           ),
           GoRoute(
             path: '/orders',
             name: RouteNames.orders,
-            builder: (context, state) => const OrdersTabScreen(),
+            pageBuilder: _webPage((context, state) => const OrdersTabScreen()),
           ),
           // ESC-21: an order's own page (the bell, the Action-needed cards and
           // trip bookings open it on web), with a route-scoped OrderBloc like
@@ -181,7 +197,7 @@ GoRouter createWebRouter(AuthBloc authBloc) {
           GoRoute(
             path: '/orders/:orderId',
             name: RouteNames.orderDetail,
-            builder: (context, state) {
+            pageBuilder: _webPage((context, state) {
               final orderId = state.pathParameters['orderId'] ?? '';
               return BlocProvider<OrderBloc>(
                 create: (_) => OrderBloc(
@@ -189,38 +205,62 @@ GoRouter createWebRouter(AuthBloc authBloc) {
                 ),
                 child: OrderDetailScreen(orderId: orderId),
               );
-            },
+            }),
           ),
           GoRoute(
             path: '/deliveries',
             name: RouteNames.deliveries,
-            builder: (context, state) => const DeliveriesTabScreen(),
+            pageBuilder:
+                _webPage((context, state) => const DeliveriesTabScreen()),
           ),
           GoRoute(
             path: '/payments',
             name: RouteNames.payments,
-            builder: (context, state) => const PaymentsTabScreen(),
+            pageBuilder:
+                _webPage((context, state) => const PaymentsTabScreen()),
           ),
           GoRoute(
             path: '/messages',
             name: RouteNames.messages,
-            builder: (context, state) => const MessagesInboxScreen(),
+            pageBuilder:
+                _webPage((context, state) => const MessagesInboxScreen()),
           ),
           GoRoute(
             path: '/profile',
             name: RouteNames.profile,
-            builder: (context, state) => const ProfileScreen(),
+            pageBuilder: _webPage((context, state) => const ProfileScreen()),
           ),
           GoRoute(
             path: '/settings',
             name: RouteNames.settings,
-            builder: (context, state) => const SettingsScreen(),
+            pageBuilder: _webPage((context, state) => const SettingsScreen()),
           ),
         ],
       ),
     ],
   );
 }
+
+/// The page every web route is shown in: Flutter's [MaterialPage], as
+/// go_router 14 built it. go_router 18 builds its default pages from the
+/// material_ui package and looks for material_ui's MaterialApp. This app's
+/// `MaterialApp.router` comes from `package:flutter/material.dart`, so
+/// go_router would otherwise fall back to pages with no transition.
+@visibleForTesting
+Page<void> webPageFor(GoRouterState state, Widget child) => MaterialPage<void>(
+      key: state.pageKey,
+      name: state.name ?? state.path,
+      arguments: <String, String>{
+        ...state.pathParameters,
+        ...state.uri.queryParameters,
+      },
+      restorationId: state.pageKey.value,
+      child: child,
+    );
+
+/// A [GoRoute.pageBuilder] that shows [builder]'s screen in [webPageFor].
+GoRouterPageBuilder _webPage(GoRouterWidgetBuilder builder) =>
+    (context, state) => webPageFor(state, builder(context, state));
 
 /// Notifies GoRouter when auth state changes.
 class _AuthRefreshNotifier extends ChangeNotifier {
