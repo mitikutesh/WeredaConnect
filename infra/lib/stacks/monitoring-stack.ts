@@ -2507,11 +2507,12 @@ export class MonitoringStack extends cdk.Stack {
         period: cdk.Duration.minutes(5),
         description:
           'A fraud signal that a recorded reputation event should have written was lost ' +
-          '(REPUTATION_FRAUD_HOOK_FAILED hook=<reliability|buyer_decline> code=<code> [<exception type>] in the ' +
-          'reputation-stream or order-cron log group; ESC-33, fraud spec section 15.3). The event and its points ' +
-          'stand, but the hook never runs again for it. hook=reliability: the NO_SHOW or DELIVERY_OVERDUE signal ' +
-          'on the penalised party. hook=buyer_decline: the buyer decline pattern (the read of the buyer\'s orders ' +
-          'on BuyerIdCreatedAtIndex, or the BUYER_DECLINE_PATTERN write). Usually throttling or IAM on the ' +
+          '(REPUTATION_FRAUD_HOOK_FAILED hook=<reliability|buyer_decline|repeat_restriction> code=<code> ' +
+          '[<exception type>] in the reputation-stream or order-cron log group; ESC-33, fraud spec section 15.3). ' +
+          'The event and its points stand, but the hook never runs again for it. hook=reliability: the NO_SHOW or ' +
+          'DELIVERY_OVERDUE signal on the penalised party. hook=buyer_decline: the buyer decline pattern (the read ' +
+          'of the buyer\'s orders on BuyerIdCreatedAtIndex, or the BUYER_DECLINE_PATTERN write). ' +
+          'hook=repeat_restriction: the REPUTATION_REPEAT_RESTRICTION review row. Usually throttling or IAM on the ' +
           'fraud-signals table (PutItem, Query) or the orders index, or FRAUD_SIGNALS_TABLE or ORDERS_TABLE ' +
           'missing from the Lambda. Fix the cause. The line has no ids: if the party matters, find the event by ' +
           'its code and time in the admin reputation history and review the party in Fraud Review by hand.',

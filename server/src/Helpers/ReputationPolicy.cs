@@ -296,6 +296,20 @@ public static class ReputationPolicy
         => ReputationCodes.Penalties.Contains(code) && points > 0 && activePointsAfter >= s.RestrictAt
            && ActiveRestriction(events, now) == null;
 
+    /// <summary>
+    /// 5.4 repeat (R18, FUP-200): the latest earlier <c>points</c> restriction whose <c>since</c> lies within
+    /// <c>repeatWindowDays</c> before <paramref name="since"/>, whatever became of it (ended or lifted); null when
+    /// there is none. Read from the rows the record already holds (no extra read), so a restriction older than
+    /// the rows' 400 day retention is no longer seen. Restrictions of another cause never count.
+    /// </summary>
+    public static ReputationEvent? EarlierPointsRestriction(
+        IReadOnlyList<ReputationEvent> events, DateTime since, ReputationPolicySettings s)
+        => events
+            .Where(e => e.Code == ReputationCodes.Restriction && e.Cause == ReputationCauses.Points
+                        && e.Since is { } at && at < since && at >= since.AddDays(-s.RepeatWindowDays))
+            .OrderByDescending(e => e.Since)
+            .FirstOrDefault();
+
     // ===== aggregate (5.3, 5.5, 5.6, 5.7) =====
 
     /// <summary>

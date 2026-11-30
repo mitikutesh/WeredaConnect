@@ -1043,6 +1043,12 @@ public sealed class FraudDetectionService : IFraudDetectionService
     internal const string BuyerDeclinePatternSignal = "BUYER_DECLINE_PATTERN";
 
     /// <summary>
+    /// FUP-200 (R18): a second points restriction of one party within <c>repeatWindowDays</c>. Weight 0, review
+    /// only: it puts the account in the Fraud Review queue and never changes the risk score.
+    /// </summary>
+    internal const string ReputationRepeatRestrictionSignal = "REPUTATION_REPEAT_RESTRICTION";
+
+    /// <summary>
     /// FUP-48: a buyer's repeated cancels after a transport failure while contact was open: from the
     /// <see cref="TransportCancelRepeatCount"/>th such order among those created in the last 30 days, counted from
     /// the orders (not the signal rows), a cancel writes one, at most one per hour. Weight 0, review only: it keeps
@@ -1085,6 +1091,7 @@ public sealed class FraudDetectionService : IFraudDetectionService
         NoShowSignal => 15,
         DeliveryOverdueSignal => 25,
         BuyerDeclinePatternSignal => 10,
+        ReputationRepeatRestrictionSignal => 0,
         TripSameDaySignal => 0,
         DuplicateLotSignal => 0,
         DuplicateTripSignal => 0,
