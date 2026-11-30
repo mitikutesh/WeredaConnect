@@ -235,6 +235,11 @@ namespace WeredaConnect.Server;
 [JsonSerializable(typeof(UserActionResponse))]
 [JsonSerializable(typeof(AdminHealthOverviewResponse))]
 [JsonSerializable(typeof(AdminComplianceSummaryResponse))]
+// The administrator manual for the admin console (GET /admin/manual/{slug})
+[JsonSerializable(typeof(AdminManualChapterSummary))]
+[JsonSerializable(typeof(List<AdminManualChapterSummary>))]
+[JsonSerializable(typeof(AdminManualChapterListResponse))]
+[JsonSerializable(typeof(AdminManualChapterResponse))]
 [JsonSerializable(typeof(AdminRevenueAnalyticsResponse))]
 [JsonSerializable(typeof(AdminTransactionAnalyticsResponse))]
 // Admin transaction monitor DTOs (unified order + delivery + escrow view)

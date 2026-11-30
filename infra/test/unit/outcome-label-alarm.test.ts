@@ -158,8 +158,10 @@ describe('FUP-142: outcome label write failures', () => {
     const callers = fs
       .readdirSync(path.join(__dirname, '../../../server/src'), { recursive: true, encoding: 'utf8' })
       .filter((f) => f.endsWith('.cs') && !f.endsWith('OutcomeLabelWriter.cs'))
-      .filter((f) => read(f).includes('OutcomeLabelWriter.WriteAsync('))
       .map((f) => f.split(path.sep).join('/'))
+      // The compiled-in administrator manual is prose about the code, not a caller.
+      .filter((f) => !f.startsWith('Generated/'))
+      .filter((f) => read(f).includes('OutcomeLabelWriter.WriteAsync('))
       .sort();
     expect(callers).toEqual(['Functions/AdminFunction.cs', 'Services/EscrowService.cs']);
   });

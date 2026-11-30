@@ -2594,6 +2594,61 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /admin/manual/{slug}:
+    get:
+      tags: [Admin System]
+      operationId: adminGetManualChapter
+      summary: The administrator manual (chapter list or one chapter)
+      description: |
+        Admin group only. The administrator manual for the admin console's Manual page. The text is compiled into
+        the admin Lambda from `docs/manual` (`npm run build:admin-manual`); no table is read and nothing is
+        audited. The slug `index` answers the chapter list in reading order: the contents page (`contents`), the
+        chapters (the file name without `.md`, for example `04-orders`), then the API pages (`api-endpoints`,
+        `api-sync-operations`). Any other slug answers that chapter as markdown. Slugs are matched exactly (case
+        matters). The console is a public site, so the manual is served here and never bundled into its
+        JavaScript. Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-admin-groups: [admin]
+      x-handler: server/src/Functions/AdminFunction.Manual.cs
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          description: '`index` for the chapter list, else a chapter slug from that list.'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The chapter list (`index`) or one chapter.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AdminManualChapterList'
+                  - $ref: '#/components/schemas/AdminManualChapter'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin, or not in the admin group.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: '`ADMIN_022`: no chapter has this slug.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   schemas:
     AdminDashboardStats:
@@ -4316,3 +4371,29 @@ components:
         reputation:
           $ref: '#/components/schemas/AdminReputation'
         alreadyApplied: {type: boolean}
+
+    AdminManualChapterSummary:
+      type: object
+      required: [slug, title]
+      properties:
+        slug: {type: string, description: 'The slug to read the chapter by, for example `contents`, `04-orders`, `api-endpoints`.'}
+        title: {type: string, description: The chapter's first heading.}
+
+    AdminManualChapterList:
+      type: object
+      description: Every chapter of the administrator manual in reading order, without the text.
+      required: [chapters]
+      properties:
+        chapters:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminManualChapterSummary'
+
+    AdminManualChapter:
+      type: object
+      description: One chapter of the administrator manual.
+      required: [slug, title, markdown]
+      properties:
+        slug: {type: string}
+        title: {type: string}
+        markdown: {type: string, description: 'The chapter as markdown, as written in `docs/manual`.'}

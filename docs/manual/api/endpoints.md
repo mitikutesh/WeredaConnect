@@ -9,7 +9,7 @@ Most changes to data (creating a listing, placing an order, a check-in, a rating
 route of their own. They travel as operations inside `POST /sync`, so the app can queue them
 offline. See [Sync operations reference](./sync-operations.md).
 
-Routes: 85.
+Routes: 86.
 
 ## Health
 
@@ -292,9 +292,10 @@ Admin console: audit log and transaction monitor.
 
 ## Admin System
 
-Admin console: system health and compliance.
+Admin console: system health, compliance and the administrator manual.
 
 | Method | Path | Sign-in | Who may call | What it does | Handler |
 |---|---|---|---|---|---|
 | GET | `/admin/health/overview` | Admin token | admin | Table status check | `server/src/Functions/AdminFunction.cs` |
 | GET | `/admin/compliance/summary` | Admin token | admin | Compliance counts (escrows, Fayda verification, disputes, volume) | `server/src/Functions/AdminFunction.cs` |
+| GET | `/admin/manual/{slug}` | Admin token | admin | The administrator manual (chapter list or one chapter) | `server/src/Functions/AdminFunction.Manual.cs` |
