@@ -42,7 +42,7 @@ dependencies:
   async: ^2.13.1
 
   # Routing (web-friendly)
-  go_router: ^14.0.0
+  go_router: ^18.1.4
 
   # Localization
   intl: any # version provided by flutter_localizations
