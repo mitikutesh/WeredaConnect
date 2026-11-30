@@ -336,7 +336,7 @@ VITE_ENVIRONMENT, VITE_API_BASE_URL, VITE_COGNITO_ADMIN_USER_POOL_ID, VITE_COGNI
 
 ### Flutter Web SDK Version
 
-The deploy workflow uses Flutter 3.38.9. If you update your local Flutter SDK, also update `.github/workflows/deploy-webapp.yml` and `.github/workflows/mobile-tests.yml` to match.
+The deploy workflow uses Flutter 3.47.9. If you update your local Flutter SDK, also update `.github/workflows/deploy-webapp.yml` and `.github/workflows/mobile-tests.yml` to match.
 
 ---
 

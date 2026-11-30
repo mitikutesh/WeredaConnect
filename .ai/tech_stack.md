@@ -6,7 +6,7 @@ Single source of truth for dependency versions and technology choices.
 
 ## Mobile Stack
 
-- **Flutter**: `3.38.9` (stable), **Dart**: `3.10.8`
+- **Flutter**: `3.47.9` (stable), **Dart**: `3.13.7`
 - **Target**: Android 8+ (API 26+), 2GB RAM minimum, ARM64
 
 ### Key Dependencies
@@ -21,10 +21,10 @@ Single source of truth for dependency versions and technology choices.
 | State | `flutter_bloc` / `equatable` | ^8.1.0 / ^2.0.5 | BLoC pattern |
 | Localization | `intl` | ^0.19.0 | en, am (Amharic), om (Afan Oromo) |
 | SVG | `flutter_svg` | ^2.0.0 | Smaller than PNG |
-| Images | `cached_network_image` | ^3.3.0 | Image caching |
+| Images | `cached_network_image` | ^4.0.7 | Image caching |
 | Loading | `shimmer` | ^3.0.0 | Loading states |
 | File paths | `path_provider` | ^2.1.0 | File system access |
-| Push | `firebase_messaging` | ^15.x | FCM device token + push receipt (Android). Requires `google-services.json` — see `.ai/push-notifications-setup.md` |
+| Push | `firebase_messaging` | ^17.x | FCM device token + push receipt (Android). Requires `google-services.json`, see `.ai/push-notifications-setup.md` |
 
 ### Build Targets
 - `compileSdkVersion 34`, `minSdkVersion 26`, `targetSdkVersion 34`

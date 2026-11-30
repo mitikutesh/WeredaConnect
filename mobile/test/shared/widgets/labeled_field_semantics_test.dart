@@ -16,6 +16,27 @@ void main() {
     expect(find.byType(MergeSemantics), findsOneWidget);
   });
 
+  // flutter#191095: on Flutter 3.47 typing in a field with a suffix right
+  // under the merge threw a semantics assertion.
+  testWidgets('a field with a unit takes typing and reads label, unit, value',
+      (tester) async {
+    await tester.pumpWidget(
+      app(
+        const LabeledField(
+          label: 'Price in Birr',
+          field: TextField(decoration: InputDecoration(suffixText: 'ETB/kg')),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '45');
+    await tester.pumpAndSettle();
+
+    final data = tester.getSemantics(find.byType(TextField)).getSemanticsData();
+    expect(data.label, 'Price in Birr\nETB/kg');
+    expect(data.value, '45');
+    expect(data.flagsCollection.isTextField, isTrue);
+  });
+
   testWidgets('a place search keeps its own nodes', (tester) async {
     await tester.pumpWidget(
       app(

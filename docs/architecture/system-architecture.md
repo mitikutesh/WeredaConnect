@@ -119,8 +119,8 @@ WeredaConnect follows a **3-tier offline-first architecture**:
 ## Technology Stack
 
 ### Mobile (Client)
-- **Framework**: Flutter 3.38.9
-- **Language**: Dart 3.10.8
+- **Framework**: Flutter 3.47.9
+- **Language**: Dart 3.13.7
 - **State Management**: BLoC pattern
 - **Local Database**: Isar (NoSQL, fast, offline-first)
 - **HTTP Client**: Dio with retry interceptors

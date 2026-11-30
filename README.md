@@ -45,7 +45,7 @@ WeredaConnect/
 ## 🚀 Quick Start
 
 ### Prerequisites
-- **Mobile**: Flutter 3.27.x, Dart 3.6.x
+- **Mobile**: Flutter 3.47.9, Dart 3.13.7
 - **Server**: .NET 10 SDK
 - **Infrastructure**: Node.js 20.x, AWS CDK CLI
 - **Tools**: Git, AWS CLI

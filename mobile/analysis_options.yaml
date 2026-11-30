@@ -6,7 +6,10 @@ analyzer:
     - "**/*.freezed.dart"
     - "**/*.isar.dart"
     - "lib/shared/l10n/app_localizations*.dart"
-  
+    - build/**
+    - android/**
+    - web/**
+
   language:
     strict-casts: true
     strict-inference: true
@@ -22,7 +25,7 @@ linter:
     - cancel_subscriptions
     - close_sinks
     - valid_regexps
-    
+
     # Style rules
     - always_declare_return_types
     - always_put_required_named_parameters_first
@@ -42,4 +45,3 @@ linter:
     - require_trailing_commas
     - sort_child_properties_last
     - use_key_in_widget_constructors
-

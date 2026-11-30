@@ -142,8 +142,16 @@ class PushNotificationService {
       );
 
       // Re-register whenever FCM rotates the token.
+      //
+      // firebase_messaging 17 deprecates the token calls for register() and
+      // onRegistered, which hand out a Firebase Installation ID for direct
+      // send. The SNS platform endpoints take an FCM registration token, so
+      // the token calls stay until the server side moves (FUP-616).
       await _tokenRefreshSubscription?.cancel();
-      _tokenRefreshSubscription = messaging.onTokenRefresh.listen(_register);
+      _tokenRefreshSubscription =
+          // ignore: deprecated_member_use
+          messaging.onTokenRefresh.listen(_register);
+      // ignore: deprecated_member_use
       final token = await messaging.getToken();
       if (token != null) await _register(token);
     } on Object catch (_) {
@@ -215,6 +223,7 @@ class PushNotificationService {
   static Future<String?> currentToken() async {
     try {
       if (Firebase.apps.isEmpty) return null;
+      // ignore: deprecated_member_use
       return await FirebaseMessaging.instance.getToken();
     } on Object catch (_) {
       return null;
@@ -229,6 +238,7 @@ class PushNotificationService {
       if (Firebase.apps.isEmpty) return;
       await _tokenRefreshSubscription?.cancel();
       _tokenRefreshSubscription = null;
+      // ignore: deprecated_member_use
       await FirebaseMessaging.instance.deleteToken();
     } on Object catch (_) {
       // Push not set up or unreachable: nothing to drop.

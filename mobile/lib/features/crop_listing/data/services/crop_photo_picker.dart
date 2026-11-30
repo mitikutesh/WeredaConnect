@@ -51,7 +51,7 @@ class CropPhotoPicker {
         imageQuality: CropPhotoRules.uploadJpegQuality,
         requestFullMetadata: false,
       );
-      return _toResult(file == null ? const [] : [file]);
+      return await _toResult(file == null ? const [] : [file]);
     } on Object catch (e) {
       debugPrint('[CropPhotoPicker] camera failed: $e');
       return const CropPhotoPickResult([], CropPhotoPickIssue.failed);
@@ -82,7 +82,7 @@ class CropPhotoPicker {
               requestFullMetadata: false,
             );
       // Some pickers ignore the limit: keep the first ones.
-      return _toResult(files.take(limit).toList());
+      return await _toResult(files.take(limit).toList());
     } on Object catch (e) {
       debugPrint('[CropPhotoPicker] gallery failed: $e');
       return const CropPhotoPickResult([], CropPhotoPickIssue.failed);

@@ -84,7 +84,11 @@ class LabeledField extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 6),
-        field,
+        // Flutter 3.47 asserts once text is typed in a field with a prefix
+        // or suffix right under MergeSemantics (flutter#191095, fixed in
+        // 3.50). A container node in between avoids it, and the merged
+        // node then reads the unit too: "Price in Birr, ETB/kg, 45".
+        if (mergeSemantics) Semantics(container: true, child: field) else field,
       ],
     );
     return mergeSemantics ? MergeSemantics(child: column) : column;

@@ -144,7 +144,8 @@ void main() {
       expect(formatDate(pagume), 'ጳጉሜን 3፣ 2018 (ሴፕቴ 8)');
       expect(formatDate(pagume6), 'ጳጉሜን 6፣ 2019 (ሴፕቴ 11)');
       expect(formatDate(newYear), 'መስከረም 1፣ 2019 (ሴፕቴ 11)');
-      expect(formatDate(january), 'ታኅሣሥ 23፣ 2019 (ጃንዩ 1)');
+      // Flutter 3.47's CLDR data shortens January to ጃን (was ጃንዩ).
+      expect(formatDate(january), 'ታኅሣሥ 23፣ 2019 (ጃን 1)');
 
       applyDateLocale(const Locale('om'));
       expect(formatDate(pagume), 'Qaammee 3, 2018 (Ful 8)');

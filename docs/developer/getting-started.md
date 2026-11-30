@@ -62,7 +62,7 @@ export PATH="$PATH:`pwd`/flutter/bin"
 flutter doctor
 ```
 
-**Required Version**: Flutter 3.38.9, Dart 3.10.8
+**Required Version**: Flutter 3.47.9, Dart 3.13.7
 
 #### 2. Install Dependencies
 

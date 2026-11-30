@@ -862,7 +862,7 @@ All SMS in **Amharic** with key numbers in numerals.
 
 | Component | Technology | Reasoning |
 |---|---|---|
-| Mobile App | Flutter 3.38.x (Dart 3.10.x) | Android only for launch; smooth on $50 phones; <50MB APK |
+| Mobile App | Flutter 3.47.x (Dart 3.13.x) | Android only for launch; smooth on $50 phones; <50MB APK |
 | Local Database | Isar 3.1.x | Offline-first; fast reads; Dart-native |
 | State Management | BLoC (`flutter_bloc`) | Predictable state; works with offline-first pattern |
 | Backend | .NET 10 (Native AOT, C# 13) | <100ms cold start on Lambda ARM64; no reflection |
