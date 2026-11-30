@@ -1,0 +1,2311 @@
+paths:
+  /health:
+    get:
+      tags:
+        - Health
+      operationId: getHealth
+      summary: Health check
+      description: |
+        Returns a fixed "healthy" status and the server time in UTC. The handler reads no
+        table and calls no other service, so it only proves that API Gateway and the Lambda
+        answer. It has no request body and no error branch of its own.
+      security: []
+      x-roles:
+        - public
+      x-handler: server/src/Functions/HealthCheckFunction.cs
+      responses:
+        '200':
+          description: The service answered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthHealthResponse'
+              example:
+                status: healthy
+                timestamp: '2026-11-30T08:15:00.1234567Z'
+
+  /auth/register:
+    post:
+      tags:
+        - Auth
+      operationId: registerUser
+      summary: Register a new account (Fayda verified)
+      description: |
+        Creates a Cognito user and a profile row. Registration goes through Fayda only: the
+        body must carry the `verificationToken` returned by `POST /auth/fayda-verify`.
+
+        Processing order:
+        1. Parse the body. The phone is normalised to `+251XXXXXXXXX` (also accepted:
+           `00251XXXXXXXXX` and `0XXXXXXXXX`, spaces and hyphens are removed). A missing
+           `preferredLanguage` becomes `am`.
+        2. Validate. Only the FIRST failing rule is returned, in this order: phone (AUTH_001),
+           password (AUTH_002: 8 to 128 characters, at least one lowercase letter and one
+           digit), role (AUTH_003), woreda (AUTH_004: required, at most 100 characters),
+           displayName longer than 100 characters or equal to the reserved name
+           "Deleted user" (AUTH_007), language not en/am/om (AUTH_007), buyer field rules
+           (AUTH_007), a phone number typed into displayName, woreda or companyName
+           (AUTH_027), missing Fayda token (AUTH_021).
+        3. Per source IP cap: 10 registration requests per hour (AUTH_006, with Retry-After).
+           The request is counted at this point, before the Fayda token is checked.
+        4. Fayda verification token: signature, purpose and expiry (30 minutes) are checked
+           (FAYDA_001). If the Fayda ID already belongs to another account the answer is
+           409 FAYDA_004, unless that holder never proved its phone (profile unverified and
+           Cognito user unconfirmed or missing): such an abandoned sign-up is replaced. The
+           token id is then burned for 45 minutes so one token registers one account
+           (FAYDA_001 on reuse). Every later failure releases it so the user can retry.
+        5. Per phone cap: 5 successful sign-ups per UTC day (AUTH_006).
+        6. Cognito sign-up. A confirmed user with this phone is 409 AUTH_005. An
+           unconfirmed one is replaced. A leftover verified profile row for the phone also
+           gives 409 AUTH_005 and the new Cognito user is rolled back.
+        7. If Fayda released a phone number equal to the registration phone, the phone is
+           treated as proven: the user is confirmed, signed in, and the answer is 201 with
+           tokens. Otherwise the profile is stored with `isPhoneVerified=false`, a 6-digit
+           SMS code valid for 5 minutes is issued, and the answer is 202 with
+           `otpRequired=true`. The client then calls `POST /auth/verify-otp`.
+
+        Buyer field rules: `buyerType` and `companyName` are only allowed when role is
+        buyer. `buyerType` must be `private` or `company`. `companyName` is required when
+        `buyerType` is `company`, forbidden otherwise, at most 100 characters.
+
+        The optional `X-Device-Id` header is stored as the first known device of the account.
+
+        If the profile row cannot be written the Cognito user is deleted again and the
+        answer is 500 AUTH_007.
+
+        Dev only: SMS delivery is switched off (`SMS_ENABLED=false`), so a 202 answer sends
+        no real SMS.
+      security: []
+      x-roles:
+        - public
+      x-handler: server/src/Functions/RegisterFunction.cs
+      parameters:
+        - name: X-Device-Id
+          in: header
+          required: false
+          description: Per-install id (8 to 64 letters, digits or hyphens). Ignored when it does not match.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9-]{8,64}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthRegisterRequest'
+            example:
+              phoneNumber: '+251900100003'
+              password: TestPass1dev
+              role: buyer
+              woreda: Adama
+              displayName: Abebe K.
+              preferredLanguage: am
+              buyerType: company
+              companyName: Adama Grain Traders
+              faydaVerificationToken: eyJhbGciOiJIUzI1NiJ9.example-verification-token.signature
+      responses:
+        '201':
+          description: Account created and signed in. Fayda released the same phone number, so no SMS code was needed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthRegisterResponse'
+              example:
+                userId: 7b1e2c9a-4f5d-4e6a-9b0c-1d2e3f4a5b6c
+                phoneNumber: '+251900100003'
+                tokens:
+                  accessToken: eyJraWQiOiJleGFtcGxlIn0.access.example
+                  refreshToken: eyJjdHkiOiJKV1QifQ.refresh.example
+                  idToken: eyJraWQiOiJleGFtcGxlIn0.id.example
+                  expiresIn: 900
+                  tokenType: Bearer
+                user:
+                  userId: 7b1e2c9a-4f5d-4e6a-9b0c-1d2e3f4a5b6c
+                  phoneNumber: '+251900100003'
+                  displayName: Abebe K.
+                  fullName: Abebe Kebede Tadesse
+                  role: buyer
+                  woreda: Adama
+                  faydaId: '1234567890123456'
+                  faydaVerified: true
+                  faydaVerifiedAt: '2026-11-30T08:15:00.0000000Z'
+                  preferredLanguage: am
+                  isPhoneVerified: true
+                  suspended: false
+                  knownDevices:
+                    - 3f2a9c1e-77aa-4b1c-9d55-0a1b2c3d4e5f
+                  buyerType: company
+                  companyName: Adama Grain Traders
+                  createdAt: '2026-11-30T08:15:00.0000000Z'
+                  updatedAt: '2026-11-30T08:15:00.0000000Z'
+                  version: 1
+                otpRequired: false
+                message: Registration successful. Fayda identity verified.
+        '202':
+          description: |
+            Account created but the phone is not proven yet. `tokens` is absent and
+            `otpRequired` is true. `otpExpiresAt` is absent when no code could be issued
+            (the message then asks the user to request a new one).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthRegisterResponse'
+              example:
+                userId: 7b1e2c9a-4f5d-4e6a-9b0c-1d2e3f4a5b6c
+                phoneNumber: '+251900100003'
+                user:
+                  userId: 7b1e2c9a-4f5d-4e6a-9b0c-1d2e3f4a5b6c
+                  phoneNumber: '+251900100003'
+                  role: buyer
+                  woreda: Adama
+                  faydaId: '1234567890123456'
+                  faydaVerified: true
+                  faydaVerifiedAt: '2026-11-30T08:15:00.0000000Z'
+                  preferredLanguage: am
+                  isPhoneVerified: false
+                  suspended: false
+                  knownDevices: []
+                  createdAt: '2026-11-30T08:15:00.0000000Z'
+                  updatedAt: '2026-11-30T08:15:00.0000000Z'
+                  version: 1
+                otpRequired: true
+                otpExpiresAt: '2026-11-30T08:20:00.0000000Z'
+                message: Enter the code we sent by SMS to confirm your phone number.
+        '400':
+          description: |
+            Validation or Fayda token failure.
+            - AUTH_001: phone number missing or not an Ethiopian number.
+            - AUTH_002: password missing or breaking the password rule (also returned when Cognito refuses the password).
+            - AUTH_003: role missing or not farmer, trucker or buyer.
+            - AUTH_004: woreda missing or longer than 100 characters.
+            - AUTH_007: invalid JSON, missing body, displayName too long or reserved, invalid language, or a buyerType / companyName rule broken.
+            - AUTH_021: faydaVerificationToken missing.
+            - AUTH_027: a phone number was typed into displayName, woreda or companyName.
+            - FAYDA_001: the Fayda verification token is invalid, expired or already used.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: |
+            Only on the phone-proven path, when the sign-in right after confirmation fails.
+            - AUTH_014: Cognito refused the phone and password.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: |
+            Only on the phone-proven path, when the sign-in right after confirmation fails.
+            - AUTH_016: Cognito still reports the phone as not verified.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: |
+            - AUTH_013: the Cognito user was not found while confirming it (phone-proven path).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            - AUTH_005: the phone number is already registered (confirmed Cognito user, or a verified profile already holds it).
+            - FAYDA_004: the Fayda ID is already linked to another account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: |
+            - AUTH_006: more than 10 registration requests from this IP in an hour (Retry-After header set), more than 5 sign-ups for this phone today, or Cognito throttled the call.
+          headers:
+            Retry-After:
+              description: Seconds until the IP window ends. Only set for the per-IP cap.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: |
+            - AUTH_007: the profile row could not be stored. The Cognito user was rolled back, the client may retry.
+            - AUTH_008: the user pool id is not configured on the Lambda.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: |
+            - AUTH_008: Cognito is temporarily unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/fayda-start:
+    post:
+      tags:
+        - Auth
+      operationId: startFaydaRegistration
+      summary: Start a Fayda login before registration
+      description: |
+        The server creates the state, nonce and PKCE verifier, stores them for 10 minutes
+        and returns the Fayda authorize URL. The app opens that URL in the system browser,
+        then sends the returned code with the same `state` to `POST /auth/fayda-verify`.
+
+        The body is optional. `redirectUri` defaults to `weredaconnect://fayda-callback`.
+        Only `weredaconnect://fayda-callback` and `weredaconnect://fayda-link-callback` are
+        accepted. Web callback pages listed in `FAYDA_MOCK_WEB_REDIRECT_URIS` are accepted
+        only while a development provider is active (`FAYDA_MOCK=true` or
+        `FAYDA_SANDBOX=true`, both refused in production). `phoneNumber` is accepted and
+        not used.
+
+        Per source IP cap: 30 requests per 5 minutes, shared by the four Fayda routes
+        (AUTH_006).
+      security: []
+      x-roles:
+        - public
+      x-handler: server/src/Functions/FaydaVerifyFunction.cs
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthFaydaStartRequest'
+            example:
+              redirectUri: 'weredaconnect://fayda-callback'
+      responses:
+        '200':
+          description: Login started. The state is valid until `expiresAt` and can be used once.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthFaydaStartResponse'
+              example:
+                state: Qm9vTGV0dGVyU3RhdGVUb2tlbkV4YW1wbGUxMjM0NTY3OA
+                authorizeUrl: 'https://fayda.example/authorize?client_id=example&response_type=code&state=Qm9vTGV0dGVyU3RhdGVUb2tlbkV4YW1wbGUxMjM0NTY3OA'
+                expiresAt: '2026-11-30T08:25:00.0000000Z'
+        '400':
+          description: |
+            - AUTH_007: invalid JSON, or redirectUri is not an allowed callback.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: |
+            - AUTH_006: more than 30 Fayda requests from this IP in 5 minutes.
+          headers:
+            Retry-After:
+              description: Seconds until the IP window ends.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/fayda-verify:
+    post:
+      tags:
+        - Auth
+      operationId: verifyFaydaRegistration
+      summary: Exchange a Fayda code for a registration verification token
+      description: |
+        Consumes the state created by `POST /auth/fayda-start` (single use, 10 minutes),
+        checks that it was started for registration and that `redirectUri` is the one sent
+        at start, then exchanges the authorization code with Fayda using the stored PKCE
+        verifier and nonce.
+
+        If the Fayda ID already belongs to an account whose phone is verified, the answer
+        is 409 FAYDA_004. A holder whose phone was never verified is let through, and
+        `POST /auth/register` decides whether it is an abandoned sign-up.
+
+        On success the response carries a verification token valid for 30 minutes. It is
+        bound to the phone number when Fayda released one.
+
+        Validation returns the first failing field: authorizationCode (FAYDA_001), state
+        (FAYDA_002), redirectUri (AUTH_007).
+
+        Per source IP cap: 30 requests per 5 minutes, shared by the four Fayda routes.
+
+        Dev only (`DEV_FAYDA_BYPASS=true`, refused in production): the code `test-code-123`
+        is accepted without calling Fayda and yields the identity `FAYDA-DEV-001`, name
+        "Test User", with no phone number.
+      security: []
+      x-roles:
+        - public
+      x-handler: server/src/Functions/FaydaVerifyFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthFaydaVerifyRequest'
+            example:
+              authorizationCode: test-code-123
+              state: Qm9vTGV0dGVyU3RhdGVUb2tlbkV4YW1wbGUxMjM0NTY3OA
+              redirectUri: 'weredaconnect://fayda-callback'
+      responses:
+        '200':
+          description: Identity verified. Send `verificationToken` as `faydaVerificationToken` to `POST /auth/register`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthFaydaVerifyResponse'
+              example:
+                verified: true
+                verifiedName: Abebe Kebede Tadesse
+                verificationToken: eyJhbGciOiJIUzI1NiJ9.example-verification-token.signature
+                expiresAt: '2026-11-30T08:45:00.0000000Z'
+        '400':
+          description: |
+            - AUTH_007: invalid JSON, missing body, or redirectUri missing.
+            - FAYDA_001: authorizationCode missing, or Fayda rejected the code, the token response or its signature.
+            - FAYDA_002: state missing, unknown, expired, already used, started for another purpose, redirectUri different from the one sent at start, or the nonce in the identity token does not match.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            - FAYDA_004: this Fayda ID is already linked to an account with a verified phone.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: |
+            - AUTH_006: more than 30 Fayda requests from this IP in 5 minutes.
+          headers:
+            Retry-After:
+              description: Seconds until the IP window ends.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: |
+            - FAYDA_003: Fayda is unreachable or failing, its signing keys could not be fetched, or the server's Fayda client key is missing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /user/fayda-start:
+    post:
+      tags:
+        - User
+      operationId: startFaydaLink
+      summary: Start a Fayda login for the signed-in user
+      description: |
+        Same as `POST /auth/fayda-start`, but the state is bound to the caller's user id
+        and can only be finished with `POST /user/fayda-link`. Used to link Fayda to an
+        existing account and for the Fayda step-up before a large payment.
+
+        Before anything is created the caller's account is read (strongly consistent):
+        a deleting or deleted account gets 410 ACCOUNT_004, a suspended one 403 AUTH_025.
+        If the account cannot be read the answer is 503 AUTH_008.
+
+        The body is optional. The redirect rules are those of `POST /auth/fayda-start`.
+
+        Mock provider only (`FAYDA_MOCK=true`): the account's Fayda ID, else its phone, is
+        sent to the mock as `login_hint`. Live Fayda never receives it.
+
+        Per source IP cap: 30 requests per 5 minutes, shared by the four Fayda routes.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/FaydaVerifyFunction.cs
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthFaydaStartRequest'
+            example:
+              redirectUri: 'weredaconnect://fayda-link-callback'
+      responses:
+        '200':
+          description: Login started. The state is valid until `expiresAt` and can be used once.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthFaydaStartResponse'
+              example:
+                state: TGlua1N0YXRlVG9rZW5FeGFtcGxlMTIzNDU2Nzg5MGFiY2Q
+                authorizeUrl: 'https://fayda.example/authorize?client_id=example&response_type=code&state=TGlua1N0YXRlVG9rZW5FeGFtcGxlMTIzNDU2Nzg5MGFiY2Q'
+                expiresAt: '2026-11-30T08:25:00.0000000Z'
+        '400':
+          description: |
+            - AUTH_007: invalid JSON, or redirectUri is not an allowed callback.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: |
+            - AUTH_031: the request carried no caller identity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: |
+            - AUTH_025: the account is suspended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: |
+            - ACCOUNT_004: the account is being deleted or has been deleted. `error.deletionState` carries the state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAccountDeletionErrorResponse'
+        '429':
+          description: |
+            - AUTH_006: more than 30 Fayda requests from this IP in 5 minutes.
+          headers:
+            Retry-After:
+              description: Seconds until the IP window ends.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: |
+            - AUTH_008: the caller's account could not be read. Nothing was created, retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /user/fayda-link:
+    post:
+      tags:
+        - User
+      operationId: linkFayda
+      summary: Link or re-confirm Fayda on the signed-in account
+      description: |
+        Finishes a login started with `POST /user/fayda-start`. The state must have been
+        started by the same user for linking, and `redirectUri` must repeat the one sent
+        at start. The state is consumed even when a later check fails.
+
+        Order of checks:
+        1. Caller identity (401 AUTH_031).
+        2. Account state, before the code is exchanged so the state is not spent:
+           410 ACCOUNT_004 for a deleting or deleted account, 403 AUTH_025 for a suspended
+           one, 503 AUTH_008 if the account cannot be read.
+        3. Body validation: authorizationCode (FAYDA_001), state (FAYDA_002), redirectUri
+           (AUTH_007).
+        4. Code exchange with Fayda.
+        5. The Fayda ID must not belong to another user (409 FAYDA_004).
+        6. The identity must be the account owner's. An account that already holds a Fayda
+           ID accepts only that same ID (403 FAYDA_005). An account without one is bound
+           only when Fayda released a phone number equal to the account phone: no phone
+           claim gives 403 FAYDA_007, a different phone gives 403 FAYDA_006.
+
+        On success the profile gets `faydaVerified=true`, the Fayda ID, `faydaVerifiedAt`
+        (kept if it was already set), and `fullName` if it was empty. The phone becomes
+        verified when Fayda released the same number. Every successful link also records a
+        fresh Fayda authentication time on the server, which is what a payment that needs
+        the Fayda step-up (AUTH_041) checks.
+
+        A lost version race is retried once. A second loss gives 409 AUTH_019.
+
+        Per source IP cap: 30 requests per 5 minutes, shared by the four Fayda routes.
+
+        Dev only (`DEV_FAYDA_BYPASS=true`): `test-code-123` yields `FAYDA-DEV-001` with no
+        phone, so it is accepted only for an account that already holds that ID.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/FaydaVerifyFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthFaydaVerifyRequest'
+            example:
+              authorizationCode: fayda-auth-code-example
+              state: TGlua1N0YXRlVG9rZW5FeGFtcGxlMTIzNDU2Nzg5MGFiY2Q
+              redirectUri: 'weredaconnect://fayda-link-callback'
+      responses:
+        '200':
+          description: The account is Fayda verified.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserFaydaLinkResponse'
+              example:
+                faydaVerified: true
+                faydaVerifiedAt: '2026-11-30T08:15:00.0000000Z'
+                verifiedName: Abebe Kebede Tadesse
+                phoneVerified: true
+        '400':
+          description: |
+            - AUTH_007: invalid JSON, missing body, or redirectUri missing.
+            - FAYDA_001: authorizationCode missing, or Fayda rejected the code, the token response or its signature.
+            - FAYDA_002: state missing, unknown, expired, already used, started by another user or for registration, redirectUri different from the one sent at start, or the nonce does not match.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: |
+            - AUTH_031: the request carried no caller identity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: |
+            - AUTH_025: the account is suspended.
+            - FAYDA_005: the account already holds a different Fayda ID.
+            - FAYDA_006: the phone number Fayda released does not match the account phone.
+            - FAYDA_007: Fayda released no phone number, so the identity cannot be tied to this account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: |
+            - AUTH_013: the caller has no profile row.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            - FAYDA_004: this Fayda ID is already linked to another account.
+            - AUTH_019: the profile was changed by another request twice in a row. Retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: |
+            - ACCOUNT_004: the account is being deleted or has been deleted. `error.deletionState` carries the state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAccountDeletionErrorResponse'
+        '429':
+          description: |
+            - AUTH_006: more than 30 Fayda requests from this IP in 5 minutes.
+          headers:
+            Retry-After:
+              description: Seconds until the IP window ends.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: |
+            - AUTH_008: the caller's account could not be read. The state was not consumed, retry.
+            - FAYDA_003: Fayda is unreachable or failing, its signing keys could not be fetched, or the server's Fayda client key is missing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/verify-otp:
+    post:
+      tags:
+        - Auth
+      operationId: verifyOtp
+      summary: Confirm the phone with the SMS code and sign in
+      description: |
+        Completes a registration that answered 202. Proves the caller controls the SIM,
+        confirms the Cognito user, sets `isPhoneVerified=true` and returns tokens.
+
+        Order of checks:
+        1. Validation, first failure only: phone (AUTH_001), otpCode missing (AUTH_009) or
+           not exactly 6 digits (AUTH_011), password missing (AUTH_002).
+        2. Per source IP cap: 30 requests per 5 minutes, shared with
+           `POST /auth/resend-otp` (AUTH_006).
+        3. Attempt cap: after 3 failed codes for the phone within a 5 minute window the
+           answer is AUTH_012 until the window ends. The same counter is used by
+           forgot-password and reset-password.
+        4. Password first, before the code is consumed. A wrong password is 401 AUTH_014.
+        5. The code. A wrong, expired or unknown code is AUTH_012 and counts as a failed
+           attempt. A correct code is deleted (single use) and resets the counter.
+        6. Profile must exist (404 AUTH_013) and must not be suspended (403 AUTH_025).
+        7. The code must have been issued for this registration (AUTH_012 otherwise).
+        8. Confirm and update the profile. A lost version race is retried once (409
+           AUTH_019 after a second loss).
+
+        Codes are 6 digits, valid for 5 minutes.
+
+        Dev only (`DEV_OTP_BYPASS=true`, refused in production): the code `123456` is
+        always accepted.
+
+        The response has the shape of the login response. `newDevice` is always false here.
+      security: []
+      x-roles:
+        - public
+      x-handler: server/src/Functions/VerifyOtpFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthVerifyOtpRequest'
+            example:
+              phoneNumber: '+251900100003'
+              otpCode: '123456'
+              password: TestPass1dev
+      responses:
+        '200':
+          description: Phone confirmed and signed in.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthLoginResponse'
+              example:
+                tokens:
+                  accessToken: eyJraWQiOiJleGFtcGxlIn0.access.example
+                  refreshToken: eyJjdHkiOiJKV1QifQ.refresh.example
+                  idToken: eyJraWQiOiJleGFtcGxlIn0.id.example
+                  expiresIn: 900
+                  tokenType: Bearer
+                user:
+                  userId: 7b1e2c9a-4f5d-4e6a-9b0c-1d2e3f4a5b6c
+                  phoneNumber: '+251900100003'
+                  role: buyer
+                  woreda: Adama
+                  faydaId: '1234567890123456'
+                  faydaVerified: true
+                  faydaVerifiedAt: '2026-11-30T08:15:00.0000000Z'
+                  preferredLanguage: am
+                  isPhoneVerified: true
+                  suspended: false
+                  knownDevices: []
+                  createdAt: '2026-11-30T08:15:00.0000000Z'
+                  updatedAt: '2026-11-30T08:16:10.0000000Z'
+                  version: 2
+                newDevice: false
+        '400':
+          description: |
+            - AUTH_001: phone number missing or malformed.
+            - AUTH_002: password missing.
+            - AUTH_007: invalid JSON or missing body.
+            - AUTH_009: otpCode missing.
+            - AUTH_011: otpCode is not exactly 6 digits.
+            - AUTH_012: wrong, expired or unknown code, 3 failed attempts reached, or the code belongs to a different registration of this phone.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: |
+            - AUTH_014: wrong phone number or password.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: |
+            - AUTH_025: the account is suspended.
+            - AUTH_016: Cognito still reports the phone as not verified when tokens are requested after confirmation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: |
+            - AUTH_013: no profile for this phone (register again), or the Cognito user is missing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            - AUTH_019: the profile was changed by another request twice in a row. Retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: |
+            - AUTH_006: more than 30 OTP requests from this IP in 5 minutes (Retry-After header set), or Cognito throttled the call.
+          headers:
+            Retry-After:
+              description: Seconds until the IP window ends. Only set for the per-IP cap.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: |
+            - AUTH_008: the user pool id is not configured on the Lambda.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: |
+            - AUTH_008: Cognito is temporarily unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/resend-otp:
+    post:
+      tags:
+        - Auth
+      operationId: resendOtp
+      summary: Send a new SMS code for a pending registration
+      description: |
+        Issues a new 6-digit code (valid 5 minutes) for a phone whose registration is
+        still waiting for confirmation. The previous code stops working.
+
+        The answer is the same 200 message whether or not the phone exists or is already
+        verified, so the route cannot be used to find registered numbers. `otpExpiresAt`
+        is present only when a code was actually issued.
+
+        Limits:
+        - Per source IP: 30 requests per 5 minutes, shared with `POST /auth/verify-otp`.
+        - Per phone: 10 codes per UTC day.
+        - Cooldown: 60 seconds between two codes for the same phone (Retry-After set).
+
+        The SMS text is in the user's preferred language (am, om, en). Dev only: SMS
+        delivery is off (`SMS_ENABLED=false`), the code is issued but not sent.
+      security: []
+      x-roles:
+        - public
+      x-handler: server/src/Functions/VerifyOtpFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthResendOtpRequest'
+            example:
+              phoneNumber: '+251900100003'
+      responses:
+        '200':
+          description: Accepted. A code was sent only if the phone is awaiting verification.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResendOtpResponse'
+              example:
+                message: If this number is awaiting verification, a new code has been sent.
+                otpExpiresAt: '2026-11-30T08:21:00.0000000Z'
+        '400':
+          description: |
+            - AUTH_001: phone number missing or malformed.
+            - AUTH_007: invalid JSON or missing body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: |
+            - AUTH_006: more than 30 OTP requests from this IP in 5 minutes, more than 10 codes for this phone today, or a code was issued less than 60 seconds ago.
+          headers:
+            Retry-After:
+              description: Seconds to wait. Set for the per-IP cap and the 60 second cooldown, not for the daily cap.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/login:
+    post:
+      tags:
+        - Auth
+      operationId: login
+      summary: Sign in with phone and password
+      description: |
+        Order of checks:
+        1. Validation, first failure only: phone (AUTH_001), password missing (AUTH_002).
+           The phone is normalised to `+251XXXXXXXXX`.
+        2. Per source IP cap: 20 attempts per 5 minutes (AUTH_006, Retry-After set).
+        3. Lockout: if the phone is locked the answer is 403 AUTH_015 with
+           `error.retryAfterSeconds` (time left).
+        4. Cognito password check. A wrong password or unknown phone is 401 AUTH_014 and
+           counts as a failure. The 3rd failure inside a 15 minute window locks the
+           account for 15 minutes and that same request answers 403 AUTH_015 with
+           `retryAfterSeconds` 900. An unconfirmed phone is 403 AUTH_016.
+        5. A successful password resets the failure counter.
+        6. Profile lookup by the token's user id, then by phone (404 AUTH_013 if none).
+        7. A deleted account (deletion state `cognito_pending` or `completed`) answers
+           401 AUTH_014, like a wrong password. A deletion still `in_progress` may sign in
+           to finish it.
+        8. A suspended account answers 403 AUTH_025.
+
+        Device tracking: the `X-Device-Id` header is remembered on the account (last 10).
+        A sign-in from an id the account has not used before sets `newDevice=true`, except
+        for the very first device. When `NEW_DEVICE_SMS_ENABLED=true` an SMS notice is
+        sent to the account phone, naming the cleaned `X-Device-Name`.
+
+        `deviceFingerprint` is accepted in the body and not read by the handler.
+      security: []
+      x-roles:
+        - public
+      x-handler: server/src/Functions/LoginFunction.cs
+      parameters:
+        - name: X-Device-Id
+          in: header
+          required: false
+          description: Per-install id (8 to 64 letters, digits or hyphens). Ignored when it does not match.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9-]{8,64}$'
+        - name: X-Device-Name
+          in: header
+          required: false
+          description: Short device description. Reduced to letters, digits, space, dot, underscore, hyphen and parentheses, at most 40 characters.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthLoginRequest'
+            example:
+              phoneNumber: '+251900100001'
+              password: TestPass1dev
+      responses:
+        '200':
+          description: Signed in.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthLoginResponse'
+              example:
+                tokens:
+                  accessToken: eyJraWQiOiJleGFtcGxlIn0.access.example
+                  refreshToken: eyJjdHkiOiJKV1QifQ.refresh.example
+                  idToken: eyJraWQiOiJleGFtcGxlIn0.id.example
+                  expiresIn: 900
+                  tokenType: Bearer
+                user:
+                  userId: 2a6d1f0e-8b3c-4d7a-a1b2-c3d4e5f60718
+                  phoneNumber: '+251900100001'
+                  displayName: Tigist F.
+                  fullName: Tigist Fikru Alemu
+                  role: farmer
+                  woreda: Bishoftu
+                  faydaVerified: true
+                  faydaVerifiedAt: '2026-10-01T09:00:00.0000000Z'
+                  preferredLanguage: om
+                  isPhoneVerified: true
+                  suspended: false
+                  knownDevices:
+                    - 3f2a9c1e-77aa-4b1c-9d55-0a1b2c3d4e5f
+                  createdAt: '2026-10-01T09:00:00.0000000Z'
+                  updatedAt: '2026-11-30T08:15:00.0000000Z'
+                  version: 4
+                newDevice: false
+        '400':
+          description: |
+            - AUTH_001: phone number missing or malformed.
+            - AUTH_002: password missing.
+            - AUTH_007: invalid JSON or missing body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: |
+            - AUTH_014: wrong phone number or password. Also returned for a deleted account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: |
+            - AUTH_015: account locked after 3 failed attempts. `error.retryAfterSeconds` tells how long.
+            - AUTH_016: phone number not verified. Complete OTP verification.
+            - AUTH_025: the account is suspended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: AUTH_015
+                  message: Account locked due to too many failed attempts.
+                  retryAfterSeconds: 900
+        '404':
+          description: |
+            - AUTH_013: the password was correct but no profile row exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: |
+            - AUTH_006: more than 20 login attempts from this IP in 5 minutes (Retry-After header set), or Cognito throttled the call.
+          headers:
+            Retry-After:
+              description: Seconds until the IP window ends. Only set for the per-IP cap.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: |
+            - AUTH_008: the user pool id is not configured on the Lambda.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: |
+            - AUTH_008: Cognito is temporarily unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/refresh:
+    post:
+      tags:
+        - Auth
+      operationId: refreshTokens
+      summary: Get new access and ID tokens from a refresh token
+      description: |
+        Returns a new access token and ID token. Cognito does not rotate the refresh
+        token, so `tokens.refreshToken` is absent from the response and the client keeps
+        the one it has.
+
+        Order of checks:
+        1. Validation: a missing body or missing `refreshToken` is AUTH_017. Invalid JSON
+           is AUTH_007.
+        2. Per source IP cap: 60 requests per 5 minutes (AUTH_006, Retry-After set).
+        3. Cognito refresh (401 AUTH_018 when the token is invalid, expired or revoked).
+        4. Account state, read from the profile of the token's user. A deleted account
+           (`cognito_pending` or `completed`) gets 401 AUTH_014 and the refresh token is
+           revoked. A suspended account gets 403 AUTH_025, the refresh token is revoked,
+           and a fraud signal of weight 0 is recorded when the fraud signals table is
+           configured. This is how an admin suspension ends an open session.
+      security: []
+      x-roles:
+        - public
+      x-handler: server/src/Functions/RefreshFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthRefreshRequest'
+            example:
+              refreshToken: eyJjdHkiOiJKV1QifQ.refresh.example
+      responses:
+        '200':
+          description: New tokens issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthRefreshResponse'
+              example:
+                tokens:
+                  accessToken: eyJraWQiOiJleGFtcGxlIn0.access.example
+                  idToken: eyJraWQiOiJleGFtcGxlIn0.id.example
+                  expiresIn: 900
+                  tokenType: Bearer
+        '400':
+          description: |
+            - AUTH_007: invalid JSON.
+            - AUTH_017: body or refreshToken missing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: |
+            - AUTH_018: the refresh token is invalid, expired or revoked.
+            - AUTH_014: the account has been deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: |
+            - AUTH_025: the account is suspended. The refresh token has been revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: |
+            - AUTH_006: more than 60 refresh requests from this IP in 5 minutes (Retry-After header set), or Cognito throttled the call.
+          headers:
+            Retry-After:
+              description: Seconds until the IP window ends. Only set for the per-IP cap.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: |
+            - AUTH_008: Cognito is temporarily unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/logout:
+    post:
+      tags:
+        - Auth
+      operationId: logout
+      summary: Revoke the caller's refresh token
+      description: |
+        Revokes the refresh token in the body, after checking that it belongs to the
+        signed-in caller. The owner is found by using the token once with Cognito (the
+        tokens minted for that check are discarded).
+
+        - A token that is unknown, expired or already revoked is reported as logged out
+          (200). Nothing is revoked.
+        - A token that belongs to another user is refused with 403 AUTH_026 and is not
+          revoked.
+        - If Cognito is throttled or unavailable during the owner check, the error is
+          returned and nothing is revoked.
+
+        Validation: invalid JSON or a missing body is AUTH_007, a missing `refreshToken`
+        is AUTH_017.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/LogoutFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthLogoutRequest'
+            example:
+              refreshToken: eyJjdHkiOiJKV1QifQ.refresh.example
+      responses:
+        '200':
+          description: Logged out, or the token was already inactive.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthLogoutResponse'
+              example:
+                loggedOut: true
+                message: Successfully logged out.
+        '400':
+          description: |
+            - AUTH_007: invalid JSON or missing body.
+            - AUTH_017: refreshToken missing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: |
+            - AUTH_020: the request carried no caller identity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: |
+            - AUTH_026: the refresh token does not belong to the signed-in user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: |
+            - AUTH_006: Cognito throttled the call.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: |
+            - AUTH_008: Cognito is temporarily unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/forgot-password:
+    post:
+      tags:
+        - Auth
+      operationId: forgotPassword
+      summary: Request a password reset code
+      description: |
+        Asks Cognito to send a password reset code to the phone. The answer is the same
+        200 message whether or not the phone is registered, so the route cannot be used to
+        find registered numbers.
+
+        Order of checks:
+        1. A missing body or invalid JSON is AUTH_007. A missing or malformed phone is
+           AUTH_001. The phone is normalised to `+251XXXXXXXXX`.
+        2. Per source IP cap: 10 requests per 15 minutes (AUTH_006, Retry-After set).
+        3. Attempt cap for the phone: 3 recorded failures within a 5 minute window give
+           400 AUTH_012 until the window ends. Failures are recorded here when Cognito
+           refuses the request (including an unregistered phone), and by wrong codes on
+           `POST /auth/reset-password` and `POST /auth/verify-otp`, which share the counter.
+        4. Cognito sends the code.
+      security: []
+      x-roles:
+        - public
+      x-handler: server/src/Functions/PasswordResetFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthForgotPasswordRequest'
+            example:
+              phoneNumber: '+251900100002'
+      responses:
+        '200':
+          description: Accepted. A code was sent only if the phone is registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthForgotPasswordResponse'
+              example:
+                message: If this number is registered, a verification code has been sent.
+                deliveryMedium: SMS
+        '400':
+          description: |
+            - AUTH_001: phone number missing or malformed.
+            - AUTH_007: invalid JSON, missing body, or Cognito rejected the parameter.
+            - AUTH_012: 3 failed attempts for this phone in the last 5 minutes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: |
+            - AUTH_006: more than 10 forgot-password requests from this IP in 15 minutes (Retry-After header set), or Cognito throttled or limited the call.
+          headers:
+            Retry-After:
+              description: Seconds until the IP window ends. Only set for the per-IP cap.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: |
+            - AUTH_008: Cognito is temporarily unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/reset-password:
+    post:
+      tags:
+        - Auth
+      operationId: resetPassword
+      summary: Set a new password with the reset code
+      description: |
+        Confirms the reset code sent by `POST /auth/forgot-password` and sets the new
+        password.
+
+        Order of checks:
+        1. A missing body or invalid JSON is AUTH_007. Phone: AUTH_001. A missing
+           `confirmationCode` is AUTH_022. A missing `newPassword` is AUTH_024.
+        2. Per source IP cap: 10 requests per 15 minutes, counted separately from
+           forgot-password (AUTH_006, Retry-After set).
+        3. Attempt cap for the phone: 3 recorded failures within 5 minutes give 400
+           AUTH_012 (counter shared with forgot-password and verify-otp).
+        4. Cognito confirms. A wrong code (AUTH_022), an expired code (AUTH_023) and an
+           unregistered phone each count as a failed attempt. An unregistered phone is
+           answered as AUTH_022, the same as a wrong code. A password that Cognito's
+           policy refuses is AUTH_024 and does not count as a failed attempt.
+
+        The new password is checked by the Cognito password policy, not by the
+        registration validator.
+      security: []
+      x-roles:
+        - public
+      x-handler: server/src/Functions/PasswordResetFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthResetPasswordRequest'
+            example:
+              phoneNumber: '+251900100002'
+              confirmationCode: '482913'
+              newPassword: NewPass2dev
+      responses:
+        '200':
+          description: Password changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResetPasswordResponse'
+              example:
+                passwordReset: true
+                message: Password reset successful. You can now log in with your new password.
+        '400':
+          description: |
+            - AUTH_001: phone number missing or malformed.
+            - AUTH_007: invalid JSON or missing body.
+            - AUTH_012: 3 failed attempts for this phone in the last 5 minutes.
+            - AUTH_022: confirmation code missing or wrong. Also returned for an unregistered phone.
+            - AUTH_023: confirmation code expired.
+            - AUTH_024: new password missing or refused by the password policy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: |
+            - AUTH_006: more than 10 reset requests from this IP in 15 minutes (Retry-After header set), or Cognito throttled or limited the call.
+          headers:
+            Retry-After:
+              description: Seconds until the IP window ends. Only set for the per-IP cap.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: |
+            - AUTH_008: Cognito is temporarily unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /user/profile:
+    get:
+      tags:
+        - User
+      operationId: getUserProfile
+      summary: Read the caller's own profile
+      description: |
+        Returns the profile of the signed-in user, read strongly consistent. The user id
+        comes from the token, never from a parameter, so a user can only read their own
+        profile. The same rule applies to all three roles.
+
+        The view is smaller than the `user` object of sign-in: it leaves out the phone,
+        the Fayda ID, the known devices and the verification and suspension flags.
+        `buyerType` and `companyName` are present only for buyers who have them.
+
+        Served by the sync Lambda. There is no request body. Profile edits go through
+        `POST /sync` (entity `user`), not through this route.
+
+        A deleting or deleted account gets 410 ACCOUNT_004 and a suspended one 403
+        AUTH_025, checked in that order.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/SyncFunction.UserProfile.cs
+      responses:
+        '200':
+          description: The caller's profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+              example:
+                user:
+                  userId: 2a6d1f0e-8b3c-4d7a-a1b2-c3d4e5f60718
+                  displayName: Tigist F.
+                  fullName: Tigist Fikru Alemu
+                  role: farmer
+                  woreda: Bishoftu
+                  preferredLanguage: om
+                  version: 4
+        '401':
+          description: |
+            - UNAUTHORIZED: the request carried no caller identity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: |
+            - AUTH_025: the account is suspended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: |
+            - AUTH_013: the caller has no profile row.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: |
+            - ACCOUNT_004: the account is being deleted or has been deleted. `error.deletionState` carries the state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAccountDeletionErrorResponse'
+        '503':
+          description: |
+            - USER_PROFILE_UNAVAILABLE: the profile could not be read. Retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /user/account:
+    delete:
+      tags:
+        - User
+      operationId: deleteUserAccount
+      summary: Delete the caller's own account
+      description: |
+        The signed-in user deletes their own account. The same rules apply to all three
+        roles. The body must be exactly `{ "confirm": true }`: any other body, an unknown
+        property, invalid JSON or no body is 400 ACCOUNT_001.
+
+        Order of checks:
+        1. Caller identity (401 AUTH_020).
+        2. Profile row must exist (404 AUTH_013).
+        3. If the account already carries a deletion state, the request resumes or
+           replays it, whatever the body says: `completed` answers 200 again,
+           `cognito_pending` and `in_progress` continue from where they stopped.
+        4. A suspended account cannot delete itself (403 ACCOUNT_003).
+        5. Body check (400 ACCOUNT_001).
+        6. Blockers (409 ACCOUNT_002). The response lists at most 20 blockers and gives
+           the full number in `blockerCount`. Blocking rows: orders in payment_submitted,
+           funded, awaiting transport, accepted, pickup_confirmed, in_transit, delivered
+           or disbursing, a buyer's payment_failed order that has payment evidence, any
+           order status the rules do not know, escrows that are not completed, cancelled
+           or refunded, a trucker's escrow with a payout still pending, deliveries that
+           are not delivered, cancelled or soft-deleted, and anything disputed (type
+           `dispute`). Orders in created or pending_payment do not block: they are
+           cancelled by the deletion.
+        7. Step-up: the token's `auth_time` (last password entry) must be within
+           `STEP_UP_MAX_AGE_SECONDS` (default 300 seconds). Otherwise 403 AUTH_040 and the
+           client asks for the password again, then retries.
+        8. The account is marked `in_progress` and the deletion runs: all sessions are
+           signed out, listings are withdrawn, unpaid orders are cancelled, blockers are
+           checked again (a payment that landed meanwhile aborts with 409 ACCOUNT_002 and
+           the account goes back to live, with listings still withdrawn), personal data
+           is erased, the profile row becomes a tombstone (`cognito_pending`), the
+           Cognito user is deleted and the state becomes `completed`.
+
+        The request stops starting new writes after 24 seconds. If it cannot finish, the
+        answer is 503 ACCOUNT_005 with Retry-After 2 and the current state. A retry
+        resumes. A scheduled sweep also finishes or aborts deletions that stay unfinished.
+
+        A failure before anything was written is 500 AUTH_007.
+
+        An app that sends an `X-App-Build` below the build that understands all escrow
+        statuses gets an escrow blocker's status mapped: `held` is shown as `escrowed`
+        and `dispute_resolved` as `disputed`.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/AccountDeletionFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserAccountDeletionRequest'
+            example:
+              confirm: true
+      responses:
+        '200':
+          description: The account is deleted. Also returned when a finished deletion is requested again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAccountDeletionResponse'
+              example:
+                deleted: true
+                userId: 2a6d1f0e-8b3c-4d7a-a1b2-c3d4e5f60718
+                deletionState: completed
+                deletedAt: '2026-11-30T08:15:04.0000000Z'
+        '400':
+          description: |
+            - ACCOUNT_001: the body is not exactly `{ "confirm": true }`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAccountDeletionErrorResponse'
+        '401':
+          description: |
+            - AUTH_020: the request carried no caller identity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: |
+            - ACCOUNT_003: the account is suspended. Support has to delete it.
+            - AUTH_040: the password was not entered recently enough. Sign in again and retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAccountDeletionErrorResponse'
+        '404':
+          description: |
+            - AUTH_013: the caller has no profile row.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            - ACCOUNT_002: active orders, escrows, deliveries, disputes or payment reviews block the deletion. `error.blockers` lists up to 20 of them, `error.blockerCount` is the total.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAccountDeletionErrorResponse'
+              example:
+                error:
+                  code: ACCOUNT_002
+                  message: Finish or cancel your active orders, deliveries and disputes before deleting your account.
+                  blockers:
+                    - type: order
+                      id: 9c0d1e2f-3a4b-4c5d-8e6f-708192a3b4c5
+                      status: funded
+                      role: buyer
+                  blockerCount: 1
+        '500':
+          description: |
+            - AUTH_007: the deletion failed before anything was written. Try again later.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: |
+            - ACCOUNT_005: the deletion has started and is not finished. Retry after the given delay, the request resumes. The state is in the top-level `deletionState`.
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying (2).
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAccountDeletionErrorResponse'
+              example:
+                error:
+                  code: ACCOUNT_005
+                  message: Account deletion is still in progress. Retry in a moment.
+                  retryAfterSeconds: 2
+                deletionState: in_progress
+
+  /device-tokens:
+    post:
+      tags:
+        - User
+      operationId: registerDeviceToken
+      summary: Register this device for notifications
+      description: |
+        Stores the device's FCM registration token for the signed-in user so that
+        notifications can be delivered to it. The server creates (or finds) an SNS
+        platform endpoint for the token and saves it against the user. The same rules
+        apply to all three roles.
+
+        Validation:
+        - `token` is required (400 DEVICE_TOKEN_VALIDATION).
+        - `platform` is optional and defaults to `android`. It is trimmed and lower-cased.
+          Any other value is 400 DEVICE_TOKEN_VALIDATION with field `platform`.
+
+        A deleting or deleted account gets 410 ACCOUNT_004 and a suspended one 403
+        AUTH_025. If the account cannot be read the answer is 500
+        DEVICE_TOKEN_SERVER_ERROR.
+
+        Shared phone: when the token's endpoint is still bound to another user (their
+        logout never reached the server), that user's registration is removed first and
+        the endpoint is then bound to the caller. If the removal fails the endpoint is
+        disabled and the call fails with 500, so the next registration repeats the claim.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/DeviceTokenFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserDeviceTokenRequest'
+            example:
+              token: fcm-registration-token-example-abc123
+              platform: android
+      responses:
+        '200':
+          description: The device is registered for the caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDeviceTokenResponse'
+              example:
+                success: true
+        '400':
+          description: |
+            - DEVICE_TOKEN_VALIDATION: invalid JSON, token missing or blank, or platform is not android.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: |
+            - DEVICE_TOKEN_UNAUTHORIZED: the request carried no caller identity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: |
+            - AUTH_025: the account is suspended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: |
+            - ACCOUNT_004: the account is being deleted or has been deleted. `error.deletionState` carries the state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAccountDeletionErrorResponse'
+        '500':
+          description: |
+            - DEVICE_TOKEN_SERVER_ERROR: the registration failed (account read, SNS or table write).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+        - User
+      operationId: unregisterDeviceToken
+      summary: Remove this device's notification registration
+      description: |
+        Called on logout so that a shared phone stops receiving the previous user's
+        notifications. Only the caller's own registration of the token is removed. An
+        unknown token changes nothing and still answers 204.
+
+        The body carries the token, like the POST. `platform` is ignored. The account
+        state is not checked on this route.
+
+        If the SNS endpoint cannot be deleted after the row was removed, the call still
+        answers 204.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/DeviceTokenFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserDeviceTokenRequest'
+            example:
+              token: fcm-registration-token-example-abc123
+      responses:
+        '204':
+          description: Removed, or there was nothing to remove. No body.
+        '400':
+          description: |
+            - DEVICE_TOKEN_VALIDATION: invalid JSON, or token missing or blank.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: |
+            - DEVICE_TOKEN_UNAUTHORIZED: the request carried no caller identity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: |
+            - DEVICE_TOKEN_SERVER_ERROR: the registration could not be removed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    ErrorResponse:
+      type: object
+      description: |
+        The error envelope every handler builds through `LambdaResponse.Error`
+        (server/src/Helpers/LambdaResponse.cs, record `AuthErrorResponse`). Property
+        names are camelCase and null properties are left out
+        (server/src/AppJsonContext.cs). A validation failure returns only the first
+        failing rule.
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              description: Stable machine code, for example AUTH_014. Clients key on this, not on the message.
+            message:
+              type: string
+              description: English text for logs and fallback display.
+            field:
+              type: string
+              description: The request field the error refers to, when there is one.
+            retryAfterSeconds:
+              type: integer
+              description: Seconds to wait before retrying. Present on the login lockout (AUTH_015) and on ACCOUNT_005.
+      example:
+        error:
+          code: AUTH_001
+          message: Invalid phone number format. Use +251XXXXXXXXX, 00251XXXXXXXXX, or 0XXXXXXXXX.
+          field: phoneNumber
+
+    AuthHealthResponse:
+      type: object
+      required:
+        - status
+        - timestamp
+      properties:
+        status:
+          type: string
+          enum:
+            - healthy
+        timestamp:
+          type: string
+          format: date-time
+          description: Server time in UTC.
+
+    AuthRegisterRequest:
+      type: object
+      description: |
+        No property is enforced by the JSON parser: a missing field reaches the validator
+        and gets its own error code. The fields marked required are the ones the
+        validator refuses when missing.
+      required:
+        - phoneNumber
+        - password
+        - role
+        - woreda
+        - faydaVerificationToken
+      properties:
+        phoneNumber:
+          type: string
+          description: Ethiopian mobile number. Accepted as +251XXXXXXXXX, 00251XXXXXXXXX or 0XXXXXXXXX. Stored as +251XXXXXXXXX.
+          pattern: '^\+251[0-9]{9}$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: At least one lowercase letter and one digit.
+        role:
+          type: string
+          description: Compared without regard to case. Cannot be changed after registration.
+          enum:
+            - farmer
+            - trucker
+            - buyer
+        woreda:
+          type: string
+          maxLength: 100
+        faydaVerificationToken:
+          type: string
+          description: The `verificationToken` from `POST /auth/fayda-verify`. Valid 30 minutes, single use.
+        displayName:
+          type: string
+          maxLength: 100
+          description: Must not be "Deleted user" and must not contain a phone number.
+        preferredLanguage:
+          type: string
+          description: Compared without regard to case.
+          default: am
+          enum:
+            - en
+            - am
+            - om
+        buyerType:
+          type: string
+          description: Buyers only. Compared without regard to case.
+          enum:
+            - private
+            - company
+        companyName:
+          type: string
+          maxLength: 100
+          description: Buyers only. Required when buyerType is company, not allowed otherwise.
+
+    AuthRegisterResponse:
+      type: object
+      required:
+        - userId
+        - phoneNumber
+        - user
+        - otpRequired
+      properties:
+        userId:
+          type: string
+        phoneNumber:
+          type: string
+        tokens:
+          $ref: '#/components/schemas/AuthTokens'
+        user:
+          $ref: '#/components/schemas/AuthUser'
+        otpRequired:
+          type: boolean
+          description: True on the 202 answer. The client must complete `POST /auth/verify-otp`.
+        otpExpiresAt:
+          type: string
+          format: date-time
+          description: When the SMS code expires. Absent on 201, and on 202 when no code could be issued.
+        message:
+          type: string
+
+    AuthTokens:
+      type: object
+      required:
+        - accessToken
+        - idToken
+        - expiresIn
+        - tokenType
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+          description: Absent on `POST /auth/refresh` (Cognito does not rotate it).
+        idToken:
+          type: string
+        expiresIn:
+          type: integer
+          description: Lifetime of the access and ID tokens in seconds, as reported by Cognito.
+        tokenType:
+          type: string
+          enum:
+            - Bearer
+
+    AuthUser:
+      type: object
+      description: The `user` object returned by register, verify-otp and login. Null properties are left out.
+      required:
+        - userId
+        - phoneNumber
+        - role
+        - woreda
+        - faydaVerified
+        - preferredLanguage
+        - isPhoneVerified
+        - suspended
+        - knownDevices
+        - createdAt
+        - updatedAt
+        - version
+      properties:
+        userId:
+          type: string
+          description: The Cognito user id (token `sub`).
+        phoneNumber:
+          type: string
+        displayName:
+          type: string
+        fullName:
+          type: string
+          description: The name released by Fayda.
+        role:
+          type: string
+          enum:
+            - farmer
+            - trucker
+            - buyer
+        woreda:
+          type: string
+        faydaId:
+          type: string
+        faydaVerified:
+          type: boolean
+        faydaVerifiedAt:
+          type: string
+          format: date-time
+        preferredLanguage:
+          type: string
+          enum:
+            - en
+            - am
+            - om
+        isPhoneVerified:
+          type: boolean
+        suspended:
+          type: boolean
+        knownDevices:
+          type: array
+          description: Install ids (X-Device-Id) that have signed in, newest last, at most 10.
+          items:
+            type: string
+        profilePhotoRef:
+          type: string
+        buyerType:
+          type: string
+          enum:
+            - private
+            - company
+        companyName:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+
+    AuthVerifyOtpRequest:
+      type: object
+      required:
+        - phoneNumber
+        - otpCode
+        - password
+      properties:
+        phoneNumber:
+          type: string
+          pattern: '^\+251[0-9]{9}$'
+        otpCode:
+          type: string
+          pattern: '^[0-9]{6}$'
+        password:
+          type: string
+          description: The password chosen at registration. Checked before the code.
+
+    AuthResendOtpRequest:
+      type: object
+      required:
+        - phoneNumber
+      properties:
+        phoneNumber:
+          type: string
+          pattern: '^\+251[0-9]{9}$'
+
+    AuthResendOtpResponse:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+        otpExpiresAt:
+          type: string
+          format: date-time
+          description: Present only when a code was issued.
+
+    AuthLoginRequest:
+      type: object
+      required:
+        - phoneNumber
+        - password
+      properties:
+        phoneNumber:
+          type: string
+          description: Accepted as +251XXXXXXXXX, 00251XXXXXXXXX or 0XXXXXXXXX.
+          pattern: '^\+251[0-9]{9}$'
+        password:
+          type: string
+        deviceFingerprint:
+          type: string
+          description: Accepted and not read by the handler. Device tracking uses the X-Device-Id header.
+
+    AuthLoginResponse:
+      type: object
+      required:
+        - tokens
+        - user
+        - newDevice
+      properties:
+        tokens:
+          $ref: '#/components/schemas/AuthTokens'
+        user:
+          $ref: '#/components/schemas/AuthUser'
+        newDevice:
+          type: boolean
+          description: True when this sign-in came from an install id the account had not used before (never for the first device).
+
+    AuthRefreshRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+
+    AuthRefreshResponse:
+      type: object
+      required:
+        - tokens
+      properties:
+        tokens:
+          $ref: '#/components/schemas/AuthTokens'
+
+    AuthLogoutRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+
+    AuthLogoutResponse:
+      type: object
+      required:
+        - loggedOut
+      properties:
+        loggedOut:
+          type: boolean
+        message:
+          type: string
+
+    AuthForgotPasswordRequest:
+      type: object
+      required:
+        - phoneNumber
+      properties:
+        phoneNumber:
+          type: string
+          pattern: '^\+251[0-9]{9}$'
+
+    AuthForgotPasswordResponse:
+      type: object
+      required:
+        - message
+        - deliveryMedium
+      properties:
+        message:
+          type: string
+        deliveryMedium:
+          type: string
+          description: The medium Cognito reports for the code. "SMS" when Cognito reports none and for an unregistered phone.
+
+    AuthResetPasswordRequest:
+      type: object
+      required:
+        - phoneNumber
+        - confirmationCode
+        - newPassword
+      properties:
+        phoneNumber:
+          type: string
+          pattern: '^\+251[0-9]{9}$'
+        confirmationCode:
+          type: string
+        newPassword:
+          type: string
+
+    AuthResetPasswordResponse:
+      type: object
+      required:
+        - passwordReset
+      properties:
+        passwordReset:
+          type: boolean
+        message:
+          type: string
+
+    AuthFaydaStartRequest:
+      type: object
+      description: All fields are optional. The whole body may be left out.
+      properties:
+        phoneNumber:
+          type: string
+          description: Accepted and not used.
+        redirectUri:
+          type: string
+          description: The app's callback. Defaults to weredaconnect://fayda-callback.
+          default: 'weredaconnect://fayda-callback'
+
+    AuthFaydaStartResponse:
+      type: object
+      required:
+        - state
+        - authorizeUrl
+        - expiresAt
+      properties:
+        state:
+          type: string
+          description: Send it back unchanged with the authorization code. Single use.
+        authorizeUrl:
+          type: string
+          description: Open in the system browser.
+        expiresAt:
+          type: string
+          format: date-time
+          description: 10 minutes after the start.
+
+    AuthFaydaVerifyRequest:
+      type: object
+      required:
+        - authorizationCode
+        - state
+        - redirectUri
+      properties:
+        authorizationCode:
+          type: string
+          description: The code Fayda returned to the callback.
+        state:
+          type: string
+          description: The `state` from the matching fayda-start call.
+        redirectUri:
+          type: string
+          description: Must equal the redirectUri used at start.
+
+    AuthFaydaVerifyResponse:
+      type: object
+      required:
+        - verified
+        - verifiedName
+        - verificationToken
+        - expiresAt
+      properties:
+        verified:
+          type: boolean
+        verifiedName:
+          type: string
+          description: The full name released by Fayda.
+        verificationToken:
+          type: string
+          description: Send as `faydaVerificationToken` to `POST /auth/register`.
+        expiresAt:
+          type: string
+          format: date-time
+          description: 30 minutes after the verification.
+
+    UserFaydaLinkResponse:
+      type: object
+      required:
+        - faydaVerified
+        - faydaVerifiedAt
+        - verifiedName
+        - phoneVerified
+      properties:
+        faydaVerified:
+          type: boolean
+        faydaVerifiedAt:
+          type: string
+          format: date-time
+        verifiedName:
+          type: string
+        phoneVerified:
+          type: boolean
+          description: True when the phone is proven (it already was, or Fayda released the same number).
+
+    UserProfileResponse:
+      type: object
+      required:
+        - user
+      properties:
+        user:
+          $ref: '#/components/schemas/UserProfile'
+
+    UserProfile:
+      type: object
+      description: The profile view of `GET /user/profile`. Null properties are left out.
+      required:
+        - userId
+        - role
+        - woreda
+        - preferredLanguage
+        - version
+      properties:
+        userId:
+          type: string
+        displayName:
+          type: string
+        fullName:
+          type: string
+        role:
+          type: string
+          enum:
+            - farmer
+            - trucker
+            - buyer
+        woreda:
+          type: string
+        preferredLanguage:
+          type: string
+          enum:
+            - en
+            - am
+            - om
+        buyerType:
+          type: string
+          enum:
+            - private
+            - company
+        companyName:
+          type: string
+        version:
+          type: integer
+          description: Send as the expected version when editing the profile through sync.
+
+    UserAccountDeletionRequest:
+      type: object
+      description: Unknown properties make the body invalid (ACCOUNT_001).
+      additionalProperties: false
+      required:
+        - confirm
+      properties:
+        confirm:
+          type: boolean
+          enum:
+            - true
+
+    UserAccountDeletionResponse:
+      type: object
+      required:
+        - deleted
+        - userId
+        - deletionState
+        - deletedAt
+      properties:
+        deleted:
+          type: boolean
+        userId:
+          type: string
+        deletionState:
+          type: string
+          enum:
+            - completed
+        deletedAt:
+          type: string
+          format: date-time
+          description: When the personal data was erased.
+
+    UserAccountDeletionBlocker:
+      type: object
+      required:
+        - type
+        - id
+        - status
+        - role
+      properties:
+        type:
+          type: string
+          enum:
+            - order
+            - escrow
+            - delivery
+            - dispute
+            - payment_review
+        id:
+          type: string
+        status:
+          type: string
+          description: The status of the blocking row.
+        role:
+          type: string
+          description: The caller's role on that row.
+          enum:
+            - buyer
+            - farmer
+            - trucker
+
+    UserAccountDeletionErrorResponse:
+      description: |
+        The error envelope of the ACCOUNT_ codes. It is the common ErrorResponse with
+        extra properties: the 409 carries the blockers, the 503 the retry delay and the
+        top-level state, and the 410 ACCOUNT_004 that other routes return carries
+        `error.deletionState`. On `DELETE /user/account` the codes AUTH_040, AUTH_013,
+        AUTH_020 and AUTH_007 use the plain ErrorResponse shape.
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          properties:
+            error:
+              type: object
+              properties:
+                blockers:
+                  type: array
+                  description: At most 20 entries.
+                  items:
+                    $ref: '#/components/schemas/UserAccountDeletionBlocker'
+                blockerCount:
+                  type: integer
+                  description: The full number of blockers.
+                deletionState:
+                  type: string
+                  enum:
+                    - in_progress
+                    - cognito_pending
+                    - completed
+            deletionState:
+              type: string
+              description: Top-level copy of the state, set on 503 ACCOUNT_005.
+
+    UserDeviceTokenRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          description: The FCM registration token of the device.
+        platform:
+          type: string
+          description: Trimmed and lower-cased before the check. Ignored on DELETE.
+          default: android
+          enum:
+            - android
+
+    UserDeviceTokenResponse:
+      type: object
+      required:
+        - success
+      properties:
+        success:
+          type: boolean

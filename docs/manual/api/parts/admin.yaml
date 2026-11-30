@@ -1,0 +1,4318 @@
+paths:
+  /admin/dashboard/stats:
+    get:
+      tags: [Admin Dashboard]
+      operationId: adminGetDashboardStats
+      summary: KPI counts and money totals for the admin dashboard
+      description: |
+        Counts users (all, and per role: farmer, trucker, buyer, compared lowercase), escrows (all, `escrowed` as
+        active, `disputed`, and `held` for fraud review), orders, crop listings with status `available`, and fraud
+        signals waiting for review (`status: pending`). `totalEscrowVolume` and `totalCommissions` are the sums of
+        `amount` and `commission` over every escrow row, whatever its status.
+
+        User and order counts are full table Scans. Escrow status counts are Queries on the escrows
+        `StatusExpiresIndex`; listings and fraud signals are Queries on their `StatusCreatedAtIndex`. A table
+        that is not configured counts 0. Read only, no audit row.
+
+        Any admin (admin group or `role: admin` claim) may call it.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      responses:
+        '200':
+          description: The counts and totals.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminDashboardStats'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway before the Lambda runs, so the body is API Gateway's own.
+        '403':
+          description: |
+            `ADMIN_001`: the caller is neither in the `admin` group nor carries a `role` or `custom:role` claim of `admin`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure (for example a DynamoDB error).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/escrows:
+    get:
+      tags: [Admin Escrows]
+      operationId: adminListEscrows
+      summary: One page of escrows, all or one status
+      description: |
+        Without `status`: one Scan page of the escrows table (no order). A `nextToken` that does not decode starts
+        again at the first page.
+
+        With `status`: one page of that status partition of the escrows `StatusExpiresIndex`, oldest `expiresAt`
+        first. A `nextToken` that does not decode, or that belongs to another index or another status, is refused
+        with `400 ADMIN_005`. The handler accepts any status string; escrow statuses seen in the code are
+        `initiated`, `escrowed`, `disputed`, `dispute_resolved`, `held`, `released`, `completed`, `refunded`,
+        `cancelled`.
+
+        Buyer, farmer and trucker display names missing on a row are filled from the users table. `total` is the
+        number of rows on this page, not in the table. Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Exact escrow status to list. Omit for all escrows.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page. A value outside 1 to 100, or not a whole number, falls back to 20.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: nextToken
+          in: query
+          required: false
+          description: The `nextToken` of the previous page.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of escrows.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEscrowList'
+        '400':
+          description: '`ADMIN_005` (field `nextToken`): invalid nextToken for a status page.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/escrows/held:
+    get:
+      tags: [Admin Escrows]
+      operationId: adminListHeldEscrows
+      summary: The held queue (escrows frozen for fraud review)
+      description: |
+        Escrows a settlement sweep froze for fraud review (status `held`), read from the `held` partition of the
+        escrows `StatusExpiresIndex`, oldest `expiresAt` first. Never a Scan. This route only lists: an admin in the
+        admin group releases or refunds a held escrow with a reason through `POST /escrow/release` or
+        `POST /escrow/refund` (not admin routes). The rows carry the admin-only hold fields (`holdReason`, `heldAt`,
+        `heldBy`, `heldFromStatus`, `heldFor`). Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page. Values outside 1 to 100 fall back to 20; the page is then capped at 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: nextToken
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of held escrows.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEscrowList'
+        '400':
+          description: '`ADMIN_005` (field `nextToken`): the token does not decode or is not a `held` page key.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`ADMIN_004`: the escrows table is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/escrows/{id}:
+    get:
+      tags: [Admin Escrows]
+      operationId: adminGetEscrow
+      summary: One escrow with its admin-only fields
+      description: |
+        The escrow row mapped to the admin escrow shape, with display names filled in. On an escrow that is not
+        order-funded and names an order, the handler also reads the order's own escrow (`escrow-order-{orderId}`)
+        and returns `orderEscrowStatus` and `doubleEscrow` (true when that own escrow holds or paid the trade's
+        money, so this escrow is a second payment). Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The escrow id (for example `escrow-order-{orderId}`).
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The escrow.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEscrowDetail'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: '`ADMIN_003`: escrow not found.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/escrows/{id}/audit:
+    get:
+      tags: [Admin Escrows]
+      operationId: adminGetEscrowAudit
+      summary: The escrow-audit trail of one escrow, or the global feed
+      description: |
+        With a real escrow id: that escrow's escrow-audit rows (an unknown id answers an empty list, not 404).
+        With the sentinel id `all` (compared without case): the 100 most recent escrow-audit rows across every
+        escrow, newest first (a bounded scan). Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: An escrow id, or `all` for the global feed.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The audit rows.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEscrowAudit'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`ADMIN_004`: the escrow-audit table is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/escrows/{id}/ledger:
+    get:
+      tags: [Admin Escrows]
+      operationId: adminGetEscrowLedger
+      summary: The ledger rows of one escrow (read only)
+      description: |
+        One page of the escrow's ledger rows in ref order (a Query on the escrow's partition of the ledger table).
+        An escrow that settles on the 1.x path answers `settlementModel: legacy` with no rows: its money is on the
+        escrow row and the audit trail. Payee display names are filled from the users table. Nothing is written.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.Legs.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The escrow id, 1 to 128 of `A-Z a-z 0-9 _ -`. Any other id answers 404 `ADMIN_003`.
+          schema:
+            type: string
+            maxLength: 128
+            pattern: '^[A-Za-z0-9_-]{1,128}$'
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page. Values outside 1 to 100 fall back to 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: nextToken
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The ledger page, or `legacy` with no rows.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEscrowLedger'
+        '400':
+          description: '`ADMIN_005` (field `nextToken`): the token does not decode, is not a ledger key, or names another escrow.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: '`ADMIN_003`: escrow not found (or the id is not a safe escrow id).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`ADMIN_004`: the escrows table, or (for a ledger escrow) the ledger table, is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/orders/queue:
+    get:
+      tags: [Admin Orders]
+      operationId: adminListStuckOrders
+      summary: Stuck orders, from the admin queue or from passed deadlines
+      description: |
+        Oldest first, never a Scan.
+
+        - `source=queue` (default): the orders in the admin stuck-order queue (`AdminQueueIndex` of the orders
+          table). `reason` is the order's `adminQueueReason`, `hold_cap` when it has none (an order escrow held 21
+          days whose order is not done).
+        - `source=deadline`: the orders in `DeadlineIndex` due before now plus the order cron's retry delay, each
+          read again and kept only when its own deadline passed more than 30 minutes ago (the deadline sweep runs
+          every 15 minutes). `reason` is the deadline that passed: `farmer_response`, `trucker_response`,
+          `buyer_choice` or `pickup_overdue`. After that partition ends, the watch partition lists the `accepted`
+          orders past their pickup deadline whose notice went out (`pickup_waiting`). Reminders are treated as
+          sent. At most 5 index pages are read per request, so a page can be short or empty while `nextToken` is
+          set.
+
+        `ageHours` is whole hours since `stuckSince`. Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.Legs.cs
+      parameters:
+        - name: source
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [queue, deadline]
+            default: queue
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page. Values outside 1 to 100 fall back to 20; the page is then capped at 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: nextToken
+          in: query
+          required: false
+          description: The previous page's token. Tokens of one source are refused by the other.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of stuck orders.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminStuckOrderList'
+        '400':
+          description: |
+            `ADMIN_005`: `source` is not `queue` or `deadline` (field `source`), or the `nextToken` does not decode or
+            belongs to another index (field `nextToken`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`ADMIN_004`: the orders table is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/disputes:
+    get:
+      tags: [Admin Disputes]
+      operationId: adminListDisputes
+      summary: One page of disputed escrows
+      description: |
+        The `disputed` partition of the escrows `StatusExpiresIndex`, oldest `expiresAt` first. Each escrow carries
+        its nested `dispute` (reason, description, evidence refs, handoff evidence stamped when the dispute was
+        raised). `total` is the number of rows on this page. Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page. Values outside 1 to 100 fall back to 20.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: nextToken
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of disputes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminDisputeList'
+        '400':
+          description: '`ADMIN_005` (field `nextToken`): invalid nextToken.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/disputes/{id}/evidence:
+    get:
+      tags: [Admin Disputes]
+      operationId: adminGetDisputeEvidence
+      summary: The evidence package of one dispute
+      description: |
+        Admin group only. The escrow with its dispute, the order, the delivery (handoff photos as presigned GET
+        URLs valid 15 minutes; no phone numbers and no QR token on this route), the stitched timeline (order,
+        delivery and escrow-audit legs plus transaction-audit rows), and the handoffs (pickup, drop-off or
+        self-pickup: when, who, QR or typed code, GPS fix and status, distance in km to the planned point).
+        A missing order, delivery or audit leg is left out, never an error. Key reads and bounded Queries only.
+
+        With `include=messages` the order's and the delivery's message threads are read too (one thread per pair
+        of parties, at most 100 messages per thread, oldest first). That read is audited first: a
+        transaction-audit row `admin_dispute_messages_read` (entity `escrow`, metadata `messages={n};threads={n}`)
+        must be written before any message is returned; if it cannot be written the answer is `503 ADMIN_020`
+        and no message is shown. The trip trail is on `GET /admin/deliveries/{id}/trail`.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-admin-groups: [admin]
+      x-handler: server/src/Functions/AdminFunction.DisputeEvidence.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The disputed escrow's id.
+          schema:
+            type: string
+        - name: include
+          in: query
+          required: false
+          description: '`messages` (exact, case-sensitive) to also read and return the message threads. Any other value is ignored.'
+          schema:
+            type: string
+            enum: [messages]
+      responses:
+        '200':
+          description: The evidence package.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminDisputeEvidence'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin, or not in the admin group (a role claim alone is refused).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: |
+            `ADMIN_003`: escrow not found. `ADMIN_019`: the escrow never had a dispute (so the messages of an order
+            nobody disputed are never read here).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: |
+            `ADMIN_004`: the escrows table is not configured, or (with `include=messages`) the messages or
+            transaction-audit table is not configured. `ADMIN_020`: the messages read could not be audited, so no
+            message is shown.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/disputes/{id}/resolve:
+    post:
+      tags: [Admin Disputes]
+      operationId: adminResolveDispute
+      summary: Record a dispute verdict (the settlement sweep pays it out)
+      description: |
+        Admin group only (a role claim alone gets `403 ESCROW_015`). Records the verdict on a `disputed` escrow;
+        no money moves in this request. The hourly settlement sweep releases, refunds or splits within the hour.
+
+        Verdicts and the `action` each one needs:
+
+        | resolution | action | money |
+        |---|---|---|
+        | `farmer_wins` | `release` | released to the farmer |
+        | `buyer_wins` | `refund` | refunded to the buyer |
+        | `partial_refund` | `split` | `farmerAmount`, `truckerAmount`, `buyerRefund` paid leg by leg (ledger escrows only) |
+
+        `partial_refund` needs an escrow that settles through the ledger (otherwise `400 ADMIN_014`), all three
+        amounts (`400 ADMIN_021` names the missing one), a split the ledger accepts against the legs still held
+        (`400 ADMIN_021`), and `notes` of 10 to 500 characters as the reason (`400 ADMIN_014`). The same split again
+        on an escrow already `dispute_resolved` with that split is a replay and needs no notes.
+
+        Disposition (when the order or delivery cannot follow the verdict as it is). `farmer_wins` and a split
+        follow the farmer direction; `buyer_wins` the buyer direction:
+
+        | disposition | goes with | effect |
+        |---|---|---|
+        | `return_to_farmer` | `buyer_wins` (goods moving) | delivery cancelled, goods back to the farmer, buyer refunded |
+        | `delivered_anyway` | `buyer_wins` (goods moving) | goods count as delivered to the buyer (delivery `disputed`), buyer refunded |
+        | `settle_now` | `farmer_wins` (after pickup) | delivery cancelled, farmer paid |
+        | `wait_for_delivery` | `farmer_wins` (before delivery) | nothing moves, farmer paid once the order is delivered |
+        | `settle_as_is` | `farmer_wins` or `buyer_wins`, never a split | only when no other choice fits: money settles as the verdict says, a live order is closed at `dispute_resolved`, the delivery is left as it is |
+
+        A disposition always needs `reason` of 10 to 500 characters. A verdict that needs one and has none is
+        `422 ADMIN_015`; one that does not fit is `422 ADMIN_016`. A verdict with no admin exit at all
+        (split, double escrow, order already paid out, goods returned, no proof the goods left the farm) is
+        `422 ADMIN_016` and nothing is recorded. A disposition sent when none is needed is ignored and the message
+        says so.
+
+        Effects on success, in order: one conditional write on the escrow (only while `disputed`, with no open
+        manual payout and no settlement lock): status `dispute_resolved`, `disputeResolution`,
+        `disputeResolvedBy`, `disputeResolvedAt`, the disposition fields when given, `verdictAmounts` for a split
+        (also only while the crop leg is held), version plus one. Then an escrow-audit row
+        `admin_dispute_resolved` (`disputed` to `dispute_resolved`, metadata the verdict, plus the split amounts
+        and reason for a split), a transaction-audit row `admin_dispute_resolved`, an outcome label, and the order
+        and delivery moved to follow the verdict (best effort: a leg that cannot follow is logged and recorded in
+        escrow-audit as `dispute_verdict_mismatch` or `dispute_verdict_propagation_failed`). With a disposition,
+        an escrow-audit row with its own action (`dispute_resolved_goods_returned`,
+        `dispute_resolved_delivered_anyway`, `dispute_resolved_settled_early`,
+        `dispute_resolved_waiting_for_delivery`, `dispute_resolved_settled_as_is`) and a matching transaction-audit
+        row are written before the legs move; if that audit row cannot be written, or a leg does not move, the
+        answer is `503 ESCROW_012` and the same request again finishes the job.
+
+        Replays: the same verdict on an escrow already decided records nothing new, re-mirrors the order and
+        delivery, can record or repair a disposition, and answers 200 with `Verdict already recorded.` (or the
+        disposition message).
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-admin-groups: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The disputed escrow's id.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminResolveDisputeRequest'
+            examples:
+              buyerWinsReturn:
+                summary: Buyer wins, goods sent back to the farmer
+                value:
+                  resolution: buyer_wins
+                  action: refund
+                  notes: Teff was wet on arrival, photos confirm.
+                  disposition: return_to_farmer
+                  reason: Trucker confirmed the load is going back to the farm.
+              split:
+                summary: Partial refund on a ledger escrow
+                value:
+                  resolution: partial_refund
+                  action: split
+                  farmerAmount: 3200.00
+                  truckerAmount: 450.00
+                  buyerRefund: 800.00
+                  notes: Two of ten quintals damaged; buyer refunded for them.
+      responses:
+        '200':
+          description: The verdict is recorded (or was already). `message` says what the settlement sweep will do.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminResolveDisputeResponse'
+        '400':
+          description: |
+            `ADMIN_005`: invalid JSON or no body.
+            `ADMIN_014`: `resolution` is not `farmer_wins`, `buyer_wins` or `partial_refund` (field `resolution`);
+            `action` does not match the verdict (field `action`); an unknown disposition, or one that belongs to the
+            other verdict, or `settle_as_is` with a split (field `disposition`); a disposition without a 10 to 500
+            character `reason` (field `reason`); `partial_refund` on an escrow that does not settle through the
+            ledger (field `resolution`); a split without 10 to 500 characters of `notes` (field `notes`).
+            `ADMIN_021`: a split missing `farmerAmount`, `truckerAmount` or `buyerRefund`, or one the ledger refuses
+            against the legs still held (the field is named).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: |
+            `ADMIN_001`: not an admin. `ESCROW_015`: an admin outside the admin group (only an admin in the admin
+            group can resolve a dispute).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: '`ADMIN_003`: escrow not found.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            `ADMIN_010`: the escrow is not in a disputed state; a different verdict, or a different split, is
+            already recorded; a settlement is in progress; or (on a replay with a new disposition) a settlement
+            started or another admin recorded a choice meanwhile.
+            `ADMIN_013`: a payout for this escrow waits in the manual payout queue; settle it there first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: |
+            `ADMIN_015` (field `disposition`): the order or delivery cannot follow the verdict as it is and no
+            disposition was given; the message lists the choices that fit.
+            `ADMIN_016`: the disposition does not fit this order (for example `settle_now` before pickup, or
+            `settle_as_is` when another choice fits), or no admin exit exists for this verdict (nothing recorded;
+            on a recorded verdict, escalate).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: |
+            `ESCROW_012`: the order or delivery behind the escrow could not be read (nothing recorded); the
+            disposition could not be audited (verdict recorded, nothing moved); or the order or delivery did not
+            move (verdict and disposition recorded). Send the same request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/fraud-signals:
+    get:
+      tags: [Admin Fraud]
+      operationId: adminListFraudSignals
+      summary: One page of fraud signals by review status, with each user's risk score
+      description: |
+        One status partition of the fraud-signals `StatusCreatedAtIndex`, newest `createdAt` first. Credit and
+        whitelist rows carry no status and never appear; legacy rows without `recordType` do. A filtered page that
+        comes back short is read on (up to 25 reads) until it is full.
+
+        `users` lists each distinct user on the page in order of first appearance with the risk score, enforcement
+        score and tier the cron computes, plus `scoreAvailable` (false when the score could not be read; it is
+        then shown as unavailable, never as low). When the fraud-signals table is not configured the answer is an
+        empty list. Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, reviewed]
+            default: pending
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page. Values outside 1 to 100 fall back to 20; the page is then capped at 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: nextToken
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of signals and the scores of their users.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFraudSignalList'
+        '400':
+          description: '`ADMIN_005`: `status` is not `pending` or `reviewed` (field `status`), or invalid nextToken (field `nextToken`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/fraud-signals/{id}/action:
+    post:
+      tags: [Admin Fraud]
+      operationId: adminActOnFraudSignal
+      summary: Approve, reject or whitelist one fraud signal
+      description: |
+        Any admin may call it (the handler does not check the admin group). `action` must be exactly `approve`,
+        `reject` or `whitelist` (lowercase). The row is read first (strongly consistent), so a bad id has no side
+        effect. Every action stamps the signal `status: reviewed`, `resolution` = the action, `reviewedBy`,
+        `reviewedAt` and `reviewNotes` (the `notes`, or null).
+
+        - `approve`: the signal no longer counts toward the user's risk score. Nothing else changes.
+        - `reject`: the user is suspended first through the same path as `POST /admin/users/{id}/action` with
+          `suspend` and reason `fraud_confirmed` (profile `suspended: true`, Cognito disable and global sign-out,
+          a transaction-audit row `user_suspend`), then the signal is stamped. The signal keeps counting. Nothing
+          is held here: the next settlement sweep that would pay or refund one of the user's escrows holds it as
+          `fraud_confirmed`. The answer lists the user's open escrows (`escrowed`, `disputed`,
+          `dispute_resolved`, `held`) from the buyer, farmer and trucker indexes, read only, at most 50 and 5
+          pages of 100 per index (`openEscrowsComplete` false when a bound cut the read or it failed). If the
+          signal row expired between the read and the stamp, the suspension stands and the answer says so.
+        - `whitelist`: the stamp and the user's whitelist row are written in one transaction. The whitelist ends
+          `FRAUD_WHITELIST_DAYS` days from now (default 30, accepted 1 to 365; infra does not set the variable,
+          so 30 in dev, staging and prod). The signal no longer counts, and the user's soft signals do not count
+          until `whitelistUntil`. A new whitelist replaces the old one.
+
+        Audit: a transaction-audit row `fraud_{action}` (entity `fraud`, metadata the notes, or
+        `whitelistUntil=...;notes=...`), a structured log line, and an outcome label (none when the signal already
+        carries this same decision).
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The signal id as listed (`signalId`); it encodes the table key (user id and signal key).
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminFraudActionRequest'
+            example:
+              action: reject
+              notes: Same phone number used on three buyer accounts that self-traded.
+      responses:
+        '200':
+          description: The signal is reviewed. For `reject` the suspension fields and open escrows are included; for `whitelist`, `whitelistUntil`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFraudActionResponse'
+        '400':
+          description: |
+            `ADMIN_005`: invalid JSON, no body, or the id is not a valid fraud signal id.
+            `ADMIN_009`: `action` missing or blank (field `action`), or not one of `approve`, `reject`, `whitelist`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: |
+            `ADMIN_006`: fraud signal not found (or the row is a credit or whitelist row, or it went away before an
+            approve or whitelist stamp). `ADMIN_007`: `reject` on a signal whose user no longer exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure (for example a failed whitelist transaction, in which case nothing was written).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`ADMIN_006`: the fraud-signals table is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/listing-reports:
+    get:
+      tags: [Admin Listings]
+      operationId: adminListListingReports
+      summary: Buyers' reports of listings, one status at a time
+      description: |
+        One page of listing reports from the listing-reports `StatusCreatedAtIndex` (open reports oldest first).
+        `listings` holds what each distinct reported listing on the page holds now (one read each from the crops
+        or trips table); `found: false` when the row is gone, the table is not configured or the read failed.
+        Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.ListingReports.cs
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [open, dismissed, actioned]
+            default: open
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page. Values outside 1 to 100 fall back to 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: nextToken
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of reports and the listings they name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminListingReportList'
+        '400':
+          description: '`ADMIN_005`: `status` is not `open`, `dismissed` or `actioned`, or the nextToken does not decode.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`ADMIN_004`: the listing-reports table is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/listing-reports/{listingId}/review:
+    post:
+      tags: [Admin Listings]
+      operationId: adminReviewListingReports
+      summary: Decide every open report of one listing
+      description: |
+        Any admin may call it. Sets every `open` report of the listing to `dismissed` (nothing wrong) or
+        `actioned` (the admin acted, for example suspended the owner on the user page), with `reviewedBy`,
+        `reviewedAt` and the optional note. A report another admin decided meanwhile is left as it is.
+        `reviewed` is how many reports this request changed, which can be 0 (still 200).
+
+        Acting on the owner is not done here. When `reviewed` is more than 0, a transaction-audit row
+        `listing_report_{decision}` is written (transaction `listing-report-{listingId}`, entity `listing_report`,
+        `open` to the decision, metadata `reports={n}` and the note).
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.ListingReports.cs
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          description: The crop or trip id. Not blank, at most 128 characters, no `#`.
+          schema:
+            type: string
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminListingReviewRequest'
+            example:
+              decision: actioned
+              note: Phone number in the description; owner warned and listing edited.
+      responses:
+        '200':
+          description: The decision and how many reports it changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminListingReviewResponse'
+        '400':
+          description: |
+            `ADMIN_005`: invalid listing id, invalid JSON, no body, or `note` longer than 500 characters.
+            `ADMIN_009`: `decision` missing or not `dismissed` or `actioned`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`ADMIN_004`: the listing-reports table is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/users:
+    get:
+      tags: [Admin Users]
+      operationId: adminListUsers
+      summary: One Scan page of users, optionally filtered
+      description: |
+        One Scan page of the users table. DynamoDB applies `limit` before the filter, so a filtered page can hold
+        fewer rows than `limit`, or none, while `nextToken` is set. `role` is compared exactly (roles are stored
+        lowercase). `search` matches users whose `phoneNumber` or `displayName` contains it (case-sensitive). A
+        `nextToken` that does not decode starts again at the first page. `total` is the rows on this page.
+        Server-only user fields (suspend reason, deletion state, reputation map) are never in the JSON. Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: role
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [farmer, trucker, buyer]
+        - name: search
+          in: query
+          required: false
+          description: Substring of the phone number or display name.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Rows scanned per page. Values outside 1 to 100 fall back to 20.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: nextToken
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of users.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserList'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/users/{id}:
+    get:
+      tags: [Admin Users]
+      operationId: adminGetUser
+      summary: One user, the suspend reason and the profile edit history
+      description: |
+        The user profile, the admin-only `suspendReason` (as the admin typed it, or `fraud_confirmed` after a
+        Fraud Review reject), and the user's newest accepted profile edits (at most 50, newest first, from the
+        `profile-{userId}` transaction-audit rows). `profileHistory` is absent when the transaction-audit table is
+        not configured or its read failed. For an account being deleted or deleted, the history is withheld and
+        `profileHistoryHidden: true`. Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The user id.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserDetail'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: '`ADMIN_007`: user not found.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/users/{id}/action:
+    post:
+      tags: [Admin Users]
+      operationId: adminActOnUser
+      summary: Suspend, unsuspend, verify or change the role of a user
+      description: |
+        Any admin may call it (the handler does not check the admin group).
+
+        | action | profile row | sign-in service (Cognito) |
+        |---|---|---|
+        | `suspend` | `suspended: true`; `suspendReason` = `reason` when given | user disabled, then global sign-out (refresh tokens revoked; live tokens end within 15 minutes) |
+        | `unsuspend` | `suspended: false`; `suspendReason` removed | user enabled |
+        | `verify` | `faydaVerified: true` | nothing |
+        | `change_role` | `role` = `newRole` (farmer, trucker or buyer, matched without case, stored lowercase) | `custom:role` rewritten, then global sign-out |
+
+        Every action also sets `updatedAt`. `admin` can never be assigned. The reason `fraud_confirmed` is
+        reserved for the Fraud Review reject (`400 ADMIN_017`). A suspend with a free-text reason on a user who is
+        already suspended with `fraud_confirmed` keeps `fraud_confirmed` (the user is suspended again without the
+        new reason) and the message says to unsuspend first to replace it.
+
+        Order of work: the profile write (only if the user exists), then a transaction-audit row
+        `user_{action}` (entity `user`, metadata the new role, the reason, or `keptReason=fraud_confirmed;reason=...`),
+        then the Cognito calls (the user's phone number is the Cognito username). A Cognito failure does not roll
+        back the profile change: the action answers 200 and the message names what failed (or that no Cognito client
+        or phone number was available). A failure after the audit row (phone read or Cognito exception) answers 500
+        with the change already stored. With `reputationPenalties` on, a suspend or unsuspend also refreshes the
+        owner fields on the user's listings (best effort, with a daily heal marker); `reputationPenalties` is off in
+        dev, staging and prod.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The user id.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUserActionRequest'
+            examples:
+              suspend:
+                summary: Suspend with a reason
+                value:
+                  action: suspend
+                  reason: Repeated no-shows reported by three buyers.
+              changeRole:
+                summary: Change the role
+                value:
+                  action: change_role
+                  newRole: trucker
+      responses:
+        '200':
+          description: The action is stored. `message` mentions a Cognito step that failed or a kept fraud reason.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserActionResponse'
+        '400':
+          description: |
+            `ADMIN_005`: invalid JSON or no body.
+            `ADMIN_009`: `action` missing or blank (field `action`), or unknown.
+            `ADMIN_017`: `suspend` with the reserved reason `fraud_confirmed` (trimmed, any case).
+            `ADMIN_008`: `change_role` without `newRole`.
+            `ADMIN_011`: `newRole` is not farmer, trucker or buyer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: '`ADMIN_007`: user not found (nothing written).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure; a failure after the profile write leaves the change stored.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/health/overview:
+    get:
+      tags: [Admin System]
+      operationId: adminGetHealthOverview
+      summary: Table status check
+      description: |
+        Describes the users, escrows, orders, crops and trips tables (those configured). `status` is `healthy`
+        when every one is `ACTIVE`, else `degraded`; a table that cannot be described counts as not active.
+        `uptime` is always `N/A`. `region` is the Lambda's `AWS_REGION`, `unknown` when unset. Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      responses:
+        '200':
+          description: The health overview.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminHealthOverview'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/compliance/summary:
+    get:
+      tags: [Admin System]
+      operationId: adminGetComplianceSummary
+      summary: Compliance counts (escrows, Fayda verification, disputes, volume)
+      description: |
+        `totalTransactions` counts every escrow row. `faydaVerifiedUsers` and `unverifiedUsers` count users with
+        `faydaVerified` true and false (filtered Scans; a user row without the attribute is in neither).
+        `disputesOpen` and `disputesResolved` count escrows in `disputed` and `dispute_resolved`. `totalVolume` is
+        the sum of `amount` over every escrow. `currency` is always `ETB`. Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      responses:
+        '200':
+          description: The summary.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminComplianceSummary'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/analytics/revenue:
+    get:
+      tags: [Admin Analytics]
+      operationId: adminGetRevenueAnalytics
+      summary: Commission and volume totals
+      description: |
+        `totalCommissions` and `totalVolume` are sums of `commission` and `amount` over every escrow row (any
+        status). `transactionCount` counts escrows in `completed` (every leg paid). `averageCommission` is
+        `totalCommissions / transactionCount` (0 when no escrow is completed), so the numerator includes escrows
+        that are not completed. `period` is echoed back and does not filter anything. `currency` is always `ETB`.
+        Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: period
+          in: query
+          required: false
+          description: Echoed in the answer only; no filtering is applied.
+          schema:
+            type: string
+            default: all
+      responses:
+        '200':
+          description: The revenue figures.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminRevenueAnalytics'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/analytics/transactions:
+    get:
+      tags: [Admin Analytics]
+      operationId: adminGetTransactionAnalytics
+      summary: Escrow counts by status and total volume
+      description: |
+        `totalTransactions` counts every escrow row. `completedTransactions` counts `completed`,
+        `pendingTransactions` counts `escrowed`, `disputedTransactions` counts `disputed`,
+        `refundedTransactions` counts `refunded`. `totalVolume` sums `amount` over every escrow. `period` is
+        echoed back only. `currency` is always `ETB`. Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: period
+          in: query
+          required: false
+          description: Echoed in the answer only; no filtering is applied.
+          schema:
+            type: string
+            default: all
+      responses:
+        '200':
+          description: The transaction counts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminTransactionAnalytics'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/transactions:
+    get:
+      tags: [Admin Analytics]
+      operationId: adminListTransactions
+      summary: The transaction monitor list (order-anchored)
+      description: |
+        One row per order with a coarse lifecycle `stage` derived from the order status. With `status`, that
+        partition of the orders `StatusCreatedAtIndex` is read; without, the whole orders table is scanned. With
+        `search`, rows whose `orderId`, `buyerName` or `farmerName` contains it are kept (case-sensitive). The
+        handler reads every page until it has scanned 5000 items (then logs that older rows may be missing),
+        sorts newest `createdAt` first and returns the first `limit`. `nextToken` is always null; `total` is the
+        number of matching rows read, which can be more than the rows returned. An empty list when the orders
+        table is not configured. Read only.
+
+        Stage mapping: `created`, `pending_payment` = `awaiting_payment`; `payment_submitted`, `funded`,
+        `awaiting_transport`, `accepted`, `pickup_confirmed`, `in_transit` = `in_progress`; `delivered` =
+        `delivered`; `disbursing` = `paying_out`; `settled` = `completed`; `cancelled`, `rejected` = `cancelled`;
+        `dispute_resolved` = `resolved`; `payment_failed`, `disputed` = `problem`; anything else `unknown`.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Exact order status (for example `accepted`).
+          schema:
+            type: string
+        - name: search
+          in: query
+          required: false
+          description: Substring of the order id, buyer name or farmer name.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Rows returned. Values outside 1 to 100 fall back to 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: The newest matching transactions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminTransactionList'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/transactions/{orderId}:
+    get:
+      tags: [Admin Analytics]
+      operationId: adminGetTransaction
+      summary: One stitched transaction (order, escrow, delivery, timeline, evidence)
+      description: |
+        The order; its escrow (the newest one the escrows `OrderIndex` names, with display names); its delivery
+        (by the escrow's `deliveryId`, else from a delivery transaction-audit row) with phone numbers, the QR token
+        and the handoff photos as presigned GET URLs valid 15 minutes; one chronological timeline merging the
+        transaction-audit rows, order and delivery timestamps (only for a leg with no audit rows) and the
+        escrow-audit trail; `pickupEvidence` (the pickup judgement, check-ins with distance and sender, the
+        re-open exits available now, the last re-open), null for an order never stamped judgeable; and `conduct`
+        (the conduct stamp of each party, absent when no reputation table is configured; `readFailed: true` when a
+        party's stamp could not be read). Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The stitched transaction.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminTransactionDetail'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: '`ADMIN_012`: transaction (order) not found.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/audit:
+    get:
+      tags: [Admin Audit]
+      operationId: adminListAuditLog
+      summary: The recent cross-entity audit feed
+      description: |
+        The most recent transaction-audit rows (order, delivery, user, fraud, escrow and other admin actions),
+        newest first. A profile edit row (`profile_edited`) is listed without its metadata (the old and new names
+        are only on the user detail). An outcome label row shows `labelledAt` as its timestamp. The escrow leg's
+        own trail is at `GET /admin/escrows/{id}/audit`. An empty list when the transaction-audit table is not
+        configured. Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Rows returned. Values outside 1 to 100 fall back to 100.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 100
+      responses:
+        '200':
+          description: The audit entries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAuditList'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/payouts/manual:
+    get:
+      tags: [Admin Payouts]
+      operationId: adminListManualPayouts
+      summary: The manual payout queue
+      description: |
+        Escrows whose release or refund the gateway could not make, oldest first, with one row per payee leg
+        (amount, registered phone, identity gate, status, the gateway reference to search the merchant portal
+        for, and any claim). A claim is shown while it lives and for 24 hours after it lapsed (`claimLive`
+        false then). `claimedByMe` compares against the calling admin. Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page. Values outside 1 to 100 fall back to 20; the page is then capped at 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: nextToken
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of queued payouts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminManualPayoutList'
+        '400':
+          description: '`ESCROW_023`: invalid pagination token.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`ADMIN_004`: the escrows or escrow-audit table is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/payouts/{escrowId}/{ref}/{action}:
+    post:
+      tags: [Admin Payouts]
+      operationId: adminActOnManualPayoutLeg
+      summary: Claim, release, record or correct one manual payout leg
+      description: |
+        Admin group only (an admin outside the group gets `403 ESCROW_015` from the service). Any `{action}` other
+        than the four below is `404 ADMIN_002`. No Telebirr call is ever made here: the admin pays in the Telebirr
+        merchant portal and records it.
+
+        - `claim` (no body): claim a pending leg for 30 minutes so no other admin pays it, or renew your own claim.
+          Leaves an escrow-audit row (service) and a transaction-audit row `admin_manual_payout_claimed`
+          (metadata `leg`, `expiresAt`, `renewed`). Answers `ManualPayoutClaimResponse`.
+        - `unclaim` (no body): give your claim back. A leg with no claim of yours answers 200 with
+          `released: false` and writes nothing. When released, a transaction-audit row
+          `admin_manual_payout_claim_released`.
+        - `complete` (body `externalRef`): record the portal transaction id of one leg. The last pending leg closes
+          the queue and moves the escrow to `released` then `completed`, or to `refunded`, with the admin-entered
+          references as the settlement references; a trucker leg queued on a `released` escrow closes straight to
+          `completed`. The same leg with the same reference again is a replay (`alreadyRecorded: true`, nothing
+          written). On success a transaction-audit row `admin_manual_payout` (metadata `leg`, `ref`); a reference
+          already used on another leg or escrow writes `admin_manual_payout_refused`. After a close that wrote
+          `releasedAt`, the clean-delivery credit of an auto-release is written (best effort).
+        - `correct` (body `oldExternalRef`, `externalRef`, `reason`): replace the portal reference of a leg an admin
+          recorded by mistake (not a leg the gateway paid, not an unrecorded leg). The leg, the reference items and
+          an escrow-audit row `manual_payout_ref_corrected` are one transaction; then a transaction-audit row
+          `admin_manual_payout_ref_corrected`. The same correction again answers `alreadyCorrected: true`.
+
+        A reference (`externalRef`) is 4 to 64 characters of letters, digits and `. _ : / -`, starting with a letter
+        or digit.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-admin-groups: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      x-handler-files:
+        - server/src/Functions/AdminFunction.cs
+        - server/src/Functions/AdminFunction.PayoutClaims.cs
+        - server/src/Functions/AdminFunction.PayoutReferenceCorrection.cs
+      parameters:
+        - name: escrowId
+          in: path
+          required: true
+          description: 1 to 128 of `A-Z a-z 0-9 _ -`; any other value is `404 ESCROW_035`.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,128}$'
+        - name: ref
+          in: path
+          required: true
+          description: |
+            A 1.x leg name (`farmer`, `trucker`, `buyer`) or a ledger row ref containing `#`, URL-encoded (for
+            example `release%23farmer`): 1 to 200 characters of letters, digits and `# - _ . :` once decoded. Any
+            other value is `404 ESCROW_035`.
+          schema:
+            type: string
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [complete, claim, unclaim, correct]
+      requestBody:
+        required: false
+        description: '`complete` and `correct` need a body; `claim` and `unclaim` take none.'
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/AdminCompletePayoutRequest'
+                - $ref: '#/components/schemas/AdminCorrectPayoutRequest'
+            examples:
+              complete:
+                summary: Record a leg paid in the portal (action complete)
+                value:
+                  externalRef: 'CAL4TX8Q2P'
+              correct:
+                summary: Correct a mistyped reference (action correct)
+                value:
+                  oldExternalRef: 'CAL4TX8Q2O'
+                  externalRef: 'CAL4TX8Q2P'
+                  reason: Last character was mistyped when recording the farmer leg.
+      responses:
+        '200':
+          description: The claim, release, record or correction (or its replay).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AdminCompletePayoutResponse'
+                  - $ref: '#/components/schemas/AdminPayoutClaimResponse'
+                  - $ref: '#/components/schemas/AdminCorrectPayoutResponse'
+        '400':
+          description: |
+            `ADMIN_005`: invalid JSON or no body (`complete`, `correct`).
+            `ESCROW_037` (field `externalRef` or `oldExternalRef`): the reference is not a valid Telebirr transaction
+            id; for `correct`, `oldExternalRef` invalid or the new reference equals the recorded one (compared
+            without case).
+            `ESCROW_048` (field `reason`): `correct` without a 10 to 500 character reason.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin. `ESCROW_015`: an admin outside the admin group.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: |
+            `ADMIN_002`: unknown `{action}`. `ESCROW_035`: no such payout leg, or this escrow has no open (or, for
+            `correct`, no) manual payout for that leg. `ESCROW_016`: escrow not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            `ESCROW_035`: the leg is not waiting in the queue, is already recorded (claim), changed while it was
+            being claimed or released, is not recorded yet or was paid by the gateway (correct), or the ledger row
+            is not in a state that can be recorded.
+            `ESCROW_036`: the leg was already recorded with a different reference, the reference was used for
+            another leg of this escrow, the leg carries another reference than `oldExternalRef`, or the payout
+            changed while being recorded (reload and try again).
+            `ESCROW_046`: another admin holds a live claim on this leg.
+            `ESCROW_047`: the reference is already recorded on another leg or escrow.
+            `ESCROW_029`: the payee is blocked or not verified, or no trucker could be found for a trucker leg.
+            `ESCROW_INVALID_TRANSITION`: the escrow is not in a status from which the queued settlement may close.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`ADMIN_004`: the escrows, escrow-audit or escrow-idempotency table is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/payments/unapplied:
+    get:
+      tags: [Admin Payments]
+      operationId: adminListUnappliedPayments
+      summary: Captured Telebirr payments the webhook did not apply
+      description: |
+        Payments captured by Telebirr that never funded their order (for example a duplicate payment), still
+        waiting for a manual refund. The escrow-audit table has no index on the action, so this is a bounded
+        filtered Scan: each call reads a fixed number of Scan pages and order trails and stops once it has `limit`
+        payments (the last page can add a few more). A page can be empty while `nextToken` is set.
+        `mayStillApply: true` means only unprocessed rows exist and the order still waits for a payment: do not
+        refund yet. Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Target rows per page. Values outside 1 to 100 fall back to 20; the page is then capped at 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: nextToken
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of unapplied payments.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUnappliedPaymentList'
+        '400':
+          description: '`ESCROW_023`: invalid pagination token (only an escrow-audit key may start this Scan).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`ADMIN_004`: the escrow-audit or orders table is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/payments/{orderId}/refund-manual:
+    post:
+      tags: [Admin Payments]
+      operationId: adminRecordManualRefund
+      summary: Record the manual refund of an unapplied payment
+      description: |
+        Admin group only. Records that an admin refunded a captured payment in the Telebirr merchant portal; no
+        money moves here. Checks, in order: the payment is one of this order's unapplied payments (by
+        `paymentOrderId`, or by `merchOrderId` for a payment the webhook could not name); it is not already
+        refunded (the same `telebirrRef` is a replay answering `alreadyRecorded: true`); the reference is not
+        used for another payment of the order; the payment did not fund the order; the order is not still
+        `payment_submitted` with the payment undecided; the amount equals the captured amount when that is on
+        record; the escrow ledger does not refund it already.
+
+        On success: an escrow-audit row `order_payment_refunded_manual` on `escrow-order-{orderId}` plus a claim
+        row in escrow-idempotency, written together so of two admins recording one payment only one writes; then a
+        transaction-audit row `admin_payment_refunded_manual` (metadata `paymentOrderId`, `telebirrRef`,
+        `amount`, `amountChecked`, `reason`) and an `ORDER_PAYMENT_REFUNDED_MANUAL` log line. `amountChecked` is
+        false when the captured amount was not on record.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-admin-groups: [admin]
+      x-handler: server/src/Functions/AdminFunction.cs
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminManualRefundRequest'
+            example:
+              paymentOrderId: '1300000012345678'
+              telebirrRef: 'CBR7QK2M1Z'
+              amount: 4450.00
+              reason: Buyer paid twice for the same order; second payment refunded in the portal.
+      responses:
+        '200':
+          description: The refund is recorded (or was already, with the same reference).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminManualRefundResponse'
+        '400':
+          description: |
+            `ADMIN_005`: invalid JSON or no body.
+            `ESCROW_040`: `paymentOrderId` or `telebirrRef` not 4 to 64 of letters, digits, `. _ : / -`;
+            `merchOrderId` malformed; `amount` missing, not more than 0, above 100,000,000 or with more than two
+            decimals; `reason` not 10 to 500 characters (the field is named).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin. `ESCROW_015`: an admin outside the admin group.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: '`ESCROW_042`: no captured payment of this order (with this payment order id) waits for a manual refund.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            `ESCROW_036`: already recorded with a different reference, the reference was recorded for another
+            payment of this order, or another admin is recording it right now.
+            `ESCROW_044`: this payment funded the order (it settles in the order's escrow), or the order still waits
+            for it and Telebirr may still deliver it.
+            `ESCROW_043` (field `amount`): the amount differs from the captured amount.
+            `ESCROW_045`: the payment is refunded through the escrow ledger; record it in the manual payout queue
+            instead (or nothing to record).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`ADMIN_004`: the escrow-audit, orders or escrow-idempotency table is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/deliveries/{id}/trail:
+    get:
+      tags: [Admin Deliveries]
+      operationId: adminGetDeliveryTrail
+      summary: The trip trail of one delivery (dispute evidence)
+      description: |
+        Admin group only. Every check-in and sharing event of the delivery's trip from pickup to delivery (or now
+        while it is on the road), with the legs between precise check-ins, pauses, gaps, stops away from every QR
+        scan and planned stop (more than 5 km), and a summary. Before pickup, and for a self-pickup, there are no
+        points. The planned stops come from the trip's deliveries (at most 10 pages) and their listings and
+        orders; if they cannot be read the trail judges pauses by the QR scans alone. Nullable fields are written
+        as `null`. Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-admin-groups: [admin]
+      x-handler: server/src/Functions/AdminFunction.Trail.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The delivery id.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The trail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminDeliveryTrail'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin, or not in the admin group.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: '`ADMIN_018`: delivery not found or soft-deleted.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`ADMIN_004`: the deliveries or trip-locations table is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/deliveries/{id}/{action}:
+    post:
+      tags: [Admin Deliveries]
+      operationId: adminActOnDelivery
+      summary: Cancel a delivery after pickup, once its money is decided
+      description: |
+        `{action}` must be `cancel`; anything else is `404 ADMIN_002` (checked before the group). Admin group only.
+
+        Preconditions: the delivery exists and is not soft-deleted; its version equals `expectedVersion`; its
+        status is `pickedUp` or `inTransit`; its order (when it names one) is `pickup_confirmed`, `in_transit`,
+        `dispute_resolved`, `cancelled` or `rejected`; every escrow behind it (the order's own
+        `escrow-order-{orderId}`, those the order index names, and the one the delivery index names) is
+        `completed`, `cancelled` or `refunded`.
+
+        Effect: one transaction moves the delivery to `cancelled` with `cancelReason: admin_cancelled`,
+        `cancelledAt` and version plus one, writes the transaction-audit row `admin_delivery_cancelled` (from the
+        delivery status to `cancelled`, metadata the order status, escrows checked and the reason), and checks the
+        order's and every escrow's status as read. No order, money, trip, booking or stock is written. The same
+        request again answers `alreadyCancelled: true` and writes nothing.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-admin-groups: [admin]
+      x-handler: server/src/Functions/AdminFunction.DeliveryCancel.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The delivery id.
+          schema:
+            type: string
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [cancel]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminDeliveryCancelRequest'
+            example:
+              reason: Truck broke down; refund already settled, goods returned to the farm.
+              expectedVersion: 4
+      responses:
+        '200':
+          description: The delivery is cancelled (or was already, by this request).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminDeliveryCancelResponse'
+        '400':
+          description: |
+            `ADMIN_005`: invalid JSON or no body.
+            `DELIVERY_ADMIN_CANCEL_INVALID`: `reason` not 10 to 500 characters (field `reason`), or
+            `expectedVersion` missing or not above 0 (field `expectedVersion`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin, or not in the admin group.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: '`ADMIN_002`: `{action}` is not `cancel`. `ADMIN_018`: delivery not found or soft-deleted.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            `DELIVERY_ADMIN_CANCEL_CHANGED`: the delivery, its order or an escrow changed since the page read it;
+            nothing written.
+            `DELIVERY_ADMIN_CANCEL_NOT_ALLOWED`: the delivery is `pending`, `delivered`, `disputed`, already
+            `cancelled` or another status, or the order's status does not allow it.
+            `DELIVERY_ADMIN_CANCEL_MONEY_HELD`: an escrow behind the delivery is not decided yet; decide the money
+            first (a dispute verdict with a disposition, or the refund).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`ADMIN_004`: the deliveries, orders, escrows or transaction-audit table is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/orders/{orderId}/{action}:
+    post:
+      tags: [Admin Orders]
+      operationId: adminActOnOrder
+      summary: Re-open a judged pickup or no-show, or change an unpaid order's commission
+      description: |
+        Admin group only for every action. Any other `{action}` is `404 ADMIN_002`. Each write is one conditional
+        write or transaction on the order as read (`expectedVersion`), and the same request again answers
+        `alreadyApplied: true` without writing.
+
+        `reopen-pickup` (body `exit`, `reason`, `expectedVersion`, `deadlineHours` with `pending` only). Only for an
+        order still `accepted` whose pickup was judged `both_present_no_scan` or `unchecked_check_in`, and whose
+        escrow (if any) still simply holds the money (`escrowed`, no settlement lock, no refund armed, no delivery
+        confirmed, never in the manual payout queue).
+        - `exit: pending`: `pickupJudgement` back to `pending`, `pickupDeadlineAt` = now plus `deadlineHours`
+          (1 to 168), `pickupJudgedAt`, the overdue notice and the check-in reminder removed; check-ins kept. The
+          order cron judges it again after the new deadline.
+        - `exit: handoff_confirmed`: the active delivery `pending` to `pickedUp` and the order `accepted` to
+          `pickup_confirmed`, judged `scanned` (refused for a self-pickup). With `COMMITMENTS_ENABLED` and
+          `DROPOFF_CLASSIFICATION_ENABLED` on, the drop-off judgement is stamped in the same write.
+        Both remove the judgement's admin queue entry (or keep it as `hold_cap` when the escrow's hold cap rides on
+        it) and stamp `pickupReopen`. Audit: transaction-audit `admin_pickup_reopened` (metadata exit, judgement,
+        deadline, delivery, queue, reason); with `handoff_confirmed` also a delivery row `picked_up` with
+        `handoff=admin`.
+
+        `reopen-no-show` (same body). Only for an order judged `trucker_no_show` still `awaiting_transport` (the
+        buyer has not chosen) with its transport failure and trucker response as the judgement left them, a trip
+        and trucker, a quantity, an escrow that still simply holds the money, and a trip that can take the booking
+        back (`PICKUP_REOPEN_TRIP_UNAVAILABLE` otherwise). Both exits restore `truckerResponse: accepted`, remove
+        `transportFailure`, `faultParty`, `buyerChoiceDeadlineAt`, `buyerChoiceReminderAt`, take the trip booking
+        back (re-opening a trip the cron closed as expired), answer the queue entry as above and stamp
+        `pickupReopen`.
+        - `exit: pending`: back to `accepted`, judgement `pending`, new deadline, check-ins emptied (the cleared
+          ones go to the audit row).
+        - `exit: handoff_confirmed`: the cancelled delivery back to `pickedUp`, the slot claimed for it, order
+          `pickup_confirmed`, judged `scanned`.
+        Then the trucker's `NO_SHOW` reputation event is excused (only with `reputationPenalties` on, which is off
+        in dev, staging and prod, so `noShowEvent: off`). Audit: `admin_pickup_reopened` with trip and cleared
+        check-ins, a delivery `picked_up` row for a confirmed handoff, and `reputation_excused` when the excuse
+        applied. No money moves.
+
+        `commission` (body `commissionRate`, `reason`, `expectedVersion`). Only on an unpaid order (`created` or
+        `pending_payment`, no verified payment, no payment hold in the future, crop cost above 0) and a rate
+        different from the current one. Sets `commissionRate`, `commissionAmount`, `orderTotal` at the new rate
+        and the `commissionChange` stamp in one conditional write. Audit: transaction-audit
+        `admin_commission_changed` (metadata fromRate, toRate, fromTotal, toTotal, reason). The buyer is told
+        through the orders stream (`order_commission_changed`).
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-admin-groups: [admin]
+      x-handler: server/src/Functions/AdminFunction.PickupReopen.cs
+      x-handler-files:
+        - server/src/Functions/AdminFunction.PickupReopen.cs
+        - server/src/Functions/AdminFunction.NoShowReopen.cs
+        - server/src/Functions/AdminFunction.CommissionChange.cs
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [reopen-pickup, reopen-no-show, commission]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/AdminPickupReopenRequest'
+                - $ref: '#/components/schemas/AdminCommissionChangeRequest'
+            examples:
+              reopenPending:
+                summary: reopen-pickup or reopen-no-show with a new pickup window
+                value:
+                  exit: pending
+                  reason: Farmer and trucker both confirmed by phone the handoff happens tomorrow.
+                  expectedVersion: 7
+                  deadlineHours: 24
+              reopenHandoff:
+                summary: reopen-pickup or reopen-no-show, handoff confirmed
+                value:
+                  exit: handoff_confirmed
+                  reason: Scan reached the server late; farmer confirmed the load left at 09:40.
+                  expectedVersion: 7
+              commission:
+                summary: commission on an unpaid order
+                value:
+                  commissionRate: 0.035
+                  reason: Agreed 3.5 percent with the buyer cooperative for this bulk order.
+                  expectedVersion: 2
+      responses:
+        '200':
+          description: The re-open or commission change (or its replay).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AdminPickupReopenResponse'
+                  - $ref: '#/components/schemas/AdminCommissionChangeResponse'
+        '400':
+          description: |
+            `ADMIN_005`: invalid JSON or no body.
+            `PICKUP_REOPEN_INVALID`: `exit` not `pending` or `handoff_confirmed`; `reason` not 10 to 500
+            characters; `expectedVersion` missing or not above 0; `deadlineHours` missing or outside 1 to 168 with
+            `pending`, or sent with `handoff_confirmed` (the field is named).
+            `COMMISSION_CHANGE_INVALID`: `commissionRate` missing or not 0 to 0.20 with at most 4 decimals;
+            `reason` not 10 to 500 characters; `expectedVersion` missing or not above 0 (the field is named).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin, or not in the admin group.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: '`ADMIN_002`: unknown `{action}`. `ADMIN_012`: order not found.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            `PICKUP_REOPEN_CHANGED`: the order, its delivery, trip or payment changed since the page read it.
+            `PICKUP_REOPEN_NOT_ALLOWED`: the judgement or order status does not allow this re-open, or the handoff
+            cannot be confirmed (self-pickup, no active pending delivery); the message says why and which action
+            fits.
+            `PICKUP_REOPEN_MONEY_NOT_HELD`: the order's payment is no longer simply held; decide the money first.
+            `PICKUP_REOPEN_TRIP_UNAVAILABLE` (reopen-no-show): the trip is gone, cancelled, closed with a booking,
+            departed, another trucker's, or has no room.
+            `COMMISSION_CHANGE_CHANGED`: the order changed since the page read it.
+            `COMMISSION_CHANGE_NOT_ALLOWED`: the order is not unpaid, its payment is verified or on its way, it has
+            no crop cost, or it already has this rate.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`ADMIN_500`: unexpected failure.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: |
+            `ADMIN_004`: a table the action needs is not configured (orders for commission; orders, deliveries and
+            escrows for reopen-pickup; plus trips for reopen-no-show).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/users/{id}/reputation:
+    get:
+      tags: [Admin Reputation]
+      operationId: adminGetUserReputation
+      summary: A user's full reputation, restrictions and events
+      description: |
+        Admin group only. Works whatever the reputation flags say. The reputation summary (with `override.by`,
+        and `verifiedPct` / `verifiedOrders90d` from the conduct stamps), every restriction (newest first; an
+        active one whose end has passed reads `ended`), and one page of events newest `occurredAt` first (heal
+        markers left out), with everything an admin may see (buyer id, base points, appeal text, a presigned GET of
+        the appeal photo valid 10 minutes). Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-admin-groups: [admin]
+      x-handler: server/src/Functions/AdminFunction.Reputation.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The user id.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Events per page.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: nextToken
+          in: query
+          required: false
+          description: The previous page's token; it must belong to this user.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The reputation view.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReputationView'
+        '400':
+          description: '`REPUTATION_VALIDATION`: `limit` not a whole number from 1 to 100 (field `limit`), or an invalid or tampered nextToken (field `nextToken`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin, or not in the admin group.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: '`REPUTATION_NOT_FOUND`: no such user, or the account is being deleted or deleted.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`REPUTATION_SERVER_ERROR`: the read failed. `ADMIN_500`: unexpected failure outside the reputation handler.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`REPUTATION_UNAVAILABLE`: the reputation table is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags: [Admin Reputation]
+      operationId: adminActOnUserReputation
+      summary: Tag, untag, restrict or lift a farmer's or trucker's reputation
+      description: |
+        Admin group only. Needs `reputationPenalties` on (`REPUTATION_PENALTIES_ENABLED`); it is off in dev,
+        staging and prod, so today this answers `503 REPUTATION_UNAVAILABLE`.
+
+        `action`: `tag`, `untag`, `restrict` or `lift`. `reason` 3 to 500 characters. `until` (ISO 8601 UTC) is
+        required for every action but `lift`; it must be in the future and at most `tagMaxDays` (default 90,
+        configurable 1 to 365) days ahead for `tag` and `untag`, or `adminRestrictMaxDays` (default 365,
+        configurable 1 to 730) for `restrict`. Only a farmer or trucker has a reputation. `restrict` is refused while
+        a restriction is in force; `lift` needs one.
+
+        Every write is one transaction in the reputation service, then one transaction-audit row
+        (`reputation_tagged`, `reputation_untagged`, `reputation_restricted` or `reputation_lifted`; entity `user`;
+        from and to `tier=...;points=...`; metadata the reason, `until` and what else changed), written once at the
+        change's own time, and a log line. A replay with the same reason and end answers `alreadyApplied: true` and
+        writes the audit row only if the first request lost it.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-admin-groups: [admin]
+      x-handler: server/src/Functions/AdminFunction.Reputation.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The user id.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReputationActionRequest'
+            example:
+              action: restrict
+              reason: Three confirmed no-shows in two weeks.
+              until: '2026-12-30T00:00:00Z'
+      responses:
+        '200':
+          description: The reputation after the action.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReputationActionResponse'
+        '400':
+          description: |
+            `REPUTATION_VALIDATION`: no JSON body; `action` not tag, untag, restrict or lift (field `action`);
+            `reason` not 3 to 500 characters (field `reason`); `until` missing or not ISO 8601 UTC, in the past or
+            too far ahead (field `until`); the user is not a farmer or trucker.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin, or not in the admin group.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: '`REPUTATION_NOT_FOUND`: no such user.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            `REPUTATION_ALREADY_RESTRICTED`: a restriction is in force; lift it first.
+            `REPUTATION_NOT_RESTRICTED`: `lift` on an account with no restriction in force.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`REPUTATION_SERVER_ERROR`: the request failed.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`REPUTATION_UNAVAILABLE`: the reputation table is not configured, or `reputationPenalties` is off.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/users/{id}/reputation/events/{eventId}/decision:
+    post:
+      tags: [Admin Reputation]
+      operationId: adminDecideReputationEvent
+      summary: Excuse or uphold one reputation event
+      description: |
+        Admin group only. Needs `reputationPenalties` on (off in dev, staging and prod: `503 REPUTATION_UNAVAILABLE`).
+
+        `decision`: `excuse` (the event stops counting) or `uphold`. `note` 3 to 500 characters, shown to the party.
+        `until` (ISO 8601 UTC) is taken only by an uphold. `seenAppealTextAt` is the appeal's `textAt` as the
+        admin's page showed it; for an uphold, a different stored value is `409 REPUTATION_APPEAL_CHANGED`.
+
+        Audit: transaction-audit `reputation_excused` or `reputation_upheld` (entity `user`, tier and points
+        before and after, metadata `event=...;note=...`), written once at the change's time. A replay answers
+        `alreadyDecided: true` with the stored note and writes the audit row only if it was lost. The appeal text is
+        never logged or audited.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-admin-groups: [admin]
+      x-handler: server/src/Functions/AdminFunction.Reputation.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The user id.
+          schema:
+            type: string
+        - name: eventId
+          in: path
+          required: true
+          description: The event id, URL-encoded (event ids can contain `#`); the handler decodes it.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReputationDecisionRequest'
+            example:
+              decision: excuse
+              note: The farmer showed the road was closed by flooding that day.
+      responses:
+        '200':
+          description: The event and the reputation after the decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReputationDecisionResponse'
+        '400':
+          description: |
+            `REPUTATION_VALIDATION`: no JSON body; `decision` not excuse or uphold; `note` not 3 to 500 characters;
+            `until` not ISO 8601 UTC or sent with an excuse, or out of range; `seenAppealTextAt` longer than 40
+            characters; the user is not a farmer or trucker (the field is named where there is one).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin, or not in the admin group.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: '`REPUTATION_NOT_FOUND`: no such user. `REPUTATION_EVENT_NOT_FOUND`: no such event.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            `REPUTATION_EVENT_DECIDED`: the event was already decided the other way.
+            `REPUTATION_APPEAL_CLOSED`: the event has no open appeal, or no longer counts.
+            `REPUTATION_APPEAL_CHANGED`: the appeal changed since the page was loaded; reload and decide again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`REPUTATION_SERVER_ERROR`: the request failed.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`REPUTATION_UNAVAILABLE`: the reputation table is not configured, or `reputationPenalties` is off.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /admin/reputation/appeals:
+    get:
+      tags: [Admin Reputation]
+      operationId: adminListReputationAppeals
+      summary: The reputation appeals queue
+      description: |
+        Admin group only. Works whatever the reputation flags say. One page of appeals in one status with each
+        user's display name and role, the appeal text and a presigned GET of the appeal photo valid 10 minutes.
+        A trip event (`TRIP_CANCELLED_WITH_BOOKINGS`) carries `tripId`, any other `orderId`. Read only.
+      security:
+        - adminJwt: []
+      x-roles: [admin]
+      x-admin-groups: [admin]
+      x-handler: server/src/Functions/AdminFunction.Reputation.cs
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, review]
+            default: pending
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: nextToken
+          in: query
+          required: false
+          description: The previous page's token; a token of the other status is refused.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of appeals.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReputationAppealList'
+        '400':
+          description: '`REPUTATION_VALIDATION`: `status` not pending or review, `limit` not 1 to 100, or an invalid or tampered nextToken (the field is named).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
+        '403':
+          description: '`ADMIN_001`: not an admin, or not in the admin group.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: '`REPUTATION_SERVER_ERROR`: the read failed.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: '`REPUTATION_UNAVAILABLE`: the reputation table is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    AdminDashboardStats:
+      type: object
+      required: [totalUsers, totalFarmers, totalTruckers, totalBuyers, totalEscrows, activeEscrows, disputedEscrows, totalOrders, activeListings, fraudSignalsCount, heldEscrows, totalEscrowVolume, totalCommissions, generatedAt]
+      properties:
+        totalUsers: {type: integer}
+        totalFarmers: {type: integer}
+        totalTruckers: {type: integer}
+        totalBuyers: {type: integer}
+        totalEscrows: {type: integer}
+        activeEscrows: {type: integer, description: Escrows in status escrowed.}
+        disputedEscrows: {type: integer}
+        totalOrders: {type: integer}
+        activeListings: {type: integer, description: Crop listings in status available.}
+        fraudSignalsCount: {type: integer, description: Signals with status pending.}
+        heldEscrows: {type: integer, description: Escrows in status held (fraud review).}
+        totalEscrowVolume: {type: number, description: Sum of amount over every escrow (ETB).}
+        totalCommissions: {type: number, description: Sum of commission over every escrow (ETB).}
+        generatedAt: {type: string, format: date-time}
+
+    AdminVerdictAmounts:
+      type: object
+      required: [farmerAmount, truckerAmount, buyerRefund]
+      properties:
+        farmerAmount: {type: number}
+        truckerAmount: {type: number}
+        buyerRefund: {type: number}
+
+    AdminDisputeHandoffEvidence:
+      type: object
+      description: The handoffs of the disputed delivery as the server held them when the dispute was raised. Admin only.
+      required: [deliveryId, selfPickup]
+      properties:
+        deliveryId: {type: string}
+        deliveryStatus: {type: string}
+        selfPickup: {type: boolean}
+        pickedUpAt: {type: string}
+        pickupMethod: {type: string}
+        pickupBy: {type: string}
+        pickupFix: {type: boolean}
+        confirmedAt: {type: string}
+        confirmMethod: {type: string}
+        confirmedBy: {type: string}
+        dropoffFix: {type: boolean}
+        confirmedByDisputer: {type: boolean}
+
+    AdminDispute:
+      type: object
+      required: [disputeId, escrowId, disputedBy, reason, createdAt]
+      properties:
+        disputeId: {type: string}
+        escrowId: {type: string}
+        disputedBy: {type: string}
+        reason: {type: string}
+        description: {type: string}
+        evidenceRefs:
+          type: array
+          items: {type: string}
+        resolution:
+          type: string
+          enum: [farmer_wins, buyer_wins, partial_refund]
+        resolvedBy: {type: string}
+        resolvedAt: {type: string}
+        createdAt: {type: string}
+        disposition:
+          type: string
+          enum: [return_to_farmer, delivered_anyway, settle_now, wait_for_delivery, settle_as_is]
+        dispositionReason: {type: string}
+        dispositionBy: {type: string}
+        dispositionAt: {type: string}
+        handoffEvidence:
+          $ref: '#/components/schemas/AdminDisputeHandoffEvidence'
+
+    AdminTruckerLeg:
+      type: object
+      description: Where the transport leg stands (read only).
+      required: [state, pending, inManualQueue]
+      properties:
+        state:
+          type: string
+          enum: [manual_queue, paid, blocked, pending, held, released, refunded, kept, none]
+          description: kept and released come from a ledger escrow's leg state.
+        pending: {type: boolean}
+        pendingSince: {type: string}
+        blockReason: {type: string}
+        inManualQueue: {type: boolean}
+        paidAt: {type: string}
+        telebirrRef: {type: string}
+
+    AdminManualLeg:
+      type: object
+      description: One leg of a 1.x escrow's manual payout, open or closed.
+      required: [ref, status]
+      properties:
+        ref:
+          type: string
+          enum: [farmer, trucker, buyer]
+        status:
+          type: string
+          enum: [pending, paid]
+        externalRef: {type: string}
+        paidBy: {type: string, description: 'The admin id, or gateway when the gateway paid it.'}
+        paidAt: {type: string}
+
+    AdminEscrow:
+      type: object
+      description: The escrow as admin routes return it. Fields with no value are left out of the JSON.
+      required: [escrowId, deliveryId, buyerId, farmerId, amount, commission, commissionRate, farmerPayout, currency, status, buyerFaydaVerified, farmerFaydaVerified, createdAt, updatedAt, expiresAt, refundPending, version]
+      properties:
+        escrowId: {type: string}
+        deliveryId: {type: string}
+        orderId: {type: string}
+        buyerId: {type: string}
+        buyerName: {type: string}
+        farmerId: {type: string}
+        farmerName: {type: string}
+        truckerId: {type: string}
+        truckerName: {type: string}
+        amount: {type: number}
+        commission: {type: number}
+        commissionRate: {type: number}
+        farmerPayout: {type: number}
+        truckerPayout: {type: number}
+        currency: {type: string, example: ETB}
+        status:
+          type: string
+          description: initiated, escrowed, disputed, dispute_resolved, held, released, completed, refunded or cancelled.
+        telebirrRef: {type: string}
+        telebirrHoldRef: {type: string}
+        telebirrReleaseRef: {type: string}
+        telebirrRefundRef: {type: string}
+        dispute:
+          $ref: '#/components/schemas/AdminDispute'
+        buyerFaydaVerified: {type: boolean}
+        farmerFaydaVerified: {type: boolean}
+        createdAt: {type: string}
+        updatedAt: {type: string}
+        expiresAt: {type: string}
+        deliveryConfirmedAt: {type: string}
+        disputeWindowEndsAt: {type: string}
+        releaseNotBefore: {type: string, description: Earliest time the hourly auto-release may pay it out.}
+        releasedAt: {type: string}
+        refundedAt: {type: string}
+        completedAt: {type: string}
+        refundPending: {type: boolean, description: Not set by the admin mapping; always false here.}
+        holdReason: {type: string, description: 'Why a sweep held it, for example account_suspended, fraud_confirmed or risk_critical.'}
+        heldAt: {type: string}
+        heldBy: {type: string}
+        heldFromStatus: {type: string}
+        heldFor: {type: string}
+        settlementBlockReason: {type: string, description: 'Why the sweeps do not settle it, as op:gate:reason (for example release:payout:phone_unverified).'}
+        settlementBlockReasonAt: {type: string}
+        orderEscrowStatus: {type: string, description: 'Detail route only, see adminGetEscrow.'}
+        doubleEscrow: {type: boolean, description: Detail route only.}
+        version: {type: integer}
+        legStatus:
+          type: object
+          description: Ledger escrows only. Keys crop, transport, commission; values held, released, refunded or kept.
+          additionalProperties: {type: string}
+        refundedTotal: {type: number, description: Ledger escrows only.}
+        releasedTotal: {type: number, description: Ledger escrows only.}
+        truckerLeg:
+          $ref: '#/components/schemas/AdminTruckerLeg'
+        verdictAmounts:
+          $ref: '#/components/schemas/AdminVerdictAmounts'
+        manualLegs:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminManualLeg'
+
+    AdminEscrowList:
+      type: object
+      required: [escrows, total]
+      properties:
+        escrows:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminEscrow'
+        nextToken: {type: string}
+        total: {type: integer, description: Rows on this page.}
+
+    AdminEscrowDetail:
+      type: object
+      required: [escrow]
+      properties:
+        escrow:
+          $ref: '#/components/schemas/AdminEscrow'
+
+    AdminEscrowAuditEntry:
+      type: object
+      required: [auditId, escrowId, action, fromState, toState, actor, timestamp]
+      properties:
+        auditId: {type: string}
+        escrowId: {type: string}
+        action: {type: string}
+        fromState: {type: string}
+        toState: {type: string}
+        actor: {type: string}
+        telebirrRef: {type: string}
+        timestamp: {type: string}
+        ipAddress: {type: string}
+
+    AdminEscrowAudit:
+      type: object
+      required: [escrowId, auditEntries]
+      properties:
+        escrowId: {type: string, description: The id asked for (all for the global feed).}
+        auditEntries:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminEscrowAuditEntry'
+
+    AdminLedgerRow:
+      type: object
+      required: [ref, kind, legs, amount, status, gatewayRef, attempts, reason, actor, createdAt, updatedAt]
+      properties:
+        ref: {type: string, example: 'release#farmer'}
+        kind: {type: string}
+        legs:
+          type: array
+          items: {type: string}
+        payeeRole: {type: string}
+        payeeId: {type: string}
+        payeeName: {type: string}
+        amount: {type: number}
+        status: {type: string}
+        gatewayRef: {type: string}
+        telebirrRef: {type: string}
+        attempts: {type: integer}
+        lastCode: {type: string}
+        manualReason: {type: string}
+        reason: {type: string}
+        actor: {type: string}
+        paidBy: {type: string}
+        createdAt: {type: string}
+        updatedAt: {type: string}
+        sentAt: {type: string}
+        doneAt: {type: string}
+
+    AdminEscrowLedger:
+      type: object
+      required: [escrowId, settlementModel, rows]
+      properties:
+        escrowId: {type: string}
+        settlementModel:
+          type: string
+          enum: [ledger, legacy]
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminLedgerRow'
+        nextToken: {type: string}
+
+    AdminStuckOrder:
+      type: object
+      required: [orderId, status, stage, reason, stuckSince, ageHours, buyerId, farmerId, cropType, orderTotal, currency, createdAt, updatedAt]
+      properties:
+        orderId: {type: string}
+        status: {type: string}
+        stage:
+          $ref: '#/components/schemas/AdminTransactionStage'
+        reason:
+          type: string
+          description: 'queue source: the order''s adminQueueReason (hold_cap when absent). deadline source: farmer_response, trucker_response, buyer_choice, pickup_overdue or pickup_waiting.'
+        stuckSince: {type: string}
+        ageHours: {type: integer}
+        buyerId: {type: string}
+        buyerName: {type: string}
+        farmerId: {type: string}
+        farmerName: {type: string}
+        truckerId: {type: string}
+        truckerName: {type: string}
+        cropType: {type: string}
+        orderTotal: {type: number}
+        currency: {type: string, example: ETB}
+        escrowId: {type: string}
+        createdAt: {type: string}
+        updatedAt: {type: string}
+
+    AdminStuckOrderList:
+      type: object
+      required: [source, orders, total, asOf]
+      properties:
+        source:
+          type: string
+          enum: [queue, deadline]
+        orders:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminStuckOrder'
+        nextToken: {type: string}
+        total: {type: integer}
+        asOf: {type: string}
+
+    AdminDisputeList:
+      type: object
+      required: [disputes, total]
+      properties:
+        disputes:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminEscrow'
+        nextToken: {type: string}
+        total: {type: integer}
+
+    AdminResolveDisputeRequest:
+      type: object
+      required: [resolution, action]
+      properties:
+        resolution:
+          type: string
+          enum: [farmer_wins, buyer_wins, partial_refund]
+        action:
+          type: string
+          enum: [release, refund, split]
+          description: release with farmer_wins, refund with buyer_wins, split with partial_refund.
+        notes:
+          type: string
+          description: Free text. Required (10 to 500 characters) with a new partial_refund; also the outcome label's reason when there is no disposition.
+        disposition:
+          type: string
+          enum: [return_to_farmer, delivered_anyway, settle_now, wait_for_delivery, settle_as_is]
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: Required with a disposition.
+        farmerAmount: {type: number, description: 'partial_refund only, ETB, at most 2 decimals.'}
+        truckerAmount: {type: number, description: partial_refund only.}
+        buyerRefund: {type: number, description: partial_refund only.}
+
+    AdminResolveDisputeResponse:
+      type: object
+      required: [escrowId, status, resolution, resolvedAt]
+      properties:
+        escrowId: {type: string}
+        status: {type: string, example: dispute_resolved}
+        resolution:
+          type: string
+          description: The verdict (on a disposition path, the mirror direction, so farmer_wins for a split).
+        resolvedAt: {type: string}
+        message: {type: string}
+        disposition: {type: string}
+        verdictAmounts:
+          $ref: '#/components/schemas/AdminVerdictAmounts'
+
+    AdminLatLng:
+      type: object
+      required: [latitude, longitude]
+      properties:
+        latitude: {type: number}
+        longitude: {type: number}
+
+    AdminOrderCheckIn:
+      type: object
+      properties:
+        receivedAt: {type: string}
+        capturedAt: {type: string}
+        distanceChecked: {type: boolean}
+        late: {type: boolean}
+
+    AdminOrder:
+      type: object
+      description: The order (OrderDto). Fields with no value are left out.
+      required: [orderId, listingId, buyerId, farmerId, buyerName, farmerName, cropType, quantity, pricePerUnit, cropCost, commissionRate, commissionAmount, orderTotal, status, createdAt, updatedAt, version, contactOpen]
+      properties:
+        orderId: {type: string}
+        listingId: {type: string}
+        buyerId: {type: string}
+        farmerId: {type: string}
+        buyerName: {type: string}
+        farmerName: {type: string}
+        cropType: {type: string}
+        quantity: {type: number}
+        pricePerUnit: {type: number}
+        cropCost: {type: number}
+        tripId: {type: string}
+        truckerId: {type: string}
+        truckerName: {type: string}
+        pickupPlace: {type: string}
+        dropoffPlace: {type: string}
+        dropoffNote: {type: string}
+        deliveryLatitude: {type: number}
+        deliveryLongitude: {type: number}
+        transportCost: {type: number}
+        commissionRate: {type: number}
+        commissionAmount: {type: number}
+        orderTotal: {type: number}
+        paymentMethod: {type: string}
+        cbeTransactionId: {type: string}
+        paymentVerifiedAt: {type: string}
+        status: {type: string}
+        createdAt: {type: string}
+        updatedAt: {type: string}
+        version: {type: integer}
+        respondedAt: {type: string}
+        rejectionReason: {type: string}
+        cancelledAt: {type: string}
+        cancelReason: {type: string}
+        pickupDeadlineAt: {type: string}
+        adminQueueReason: {type: string}
+        adminQueuedAt: {type: string}
+        fulfillment: {type: string}
+        pickupDate: {type: string}
+        farmerResponse: {type: string}
+        farmerRespondedAt: {type: string}
+        farmerDeadlineAt: {type: string}
+        truckerResponse: {type: string}
+        truckerAskedAt: {type: string}
+        truckerRespondedAt: {type: string}
+        truckerDeadlineAt: {type: string}
+        buyerChoiceDeadlineAt: {type: string}
+        transportFailure: {type: string}
+        declineReason: {type: string}
+        cancelledBy: {type: string}
+        faultParty: {type: string}
+        pickupJudgement: {type: string}
+        pickupJudgedAt: {type: string}
+        checkIns:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/AdminOrderCheckIn'
+        dropoffJudgement: {type: string}
+        dropoffJudgedAt: {type: string}
+        dropoffDeadlineAt: {type: string}
+        dropoffConfirmAt: {type: string}
+        disputeReason: {type: string}
+        contactOpen: {type: boolean}
+        buyerPhone: {type: string}
+        farmerPhone: {type: string}
+        truckerPhone: {type: string}
+
+    AdminDelivery:
+      type: object
+      description: The delivery (DeliveryDto). Phones and the QR token are filled on the transaction detail only, not on dispute evidence.
+      required: [deliveryId, tripId, listingId, farmerId, farmerName, truckerId, truckerName, buyerId, buyerName, qrToken, status, createdAt, updatedAt, version]
+      properties:
+        deliveryId: {type: string}
+        tripId: {type: string}
+        orderId: {type: string}
+        listingId: {type: string}
+        farmerId: {type: string}
+        farmerName: {type: string}
+        farmerPhone: {type: string}
+        truckerId: {type: string}
+        truckerName: {type: string}
+        truckerPhone: {type: string}
+        buyerId: {type: string}
+        buyerName: {type: string}
+        buyerPhone: {type: string}
+        qrToken: {type: string}
+        status: {type: string, description: 'For example pending, pickedUp, inTransit, delivered, disputed, cancelled.'}
+        deliveryType: {type: string, description: self_pickup for a buyer pickup at the farm.}
+        cropType: {type: string}
+        quantity: {type: number}
+        pickupPlace: {type: string}
+        pickupPlannedAt: {type: string}
+        gpsPickup:
+          $ref: '#/components/schemas/AdminLatLng'
+        gpsDropoff:
+          $ref: '#/components/schemas/AdminLatLng'
+        pickupPhotoRef: {type: string}
+        dropoffPhotoRef: {type: string}
+        pickupPhotoUrl: {type: string, description: 'Presigned GET, 15 minutes.'}
+        dropoffPhotoUrl: {type: string, description: 'Presigned GET, 15 minutes.'}
+        arrivalPhotoRef: {type: string}
+        arrivalPhotoUrl: {type: string}
+        arrivalPhotoLateAt: {type: string}
+        dropoffPhotoLateAt: {type: string}
+        autoConfirmedAt: {type: string}
+        pickedUpAt: {type: string}
+        confirmedAt: {type: string}
+        disputeReason: {type: string}
+        createdAt: {type: string}
+        updatedAt: {type: string}
+        deletedAt: {type: string}
+        version: {type: integer}
+
+    AdminTimelineEvent:
+      type: object
+      required: [timestamp, entity, action]
+      properties:
+        timestamp: {type: string}
+        entity: {type: string, description: 'order, delivery, escrow, user, fraud and other transaction-audit entity types.'}
+        action: {type: string}
+        fromState: {type: string}
+        toState: {type: string}
+        actor: {type: string}
+        telebirrRef: {type: string}
+        ipAddress: {type: string}
+        location:
+          $ref: '#/components/schemas/AdminLatLng'
+        detail: {type: string}
+
+    AdminHandoffEvidence:
+      type: object
+      required: [leg]
+      properties:
+        leg:
+          type: string
+          enum: [pickup, dropoff, self_pickup]
+        at: {type: string}
+        capturedAt: {type: string, description: The phone's time of the handoff operation.}
+        actorId: {type: string}
+        actorRole:
+          type: string
+          enum: [trucker, buyer, farmer]
+        method:
+          type: string
+          enum: [qr, code]
+        gps:
+          $ref: '#/components/schemas/AdminLatLng'
+        gpsStatus:
+          type: string
+          enum: [fix, approximate, services_off, denied, denied_forever, timeout]
+        gpsCapturedAt: {type: string}
+        gpsAccuracyM: {type: number}
+        platform: {type: string}
+        planned:
+          $ref: '#/components/schemas/AdminLatLng'
+        distanceKm: {type: number, description: 'Great-circle km to the planned point, 2 decimals.'}
+
+    AdminMessage:
+      type: object
+      required: [messageId, conversationId, contextType, contextId, senderId, recipientId, body, createdAt, version]
+      properties:
+        messageId: {type: string}
+        conversationId: {type: string, description: '{contextType}:{contextId}:{userIdLow}:{userIdHigh}'}
+        contextType:
+          type: string
+          enum: [crop, order, trip, delivery]
+        contextId: {type: string}
+        senderId: {type: string}
+        recipientId: {type: string}
+        senderName: {type: string}
+        recipientName: {type: string}
+        body: {type: string}
+        createdAt: {type: string}
+        version: {type: integer}
+
+    AdminDisputeEvidence:
+      type: object
+      required: [escrow, timeline, handoffs]
+      properties:
+        escrow:
+          $ref: '#/components/schemas/AdminEscrow'
+        order:
+          $ref: '#/components/schemas/AdminOrder'
+        delivery:
+          $ref: '#/components/schemas/AdminDelivery'
+        timeline:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminTimelineEvent'
+        handoffs:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminHandoffEvidence'
+        messages:
+          type: array
+          description: Only with include=messages. Oldest first.
+          items:
+            $ref: '#/components/schemas/AdminMessage'
+        messagesTruncated: {type: boolean, description: True when a thread had more than 100 messages.}
+
+    AdminFraudAdvisoryLabel:
+      type: object
+      required: [label, entityType, entityId]
+      properties:
+        label: {type: string, example: order-1}
+        entityType: {type: string}
+        entityId: {type: string}
+        orderId: {type: string}
+
+    AdminFraudSignal:
+      type: object
+      required: [signalId, userId, signalType, severity, description, status, createdAt]
+      properties:
+        signalId: {type: string}
+        userId: {type: string}
+        signalType: {type: string}
+        severity: {type: string}
+        description: {type: string}
+        status:
+          type: string
+          enum: [pending, reviewed]
+        resolution:
+          type: string
+          enum: [approve, reject, whitelist]
+        entityId: {type: string}
+        entityType: {type: string}
+        reviewedBy: {type: string}
+        reviewedAt: {type: string}
+        reviewNotes: {type: string}
+        createdAt: {type: string, description: First refusal of the row's UTC hour.}
+        orderId: {type: string, description: 'The order whose timeline the signal belongs to, when its entity names one.'}
+        sourceUserId: {type: string, description: The user whose request caused a row written onto another user.}
+        aiConcern:
+          type: string
+          enum: [none, low, medium, high]
+        aiModel: {type: string}
+        aiLabels:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminFraudAdvisoryLabel'
+
+    AdminFraudSignalUser:
+      type: object
+      required: [userId, riskScore, enforcementScore, riskTier, truncated, scoreAvailable]
+      properties:
+        userId: {type: string}
+        displayName: {type: string}
+        riskScore: {type: integer}
+        enforcementScore: {type: integer}
+        riskTier:
+          type: string
+          enum: [low, medium, high, critical]
+        truncated: {type: boolean}
+        scoreAvailable: {type: boolean}
+
+    AdminFraudSignalList:
+      type: object
+      required: [signals, total, users]
+      properties:
+        signals:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminFraudSignal'
+        nextToken: {type: string}
+        total: {type: integer}
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminFraudSignalUser'
+
+    AdminFraudActionRequest:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [approve, reject, whitelist]
+        notes: {type: string}
+
+    AdminFraudOpenEscrow:
+      type: object
+      required: [escrowId, status, party, amount]
+      properties:
+        escrowId: {type: string}
+        status:
+          type: string
+          enum: [escrowed, disputed, dispute_resolved, held]
+        party:
+          type: string
+          enum: [buyer, farmer, trucker]
+        amount: {type: number}
+        orderId: {type: string}
+        createdAt: {type: string}
+
+    AdminFraudActionResponse:
+      type: object
+      required: [signalId, status, reviewedAt]
+      properties:
+        signalId: {type: string}
+        status: {type: string, enum: [reviewed]}
+        reviewedAt: {type: string}
+        message: {type: string}
+        resolution:
+          type: string
+          enum: [approve, reject, whitelist]
+        userId: {type: string}
+        suspended: {type: boolean, description: reject only.}
+        suspendReason: {type: string, enum: [fraud_confirmed], description: reject only.}
+        sessionsEnded: {type: boolean, description: reject only; false when a Cognito step failed.}
+        openEscrows:
+          type: array
+          description: reject only.
+          items:
+            $ref: '#/components/schemas/AdminFraudOpenEscrow'
+        openEscrowsComplete: {type: boolean, description: reject only.}
+        whitelistUntil: {type: string, description: whitelist only.}
+
+    AdminListingReport:
+      type: object
+      required: [listingId, listingType, ownerId, reporterId, reason, status, createdAt]
+      properties:
+        listingId: {type: string}
+        listingType:
+          type: string
+          enum: [crop, trip]
+        ownerId: {type: string}
+        reporterId: {type: string}
+        reason:
+          type: string
+          enum: [contact_info, misleading, scam, offensive, other]
+        status:
+          type: string
+          enum: [open, dismissed, actioned]
+        createdAt: {type: string}
+        reviewedAt: {type: string}
+        reviewedBy: {type: string}
+        reviewNote: {type: string}
+
+    AdminReportedListing:
+      type: object
+      required: [listingId, listingType, found]
+      properties:
+        listingId: {type: string}
+        listingType:
+          type: string
+          enum: [crop, trip]
+        found: {type: boolean}
+        status: {type: string}
+        ownerName: {type: string}
+        cropType: {type: string, description: Crop listing only.}
+        description: {type: string, description: Crop listing only.}
+        audioNoteRef: {type: string, description: Crop listing only.}
+        fromWoreda: {type: string, description: Trip only.}
+        toWoreda: {type: string, description: Trip only.}
+        departureDate: {type: string, description: Trip only.}
+
+    AdminListingReportList:
+      type: object
+      required: [reports, listings]
+      properties:
+        reports:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminListingReport'
+        listings:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminReportedListing'
+        nextToken: {type: string}
+
+    AdminListingReviewRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [dismissed, actioned]
+        note:
+          type: string
+          maxLength: 500
+
+    AdminListingReviewResponse:
+      type: object
+      required: [listingId, decision, reviewed, reviewedAt]
+      properties:
+        listingId: {type: string}
+        decision:
+          type: string
+          enum: [dismissed, actioned]
+        reviewed: {type: integer, description: Reports this request changed.}
+        reviewedAt: {type: string}
+
+    AdminUser:
+      type: object
+      description: The user profile. Server-only fields (suspendReason, deletionState, reputation map, rating sums) are never serialized.
+      required: [userId, phoneNumber, role, woreda, faydaVerified, preferredLanguage, isPhoneVerified, suspended, knownDevices, createdAt, updatedAt, version]
+      properties:
+        userId: {type: string}
+        phoneNumber: {type: string}
+        displayName: {type: string}
+        fullName: {type: string}
+        role: {type: string, description: 'farmer, trucker or buyer (stored lowercase).'}
+        woreda: {type: string}
+        faydaId: {type: string}
+        faydaVerified: {type: boolean}
+        faydaVerifiedAt: {type: string}
+        preferredLanguage: {type: string, default: am}
+        isPhoneVerified: {type: boolean}
+        suspended: {type: boolean}
+        knownDevices:
+          type: array
+          items: {type: string}
+        profilePhotoRef: {type: string}
+        buyerType: {type: string, description: Buyers only.}
+        companyName: {type: string, description: Buyers only.}
+        createdAt: {type: string}
+        updatedAt: {type: string}
+        version: {type: integer}
+
+    AdminUserList:
+      type: object
+      required: [users, total]
+      properties:
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminUser'
+        nextToken: {type: string}
+        total: {type: integer}
+
+    AdminProfileFieldChange:
+      type: object
+      required: [field]
+      properties:
+        field: {type: string}
+        from: {type: string}
+        to: {type: string}
+
+    AdminProfileEdit:
+      type: object
+      required: [editedAt, actor, changes]
+      properties:
+        editedAt: {type: string}
+        actor: {type: string}
+        actorRole: {type: string}
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminProfileFieldChange'
+
+    AdminUserDetail:
+      type: object
+      required: [user]
+      properties:
+        user:
+          $ref: '#/components/schemas/AdminUser'
+        suspendReason: {type: string}
+        profileHistory:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminProfileEdit'
+        profileHistoryMore: {type: boolean, description: More than 50 edits exist.}
+        profileHistoryHidden: {type: boolean, description: True for an account being deleted or deleted.}
+
+    AdminUserActionRequest:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [suspend, unsuspend, verify, change_role]
+        reason: {type: string, description: suspend only. fraud_confirmed is reserved.}
+        newRole:
+          type: string
+          enum: [farmer, trucker, buyer]
+          description: change_role only; matched without case.
+
+    AdminUserActionResponse:
+      type: object
+      required: [userId, action, status, updatedAt]
+      properties:
+        userId: {type: string}
+        action: {type: string}
+        status: {type: string, enum: [completed]}
+        updatedAt: {type: string}
+        message: {type: string}
+
+    AdminHealthOverview:
+      type: object
+      required: [status, region, activeTables, uptime, checkedAt]
+      properties:
+        status:
+          type: string
+          enum: [healthy, degraded]
+        region: {type: string}
+        activeTables: {type: integer}
+        uptime: {type: string, example: N/A}
+        checkedAt: {type: string}
+
+    AdminComplianceSummary:
+      type: object
+      required: [totalTransactions, faydaVerifiedUsers, unverifiedUsers, disputesOpen, disputesResolved, totalVolume, currency, generatedAt]
+      properties:
+        totalTransactions: {type: integer}
+        faydaVerifiedUsers: {type: integer}
+        unverifiedUsers: {type: integer}
+        disputesOpen: {type: integer}
+        disputesResolved: {type: integer}
+        totalVolume: {type: number}
+        currency: {type: string, example: ETB}
+        generatedAt: {type: string}
+
+    AdminRevenueAnalytics:
+      type: object
+      required: [totalCommissions, totalVolume, transactionCount, averageCommission, currency, period, generatedAt]
+      properties:
+        totalCommissions: {type: number}
+        totalVolume: {type: number}
+        transactionCount: {type: integer}
+        averageCommission: {type: number}
+        currency: {type: string, example: ETB}
+        period: {type: string}
+        generatedAt: {type: string}
+
+    AdminTransactionAnalytics:
+      type: object
+      required: [totalTransactions, completedTransactions, pendingTransactions, disputedTransactions, refundedTransactions, totalVolume, currency, period, generatedAt]
+      properties:
+        totalTransactions: {type: integer}
+        completedTransactions: {type: integer}
+        pendingTransactions: {type: integer}
+        disputedTransactions: {type: integer}
+        refundedTransactions: {type: integer}
+        totalVolume: {type: number}
+        currency: {type: string, example: ETB}
+        period: {type: string}
+        generatedAt: {type: string}
+
+    AdminTransactionStage:
+      type: string
+      enum: [awaiting_payment, in_progress, delivered, paying_out, completed, cancelled, resolved, problem, unknown]
+
+    AdminTransactionSummary:
+      type: object
+      required: [orderId, status, stage, buyerId, farmerId, cropType, quantity, orderTotal, currency, createdAt, updatedAt]
+      properties:
+        orderId: {type: string}
+        status: {type: string}
+        stage:
+          $ref: '#/components/schemas/AdminTransactionStage'
+        buyerId: {type: string}
+        buyerName: {type: string}
+        farmerId: {type: string}
+        farmerName: {type: string}
+        truckerId: {type: string}
+        truckerName: {type: string}
+        cropType: {type: string}
+        quantity: {type: number}
+        orderTotal: {type: number}
+        currency: {type: string, example: ETB}
+        paymentMethod: {type: string}
+        createdAt: {type: string}
+        updatedAt: {type: string}
+
+    AdminTransactionList:
+      type: object
+      required: [transactions, total]
+      properties:
+        transactions:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminTransactionSummary'
+        nextToken: {type: string, nullable: true, description: Always null (left out of the JSON).}
+        total: {type: integer, description: Matching rows read (can exceed the rows returned).}
+
+    AdminCheckInEvidence:
+      type: object
+      required: [receivedAt, distanceChecked, late, outOfRange]
+      properties:
+        receivedAt: {type: string}
+        capturedAt: {type: string}
+        by: {type: string}
+        latitude: {type: number}
+        longitude: {type: number}
+        accuracyM: {type: number}
+        distanceKm: {type: number}
+        distanceChecked: {type: boolean}
+        late: {type: boolean}
+        outOfRange: {type: boolean}
+
+    AdminPickupReopenStamp:
+      type: object
+      properties:
+        at: {type: string}
+        exit:
+          type: string
+          enum: [pending, handoff_confirmed]
+        fromJudgement: {type: string}
+        deadlineAt: {type: string}
+
+    AdminPickupEvidence:
+      type: object
+      required: [selfPickup, reopenExits, noShowReopenExits]
+      properties:
+        judgement: {type: string, description: 'pending, scanned, trucker_no_show, farmer_no_show, buyer_no_show, both_present_no_scan or unchecked_check_in.'}
+        judgedAt: {type: string}
+        deadlineAt: {type: string}
+        selfPickup: {type: boolean}
+        pointLatitude: {type: number}
+        pointLongitude: {type: number}
+        checkIns:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/AdminCheckInEvidence'
+        reopenExits:
+          type: array
+          description: Exits reopen-pickup takes for the order as read.
+          items:
+            type: string
+            enum: [pending, handoff_confirmed]
+        noShowReopenExits:
+          type: array
+          description: Exits reopen-no-show takes for the order as read.
+          items:
+            type: string
+            enum: [pending, handoff_confirmed]
+        lastReopen:
+          $ref: '#/components/schemas/AdminPickupReopenStamp'
+
+    AdminConductStep:
+      type: object
+      required: [id, result]
+      properties:
+        id: {type: string}
+        result: {type: string}
+        reason: {type: string}
+
+    AdminConductParty:
+      type: object
+      required: [party, userId, offered, earned, counted, steps, occurredAt, recordedAt]
+      properties:
+        party:
+          type: string
+          enum: [farmer, trucker, buyer]
+        userId: {type: string}
+        offered: {type: integer}
+        earned: {type: integer}
+        counted: {type: boolean}
+        notCountedReason: {type: string}
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminConductStep'
+        occurredAt: {type: string}
+        recordedAt: {type: string}
+        reevaluatedAt: {type: string}
+
+    AdminConduct:
+      type: object
+      required: [parties]
+      properties:
+        parties:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminConductParty'
+        readFailed: {type: boolean}
+
+    AdminTransactionDetail:
+      type: object
+      required: [order, timeline]
+      properties:
+        order:
+          $ref: '#/components/schemas/AdminOrder'
+        escrow:
+          $ref: '#/components/schemas/AdminEscrow'
+        delivery:
+          $ref: '#/components/schemas/AdminDelivery'
+        timeline:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminTimelineEvent'
+        pickupEvidence:
+          $ref: '#/components/schemas/AdminPickupEvidence'
+        conduct:
+          $ref: '#/components/schemas/AdminConduct'
+
+    AdminAuditEntry:
+      type: object
+      required: [auditId, transactionId, entityType, entityId, action, actor, timestamp]
+      properties:
+        auditId: {type: string}
+        transactionId: {type: string}
+        entityType: {type: string}
+        entityId: {type: string}
+        action: {type: string}
+        fromState: {type: string}
+        toState: {type: string}
+        actor: {type: string}
+        actorRole: {type: string}
+        ipAddress: {type: string}
+        correlationId: {type: string}
+        timestamp: {type: string}
+        metadata: {type: string}
+
+    AdminAuditList:
+      type: object
+      required: [entries, total]
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminAuditEntry'
+        total: {type: integer}
+
+    AdminManualPayoutLeg:
+      type: object
+      required: [ref, payeeRole, payeeId, payeeVerified, amount, status]
+      properties:
+        ref: {type: string, description: 'farmer, trucker, buyer, or a ledger ref such as release#farmer.'}
+        payeeRole: {type: string}
+        payeeId: {type: string}
+        payeeName: {type: string}
+        payeePhone: {type: string}
+        payeeVerified: {type: boolean}
+        blockReason: {type: string}
+        amount: {type: number}
+        status: {type: string}
+        externalRef: {type: string}
+        paidBy: {type: string}
+        paidAt: {type: string}
+        gatewayRef: {type: string, description: 'The reference sent to Telebirr (release:{escrowId}, release:{escrowId}:trucker or refund:{escrowId}).'}
+        claimedBy: {type: string}
+        claimedAt: {type: string}
+        claimExpiresAt: {type: string}
+        claimedByMe: {type: boolean}
+        claimLive: {type: boolean}
+
+    AdminManualPayout:
+      type: object
+      required: [escrowId, op, reason, escrowStatus, fromStatus, queuedAt, currency, legs, pendingAmount]
+      properties:
+        escrowId: {type: string}
+        orderId: {type: string}
+        deliveryId: {type: string}
+        op:
+          type: string
+          enum: [release, refund]
+        reason: {type: string, description: 'For example PAYOUT_NOT_SUPPORTED, GATEWAY_REF_MISSING or GATEWAY_OUTCOME_UNKNOWN.'}
+        escrowStatus: {type: string}
+        fromStatus: {type: string}
+        deliveryConfirmedAt: {type: string}
+        settlementLockedAt: {type: string}
+        disputeResolution: {type: string}
+        queuedAt: {type: string}
+        currency: {type: string, example: ETB}
+        legs:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminManualPayoutLeg'
+        pendingAmount: {type: number}
+
+    AdminManualPayoutList:
+      type: object
+      required: [payouts, total]
+      properties:
+        payouts:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminManualPayout'
+        nextToken: {type: string}
+        total: {type: integer}
+
+    AdminCompletePayoutRequest:
+      type: object
+      required: [externalRef]
+      properties:
+        externalRef:
+          type: string
+          minLength: 4
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/-]{3,63}$'
+
+    AdminCompletePayoutResponse:
+      type: object
+      required: [escrowId, ref, legStatus, escrowStatus, externalRef, paidAt, remainingLegs, alreadyRecorded]
+      properties:
+        escrowId: {type: string}
+        orderId: {type: string}
+        ref: {type: string}
+        legStatus: {type: string}
+        escrowStatus: {type: string}
+        externalRef: {type: string}
+        paidAt: {type: string}
+        remainingLegs:
+          type: array
+          items: {type: string}
+        message: {type: string}
+        alreadyRecorded: {type: boolean}
+
+    AdminPayoutClaimResponse:
+      type: object
+      required: [escrowId, ref, claimed, renewed, released]
+      properties:
+        escrowId: {type: string}
+        orderId: {type: string}
+        ref: {type: string}
+        claimed: {type: boolean}
+        claimedBy: {type: string}
+        claimedAt: {type: string}
+        claimExpiresAt: {type: string}
+        renewed: {type: boolean}
+        released: {type: boolean}
+        message: {type: string}
+
+    AdminCorrectPayoutRequest:
+      type: object
+      required: [oldExternalRef, externalRef, reason]
+      properties:
+        oldExternalRef: {type: string, description: The reference the leg carries now.}
+        externalRef:
+          type: string
+          minLength: 4
+          maxLength: 64
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+
+    AdminCorrectPayoutResponse:
+      type: object
+      required: [escrowId, ref, oldExternalRef, externalRef, reason, alreadyCorrected]
+      properties:
+        escrowId: {type: string}
+        orderId: {type: string}
+        ref: {type: string}
+        oldExternalRef: {type: string}
+        externalRef: {type: string}
+        reason: {type: string}
+        correctedBy: {type: string}
+        correctedAt: {type: string}
+        alreadyCorrected: {type: boolean}
+        message: {type: string}
+
+    AdminUnappliedPayment:
+      type: object
+      required: [orderId, escrowId, actions, reasons, firstSeenAt, lastSeenAt, currency, mayStillApply]
+      properties:
+        orderId: {type: string}
+        escrowId: {type: string}
+        paymentOrderId: {type: string}
+        merchOrderId: {type: string}
+        actions:
+          type: array
+          items: {type: string}
+        reasons:
+          type: array
+          items: {type: string}
+        firstSeenAt: {type: string}
+        lastSeenAt: {type: string}
+        capturedAmount: {type: number}
+        currency: {type: string, example: ETB}
+        orderStatus: {type: string}
+        buyerId: {type: string}
+        mayStillApply: {type: boolean}
+
+    AdminUnappliedPaymentList:
+      type: object
+      required: [payments, total]
+      properties:
+        payments:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminUnappliedPayment'
+        nextToken: {type: string}
+        total: {type: integer}
+
+    AdminManualRefundRequest:
+      type: object
+      required: [paymentOrderId, telebirrRef, amount, reason]
+      properties:
+        paymentOrderId:
+          type: string
+          minLength: 4
+          maxLength: 64
+        telebirrRef:
+          type: string
+          minLength: 4
+          maxLength: 64
+          description: The refund's merchant-portal transaction id.
+        amount:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          maximum: 100000000
+          description: ETB, at most two decimals.
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+        merchOrderId: {type: string, description: Only for a payment the webhook could not name.}
+
+    AdminManualRefundResponse:
+      type: object
+      required: [orderId, escrowId, paymentOrderId, telebirrRef, amountChecked, recordedAt, recordedBy, alreadyRecorded]
+      properties:
+        orderId: {type: string}
+        escrowId: {type: string}
+        paymentOrderId: {type: string}
+        merchOrderId: {type: string}
+        telebirrRef: {type: string}
+        amount: {type: number}
+        amountChecked: {type: boolean}
+        recordedAt: {type: string}
+        recordedBy: {type: string}
+        message: {type: string}
+        alreadyRecorded: {type: boolean}
+
+    AdminTrailStop:
+      type: object
+      required: [latitude, longitude, at]
+      properties:
+        latitude: {type: number, nullable: true}
+        longitude: {type: number, nullable: true}
+        at: {type: string, nullable: true}
+
+    AdminTrailPoint:
+      type: object
+      required: [capturedAt, receivedAt, kind, source, latitude, longitude, accuracyM, mocked, pausedUntil, coarse, late]
+      properties:
+        capturedAt: {type: string}
+        receivedAt: {type: string}
+        kind: {type: string}
+        source: {type: string, nullable: true}
+        latitude: {type: number, nullable: true}
+        longitude: {type: number, nullable: true}
+        accuracyM: {type: number, nullable: true}
+        mocked: {type: boolean, nullable: true}
+        pausedUntil: {type: string, nullable: true}
+        coarse: {type: boolean}
+        late: {type: boolean}
+
+    AdminTrailLeg:
+      type: object
+      required: [fromCapturedAt, toCapturedAt, distanceKm, minutes, kmh, jump]
+      properties:
+        fromCapturedAt: {type: string}
+        toCapturedAt: {type: string}
+        distanceKm: {type: number}
+        minutes: {type: number}
+        kmh: {type: number, nullable: true}
+        jump: {type: boolean}
+
+    AdminTrailPause:
+      type: object
+      required: [from, until]
+      properties:
+        from: {type: string}
+        until: {type: string}
+
+    AdminTrailGap:
+      type: object
+      required: [from, until, minutes]
+      properties:
+        from: {type: string}
+        until: {type: string}
+        minutes: {type: integer}
+
+    AdminTrailAwayStop:
+      type: object
+      description: A pause more than 5 km from every QR scan of the trip and every planned stop.
+      required: [from, until, latitude, longitude, nearestScanKm, nearestPlannedStopKm]
+      properties:
+        from: {type: string}
+        until: {type: string}
+        latitude: {type: number}
+        longitude: {type: number}
+        nearestScanKm: {type: number, nullable: true}
+        nearestPlannedStopKm: {type: number, nullable: true}
+
+    AdminTrailSummary:
+      type: object
+      required: [sharedWholeWay, declined, fixes, coarseFixes, mockedFixes, lateFixes, jumps, gaps, awayStops, distanceKm, durationMin, maxKmh]
+      properties:
+        sharedWholeWay: {type: boolean}
+        declined: {type: boolean}
+        fixes: {type: integer}
+        coarseFixes: {type: integer}
+        mockedFixes: {type: integer}
+        lateFixes: {type: integer}
+        jumps: {type: integer}
+        gaps: {type: integer}
+        awayStops: {type: integer}
+        distanceKm: {type: number}
+        durationMin: {type: integer}
+        maxKmh: {type: number, nullable: true}
+
+    AdminDeliveryTrail:
+      type: object
+      required: [deliveryId, tripId, status, open, from, until, asOf, pickup, dropoff, points, legs, pauses, gaps, awayStops, summary]
+      properties:
+        deliveryId: {type: string}
+        tripId: {type: string, nullable: true}
+        status: {type: string}
+        open: {type: boolean, description: True while the delivery is on the road (window ends now).}
+        from: {type: string, nullable: true}
+        until: {type: string, nullable: true}
+        asOf: {type: string}
+        pickup:
+          $ref: '#/components/schemas/AdminTrailStop'
+        dropoff:
+          $ref: '#/components/schemas/AdminTrailStop'
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminTrailPoint'
+        legs:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminTrailLeg'
+        pauses:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminTrailPause'
+        gaps:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminTrailGap'
+        awayStops:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminTrailAwayStop'
+        summary:
+          $ref: '#/components/schemas/AdminTrailSummary'
+
+    AdminDeliveryCancelRequest:
+      type: object
+      required: [reason, expectedVersion]
+      properties:
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+        expectedVersion:
+          type: integer
+          minimum: 1
+          description: The delivery version the page read.
+
+    AdminDeliveryCancelResponse:
+      type: object
+      required: [deliveryId, status, cancelReason, version, alreadyCancelled]
+      properties:
+        deliveryId: {type: string}
+        orderId: {type: string}
+        fromStatus:
+          type: string
+          enum: [pickedUp, inTransit]
+          description: Absent on a replay.
+        status: {type: string, enum: [cancelled]}
+        cancelReason: {type: string, enum: [admin_cancelled]}
+        cancelledAt: {type: string}
+        version: {type: integer}
+        alreadyCancelled: {type: boolean}
+        message: {type: string}
+
+    AdminPickupReopenRequest:
+      type: object
+      description: Body of reopen-pickup and reopen-no-show.
+      required: [exit, reason, expectedVersion]
+      properties:
+        exit:
+          type: string
+          enum: [pending, handoff_confirmed]
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+        expectedVersion:
+          type: integer
+          minimum: 1
+          description: The order version the page read.
+        deadlineHours:
+          type: integer
+          minimum: 1
+          maximum: 168
+          description: Required with exit pending; refused with handoff_confirmed.
+
+    AdminPickupReopenResponse:
+      type: object
+      required: [orderId, exit, version, alreadyApplied, message]
+      properties:
+        orderId: {type: string}
+        exit:
+          type: string
+          enum: [pending, handoff_confirmed]
+        fromJudgement: {type: string}
+        status: {type: string}
+        pickupJudgement: {type: string}
+        pickupDeadlineAt: {type: string}
+        deliveryId: {type: string, description: handoff_confirmed only.}
+        version: {type: integer}
+        alreadyApplied: {type: boolean}
+        noShowEvent:
+          type: string
+          enum: [excused, already_excused, not_recorded, not_counted, upheld, off, failed]
+          description: reopen-no-show only.
+        message: {type: string}
+
+    AdminCommissionChangeRequest:
+      type: object
+      required: [commissionRate, reason, expectedVersion]
+      properties:
+        commissionRate:
+          type: number
+          minimum: 0
+          maximum: 0.2
+          description: 0 to 0.20 (20 percent), at most 4 decimals.
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+        expectedVersion:
+          type: integer
+          minimum: 1
+
+    AdminCommissionChangeResponse:
+      type: object
+      required: [orderId, commissionRate, commissionAmount, orderTotal, version, alreadyApplied, message]
+      properties:
+        orderId: {type: string}
+        status: {type: string}
+        commissionRate: {type: number}
+        commissionAmount: {type: number}
+        orderTotal: {type: number}
+        commissionRateBefore: {type: number}
+        orderTotalBefore: {type: number}
+        version: {type: integer}
+        alreadyApplied: {type: boolean}
+        message: {type: string}
+
+    AdminReputationThresholds:
+      type: object
+      required: [warning, low, restricted]
+      properties:
+        warning: {type: integer}
+        low: {type: integer}
+        restricted: {type: integer}
+
+    AdminReputationRestrictionSummary:
+      type: object
+      required: [cause]
+      properties:
+        since: {type: string}
+        until: {type: string}
+        cause: {type: string}
+
+    AdminReputationOverride:
+      type: object
+      required: [tag]
+      properties:
+        tag: {type: string}
+        until: {type: string}
+        reason: {type: string}
+        by: {type: string, description: The admin who set it (admin read only).}
+
+    AdminReputation:
+      type: object
+      description: The reputation summary (own-view shape) with override.by.
+      required: [userId, role, ratingCount, asOf]
+      properties:
+        userId: {type: string}
+        role: {type: string}
+        tier: {type: string}
+        activePoints: {type: integer}
+        thresholds:
+          $ref: '#/components/schemas/AdminReputationThresholds'
+        ratingAverage: {type: number}
+        ratingCount: {type: integer}
+        ratingDeduction: {type: number}
+        effectiveRating: {type: number}
+        reliabilityPct: {type: integer}
+        completedOrders90d: {type: integer}
+        faultCancels90d: {type: integer}
+        noShows90d: {type: integer}
+        totalOrders90d: {type: integer}
+        verifiedPct: {type: integer}
+        verifiedOrders90d: {type: integer}
+        restriction:
+          $ref: '#/components/schemas/AdminReputationRestrictionSummary'
+        override:
+          $ref: '#/components/schemas/AdminReputationOverride'
+        nextPointExpiryAt: {type: string}
+        penaltiesEnabled: {type: boolean}
+        asOf: {type: string}
+
+    AdminReputationRestriction:
+      type: object
+      required: [eventId, cause, status]
+      properties:
+        eventId: {type: string}
+        cause: {type: string}
+        status: {type: string}
+        since: {type: string}
+        until: {type: string}
+        reason: {type: string}
+        by: {type: string}
+        liftedAt: {type: string}
+        liftedBy: {type: string}
+
+    AdminReputationEventAppeal:
+      type: object
+      required: [status, canAppeal, hasPhoto]
+      properties:
+        status:
+          type: string
+          enum: [none, pending, review, excused, upheld]
+        canAppeal: {type: boolean}
+        text: {type: string}
+        appealedAt: {type: string}
+        textAt: {type: string}
+        hasPhoto: {type: boolean}
+        appealPhotoUrl: {type: string, description: 'Presigned GET, 10 minutes.'}
+        decidedAt: {type: string}
+        decidedBy: {type: string}
+        note: {type: string}
+
+    AdminReputationEvent:
+      type: object
+      required: [eventId, code, points, basePoints, earnedBack, remainingPoints, status]
+      properties:
+        eventId: {type: string}
+        code: {type: string}
+        party: {type: string}
+        points: {type: integer}
+        basePoints: {type: integer}
+        zeroReason: {type: string}
+        earnedBack: {type: integer}
+        remainingPoints: {type: integer}
+        status: {type: string}
+        occurredAt: {type: string}
+        recordedAt: {type: string}
+        pointsExpireAt: {type: string}
+        orderId: {type: string}
+        tripId: {type: string}
+        buyerId: {type: string}
+        earnBackEventId: {type: string}
+        appeal:
+          $ref: '#/components/schemas/AdminReputationEventAppeal'
+        cause: {type: string}
+        since: {type: string}
+        until: {type: string}
+        tag: {type: string}
+        reason: {type: string}
+        by: {type: string}
+        fromTier: {type: string}
+        toTier: {type: string}
+        restrictedUntil: {type: string}
+        liftedAt: {type: string}
+        liftedBy: {type: string}
+
+    AdminReputationView:
+      type: object
+      required: [reputation, restrictions, events]
+      properties:
+        reputation:
+          $ref: '#/components/schemas/AdminReputation'
+        restrictions:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminReputationRestriction'
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminReputationEvent'
+        nextToken: {type: string}
+
+    AdminReputationAppealItem:
+      type: object
+      required: [userId, eventId, code, points, appealStatus, hasPhoto]
+      properties:
+        userId: {type: string}
+        role: {type: string}
+        displayName: {type: string}
+        eventId: {type: string}
+        code: {type: string}
+        points: {type: integer}
+        occurredAt: {type: string}
+        orderId: {type: string}
+        tripId: {type: string}
+        appealStatus:
+          type: string
+          enum: [pending, review]
+        appealedAt: {type: string}
+        text: {type: string}
+        appealTextAt: {type: string}
+        hasPhoto: {type: boolean}
+        appealPhotoUrl: {type: string}
+
+    AdminReputationAppealList:
+      type: object
+      required: [appeals]
+      properties:
+        appeals:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminReputationAppealItem'
+        nextToken: {type: string}
+
+    AdminReputationDecisionRequest:
+      type: object
+      required: [decision, note]
+      properties:
+        decision:
+          type: string
+          enum: [excuse, uphold]
+        note:
+          type: string
+          minLength: 3
+          maxLength: 500
+        until: {type: string, format: date-time, description: uphold only.}
+        seenAppealTextAt:
+          type: string
+          maxLength: 40
+
+    AdminReputationDecisionResponse:
+      type: object
+      required: [event, reputation, alreadyDecided]
+      properties:
+        event:
+          $ref: '#/components/schemas/AdminReputationEvent'
+        reputation:
+          $ref: '#/components/schemas/AdminReputation'
+        alreadyDecided: {type: boolean}
+
+    AdminReputationActionRequest:
+      type: object
+      required: [action, reason]
+      properties:
+        action:
+          type: string
+          enum: [tag, untag, restrict, lift]
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+        until:
+          type: string
+          format: date-time
+          description: Required for tag, untag and restrict.
+
+    AdminReputationActionResponse:
+      type: object
+      required: [reputation, alreadyApplied]
+      properties:
+        reputation:
+          $ref: '#/components/schemas/AdminReputation'
+        alreadyApplied: {type: boolean}

@@ -1,0 +1,21 @@
+{
+  "name": "weredaconnect-manual",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "WeredaConnect manual: administrator manual, user manual, OpenAPI reference and the HTML site.",
+  "scripts": {
+    "build:api": "node api/build-openapi.mjs",
+    "lint:api": "redocly lint api/openapi.yaml",
+    "docs:prepare": "npm run build:api && node scripts/prepare-site.mjs",
+    "docs:dev": "npm run docs:prepare && vitepress dev",
+    "docs:build": "npm run docs:prepare && vitepress build",
+    "docs:preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "@redocly/cli": "^1.34.0",
+    "swagger-ui-dist": "^5.36.0",
+    "vitepress": "^1.6.4",
+    "yaml": "^2.8.0"
+  }
+}
