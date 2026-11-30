@@ -351,6 +351,8 @@ public class AdminFraudReviewQueueTests
         var src = ServerSourceDirectory();
         var files = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
             .Select(path => (Name: Path.GetRelativePath(src, path).Replace('\\', '/'), Text: File.ReadAllText(path)))
+            // The compiled-in administrator manual is prose that names source files and methods, not a reader.
+            .Where(f => f.Name != "Generated/AdminManualContent.g.cs")
             .ToList();
 
         files.Where(f => f.Text.Contains("FraudSignalDto")).Select(f => f.Name)
