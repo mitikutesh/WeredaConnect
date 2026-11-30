@@ -294,7 +294,7 @@ Sources: server/src/Services/FraudDetectionService.cs (PutSignalAsync, HasSignal
 
 Retention: signal rows live 30 days. The whitelist row expires at `whitelistUntil`. The Reviewed tab therefore only shows decisions on signals of the last 30 days ("No reviewed signals in the last 30 days"). Each decision is also written permanently to the transaction audit (action `fraud_approve`, `fraud_reject` or `fraud_whitelist`) and as an outcome label for later analysis (section 8.3).
 
-If a signal expires between the admin opening it and pressing Reject, the suspension still happens; the answer adds "The signal had expired and was removed before its review could be recorded on it."
+If a signal has already expired when Reject is pressed, the answer is `404 ADMIN_006` and nobody is suspended. If it expires while the request runs (after it was read, before the review is stamped), the suspension still happens; the answer adds "The signal had expired and was removed before its review could be recorded on it."
 
 Sources: server/src/Functions/AdminFunction.cs (HandleFraudActionAsync, LabelFraudDecisionAsync, CarriesDecision), server/src/Services/RiskScoreCalculator.cs (Add)
 

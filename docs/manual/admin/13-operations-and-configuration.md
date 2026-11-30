@@ -394,7 +394,7 @@ Platform alarms:
 |-------|-----------|------------|
 | `high-api-5xx-rate` | API 5xx above 5% of requests in 5 minutes (the Telebirr webhook route is left out) | Check Lambda errors and logs for the cause |
 | `lambda-errors` | More than 3 errors in 5 minutes across auth-login, auth-register, auth-password-reset, sync, escrow, escrow-cron, crops, trips, orders, deliveries | Read the failing function's log group |
-| `dynamodb-throttles` | Any read or write throttle in 5 minutes on users, crops, trips, orders, escrows, escrow-audit, deliveries, payments, sync-metadata, fraud-signals | Look for a traffic spike or a hot key |
+| `dynamodb-throttles` | Any read or write throttle in 5 minutes on users, crops, trips, orders or escrows. The dashboard graphs throttles for five more tables (escrow-audit, deliveries, payments, sync-metadata, fraud-signals), but those do not alarm | Look for a traffic spike or a hot key |
 | `cold-start-duration` | p99 duration above 5 s in 5 minutes | Check memory and package size |
 | `auth-brute-force` | More than 10 failed logins in 5 minutes | Check source IPs in the access log and the rate limiter |
 | `escrow-dispute-rate` | More than 5 escrow-freezing disputes in 1 hour | Look for one account or trip behind most disputes |
@@ -515,7 +515,7 @@ The environment is chosen with `--context environment={env}`. An unknown or miss
 | What | Workflow | Trigger | Notes |
 |------|----------|---------|-------|
 | Server and infrastructure | `deploy-server.yml` | Merge to `main` touching `server/`, `infra/` or the workflow: dev. Workflow dispatch with an environment: dev, staging or prod. | Steps: server unit tests; cross-compile the AOT binary against an old glibc; refuse it if it needs glibc above 2.34; (non-prod) deploy the GitHub Actions stack, then seed the SSM secrets; `cdk deploy --all`; (dev) seed the dashboard admin and run the admin API e2e (non-blocking); run escrow-cron `park_legacy_trucker_legs`. |
-| Web app | `deploy-webapp.yml` | Merge to `main` touching `mobile/`, or dispatch | Flutter web build with the API and Cognito values from GitHub secrets; `TELEBIRR_LIVE` from the GitHub environment variable |
+| Web app | `deploy-webapp.yml` | Merge to `main` touching `mobile/lib/`, `mobile/web/`, `mobile/assets/`, `mobile/pubspec.yaml` or `mobile/pubspec.lock`, or dispatch | Flutter web build with the API and Cognito values from GitHub secrets; `TELEBIRR_LIVE` from the GitHub environment variable |
 | Admin console | `deploy-admin.yml` | Merge to `main` touching `admin/`, or dispatch | Vite build |
 | Website | `deploy-website.yml` | Merge to `main` touching `website/`, or dispatch | Astro build |
 | Android app | By hand | | `flutter build appbundle --release`, upload to Google Play, staged rollout |
