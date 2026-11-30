@@ -16,6 +16,7 @@ import {
   FileText,
   HeartPulse,
   Shield,
+  BookOpen,
   X,
 } from "lucide-react";
 import { useLocale } from "@/hooks/useLocale";
@@ -40,6 +41,7 @@ const navItems = [
   { path: "/audit-log", icon: FileText, labelKey: "nav.auditLog" },
   { path: "/system-health", icon: HeartPulse, labelKey: "nav.systemHealth" },
   { path: "/compliance", icon: Shield, labelKey: "nav.compliance" },
+  { path: "/manual", icon: BookOpen, labelKey: "nav.manual" },
 ];
 
 export function Sidebar() {

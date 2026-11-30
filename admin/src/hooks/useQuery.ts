@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import { countOpenDisputes } from "@/lib/disputes";
 import type { DisputeEvidence } from "@/lib/evidence";
 import type { LedgerPage, StuckOrderPage, StuckSource } from "@/lib/legs";
+import { MANUAL_INDEX_SLUG, type ManualChapter, type ManualChapterList } from "@/lib/manual";
 import type { DeliveryTrail } from "@/lib/trail";
 
 // Dashboard
@@ -675,5 +676,29 @@ export function useComplianceSummary() {
   return useQuery({
     queryKey: ["admin", "compliance"],
     queryFn: () => api.get("/admin/compliance/summary"),
+  });
+}
+
+// The administrator manual (admin group only). The text is compiled into the admin Lambda and only
+// changes with a deploy, so a page read once is kept for the session instead of being read again.
+const MANUAL_STALE_MS = 60 * 60 * 1000;
+
+export function useManualChapters() {
+  return useQuery({
+    queryKey: ["admin", "manual", MANUAL_INDEX_SLUG],
+    queryFn: () => api.get<ManualChapterList>(`/admin/manual/${MANUAL_INDEX_SLUG}`),
+    staleTime: MANUAL_STALE_MS,
+  });
+}
+
+export function useManualChapter(slug: string) {
+  return useQuery({
+    queryKey: ["admin", "manual", "chapter", slug],
+    queryFn: () => api.get<ManualChapter>(`/admin/manual/${encodeURIComponent(slug)}`),
+    // "index" is the chapter list, not a page.
+    enabled: !!slug && slug !== MANUAL_INDEX_SLUG,
+    staleTime: MANUAL_STALE_MS,
+    // An unknown chapter stays unknown: do not ask twice.
+    retry: (failures, error) => (error as { status?: number })?.status !== 404 && failures < 1,
   });
 }

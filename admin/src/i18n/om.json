@@ -24,7 +24,8 @@
     "openMenu": "Baafata bani",
     "closeMenu": "Baafata cufi",
     "stuckOrders": "Ajajawwan Dhaabbatan",
-    "reputationAppeals": "Ol'iyyannoo Maqaa Gaarii"
+    "reputationAppeals": "Ol'iyyannoo Maqaa Gaarii",
+    "manual": "Qajeelfama"
   },
   "auth": {
     "login": "Seeni",
@@ -1119,7 +1120,8 @@
     "PICKUP_REOPEN_TRIP_UNAVAILABLE": "Imalli ajaja kana deebisee fudhachuu hin danda'u (guutameera, ka'eera, haqameera ykn hin jiru). Akka amma jirutti ilaaluuf irra deebi'ii fe'i.",
     "COMMISSION_CHANGE_INVALID": "Unka mirkaneessi: dhibbantaan 0 hanga 20 desimaalaa 2 hin caalle, sababni immoo qubee 10 hanga 500 ta'uu qaba.",
     "COMMISSION_CHANGE_NOT_ALLOWED": "Ajajni kun amma komishinii biraa argachuu hin danda'u: kana booda kan hin kaffalamne miti, kaffaltiin karaa irra jira, ykn dhibbantaa kana duraan qaba. Ajaja akka amma jirutti ilaaluuf fuula irra deebi'ii fe'i.",
-    "COMMISSION_CHANGE_CHANGED": "Erga fuulli fe'amee ajajni jijjiirameera, kanaaf wanti jijjiirame hin jiru. Osoo irra deebitee hin yaaliin dura fuula irra deebi'ii fe'ii mirkaneessi."
+    "COMMISSION_CHANGE_CHANGED": "Erga fuulli fe'amee ajajni jijjiirameera, kanaaf wanti jijjiirame hin jiru. Osoo irra deebitee hin yaaliin dura fuula irra deebi'ii fe'ii mirkaneessi.",
+    "ADMIN_022": "Boqonnaan akkanaa qajeelfama keessa hin jiru."
   },
   "language": {
     "english": "English",
@@ -1372,5 +1374,14 @@
     "acceptAppeal": "Fudhuu dhiisi",
     "upholdPenalty": "Adabbii cimsi",
     "loadMoreAppeals": "Dabalataan fe'i"
+  },
+  "manual": {
+    "title": "Qajeelfama Bulchaa",
+    "chapters": "Boqonnaawwan",
+    "englishOnly": "Qajeelfamni kun Afaan Ingiliziitiin barreeffame.",
+    "loadFailed": "Qajeelfamni fe'amuu hin dandeenye. Fuula kana irra deebi'ii fe'i.",
+    "chapterLoadFailed": "Boqonnaan kun fe'amuu hin dandeenye. Fuula kana irra deebi'ii fe'i.",
+    "notFound": "Boqonnaan akkanaa qajeelfama keessa hin jiru.",
+    "backToContents": "Gara qabiyyeetti deebi'i"
   }
 }

@@ -88,6 +88,7 @@ describe("Sidebar", () => {
       "/audit-log",
       "/system-health",
       "/compliance",
+      "/manual",
     ]);
     expect(within(nav).getByRole("link", { name: "Manual Payouts" }).getAttribute("href")).toBe("/payouts");
     expect(within(nav).getByRole("link", { name: "Stuck Orders" }).getAttribute("href")).toBe("/stuck-orders");
