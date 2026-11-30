@@ -7,6 +7,7 @@
   "scripts": {
     "build:api": "node api/build-openapi.mjs",
     "lint:api": "redocly lint api/openapi.yaml",
+    "build:user-manual": "node scripts/copy-user-manual.mjs",
     "docs:prepare": "npm run build:api && node scripts/prepare-site.mjs",
     "docs:dev": "npm run docs:prepare && vitepress dev",
     "docs:build": "npm run docs:prepare && vitepress build",
