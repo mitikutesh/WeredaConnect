@@ -3657,6 +3657,7 @@ components:
         asOf:
           type: string
         lastFix:
+          type: object
           allOf:
             - $ref: '#/components/schemas/DeliveryTrackLastFix'
           nullable: true
@@ -3677,6 +3678,7 @@ components:
           items:
             $ref: '#/components/schemas/DeliveryTrackStop'
         eta:
+          type: object
           allOf:
             - $ref: '#/components/schemas/DeliveryTrackEta'
           nullable: true
@@ -3684,6 +3686,7 @@ components:
           type: number
           nullable: true
         summary:
+          type: object
           allOf:
             - $ref: '#/components/schemas/DeliveryTrackSummary'
           nullable: true
