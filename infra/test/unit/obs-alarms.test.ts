@@ -108,12 +108,16 @@ const notifiesTopic = Match.arrayWith([Match.objectLike({ Ref: Match.stringLikeR
 const serverDir = path.join(__dirname, '../../../server/src');
 const serverSource = (rel: string) => fs.readFileSync(path.join(serverDir, rel), 'utf8');
 
-/** The server/src files (relative, with forward slashes) whose text matches, sorted. */
+/**
+ * The server/src files (relative, with forward slashes) whose text matches, sorted. Generated/ is left out:
+ * the compiled-in administrator manual is prose that quotes log tokens and method names, it writes none.
+ */
 function serverFilesMatching(pattern: RegExp, exclude: string[] = []): string[] {
   return fs
     .readdirSync(serverDir, { recursive: true, encoding: 'utf8' })
     .filter((f) => f.endsWith('.cs'))
     .map((f) => f.split(path.sep).join('/'))
+    .filter((f) => !f.startsWith('Generated/'))
     .filter((f) => !exclude.includes(f))
     .filter((f) => pattern.test(serverSource(f)))
     .sort();

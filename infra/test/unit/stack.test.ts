@@ -441,8 +441,9 @@ describe('ApiStack', () => {
     // and so does FUP-218's correct. Plus GET /intents (SIM-56, the buyer's own requests) → 81,
     // plus GET /user/profile (SIM-56) → 82,
     // plus POST /admin/orders/{orderId}/{action} (FUP-287, reopen-pickup) → 83,
-    // plus POST /admin/deliveries/{id}/{action} (FUP-19, the admin's delivery cancel after pickup) → 84 total.
-    template.resourceCountIs('AWS::ApiGatewayV2::Route', 84);
+    // plus POST /admin/deliveries/{id}/{action} (FUP-19, the admin's delivery cancel after pickup) → 84,
+    // plus GET /admin/manual/{slug} (the administrator manual in the admin console) → 85 total.
+    template.resourceCountIs('AWS::ApiGatewayV2::Route', 85);
   });
 
   test('GET /user/profile is a JWT route on the sync Lambda\'s integration (SIM-56)', () => {
@@ -462,6 +463,22 @@ describe('ApiStack', () => {
       Properties: { RouteKey: 'POST /admin/orders/{orderId}/{action}' },
     });
     const route = Object.values(routes);
+    expect(route).toHaveLength(1);
+    const props = (route[0] as { Properties: Record<string, unknown> }).Properties;
+    expect(props.AuthorizationType).toBe('JWT');
+
+    const statsRoute = Object.values(template.findResources('AWS::ApiGatewayV2::Route', {
+      Properties: { RouteKey: 'GET /admin/dashboard/stats' },
+    }))[0] as { Properties: Record<string, unknown> };
+    expect(props.Target).toEqual(statsRoute.Properties.Target);
+    expect(props.AuthorizerId).toEqual(statsRoute.Properties.AuthorizerId);
+  });
+
+  test('the administrator manual is served only behind the admin authorizer, by the admin Lambda', () => {
+    // The admin console is a public site: the manual text comes from this route, never from its bundle.
+    const route = Object.values(template.findResources('AWS::ApiGatewayV2::Route', {
+      Properties: { RouteKey: 'GET /admin/manual/{slug}' },
+    }));
     expect(route).toHaveLength(1);
     const props = (route[0] as { Properties: Record<string, unknown> }).Properties;
     expect(props.AuthorizationType).toBe('JWT');
