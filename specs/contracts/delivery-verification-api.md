@@ -1,7 +1,7 @@
 # Delivery Verification API Contract
 
 ## Version
-2.20.0
+2.21.0
 
 ## Parties
 - **Mobile** (client) -- farmers, truckers, and buyers verifying delivery handoffs
@@ -1167,7 +1167,10 @@ phone under its key; offline and never cached, the tile says it shows when onlin
      a status) the point is dropped, not refused, and logged as `DELIVERY_FIELD_DROPPED`; so is a
      `disputeReason` sent without `disputed` (its length check, empty or over 500 characters, still
      refuses first). The stored points are the evidence the impossible
-     delivery time rule and the admin dispute evidence read, so no later step may move them
+     delivery time rule and the admin dispute evidence read, so no later step may move them.
+     Since 2.21.0 (FUP-510) an operation that dropped any of them also writes the soft fraud
+     signal `HANDOFF_FIELD_DROPPED` on its sender, the delivery as the entity (one row per
+     operation, at most one per user and hour; the answer and the log line are unchanged)
 7. **Status Transitions**:
    - Only valid transitions allowed (see Status Transitions above)
    - Invalid transitions return `422 Unprocessable Entity`
@@ -1564,10 +1567,17 @@ as a delivery with `deliveryType: "self_pickup"`:
     automatically.`, nothing written, no miss and no fraud signal, while no trucker's nonce is
     stored (the trucker's phone has not synced yet), and also when it differs from the stored one
     but was scanned after that one was stored (the operation's `timestamp` when plausible, else the
-    server's time): the trucker's New drop-off code made offline. It is refused with
-    `DELIVERY_NONCE_MISSING: The trucker's drop-off QR code never reached the server. Ask the
-    trucker for a new drop-off code, or contact support.` 14 days after the later of the delivery's
-    creation and the scan. A tagged scan taken before the stored code was stored (a code since
+    server's time): the trucker's New drop-off code made offline. With no trucker's nonce stored it
+    is refused with `DELIVERY_NONCE_MISSING: The trucker's drop-off QR code never reached the
+    server. Ask the trucker for a new drop-off code, or contact support.` 14 days after the later of
+    the delivery's creation and the scan, with no fraud signal. One that differs from a stored code
+    waits only 6 hours since 2.21.0 (FUP-335, `DropoffRenewalWaitHours`), counted from the latest of
+    the delivery's creation, `dropoffIssuedAt` and the scan's `timestamp` when plausible (one that
+    is not waits from `dropoffIssuedAt`), and is then `DELIVERY_NONCE_MISMATCH` with the soft
+    `QR_HANDOFF_FAILURE` like any wrong scan; the phone's queue retries that answer, so a renewal
+    that reaches the server later still confirms. Before, it waited 14 days and was refused as
+    `DELIVERY_NONCE_MISSING` with no signal, so every wrong tagged scan could wait instead of being
+    counted. A tagged scan taken before the stored code was stored (a code since
     replaced), and an untagged wrong scan, stay `DELIVERY_NONCE_MISMATCH`. A typed code carries no
     tag, so it is always compared and a wrong one counted (the five-miss cap holds): one typed
     before the trucker's code synced is a miss, as a code regenerated offline is today.
@@ -2136,6 +2146,7 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.21.0 | 2026-11-30 | Handoff soft signals (FUP-510, FUP-335; `sync-protocol.md` 1.74.0, fraud spec 3.48.0), server only: a dropped handoff field (Validation Rules 6) also writes the soft signal `HANDOFF_FIELD_DROPPED` on the sender; a `d.`-tagged drop-off scan that differs from the trucker's stored code waits 6 hours instead of 14 days and is then `DELIVERY_NONCE_MISMATCH` with `QR_HANDOFF_FAILURE` (QR Secret Storage, "Offline, and codes that changed"); the 14-day `DELIVERY_NONCE_MISSING` while no trucker's code is stored is unchanged. No client change |
 | 2.20.0 | 2026-11-27 | Party profile refusals of a create (FUP-553, `sync-protocol.md` 1.73.0; Validation Rules 4): a party whose profile cannot be read is `DELIVERY_PROFILE_UNAVAILABLE`, one with no name known `DELIVERY_PROFILE_INCOMPLETE`, with the same sentences (both were `DELIVERY_VALIDATION`). `DELIVERY_VALIDATION` now judges only the operation and the rows it names, and the mobile queue treats it as permanent, not reverted; the two profile codes, and the same texts from an older server, are retried. Web unchanged (a failure). Footer drift fixed (it still said 2.18.0). |
 | 2.19.0 | 2026-11-26 | Handoff evidence (FUP-440, GCR-01, GCR-02; SPK-01 sections 2 and 6, `good-conduct-rewards.md` section 8 items 1 to 3; `sync-protocol.md` 1.71.0, `escrow-protocol.md` 2.30.0, `data-models.md` 1.24.0, `account-deletion.md` 1.7.4). A handoff may send `gpsStatus` in `data`, `capturedAt` and `accuracyM` inside its point, and the operation's `platform`; the server stamps, server-only and in the transition's own write, `{leg}GpsStatus`, `{leg}GpsCapturedAt`, `{leg}GpsAccuracyM`, `{leg}Method` (`qr` or `code`, from the nonce check), `{leg}Platform` and `dropoffCapturedAt` (Create/Update Delivery "Handoff evidence"). A bad value is left out, never refused; old clients are accepted with only the method stamped; never returned to a client, and a client value is an unknown field. The stored point stays latitude and longitude. Deploy the server first: an older one refuses `gpsStatus` as an unknown field. |
 | 2.18.0 | 2026-11-19 | A pickup without a fix (persona simulation BUG-5, FUP-448; fraud spec 3.44.0): still accepted, with the weight 0 review flag `PICKUP_NO_FIX` on the trucker; the trucker's `GPS_ANOMALY` row judges the check-ins against the listing's point when no `gpsPickup` was stored. A dispute stamps the handoff evidence for admins (`escrow-protocol.md` 2.28.0). No wire or client change. |
@@ -2192,6 +2203,6 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 
 ---
 
-**Last Updated**: 2026-11-27
-**Version**: 2.20.0
+**Last Updated**: 2026-11-30
+**Version**: 2.21.0
 **Status**: Draft (Phase R4.2)

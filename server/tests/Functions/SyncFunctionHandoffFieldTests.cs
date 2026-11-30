@@ -1,6 +1,9 @@
+using System.Text.RegularExpressions;
 using Amazon.DynamoDBv2.Model;
 using Amazon.Lambda.TestUtilities;
 using NSubstitute;
+using WeredaConnect.Server.Functions;
+using WeredaConnect.Server.Models;
 using WeredaConnect.Server.Services;
 using Xunit;
 
@@ -12,7 +15,8 @@ namespace WeredaConnect.Server.Tests.Functions;
 /// <c>delivered</c>, <c>disputeReason</c> with <c>disputed</c>; anywhere else the field is dropped (not refused)
 /// and logged. Before, a buyer's confirm could move the trucker's pickup point (and so write
 /// <c>IMPOSSIBLE_DELIVERY_TIME</c> on an honest trucker) and a dispute could rewrite both points the admin reads as
-/// dispute evidence. Uses the delivery, pattern and dispute rigs of <see cref="SyncFunctionTests"/>.
+/// dispute evidence. FUP-510: an operation that dropped a field also writes the soft <c>HANDOFF_FIELD_DROPPED</c>
+/// signal on its sender. Uses the delivery, pattern and dispute rigs of <see cref="SyncFunctionTests"/>.
 /// </summary>
 public partial class SyncFunctionTests
 {
@@ -62,6 +66,9 @@ public partial class SyncFunctionTests
         await _patternFraud.DidNotReceive().RecordFraudSignalAsync(Arg.Any<string>(), "IMPOSSIBLE_DELIVERY_TIME",
             Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string?>());
         Assert.Contains("DELIVERY_FIELD_DROPPED field=gpsPickup status=delivered deliveryId=del-001", Logs);
+        // FUP-510: the soft signal on the sender, the delivery as the entity.
+        await _patternFraud.Received(1).RecordFraudSignalAsync("buyer-001", FraudDetectionService.HandoffFieldDroppedSignal,
+            "del-001", "delivery", Arg.Is<string?>(d => d!.Contains("status delivered sent gpsPickup")));
     }
 
     [Fact]
@@ -83,6 +90,8 @@ public partial class SyncFunctionTests
         await _patternFraud.Received(1).RecordFraudSignalAsync("trucker-001", "IMPOSSIBLE_DELIVERY_TIME", "del-001",
             "delivery", Arg.Is<string>(d => d.Contains("258.9 km apart")));
         Assert.DoesNotContain("DELIVERY_FIELD_DROPPED", Logs);
+        await _patternFraud.DidNotReceive().RecordFraudSignalAsync(Arg.Any<string>(),
+            FraudDetectionService.HandoffFieldDroppedSignal, Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string?>());
     }
 
     [Theory]
@@ -167,5 +176,92 @@ public partial class SyncFunctionTests
         await ReceivedDeliveryWrite(item =>
             !item.ContainsKey("gpsPickup") && !item.ContainsKey("gpsDropoff") && !item.ContainsKey("disputeReason"));
         Assert.Contains("DELIVERY_FIELD_DROPPED field=gpsPickup status=pending", Logs);
+    }
+
+    // ---- FUP-510: a dropped field writes the soft HANDOFF_FIELD_DROPPED signal on its sender ----
+
+    private readonly IFraudDetectionService _dropFraud = Substitute.For<IFraudDetectionService>();
+
+    private SyncFunction DropSignalFunction() => new(_mockSyncMeta, _mockCropRepo, _mockDynamoDb,
+        "test-trips-table", "test-deliveries-table", fraudService: _dropFraud, userRepo: _mockUserRepo,
+        orderRepo: _mockOrderRepo);
+
+    private static SyncOperationRequest TruckerStatuslessUpdate(string operationId) =>
+        MakeDeliveryUpdateOp(new Dictionary<string, object>
+        {
+            { "version", 3 }, { "gpsPickup", GpsData(9.00, 38.70) }, { "gpsDropoff", GpsData(9.03, 38.74) },
+            { "disputeReason", "the buyer is lying" }
+        }) with
+        {
+            OperationId = operationId,
+            IdempotencyKey = $"trucker-001:delivery:del-001:update:{operationId}"
+        };
+
+    [Fact]
+    public async Task ADroppedField_WritesOneSoftSignalOnTheSender_ForTheWholeOperation()
+    {
+        SetupExistingDeliveryWithQrNonce("del-001", "trucker-001", "disputed", 3, "nonce-any");
+
+        var response = await DropSignalFunction().FunctionHandler(
+            MakeAuthenticatedRequest(MakeSyncRequest(TruckerStatuslessUpdate("op-drop-1")), "trucker-001", "trucker"),
+            _context);
+
+        Assert.Contains("\"status\":\"success\"", response.Body);
+        // Three fields dropped, one signal naming them all; the log keeps one line per field.
+        await _dropFraud.Received(1).RecordFraudSignalAsync("trucker-001", FraudDetectionService.HandoffFieldDroppedSignal,
+            "del-001", "delivery",
+            "A delivery operation with status none sent gpsPickup, gpsDropoff, disputeReason, which only another "
+            + "handoff writes. Dropped, not written.");
+        await _dropFraud.Received(1).RecordFraudSignalAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string?>());
+        Assert.Contains("DELIVERY_FIELD_DROPPED field=gpsPickup status=none deliveryId=del-001", Logs);
+        Assert.Contains("DELIVERY_FIELD_DROPPED field=disputeReason status=none deliveryId=del-001", Logs);
+    }
+
+    [Fact]
+    public async Task RepeatedDrops_InOneBatch_TryTheSignalOnce()
+    {
+        // The service keeps one row per user, type and hour; /sync tries each type once per batch.
+        SetupExistingDeliveryWithQrNonce("del-001", "trucker-001", "disputed", 3, "nonce-any");
+
+        await DropSignalFunction().FunctionHandler(
+            MakeAuthenticatedRequest(
+                MakeSyncRequest(TruckerStatuslessUpdate("op-drop-1"), TruckerStatuslessUpdate("op-drop-2")),
+                "trucker-001", "trucker"),
+            _context);
+
+        Assert.Equal(2, Regex.Count(Logs, "DELIVERY_FIELD_DROPPED field=gpsPickup"));
+        await _dropFraud.Received(1).RecordFraudSignalAsync("trucker-001", FraudDetectionService.HandoffFieldDroppedSignal,
+            "del-001", "delivery", Arg.Any<string?>());
+    }
+
+    [Fact]
+    public async Task ADroppedFieldOnACreate_WritesTheSignalOnTheCreator()
+    {
+        SetupTruckOrder();
+        var op = MakeDeliveryCreateOp();
+        op.Data!["gpsDropoff"] = GpsData(9.03, 38.74);
+
+        var response = await DropSignalFunction().FunctionHandler(
+            MakeAuthenticatedRequest(MakeSyncRequest(op), TestTruckerId), _context);
+
+        Assert.Contains("\"status\":\"success\"", response.Body);
+        await _dropFraud.Received(1).RecordFraudSignalAsync(TestTruckerId, FraudDetectionService.HandoffFieldDroppedSignal,
+            op.EntityId, "delivery", Arg.Is<string?>(d => d!.Contains("status pending sent gpsDropoff")));
+    }
+
+    [Fact]
+    public async Task ASignalWriteThatFails_LeavesTheAnswerAsItWas()
+    {
+        SetupExistingDeliveryWithQrNonce("del-001", "trucker-001", "disputed", 3, "nonce-any");
+        _dropFraud.RecordFraudSignalAsync(default!, default!, default, default!, default)
+            .ReturnsForAnyArgs(Task.FromException(new InvalidOperationException("table down")));
+
+        var response = await DropSignalFunction().FunctionHandler(
+            MakeAuthenticatedRequest(MakeSyncRequest(TruckerStatuslessUpdate("op-drop-1")), "trucker-001", "trucker"),
+            _context);
+
+        Assert.Contains("\"status\":\"success\"", response.Body);
+        Assert.Contains($"Failed to record fraud signal {FraudDetectionService.HandoffFieldDroppedSignal}", Logs);
     }
 }

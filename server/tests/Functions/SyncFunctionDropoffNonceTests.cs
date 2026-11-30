@@ -52,6 +52,9 @@ public sealed class SyncFunctionDropoffNonceTests
     private readonly List<Dictionary<string, object>> _auditRows = new();
     private readonly TestLambdaContext _context = new();
 
+    /// <summary>The fraud service the function is built with; none unless a test asks (FUP-335).</summary>
+    private IFraudDetectionService? _fraud;
+
     public SyncFunctionDropoffNonceTests()
     {
         _syncMeta.IdempotencyKeyExistsAsync(Arg.Any<string>()).Returns(false);
@@ -406,6 +409,8 @@ public sealed class SyncFunctionDropoffNonceTests
     [Fact]
     public async Task ATruckersQrWhoseNonceNeverCame_IsRefusedAfter14Days()
     {
+        // FUP-335 keeps this: with no code stored the trucker's phone has not synced, which is no buyer's miss.
+        var fraud = UseFraudService();
         SetupDelivery(TruckDelivery("inTransit", createdDaysAgo: 20));
         SetupSecret();
 
@@ -416,6 +421,20 @@ public sealed class SyncFunctionDropoffNonceTests
         result.GetProperty("message").GetString().Should().StartWith(
             "DELIVERY_NONCE_MISSING: The trucker's drop-off QR code never reached the server.");
         await AssertNothingWrittenAsync();
+        await NoSignalAsync(fraud);
+    }
+
+    [Fact]
+    public async Task ATruckersQrWhoseNonceHasNotCome_StillWaitsAfterTheShorterWait()
+    {
+        // FUP-335's wait is only for a scan that differs from a stored code.
+        SetupDelivery(TruckDelivery("inTransit"));
+        SetupSecret();
+
+        var result = await SendAsync(BuyerId, "buyer", "delivered", OperationId,
+            DateTime.UtcNow.AddHours(-(SyncFunction.DropoffRenewalWaitHours + 1)), ("scannedQrNonce", DropoffNonce));
+
+        result.GetProperty("status").GetString().Should().Be("deferred");
     }
 
     [Fact]
@@ -435,6 +454,7 @@ public sealed class SyncFunctionDropoffNonceTests
     public async Task ADifferentTaggedScan_TakenAfterTheStoredCode_Waits_WithoutASignal()
     {
         // The trucker's New drop-off code made offline: the buyer scanned it and synced first.
+        var fraud = UseFraudService();
         SetupDelivery(TruckDelivery("inTransit"));
         SetupSecret(dropoffNonce: DropoffNonce, dropoffIssuedAt: DateTime.UtcNow.AddHours(-2));
 
@@ -442,8 +462,126 @@ public sealed class SyncFunctionDropoffNonceTests
             ("scannedQrNonce", "d.renewed-offline"));
 
         result.GetProperty("status").GetString().Should().Be("deferred");
-        result.GetProperty("message").GetString().Should().StartWith("DELIVERY_NONCE_PENDING: Waiting for the trucker's");
+        result.GetProperty("message").GetString().Should().Be(
+            "DELIVERY_NONCE_PENDING: Waiting for the trucker's drop-off QR code to sync. Will retry automatically.");
         await AssertNothingWrittenAsync();
+        await NoSignalAsync(fraud);
+    }
+
+    [Theory]
+    [InlineData(5, "deferred")]
+    [InlineData(7, "error")]
+    public async Task ADifferentTaggedScan_WaitsSixHoursFromTheScan(int scannedHoursAgo, string expected)
+    {
+        // FUP-335: the stored code is older still, so the scan is the latest time the wait can count from.
+        var fraud = UseFraudService();
+        SetupDelivery(TruckDelivery("inTransit"));
+        SetupSecret(dropoffNonce: DropoffNonce, dropoffIssuedAt: DateTime.UtcNow.AddHours(-10));
+
+        var result = await SendAsync(BuyerId, "buyer", "delivered", OperationId,
+            DateTime.UtcNow.AddHours(-scannedHoursAgo), ("scannedQrNonce", "d.renewed-offline"));
+
+        result.GetProperty("status").GetString().Should().Be(expected);
+        if (expected == "deferred")
+        {
+            await NoSignalAsync(fraud);
+        }
+    }
+
+    [Fact]
+    public async Task ADifferentTaggedScan_StillUnmatchedAfterTheWait_IsAMismatch_WithTheSoftSignal()
+    {
+        // FUP-335: before, it waited 14 days and was then refused as a code that never came, uncounted.
+        var fraud = UseFraudService();
+        SetupDelivery(TruckDelivery("inTransit"));
+        SetupSecret(dropoffNonce: DropoffNonce, dropoffIssuedAt: DateTime.UtcNow.AddHours(-10));
+
+        var result = await SendAsync(BuyerId, "buyer", "delivered", OperationId,
+            DateTime.UtcNow.AddHours(-(SyncFunction.DropoffRenewalWaitHours + 1)), ("scannedQrNonce", "d.wrong"));
+
+        result.GetProperty("status").GetString().Should().Be("error");
+        result.GetProperty("message").GetString().Should().Be(
+            "DELIVERY_NONCE_MISMATCH: Scanned QR nonce does not match generator's nonce.");
+        await AssertNothingWrittenAsync();
+        // The same signal, on the same caller and entity, as the immediate mismatch.
+        await fraud.Received(1).RecordFraudSignalAsync(BuyerId, FraudDetectionService.QrHandoffFailureSignal,
+            DeliveryId, "delivery", Arg.Is<string?>(d => d!.StartsWith("DELIVERY_NONCE_MISMATCH: ")));
+        await fraud.Received(1).RecordFraudSignalAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string?>());
+    }
+
+    [Theory]
+    [InlineData(1, "deferred")]
+    [InlineData(7, "error")]
+    public async Task ADifferentTaggedScan_WithAnImplausibleTime_WaitsFromTheStoredCode(int storedHoursAgo, string expected)
+    {
+        // A timestamp a day ahead is not plausible: it counts as after the stored code (ESC-35), and the wait
+        // counts from the stored code's server time, so a client cannot restart it on every retry.
+        var fraud = UseFraudService();
+        SetupDelivery(TruckDelivery("inTransit"));
+        SetupSecret(dropoffNonce: DropoffNonce, dropoffIssuedAt: DateTime.UtcNow.AddHours(-storedHoursAgo));
+
+        var result = await SendAsync(BuyerId, "buyer", "delivered", OperationId, DateTime.UtcNow.AddDays(1),
+            ("scannedQrNonce", "d.wrong"));
+
+        result.GetProperty("status").GetString().Should().Be(expected);
+        if (expected == "error")
+        {
+            result.GetProperty("message").GetString().Should().StartWith("DELIVERY_NONCE_MISMATCH: ");
+            await fraud.Received(1).RecordFraudSignalAsync(BuyerId, FraudDetectionService.QrHandoffFailureSignal,
+                DeliveryId, "delivery", Arg.Any<string?>());
+        }
+        else
+        {
+            await NoSignalAsync(fraud);
+        }
+    }
+
+    [Fact]
+    public async Task AnOfflineRenewal_TheBuyerSyncsAfterTheWait_IsRefused_ThenPassesOnceTheRenewalSyncs()
+    {
+        // The phone's queue retries DELIVERY_NONCE_MISMATCH (sync-protocol 1.43.0): the honest out-of-order
+        // sync costs one soft signal and still confirms.
+        var fraud = UseFraudService();
+        SetupDelivery(TruckDelivery("inTransit"));
+        SetupSecret(dropoffNonce: DropoffNonce, dropoffIssuedAt: DateTime.UtcNow.AddHours(-10));
+        var scannedAt = DateTime.UtcNow.AddHours(-(SyncFunction.DropoffRenewalWaitHours + 1));
+
+        var early = await SendAsync(BuyerId, "buyer", "delivered", OperationId, scannedAt,
+            ("scannedQrNonce", "d.renewed-offline"));
+        early.GetProperty("message").GetString().Should().StartWith("DELIVERY_NONCE_MISMATCH: ");
+
+        // The trucker's renewal reaches the server; the queue sends the same operation again.
+        SetupSecret(dropoffNonce: "d.renewed-offline", dropoffIssuedAt: DateTime.UtcNow.AddMinutes(-1));
+        var retry = await SendAsync(BuyerId, "buyer", "delivered", OperationId, scannedAt,
+            ("scannedQrNonce", "d.renewed-offline"));
+
+        retry.GetProperty("status").GetString().Should().Be("success", retry.ToString());
+        await _qrSecrets.Received(1).MarkConsumedAsync(DeliveryId, "delivered", OperationId);
+        await fraud.Received(1).RecordFraudSignalAsync(BuyerId, FraudDetectionService.QrHandoffFailureSignal,
+            DeliveryId, "delivery", Arg.Any<string?>());
+    }
+
+    [Theory]
+    [InlineData(5, 10, false)]
+    [InlineData(7, 10, true)]
+    [InlineData(null, 5, false)]
+    [InlineData(null, 7, true)]
+    public void DropoffRenewalWaitOver_CountsFromTheLatestOfCreationStoredCodeAndPlausibleScan(
+        int? scannedHoursAgo, int storedHoursAgo, bool over)
+    {
+        var now = DateTime.UtcNow;
+        // No scan time: one a day ahead, which is not plausible.
+        var scan = (scannedHoursAgo is { } h ? now.AddHours(-h) : now.AddDays(1)).ToString("o");
+
+        SyncFunction.DropoffRenewalWaitOver(scan, now.AddDays(-1).ToString("o"), now.AddHours(-storedHoursAgo).ToString("o"), now)
+            .Should().Be(over);
+    }
+
+    [Fact]
+    public void DropoffRenewalWaitOver_WithNoTimeToCountFrom_IsOver()
+    {
+        SyncFunction.DropoffRenewalWaitOver("not a time", null, "", DateTime.UtcNow).Should().BeTrue();
     }
 
     [Fact]
@@ -678,6 +816,22 @@ public sealed class SyncFunctionDropoffNonceTests
         await _qrSecrets.DidNotReceive().MarkConsumedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
     }
 
+    /// <summary>Builds the function with a fraud service from here on, so a test can see the signals.</summary>
+    private IFraudDetectionService UseFraudService()
+    {
+        var fraud = Substitute.For<IFraudDetectionService>();
+        fraud.CheckGpsConsistency(default, default, default, default, default!, default!)
+            .ReturnsForAnyArgs(FraudCheckResult.Allowed());
+        fraud.GetUserRiskScoreAsync(Arg.Any<string>())
+            .Returns(new RiskScoreResult { Score = 0, EnforcementScore = 0, Tier = RiskTier.Low });
+        _fraud = fraud;
+        return fraud;
+    }
+
+    private static Task NoSignalAsync(IFraudDetectionService fraud) =>
+        fraud.DidNotReceive().RecordFraudSignalAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string?>());
+
     private Task<JsonElement> SendAsync(string userId, string role, string? status,
         params (string Key, object Value)[] extra) =>
         SendRawAsync(_qrSecrets, userId, role, OperationId, status, null, extra);
@@ -692,7 +846,7 @@ public sealed class SyncFunctionDropoffNonceTests
         var function = new SyncFunction(_syncMeta, Substitute.For<ICropRepository>(), _dynamoDb,
             "test-trips-table", DeliveriesTable, userRepo: Substitute.For<IUserRepository>(),
             orderRepo: _orders, escrowRepo: _escrow, qrSecretRepo: store,
-            transactionAuditRepo: _audit);
+            transactionAuditRepo: _audit, fraudService: _fraud);
 
         var data = new Dictionary<string, object> { { "version", 1 } };
         if (status != null)

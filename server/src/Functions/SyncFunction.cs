@@ -5046,7 +5046,7 @@ public partial class SyncFunction
                     }
 
                     // FUP-246: a create is always pending, so it carries no handoff field.
-                    DropOtherHandoffFields(operation, "pending", context);
+                    await DropOtherHandoffFieldsAsync(operation, "pending", authenticatedUserId, context);
 
                     var now = DateTime.UtcNow.ToString("o");
 
@@ -5664,20 +5664,36 @@ public partial class SyncFunction
                                 // the server yet (the trucker's phone was offline) waits for it, as a
                                 // pickup waits for the farmer's nonce, and is refused once it is clearly
                                 // never coming. Its tag says whose it is; a typed code carries none, so a
-                                // typed code is always compared (and a wrong one counted). With a code
-                                // stored, a tagged scan that differs and was taken after that code was
-                                // stored may be the trucker's renewal made offline: it waits too, with no
-                                // signal on an honest buyer. One taken before is a replaced code.
-                                if (truckerDropoff
+                                // typed code is always compared (and a wrong one counted).
+                                var taggedDropoffScan = truckerDropoff
                                     && scannedNonce != null
-                                    && scannedNonce.StartsWith(DropoffNoncePrefix, StringComparison.Ordinal)
-                                    && (!useDropoffNonce
-                                        || (!NonceEquals(scannedNonce, effectiveNonce)
-                                            && ScannedAfter(operation, effectiveIssuedAt))))
+                                    && scannedNonce.StartsWith(DropoffNoncePrefix, StringComparison.Ordinal);
+                                if (taggedDropoffScan && !useDropoffNonce)
                                 {
                                     return AwaitHandoffNonce(operation, existing,
                                         "DELIVERY_NONCE_MISSING: The trucker's drop-off QR code never reached the server. Ask the trucker for a new drop-off code, or contact support.",
-                                        "DELIVERY_NONCE_PENDING: Waiting for the trucker's drop-off QR code to sync. Will retry automatically.");
+                                        DropoffCodePendingMessage);
+                                }
+
+                                // With a code stored, a tagged scan that differs and was taken after that
+                                // code was stored may be the trucker's renewal made offline: it waits, with
+                                // no signal on an honest buyer, for DropoffRenewalWaitHours (FUP-335), then
+                                // falls to the mismatch below and is counted like any wrong scan. The
+                                // phone's queue retries a mismatch, so a renewal that syncs later still
+                                // passes. One taken before the stored code is a replaced code.
+                                if (taggedDropoffScan
+                                    && !NonceEquals(scannedNonce!, effectiveNonce)
+                                    && ScannedAfter(operation, effectiveIssuedAt)
+                                    && !DropoffRenewalWaitOver(operation.Timestamp,
+                                        existing.TryGetValue("createdAt", out var renewalCreatedAttr) ? renewalCreatedAttr.S : null,
+                                        effectiveIssuedAt, DateTime.UtcNow))
+                                {
+                                    return new SyncOperationResult
+                                    {
+                                        OperationId = operation.OperationId,
+                                        Status = "deferred",
+                                        Message = DropoffCodePendingMessage
+                                    };
                                 }
 
                                 if (!string.IsNullOrEmpty(typedCode))
@@ -5867,7 +5883,7 @@ public partial class SyncFunction
                         ? statusForGps?.ToString() : null;
 
                     // FUP-246: each handoff field only with its own status, so no later step rewrites it.
-                    DropOtherHandoffFields(operation, resolvedNewStatus, context);
+                    await DropOtherHandoffFieldsAsync(operation, resolvedNewStatus, authenticatedUserId, context);
 
                     if (resolvedNewStatus == "pickedUp"
                         && operation.Data.TryGetValue("gpsPickup", out var gpsPickupObj)
@@ -9382,7 +9398,8 @@ public partial class SyncFunction
     /// <summary>
     /// ESC-35: whether a scan was taken after <paramref name="issuedAt"/> (the stored drop-off code's
     /// time): the operation's <c>timestamp</c> when plausible, else the time it reached the server.
-    /// A time that cannot be read counts as after (the scan then waits rather than fails).
+    /// A time that cannot be read counts as after (the scan then waits, within
+    /// <see cref="DropoffRenewalWaitOver"/>, rather than fails).
     /// </summary>
     private static bool ScannedAfter(SyncOperationRequest operation, string? issuedAt)
     {
@@ -9390,6 +9407,37 @@ public partial class SyncFunction
         var scannedAt = TransactionPatternRules.PlausibleCaptureTime(operation.Timestamp, now) ?? now;
         var stored = TransactionPatternRules.ParseUtc(issuedAt);
         return stored is not { } storedAt || scannedAt > storedAt;
+    }
+
+    private const string DropoffCodePendingMessage =
+        "DELIVERY_NONCE_PENDING: Waiting for the trucker's drop-off QR code to sync. Will retry automatically.";
+
+    /// <summary>
+    /// FUP-335: how long a tagged drop-off scan that differs from the stored code waits for the trucker's
+    /// renewal made offline (sync-protocol.md 1.74.0). The stored code stays valid for
+    /// <see cref="QrNonceFreshnessDays"/>, so the wait cannot follow it; it only has to cover a trucker's
+    /// phone that left the drop-off with the renewal still queued. The mismatch after it stays retryable
+    /// on the phone, so a renewal that syncs later still confirms; a wait too short costs an honest buyer
+    /// one soft <c>QR_HANDOFF_FAILURE</c> (5, once per delivery), never the handoff.
+    /// </summary>
+    internal const int DropoffRenewalWaitHours = 6;
+
+    /// <summary>
+    /// FUP-335: whether that wait is over: <see cref="DropoffRenewalWaitHours"/> since the latest of the
+    /// delivery's creation, the stored code's time (both server times) and the scan (the operation's
+    /// <c>timestamp</c>, when plausible). A timestamp that is not plausible therefore waits from the stored
+    /// code, not from every retry. No time that can be read: over.
+    /// </summary>
+    internal static bool DropoffRenewalWaitOver(
+        string? scanTimestamp, string? deliveryCreatedAt, string? storedAt, DateTime nowUtc)
+    {
+        var start = new[]
+        {
+            TransactionPatternRules.ParseUtc(deliveryCreatedAt),
+            TransactionPatternRules.ParseUtc(storedAt),
+            TransactionPatternRules.PlausibleCaptureTime(scanTimestamp, nowUtc)
+        }.Max();
+        return start is not { } from || nowUtc - from > TimeSpan.FromHours(DropoffRenewalWaitHours);
     }
 
     /// <summary>
@@ -9712,9 +9760,13 @@ public partial class SyncFunction
     /// FUP-246: drops, not refuses, each handoff field the operation's status does not write (a create
     /// is <c>pending</c>, an update without a status is null), so every shipped client, which sends each
     /// field only with its own status, is answered as before. Each drop is logged with no personal data.
+    /// FUP-510: an operation that dropped any field also writes the soft <c>HANDOFF_FIELD_DROPPED</c> signal on
+    /// its sender, the delivery as the entity (one row per user and hour, one try per batch), best effort.
     /// </summary>
-    private static void DropOtherHandoffFields(SyncOperationRequest operation, string? status, ILambdaContext context)
+    private async Task DropOtherHandoffFieldsAsync(
+        SyncOperationRequest operation, string? status, string? authenticatedUserId, ILambdaContext context)
     {
+        List<string>? dropped = null;
         foreach (var (field, handoffStatus) in DeliveryHandoffFields)
         {
             if (status != handoffStatus && operation.Data!.Remove(field))
@@ -9722,7 +9774,17 @@ public partial class SyncFunction
                 context.Logger.LogInformation(
                     $"DELIVERY_FIELD_DROPPED field={field} status={MoneyAlarmLog.LogId(status ?? "none")} "
                     + $"deliveryId={MoneyAlarmLog.LogId(operation.EntityId)}");
+                (dropped ??= new List<string>()).Add(field);
             }
+        }
+
+        if (dropped != null)
+        {
+            await TryRecordFraudSignalAsync(
+                authenticatedUserId ?? "", FraudDetectionService.HandoffFieldDroppedSignal, operation.EntityId, "delivery",
+                $"A delivery operation with status {MoneyAlarmLog.LogId(status ?? "none")} sent {string.Join(", ", dropped)}, "
+                + "which only another handoff writes. Dropped, not written.",
+                context);
         }
     }
 

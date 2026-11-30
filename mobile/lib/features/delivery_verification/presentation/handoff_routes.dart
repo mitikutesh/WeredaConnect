@@ -34,10 +34,11 @@ Future<void> openPickupScan(BuildContext context, Delivery delivery) =>
 
 /// The trucker's drop-off QR for the buyer, read for the signed-in
 /// [userId]: the trucker's own code kept on this phone since the pickup
-/// (ESC-35), sent to the server again; a new one made there when none is
-/// kept (picked up on another phone, or on an older version); or the
-/// farmer's token an older version kept at pickup (T-3), which still
-/// works. Nothing opens for anyone but the delivery's trucker. [repository]
+/// (ESC-35), sent to the server again; or the farmer's token an older
+/// version kept at pickup (T-3), which still works. With none kept (picked
+/// up on another phone, or on an older version) none is made on open: the
+/// screen says so, and its New drop-off code makes one that replaces any
+/// other. Nothing opens for anyone but the delivery's trucker. [repository]
 /// defaults to the app's [DeliveryBloc] one.
 Future<void> openDropoffQr(
   BuildContext context,
