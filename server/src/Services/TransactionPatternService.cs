@@ -1,6 +1,7 @@
 using System.Globalization;
 using Amazon.DynamoDBv2.Model;
 using WeredaConnect.Server.Data;
+using WeredaConnect.Server.Helpers;
 
 namespace WeredaConnect.Server.Services;
 
@@ -237,6 +238,48 @@ internal sealed class TransactionPatternService
         }
 
         return One(TransactionPatternRules.BuyerDeclinePattern(declined, parties.Count, minOrders, windowDays));
+    }
+
+    /// <summary>
+    /// FUP-48: the buyer's orders created in the last <paramref name="windowDays"/> days that the buyer cancelled
+    /// after a transport failure while contact was open (status <c>cancelled</c>, <c>cancelledBy</c> the buyer,
+    /// <c>cancelReason</c> <see cref="PickupDeadline.CancelReason"/>, the farmer had accepted, and no admin refund
+    /// or dispute override closed the contact), with <paramref name="orderId"/> (the cancel just written) always
+    /// in, whatever the lagging index shows of it. Counted from the orders, not from the
+    /// <c>CONTACT_THEN_TRANSPORT_CANCEL</c> rows, which the signal writer folds into one per hour. One read of the
+    /// buyer's orders on <c>BuyerIdCreatedAtIndex</c>, newest first, at most the page cap.
+    /// </summary>
+    public async Task<IReadOnlyCollection<string>> BuyerTransportCancelsAfterContactAsync(
+        string buyerId, string orderId, DateTime nowUtc, int windowDays)
+    {
+        var orders = new SortedSet<string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(orderId))
+        {
+            return orders;
+        }
+
+        orders.Add(orderId);
+        if (_orders == null || string.IsNullOrWhiteSpace(buyerId))
+        {
+            return orders;
+        }
+
+        var settings = Settings with { WindowDays = windowDays };
+        foreach (var order in await ReadRecentOrdersAsync(OrderCommitment.Party.Buyer, buyerId, nowUtc, settings))
+        {
+            if (Str(order, "status") == "cancelled"
+                && Str(order, OrderCommitment.CancelledByField) == OrderCommitment.Party.Buyer
+                && Str(order, "cancelReason") == PickupDeadline.CancelReason
+                && OrderCommitment.FarmerResponseOf(order) == OrderCommitment.Response.Accepted
+                && string.IsNullOrEmpty(Str(order, OrderMoneyFields.RefundOverrideAt))
+                && string.IsNullOrEmpty(Str(order, OrderMoneyFields.DisputeOverrideAt))
+                && Str(order, "orderId") is { Length: > 0 } id)
+            {
+                orders.Add(id);
+            }
+        }
+
+        return orders;
     }
 
     private static void AddParty(HashSet<string> parties, string? userId)

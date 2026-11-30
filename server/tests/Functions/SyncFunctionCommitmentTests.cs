@@ -860,7 +860,10 @@ public class SyncFunctionCommitmentTests
 
         await SendAsync(BuyerId, new Dictionary<string, object> { { "status", "cancelled" }, { "version", 4 } });
 
-        await _orders.DidNotReceiveWithAnyArgs().QueryOrdersAsync(default, default, default, default, default, default, default);
+        // FUP-48 reads the buyer's own orders for its repeat count; the cancel rule reads no farmer or trucker history.
+        _orders.ReceivedCalls().Where(c => c.GetMethodInfo().Name == nameof(IOrderRepository.QueryOrdersAsync))
+            .Select(c => (Buyer: c.GetArguments()[0], Farmer: c.GetArguments()[1], Trucker: c.GetArguments()[2]))
+            .Should().OnlyContain(q => (string?)q.Buyer == BuyerId && q.Farmer == null && q.Trucker == null);
     }
 
     [Fact]

@@ -8,6 +8,7 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Functions;
+using WeredaConnect.Server.Helpers;
 using WeredaConnect.Server.Models;
 using WeredaConnect.Server.Services;
 using Xunit;
@@ -326,6 +327,166 @@ public partial class SyncFunctionTransportCancelTests
 
         result.GetProperty("status").GetString().Should().Be("success");
         _written!["status"].Should().Be("cancelled");
+    }
+
+    // ===== FUP-48: the third cancel after contact in 30 days is a repeat Fraud Review keeps =====
+
+    private SyncFunction MakeFunctionWithPatterns()
+        => new(_syncMeta, _crops, _dynamoDb, TripsTable, DeliveriesTable,
+            fraudService: _fraud, userRepo: _users, orderRepo: _orders, escrowRepo: _escrows,
+            transactionAuditRepo: _txAudit,
+            orderEscrowService: new EscrowService(_escrows, _escrowAudit, idempotencyRepo: null,
+                telebirrGateway: null, userRepo: _users, orderRepo: _orders, deliveryRepo: _deliveries),
+            deliveryRepo: _deliveries)
+        {
+            PatternRules = new TransactionPatternService(_orders, null, TransactionPatternSettings.Default)
+        };
+
+    /// <summary>A buyer's earlier order cancelled after a transport failure while contact was open.</summary>
+    private static Dictionary<string, object> EarlierCancel(string orderId, Action<Dictionary<string, object>>? change = null)
+    {
+        var order = new Dictionary<string, object>
+        {
+            ["orderId"] = orderId,
+            ["buyerId"] = BuyerId,
+            ["farmerId"] = FarmerId,
+            ["status"] = "cancelled",
+            ["cancelledBy"] = "buyer",
+            ["cancelReason"] = PickupDeadline.CancelReason,
+            ["farmerResponse"] = "accepted",
+            ["createdAt"] = DateTime.UtcNow.AddDays(-5).ToString("o")
+        };
+        change?.Invoke(order);
+        return order;
+    }
+
+    private void BuyerOrders(params Dictionary<string, object>[] orders)
+        => _orders.QueryOrdersAsync(BuyerId, null, null, null, null, Arg.Any<int>(), Arg.Any<Dictionary<string, AttributeValue>?>())
+            .Returns((orders.ToList(), (Dictionary<string, AttributeValue>?)null));
+
+    private Task NoRepeatRow() => _fraud.DidNotReceive().RecordFraudSignalAsync(
+        Arg.Any<string>(), "TRANSPORT_CANCEL_REPEAT", Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string?>());
+
+    [Fact]
+    public async Task FUP48_TheThirdCancelAfterContactIn30Days_WritesTheRepeatRow_NamingTheCountAndTheOrders()
+    {
+        // Counted from the orders, so neither the hourly fold of the signal rows nor an admin's approve hides one.
+        BuyerOrders(EarlierCancel("ord-early-1"), EarlierCancel("ord-early-2"));
+
+        var result = await CancelAsync(BuyerId, function: MakeFunctionWithPatterns());
+
+        result.GetProperty("status").GetString().Should().Be("success");
+        await _fraud.Received(1).RecordFraudSignalAsync(
+            BuyerId, "TRANSPORT_CANCEL_REPEAT", OrderId, "order",
+            Arg.Is<string?>(d => d != null && d.Contains("cancelled 3 orders") && d.Contains("ord-early-1")
+                                 && d.Contains("ord-early-2") && d.Contains(OrderId) && !d.Contains("+251")));
+        FraudDetectionService.SignalWeight("TRANSPORT_CANCEL_REPEAT").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task FUP48_TheSecondCancel_IsNoRepeat()
+    {
+        BuyerOrders(EarlierCancel("ord-early-1"));
+
+        await CancelAsync(BuyerId, function: MakeFunctionWithPatterns());
+
+        await NoRepeatRow();
+    }
+
+    [Theory]
+    [InlineData("cancelledBy", "farmer")]
+    [InlineData("cancelReason", "buyer_cancelled")]
+    [InlineData("farmerResponse", "declined")]
+    [InlineData("status", "settled")]
+    [InlineData("refundOverrideAt", "2026-11-10T10:00:00Z")]
+    public async Task FUP48_AnEarlierOrderThatWasNoCancelAfterContact_IsNotCounted(string field, string value)
+    {
+        BuyerOrders(EarlierCancel("ord-early-1"), EarlierCancel("ord-early-2", o => o[field] = value));
+
+        await CancelAsync(BuyerId, function: MakeFunctionWithPatterns());
+
+        await NoRepeatRow();
+    }
+
+    [Fact]
+    public async Task FUP48_AnEarlierCancelOfAnOrderCreatedMoreThan30DaysAgo_IsNotCounted()
+    {
+        BuyerOrders(EarlierCancel("ord-early-1"),
+            EarlierCancel("ord-old", o => o["createdAt"] = DateTime.UtcNow.AddDays(-31).ToString("o")));
+
+        await CancelAsync(BuyerId, function: MakeFunctionWithPatterns());
+
+        await NoRepeatRow();
+    }
+
+    [Fact]
+    public async Task FUP48_ALegacyCancelWithNoStoredFarmerResponse_IsCounted()
+    {
+        // A row from before the commitments reads as accepted once it left funded.
+        BuyerOrders(EarlierCancel("ord-early-1"), EarlierCancel("ord-legacy", o => o.Remove("farmerResponse")));
+
+        await CancelAsync(BuyerId, function: MakeFunctionWithPatterns());
+
+        await _fraud.Received(1).RecordFraudSignalAsync(
+            BuyerId, "TRANSPORT_CANCEL_REPEAT", OrderId, "order", Arg.Any<string?>());
+    }
+
+    [Fact]
+    public async Task FUP48_ARetriedCancel_WritesNoSecondRepeatRow()
+    {
+        BuyerOrders(EarlierCancel("ord-early-1"), EarlierCancel("ord-early-2"));
+        _fraud.HasSignalAsync(BuyerId, "TRANSPORT_CANCEL_REPEAT", OrderId).Returns(true);
+
+        await CancelAsync(BuyerId, function: MakeFunctionWithPatterns());
+
+        await NoRepeatRow();
+    }
+
+    [Fact]
+    public async Task FUP48_AFailedOrderRead_NeverFailsTheCancel()
+    {
+        _orders.QueryOrdersAsync(BuyerId, null, null, null, null, Arg.Any<int>(), Arg.Any<Dictionary<string, AttributeValue>?>())
+            .ThrowsAsync(new AmazonDynamoDBException("throttled"));
+
+        var result = await CancelAsync(BuyerId, function: MakeFunctionWithPatterns());
+
+        result.GetProperty("status").GetString().Should().Be("success");
+        _written!["status"].Should().Be("cancelled");
+        await NoRepeatRow();
+    }
+
+    [Fact]
+    public async Task FUP48_CancelsOfOneBatch_AreCountedTogether_ThoughTheIndexHasNotCaughtUp()
+    {
+        // The orders index lags the writes of the same batch: the batch's own cancels make the count.
+        BuyerOrders();
+        var function = MakeFunctionWithPatterns();
+        var context = new TestLambdaContext();
+
+        await function.RecordTransportCancelRepeatAsync(BuyerId, "ord-batch-1", context);
+        await function.RecordTransportCancelRepeatAsync(BuyerId, "ord-batch-2", context);
+        await NoRepeatRow();
+        await function.RecordTransportCancelRepeatAsync(BuyerId, "ord-batch-3", context);
+
+        await _fraud.Received(1).RecordFraudSignalAsync(
+            BuyerId, "TRANSPORT_CANCEL_REPEAT", "ord-batch-3", "order",
+            Arg.Is<string?>(d => d != null && d.Contains("cancelled 3 orders")
+                                 && d.Contains("ord-batch-1") && d.Contains("ord-batch-2") && d.Contains("ord-batch-3")));
+    }
+
+    [Fact]
+    public async Task FUP48_ANewRequest_StartsWithNoBatchCancels()
+    {
+        BuyerOrders();
+        var function = MakeFunctionWithPatterns();
+        await function.RecordTransportCancelRepeatAsync(BuyerId, "ord-batch-1", new TestLambdaContext());
+        await function.RecordTransportCancelRepeatAsync(BuyerId, "ord-batch-2", new TestLambdaContext());
+
+        // The /sync request clears the batch state: its cancel counts only what the index holds and itself.
+        var result = await CancelAsync(BuyerId, function: function);
+
+        result.GetProperty("status").GetString().Should().Be("success");
+        await NoRepeatRow();
     }
 
     [Fact]
