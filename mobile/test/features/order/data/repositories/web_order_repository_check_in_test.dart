@@ -148,6 +148,24 @@ void main() {
     );
   });
 
+  test('FUP-289: a mocked fix is sent with mocked: true', () async {
+    serverHas(orderDto());
+
+    await repo.checkIn(
+      'ord-1',
+      'trucker-1',
+      kind: CheckInKind.arrivedPickup,
+      fix: const HandoffCheckInFix(
+        latitude: 8.7523,
+        longitude: 38.9785,
+        accuracyM: 35,
+        mocked: true,
+      ),
+    );
+
+    expect((sentOp()['data'] as Map)['mocked'], isTrue);
+  });
+
   test('the self-pickup buyer arrives', () async {
     serverHas(orderDto(selfPickup: true));
 

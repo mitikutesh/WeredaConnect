@@ -20,6 +20,8 @@ namespace WeredaConnect.Server.Functions;
 ///   version nor <c>updatedAt</c>. A check-in that reaches the server after the deadline is kept as late
 ///   evidence and never counted. With the flag off the entity is unsupported, as before ESC-34: no order
 ///   read, no signal, nothing that tells a stranger whether an order exists.
+/// - FUP-289: a fix the phone flagged <c>mocked: true</c> is kept unmeasured (a farmer no-show resting on it goes to
+///   the admin queue) and writes <c>GPS_MOCKED</c> on the sender (<see cref="RecordMockedCheckInAsync"/>).
 /// - A pickup scan that reaches a judged order is refused <c>ORDER_DEADLINE_PASSED</c>
 ///   (<see cref="RefuseLatePickupAsync"/>).
 /// The judgement itself runs in the order cron (<see cref="PickupJudgement.Decide"/>).
@@ -207,10 +209,12 @@ public partial class SyncFunction
             }
         }
 
-        var measured = distanceKm is { } within && within <= PickupJudgement.RadiusKm;
+        await RecordMockedCheckInAsync(checkIn, callerId, context);
+        var measured = PickupJudgement.Measured(checkIn, distanceKm);
         var status = ItemString(order, "status");
         await EmitTxAuditAsync(context, orderId, "order", orderId, "handoff_check_in", status, status,
-            metadata: $"kind={checkIn.Kind};distanceChecked={(measured ? "true" : "false")};late={(late ? "true" : "false")}");
+            metadata: $"kind={checkIn.Kind};distanceChecked={(measured ? "true" : "false")};late={(late ? "true" : "false")}"
+                      + MockedNote(checkIn));
 
         if (!late)
         {
@@ -227,6 +231,21 @@ public partial class SyncFunction
             $"CHECKIN_LATE orderId={MoneyAlarmLog.LogId(orderId)} kind={checkIn.Kind} queued={queued}");
         return TooLateResult(operation);
     }
+
+    /// <summary>
+    /// FUP-289: a stored check-in whose fix the phone flagged as a mock location writes <c>GPS_MOCKED</c> on its
+    /// sender, whoever it is, with the order as the entity, through the writer <c>location_ping</c> uses (one row
+    /// per user, type and hour; the score counts it once per order). A repeat or a refused check-in writes
+    /// nothing. Best effort: never fails the check-in.
+    /// </summary>
+    private Task RecordMockedCheckInAsync(ParsedCheckIn checkIn, string callerId, ILambdaContext context)
+        => checkIn.Mocked
+            ? TryRecordFraudSignalAsync(callerId, FraudDetectionService.GpsMockedSignal, checkIn.OrderId, "order",
+                $"The {checkIn.Kind} check-in was flagged by the phone as a mock location.", context)
+            : Task.CompletedTask;
+
+    /// <summary>FUP-289: the audit row's <c>;mocked=true</c> for a mocked check-in, else nothing.</summary>
+    private static string MockedNote(ParsedCheckIn checkIn) => checkIn.Mocked ? ";mocked=true" : string.Empty;
 
     private static SyncOperationResult TooLateResult(SyncOperationRequest operation)
         => CheckInResult(operation,

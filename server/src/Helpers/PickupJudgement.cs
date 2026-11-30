@@ -126,6 +126,12 @@ public static class PickupJudgement
     /// <summary>A farmer's fix more than 5 km from the farm: kept as evidence, never measured (GPS is optional there).</summary>
     public const string EntryOutOfRange = "outOfRange";
 
+    /// <summary>
+    /// FUP-289: a fix the phone flagged as a mock location (<c>mocked: true</c>, as on <c>location_ping</c>): kept as
+    /// evidence, never measured, so a farmer no-show resting on it goes to the admin queue. Stored only when true.
+    /// </summary>
+    public const string EntryMocked = "mocked";
+
     /// <summary>The check-in radius around the pickup point, as the built pickup GPS rule.</summary>
     public const double RadiusKm = 5.0;
 
@@ -154,7 +160,7 @@ public static class PickupJudgement
 
     private static readonly HashSet<string> AllowedFields = new(StringComparer.Ordinal)
     {
-        "orderId", "kind", "capturedAt", "latitude", "longitude", "accuracyM", "version"
+        "orderId", "kind", "capturedAt", "latitude", "longitude", "accuracyM", "mocked", "version"
     };
 
     // ── the order ───────────────────────────────────────────────────────────
@@ -308,6 +314,7 @@ public static class PickupJudgement
         var hasLatitude = data.TryGetValue("latitude", out var latRaw) && !IsNull(latRaw);
         var hasLongitude = data.TryGetValue("longitude", out var lonRaw) && !IsNull(lonRaw);
         double? latitude = null, longitude = null, accuracy = null;
+        var mocked = false;
         if (hasLatitude != hasLongitude)
         {
             errors.Add("latitude and longitude come together.");
@@ -320,6 +327,19 @@ public static class PickupJudgement
             {
                 accuracy = Bounded(accRaw!, "accuracyM", 0, MaxAccuracyM, errors);
             }
+
+            // FUP-289: read as location_ping reads it (absent or null is false), and only with a fix, as accuracyM.
+            if (data.TryGetValue("mocked", out var mockedRaw) && !IsNull(mockedRaw))
+            {
+                if (LocationPingRules.TryReadBool(mockedRaw!, out var flagged))
+                {
+                    mocked = flagged;
+                }
+                else
+                {
+                    errors.Add("mocked must be a boolean.");
+                }
+            }
         }
         else if (kind is Kind.ArrivedPickup or Kind.ArrivedDropoff)
         {
@@ -328,7 +348,7 @@ public static class PickupJudgement
 
         if (errors.Count == 0)
         {
-            checkIn = new ParsedCheckIn(orderId!, kind!, capturedAt, latitude, longitude, accuracy);
+            checkIn = new ParsedCheckIn(orderId!, kind!, capturedAt, latitude, longitude, accuracy, mocked);
         }
 
         return errors;
@@ -364,9 +384,17 @@ public static class PickupJudgement
             : null;
 
     /// <summary>
+    /// Whether a check-in counts as measured (<see cref="EntryDistanceChecked"/>): a fix within
+    /// <see cref="RadiusKm"/> of the point it was measured against, not flagged as a mock location (FUP-289).
+    /// </summary>
+    public static bool Measured(ParsedCheckIn checkIn, double? distanceKm)
+        => !checkIn.Mocked && distanceKm is { } km && km <= RadiusKm;
+
+    /// <summary>
     /// The stored entry of one check-in (<see cref="CheckInsField"/>). A fix more than
     /// <see cref="RadiusKm"/> away (only a farmer's reaches here: an arrival that far is refused) is kept
-    /// with <see cref="EntryOutOfRange"/> and counts as unmeasured.
+    /// with <see cref="EntryOutOfRange"/> and counts as unmeasured. FUP-289: so does a fix the phone flagged
+    /// as a mock location, kept with <see cref="EntryMocked"/>.
     /// </summary>
     public static Dictionary<string, object> Entry(
         ParsedCheckIn checkIn, string callerId, DateTime receivedAt, double? distanceKm, bool late)
@@ -376,12 +404,17 @@ public static class PickupJudgement
         {
             { EntryReceivedAt, OrderCommitment.Iso(receivedAt) },
             { EntryBy, callerId },
-            { EntryDistanceChecked, distanceKm != null && !outOfRange },
+            { EntryDistanceChecked, Measured(checkIn, distanceKm) },
             { EntryLate, late }
         };
         if (outOfRange)
         {
             entry[EntryOutOfRange] = true;
+        }
+
+        if (checkIn.Mocked)
+        {
+            entry[EntryMocked] = true;
         }
 
         if (PlausibleCapturedAt(checkIn.CapturedAt, receivedAt) is { } captured)
@@ -419,7 +452,7 @@ public static class PickupJudgement
     /// <item>no arrival: <see cref="Outcome.TruckerNoShow"/> (a self-pickup: <see cref="Outcome.BuyerNoShow"/>),
     /// whatever the farmer did;</item>
     /// <item>arrival, no "crops are ready": <see cref="Outcome.FarmerNoShow"/>, or
-    /// <see cref="Outcome.UncheckedCheckIn"/> when the arrival could not be measured;</item>
+    /// <see cref="Outcome.UncheckedCheckIn"/> when the arrival could not be measured (no point, or a mocked fix, FUP-289);</item>
     /// <item>both: <see cref="Outcome.BothPresentNoScan"/>.</item>
     /// </list>
     /// </summary>
@@ -652,11 +685,15 @@ public static class PickupJudgement
     }
 }
 
-/// <summary>ESC-34: a parsed <c>handoff_check_in</c> (times UTC).</summary>
+/// <summary>
+/// ESC-34: a parsed <c>handoff_check_in</c> (times UTC). <paramref name="Mocked"/> (FUP-289): the phone flagged the
+/// fix as a mock location; never true without a fix.
+/// </summary>
 public sealed record ParsedCheckIn(
     string OrderId,
     string Kind,
     DateTime? CapturedAt,
     double? Latitude,
     double? Longitude,
-    double? AccuracyM);
+    double? AccuracyM,
+    bool Mocked = false);

@@ -266,6 +266,49 @@ public sealed class SyncFunctionDropoffCheckInTests
             (bool)e[PickupJudgement.EntryOutOfRange] && !(bool)e[PickupJudgement.EntryDistanceChecked] && (string)e[PickupJudgement.EntryBy] == TruckerId));
     }
 
+    // ===== FUP-289: a fix the phone flagged as a mock location =====
+
+    [Fact]
+    public async Task FUP289_AMockedDropoffCheckIn_IsKeptUnmeasured_SoT9NeverConfirmsOnIt_AndFlagsTheTrucker()
+    {
+        var data = Arrived();
+        data["mocked"] = true;
+
+        var result = await CheckInAsync(TruckerId, data);
+
+        result.GetProperty("status").GetString().Should().Be("success", result.ToString());
+        var (entry, _) = _recorded.Should().ContainSingle().Subject;
+        ((bool)entry[PickupJudgement.EntryDistanceChecked]).Should().BeFalse("a mocked fix is never measured");
+        ((bool)entry[PickupJudgement.EntryMocked]).Should().BeTrue();
+        DropoffJudgement.IsMeasured(entry).Should().BeFalse();
+        await _fraud.Received(1).RecordFraudSignalAsync(TruckerId, FraudDetectionService.GpsMockedSignal, OrderId, "order", Arg.Any<string?>());
+    }
+
+    [Fact]
+    public async Task FUP289_AMockedFarAttempt_IsKeptWithItsFlag_AndFlagsTheTrucker()
+    {
+        var data = Arrived(FarLat);
+        data["mocked"] = true;
+
+        var result = await CheckInAsync(TruckerId, data);
+
+        MessageOf(result).Should().StartWith($"{PickupJudgement.TooFarCode}: ").And.EndWith("The attempt was kept for review.");
+        await _orders.Received(1).TryRecordDropoffAttemptAsync(OrderId, Arg.Is<Dictionary<string, object>>(e =>
+            (bool)e[PickupJudgement.EntryOutOfRange] && (bool)e[PickupJudgement.EntryMocked]));
+        await _fraud.Received(1).RecordFraudSignalAsync(TruckerId, FraudDetectionService.GpsMockedSignal, OrderId, "order", Arg.Any<string?>());
+    }
+
+    [Fact]
+    public async Task FUP289_AnHonestDropoffCheckIn_WritesNoMockedSignal()
+    {
+        var result = await CheckInAsync(TruckerId, Arrived());
+
+        result.GetProperty("status").GetString().Should().Be("success", result.ToString());
+        _recorded.Should().ContainSingle().Which.Entry.Should().NotContainKey(PickupJudgement.EntryMocked);
+        await _fraud.DidNotReceive().RecordFraudSignalAsync(Arg.Any<string>(), FraudDetectionService.GpsMockedSignal,
+            Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string?>());
+    }
+
     [Fact]
     public async Task FUP204_TheBuyersPinTheOnlyPoint_AFarCheckIn_IsKeptAsAnAttempt_AndALaterTripDestinationNeverCounts()
     {

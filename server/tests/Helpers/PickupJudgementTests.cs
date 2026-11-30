@@ -125,6 +125,23 @@ public class PickupJudgementTests
             .Should().Be(PickupJudgement.Outcome.UncheckedCheckIn);
 
     [Fact]
+    public void FUP289_AFarmerNoShow_ThatRestsOnAMockedArrival_GoesToTheAdminQueue_NotToPoints()
+    {
+        // The arrival was 1.2 km from the farm, but the phone flagged the fix as a mock location.
+        var mocked = new ParsedCheckIn("ord-1", PickupJudgement.Kind.ArrivedPickup, null, 8.7600, 38.9785, 20, Mocked: true);
+        var honest = mocked with { Mocked = false };
+
+        PickupJudgement.Decide(
+                Order(false, (PickupJudgement.Kind.ArrivedPickup, PickupJudgement.Entry(mocked, "trucker-1", Deadline.AddHours(-3), 1.2, late: false))),
+                pickedUp: false, Deadline)
+            .Should().Be(PickupJudgement.Outcome.UncheckedCheckIn);
+        PickupJudgement.Decide(
+                Order(false, (PickupJudgement.Kind.ArrivedPickup, PickupJudgement.Entry(honest, "trucker-1", Deadline.AddHours(-3), 1.2, late: false))),
+                pickedUp: false, Deadline)
+            .Should().Be(PickupJudgement.Outcome.FarmerNoShow);
+    }
+
+    [Fact]
     public void SelfPickup_TheBuyerTakesTheTruckersColumn()
     {
         PickupJudgement.Decide(Order(selfPickup: true), pickedUp: false, Deadline)
@@ -261,6 +278,43 @@ public class PickupJudgementTests
         string.Join(" ", errors).Should().Contain(problem);
     }
 
+    [Theory]
+    [InlineData(",\"mocked\":true", true)]
+    [InlineData(",\"mocked\":false", false)]
+    [InlineData(",\"mocked\":null", false)]
+    [InlineData("", false)]
+    public void FUP289_Mocked_IsReadAsLocationPingReadsIt_AbsentIsFalse(string field, bool expected)
+    {
+        var errors = PickupJudgement.Parse("ord-1#arrived_pickup", Payload(
+            "{\"orderId\":\"ord-1\",\"kind\":\"arrived_pickup\",\"latitude\":8.7523,\"longitude\":38.9785,\"accuracyM\":35"
+            + field + "}"), out var checkIn);
+
+        errors.Should().BeEmpty();
+        checkIn!.Mocked.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("\"yes\"")]
+    [InlineData("1")]
+    public void FUP289_AMockedThatIsNotABoolean_IsRefused(string value)
+    {
+        var errors = PickupJudgement.Parse("ord-1#arrived_pickup", Payload(
+            "{\"orderId\":\"ord-1\",\"kind\":\"arrived_pickup\",\"latitude\":8.7523,\"longitude\":38.9785,\"mocked\":" + value + "}"),
+            out var checkIn);
+
+        checkIn.Should().BeNull();
+        string.Join(" ", errors).Should().Contain("mocked must be a boolean.");
+    }
+
+    [Fact]
+    public void FUP289_Mocked_WithoutAFix_IsIgnored()
+    {
+        // As accuracyM: it describes a fix, so "Crops are ready" without one is never mocked.
+        PickupJudgement.Parse("ord-1#crops_ready", Payload("{\"orderId\":\"ord-1\",\"kind\":\"crops_ready\",\"mocked\":true}"),
+            out var checkIn).Should().BeEmpty();
+        checkIn!.Mocked.Should().BeFalse();
+    }
+
     // ── what is stored and what is read ─────────────────────────────────────
 
     [Fact]
@@ -290,6 +344,37 @@ public class PickupJudgementTests
         entry[PickupJudgement.EntryOutOfRange].Should().Be(true);
         entry[PickupJudgement.EntryDistanceKm].Should().Be(10.9);
         PickupJudgement.Entry(checkIn, "farmer-1", Deadline, 4.9, late: false).Should().NotContainKey(PickupJudgement.EntryOutOfRange);
+    }
+
+    [Fact]
+    public void FUP289_AMockedFix_IsKeptUnmeasured_WithItsFlag()
+    {
+        var checkIn = new ParsedCheckIn("ord-1", PickupJudgement.Kind.ArrivedPickup, null, 8.76, 38.9785, 20, Mocked: true);
+
+        var entry = PickupJudgement.Entry(checkIn, "trucker-1", Deadline.AddHours(-2), 0.9, late: false);
+
+        entry[PickupJudgement.EntryDistanceChecked].Should().Be(false, "a mocked fix is never measured");
+        entry[PickupJudgement.EntryMocked].Should().Be(true);
+        entry[PickupJudgement.EntryDistanceKm].Should().Be(0.9, "the distance is kept as evidence");
+        entry.Should().NotContainKey(PickupJudgement.EntryOutOfRange);
+        PickupJudgement.Measured(checkIn, 0.9).Should().BeFalse();
+
+        var honest = PickupJudgement.Entry(checkIn with { Mocked = false }, "trucker-1", Deadline.AddHours(-2), 0.9, late: false);
+        honest.Should().NotContainKey(PickupJudgement.EntryMocked, "only a mocked fix stores the flag");
+        honest[PickupJudgement.EntryDistanceChecked].Should().Be(true);
+    }
+
+    [Fact]
+    public void FUP289_ThePartiesRead_NoMockedFlag()
+    {
+        var mocked = new ParsedCheckIn("ord-1", PickupJudgement.Kind.ArrivedPickup, null, 8.76, 38.9785, 20, Mocked: true);
+        var order = Order(false, (PickupJudgement.Kind.ArrivedPickup, PickupJudgement.Entry(mocked, "trucker-1", Deadline.AddHours(-2), 0.9, late: false)));
+
+        var result = PickupJudgement.ForClient(new SyncOperationResult { OperationId = "op", Status = "conflict", ServerData = order });
+
+        var entry = (Dictionary<string, object>)((Dictionary<string, object>)result.ServerData![PickupJudgement.CheckInsField])[PickupJudgement.Kind.ArrivedPickup];
+        entry.Keys.Should().BeEquivalentTo(PickupJudgement.EntryReceivedAt, PickupJudgement.EntryDistanceChecked, PickupJudgement.EntryLate);
+        entry[PickupJudgement.EntryDistanceChecked].Should().Be(false);
     }
 
     [Fact]

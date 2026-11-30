@@ -435,6 +435,112 @@ public sealed class SyncFunctionHandoffCheckInTests
         MessageOf(result).Should().NotContain("CHECKIN_", "an unprefixed error is retried by the phone");
     }
 
+    // ===== FUP-289: a fix the phone flagged as a mock location =====
+
+    private static Dictionary<string, object> Mocked(Dictionary<string, object> data)
+    {
+        data["mocked"] = true;
+        return data;
+    }
+
+    [Theory]
+    [InlineData(TruckerId, PickupJudgement.Kind.ArrivedPickup, false)]
+    [InlineData(BuyerId, PickupJudgement.Kind.ArrivedPickup, true)]
+    [InlineData(FarmerId, PickupJudgement.Kind.CropsReady, false)]
+    public async Task FUP289_AMockedCheckIn_IsKeptUnmeasured_AndFlagsItsSender(string caller, string kind, bool selfPickup)
+    {
+        _order = Order(selfPickup: selfPickup);
+        var data = kind == PickupJudgement.Kind.ArrivedPickup ? Arrival() : CropsReady(latitude: NearLat);
+
+        var result = await CheckInAsync(caller, Mocked(data));
+
+        result.GetProperty("status").GetString().Should().Be("success", result.ToString());
+        var (storedKind, entry, _) = _recorded.Should().ContainSingle().Subject;
+        storedKind.Should().Be(kind);
+        entry[PickupJudgement.EntryDistanceChecked].Should().Be(false, "a mocked fix is never measured");
+        entry[PickupJudgement.EntryMocked].Should().Be(true);
+        entry[PickupJudgement.EntryBy].Should().Be(caller);
+        await _fraud.Received(1).RecordFraudSignalAsync(caller, FraudDetectionService.GpsMockedSignal, OrderId, "order", Arg.Any<string?>());
+        Logs.Should().Contain($"kind={kind} distanceChecked=False");
+    }
+
+    [Fact]
+    public async Task FUP289_AMockedFalse_IsAnOrdinaryCheckIn()
+    {
+        var data = Arrival();
+        data["mocked"] = false;
+
+        var result = await CheckInAsync(TruckerId, data);
+
+        result.GetProperty("status").GetString().Should().Be("success", result.ToString());
+        var (_, entry, _) = _recorded.Should().ContainSingle().Subject;
+        entry[PickupJudgement.EntryDistanceChecked].Should().Be(true);
+        entry.Should().NotContainKey(PickupJudgement.EntryMocked);
+        await NoSignalAsync();
+    }
+
+    [Fact]
+    public async Task FUP289_AMockedRepeat_ChangesNothing_AndFlagsNoOne()
+    {
+        _order[PickupJudgement.CheckInsField] = new Dictionary<string, object>
+        {
+            { PickupJudgement.Kind.ArrivedPickup, new Dictionary<string, object> { { PickupJudgement.EntryReceivedAt, OrderCommitment.Iso(DateTime.UtcNow.AddHours(-1)) } } }
+        };
+
+        var result = await CheckInAsync(TruckerId, Mocked(Arrival()));
+
+        result.GetProperty("status").GetString().Should().Be("success");
+        await NoWriteAsync();
+        await NoSignalAsync();
+    }
+
+    [Fact]
+    public async Task FUP289_AMockedArrivalFarFromTheFarm_IsStillTooFar_AndFlagsNoOne()
+    {
+        var result = await CheckInAsync(TruckerId, Mocked(Arrival(latitude: FarLat)));
+
+        MessageOf(result).Should().StartWith($"{PickupJudgement.TooFarCode}: ");
+        await NoWriteAsync();
+        await NoSignalAsync();
+    }
+
+    [Fact]
+    public async Task FUP289_ALateMockedCheckIn_IsKeptAsLateEvidence_AndFlagsTheSender()
+    {
+        var deadline = DateTime.UtcNow.AddMinutes(-10);
+        _order = Order(pickupDate: deadline.AddHours(-48), deadline: deadline);
+
+        var result = await CheckInAsync(TruckerId, Mocked(Arrival()));
+
+        MessageOf(result).Should().StartWith($"{PickupJudgement.TooLateCode}: ");
+        _recorded.Should().ContainSingle(r => (bool)r.Entry[PickupJudgement.EntryLate] && (bool)r.Entry[PickupJudgement.EntryMocked]);
+        await _fraud.Received(1).RecordFraudSignalAsync(TruckerId, FraudDetectionService.GpsMockedSignal, OrderId, "order", Arg.Any<string?>());
+    }
+
+    [Fact]
+    public async Task FUP289_AFailedSignalWrite_NeverFailsTheCheckIn()
+    {
+        _fraud.RecordFraudSignalAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string?>())
+            .ThrowsAsync(new ProvisionedThroughputExceededException("slow down"));
+
+        var result = await CheckInAsync(TruckerId, Mocked(Arrival()));
+
+        result.GetProperty("status").GetString().Should().Be("success", result.ToString());
+        _recorded.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task FUP289_AMockedThatIsNotABoolean_IsInvalid()
+    {
+        var data = Arrival();
+        data["mocked"] = "yes";
+
+        var result = await CheckInAsync(TruckerId, data);
+
+        MessageOf(result).Should().StartWith($"{PickupJudgement.ValidationCode}: ").And.Contain("mocked must be a boolean.");
+        await NoWriteAsync();
+    }
+
     // ===== FUP-204: the farmer cannot push the trucker out of range =====
 
     [Fact]

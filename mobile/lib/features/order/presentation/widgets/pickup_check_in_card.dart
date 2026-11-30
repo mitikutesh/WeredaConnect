@@ -343,6 +343,7 @@ class _PickupCheckInCardState extends State<PickupCheckInCard> {
         latitude: latitude,
         longitude: longitude,
         accuracyM: result.accuracy,
+        mocked: result.isMocked,
       );
       return (fix: isUsableCheckInFix(fix) ? fix : null, deniedForever: false);
     } on Object {

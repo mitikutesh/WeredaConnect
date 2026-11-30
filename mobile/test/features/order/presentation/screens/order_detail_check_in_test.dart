@@ -309,7 +309,35 @@ void main() {
         expect(event.kind, CheckInKind.arrivedPickup);
         expect(event.fix!.latitude, 8.7523);
         expect(event.fix!.accuracyM, 35);
+        expect(event.fix!.mocked, isFalse);
       });
+
+      for (final (role, userId) in [
+        (UserRole.trucker, 'trucker-001'),
+        (UserRole.farmer, 'farmer-001'),
+      ]) {
+        testWidgets('FUP-289 ${role.name}: a mocked fix goes with its flag',
+            (tester) async {
+          gps.result = const GpsCaptureResult.success(
+            latitude: 8.7523,
+            longitude: 38.9785,
+            accuracy: 35,
+            isMocked: true,
+          );
+          await show(tester, _order(), role, userId, platform: platform);
+
+          await tap(
+            tester,
+            find.text(
+              role == UserRole.trucker
+                  ? en.checkInArrivedButton
+                  : en.checkInCropsReadyButton,
+            ),
+          );
+
+          expect(checkIns().single.fix!.mocked, isTrue);
+        });
+      }
 
       testWidgets('trucker: no fix, no check-in, and it says why',
           (tester) async {

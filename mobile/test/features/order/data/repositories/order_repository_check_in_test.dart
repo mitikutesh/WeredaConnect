@@ -246,6 +246,29 @@ void main() {
       expect(data['kind'], 'crops_ready');
     });
 
+    test('FUP-289: a mocked fix is queued and sent with mocked: true',
+        () async {
+      await putOrder();
+
+      await repo.checkIn(
+        'ord-1',
+        'trucker-1',
+        kind: CheckInKind.arrivedPickup,
+        fix: const HandoffCheckInFix(
+          latitude: 8.7523,
+          longitude: 38.9785,
+          accuracyM: 35,
+          mocked: true,
+        ),
+      );
+
+      final data =
+          jsonDecode((await checkInOps()).single.data) as Map<String, dynamic>;
+      expect(data['mocked'], isTrue);
+      await executor.executeBatch();
+      expect((sent.single['data'] as Map)['mocked'], isTrue);
+    });
+
     test('the self-pickup buyer arrives', () async {
       await putOrder(selfPickup: true);
 
