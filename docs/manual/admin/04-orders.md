@@ -1,7 +1,7 @@
 # Orders, commitments and deadlines
 
 What this chapter covers: how a buyer orders crops, how the farmer and the trucker commit to a paid order, every order status and the moves between them, every deadline and the scheduled jobs that enforce them, the pickup and drop-off judgements, cancellations, the Stuck Orders queue and the admin actions on an order, and who is notified of what.
-Money (escrow, refunds, payouts, disputes) is covered in chapter 06. Reputation points and restrictions are covered in chapter 07. This chapter only says when an order event creates money or reputation consequences.
+Money is covered in chapter 06 (payments, escrow, commission) and chapter 07 (disputes, refunds, manual payouts). Reputation points and restrictions are covered in chapter 08. This chapter only says when an order event creates money or reputation consequences.
 
 ---
 
@@ -31,8 +31,8 @@ Most of the behaviour in this chapter depends on flags set per environment in `i
 | `pickupClassification` / `PICKUP_CLASSIFICATION_ENABLED` | off | off | off | The pickup judgement by arrival check-ins (section 8). Works only together with `COMMITMENTS_ENABLED`. Sync and order-cron Lambdas. |
 | `dropoffClassification` / `DROPOFF_CLASSIFICATION_ENABLED` | off | off | off | The drop-off judgement at T8 and T9 (section 9). Works only together with `COMMITMENTS_ENABLED`. Sync, deliveries, order-cron, admin and orders Lambdas. |
 | `minOrderAppBuild` / `MIN_ORDER_APP_BUILD` | 3 | 3 | 3 | Every order operation from an app whose `X-App-Build` header is below 3 is refused: `APP_UPDATE_REQUIRED: This version of the app is too old for orders. Update WeredaConnect to continue.` With no header at all: the same text under `ORDER_VALIDATION`. 0 turns the gate off. Sync Lambda only. |
-| `reputationPenalties` / `REPUTATION_PENALTIES_ENABLED` | off | off | off | Records reputation events from order changes and turns on the restriction gates (a restricted farmer or trucker cannot accept, a buyer cannot order from a restricted farmer or trucker). Chapter 07. |
-| `timeoutPenalties` / `REPUTATION_TIMEOUT_PENALTIES_ENABLED` | off | off | off | Whether a missed response window (`RESPONSE_EXPIRED`) carries points. Chapter 07. |
+| `reputationPenalties` / `REPUTATION_PENALTIES_ENABLED` | off | off | off | Records reputation events from order changes and turns on the restriction gates (a restricted farmer or trucker cannot accept, a buyer cannot order from a restricted farmer or trucker). Chapter 08. |
+| `timeoutPenalties` / `REPUTATION_TIMEOUT_PENALTIES_ENABLED` | off | off | off | Whether a missed response window (`RESPONSE_EXPIRED`) carries points. Chapter 08. |
 | `fraudHoldEnabled` / `FRAUD_HOLD_ENABLED` | on | off | off | Escrow `held` for review. A held order escrow blocks the farmer's and the trucker's accept (section 6.4). Chapter 06. |
 | `TELEBIRR_MOCK` (derived) | on | on | never | Set on the sync Lambda when the environment is not prod and the live Telebirr gateway is not enabled. A `payment_submitted` order is then funded at once by the server (mock auto-fund). |
 
@@ -339,7 +339,7 @@ Check-in refusals: `CHECKIN_VALIDATION`, `CHECKIN_NOT_PARTY` ("Only the order's 
 
 At `pickupDeadlineAt` plus 1 minute (the settle margin), the order cron judges the order. Every outcome stamps `pickupJudgement`, `pickupJudgedAt` and `pickupOverdueNotifiedAt`.
 
-| Situation at the deadline | Outcome | Order | Money | Reputation (chapter 07) |
+| Situation at the deadline | Outcome | Order | Money | Reputation (chapter 08) |
 |---|---|---|---|---|
 | The delivery left `pending` (a scan reached the server) | `scanned` | unchanged (it lagged its delivery) | unchanged | none |
 | No counted `arrived_pickup`, trip order | `trucker_no_show` | pending delivery cancelled first, then `awaiting_transport` (`transportFailure: trucker_no_show`, `truckerResponse: no_show`, `faultParty: trucker`, T5 starts). Trip capacity released. | held; the buyer chooses | `NO_SHOW` on the trucker (rule R10) |
@@ -395,7 +395,7 @@ Sources: server/src/Helpers/DropoffJudgement.cs (PickupStamp, LateStampGrace, Co
 
 "Refund" below means the escrow refund is armed (the escrow is expired with a `refundReason`) and the hourly escrow sweep pays it out (chapter 06). "Stock" is the listing quantity the funding took. "Booking" is the trip capacity.
 
-| From | Who | How | `cancelReason` / `cancelledBy` / `faultParty` | Money | Stock | Booking | Reputation event (chapter 07) |
+| From | Who | How | `cancelReason` / `cancelledBy` / `faultParty` | Money | Stock | Booking | Reputation event (chapter 08) |
 |---|---|---|---|---|---|---|---|
 | `created`, `pending_payment`, `payment_failed` | Buyer | `status: cancelled` | the buyer's text (if any); no `cancelledBy` written | nothing paid | none taken | none | none |
 | `created` (24 h after `createdAt`), `pending_payment` (24 h after `pendingPaymentAt`) | Order cron T1 | hourly | "Auto-cancelled: no payment within 24 hours."; no `cancelledBy` | nothing paid | none taken | none | none |
@@ -414,7 +414,7 @@ Sources: server/src/Helpers/DropoffJudgement.cs (PickupStamp, LateStampGrace, Co
 | `awaiting_transport` | Order cron T5 | buyer did not choose | `transport_not_arranged` / `system` / `none` | full refund (`order_cancelled`) | restored | (already released) | none |
 | `funded`, or `accepted` with no or a pending delivery | Admin | `POST /escrow/refund` (chapter 06) | `escrow_refunded` | refund | restored | released | none |
 | `funded` 7 days, no delivery | Escrow cron | auto-refund sweep (chapter 06) | `escrow_refunded` | refund (`delivery_timeout`) | restored | released | none |
-| `pickup_confirmed` and later | anyone | not allowed | a dispute is the only exit (chapter 06) | | | | |
+| `pickup_confirmed` and later | anyone | not allowed | a dispute is the only exit (chapter 07) | | | | |
 
 Common rules of every paid cancel:
 
@@ -455,9 +455,9 @@ Sources: server/src/Functions/SyncFunction.cs (ProcessOrderUpdateAsync, ProcessT
 | `pickup_confirmed`, `in_transit` | `disputed` | Order cron T8 or T9 | escrow frozen first |
 | `delivered` | `disbursing` | System (follows the escrow release) | chapter 06 |
 | `disbursing` | `settled` | System (every payout leg paid) | chapter 06 |
-| `delivered` | `disputed` | System after a delivery or escrow dispute froze the escrow | within the 48 h window; chapter 06 |
-| `disputed` | `dispute_resolved` | System when the admin records the verdict | chapter 06 |
-| `funded`, `awaiting_transport`, `accepted`, `pickup_confirmed`, `in_transit` | `dispute_resolved` | System, an admin dispute disposition | chapter 06 |
+| `delivered` | `disputed` | System after a delivery or escrow dispute froze the escrow | within the 48 h window; chapter 07 |
+| `disputed` | `dispute_resolved` | System when the admin records the verdict | chapter 07 |
+| `funded`, `awaiting_transport`, `accepted`, `pickup_confirmed`, `in_transit` | `dispute_resolved` | System, an admin dispute disposition | chapter 07 |
 
 A party's status request outside the map gets `ORDER_VALIDATION: Invalid status transition from '<a>' to '<b>'.` When the party could have asked for that status but its version is behind, it gets `conflict` with the server's row instead.
 
@@ -540,10 +540,10 @@ One Lambda, `<prefix>-order-cron`, runs every order job. Timeout 5 minutes, 256 
 | `commitment_deadlines` | every 15 minutes (`<prefix>-order-cron-commitments`) | `COMMITMENTS_ENABLED` (off: logs and returns `outcome: disabled`) | The deadline sweep (13.2), then the departed-trip close (13.3), then an automatic repair pass once a day per container (13.4). Judges pickups and drop-offs. |
 | `deadline_repair` | every 1 day (`<prefix>-order-cron-deadline-repair`) | `COMMITMENTS_ENABLED` | Restamps a missing or wrong next deadline on every `funded`, `awaiting_transport`, `accepted` order (and `pickup_confirmed`, `in_transit` with the drop-off flag on), then checks the `watch` partition. Decides nothing. |
 | `relationship_patterns` | every 1 hour | needs the fraud signals and users tables | Fraud signals on orders funded in the last 48 hours (self-trade, shared device, repeated pair). See [chapter 09 Fraud detection and review](./09-fraud-detection-and-review.md). |
-| `reputation_daily` | daily at 00:00 UTC (03:00 Ethiopia) | `REPUTATION_PENALTIES_ENABLED` | Chapter 07. |
-| `reputation_unpark` | every 1 hour | `REPUTATION_PENALTIES_ENABLED` | Chapter 07. |
+| `reputation_daily` | daily at 00:00 UTC (03:00 Ethiopia) | `REPUTATION_PENALTIES_ENABLED` | Chapter 08. |
+| `reputation_unpark` | every 1 hour | `REPUTATION_PENALTIES_ENABLED` | Chapter 08. |
 | `rating_reminders` | every 1 hour | none | Stamps `ratingReminderAt` (12.2). |
-| `reputation_recompute_all`, `reputation_backfill_ratings`, `reputation_stamp_owner_copies` | by hand only | various | Chapter 07. |
+| `reputation_recompute_all`, `reputation_backfill_ratings`, `reputation_stamp_owner_copies` | by hand only | various | Chapter 08. |
 | `backfill_delivery_photo_copies` (the PhotoCopyBackfill part) | by hand, once per environment | none | Copies handoff photos attached before kept copies existed to `evidence/photos/`. Must answer `outcome: ok` before the `deliveryPhotoUploadExpiry` lifecycle rule is turned on. A stopped run resumes with `scanFrom` (the earlier run's `scanCursor`). Without `DELIVERIES_TABLE` or `UPLOADS_BUCKET` it logs `DELIVERY_PHOTO_BACKFILL_UNCONFIGURED`. |
 
 The commitment sweep refuses to run (`ORDER_CRON_COMMITMENTS_UNCONFIGURED missing=...`, outcome `unconfigured`) if the escrow service, crops or trips table is missing: a cancel that cannot refund, restore stock or free the truck would strand money.
@@ -731,7 +731,7 @@ Sources: admin/src/pages/StuckOrdersPage.tsx, admin/src/i18n/en.json (stuckOrder
 | Delivery created | `delivery_scheduled` (trucker delivery) | `delivery_scheduled`, or `buyer_collecting` (self-pickup) | |
 | Truck within 5 km of the drop-off | `truck_nearby` | | |
 
-Refunds, payouts, disputes from the escrow (`refund_sent`, `payout_sent`, `dispute_opened`, `dispute_resolved`, and others) are in chapter 06.
+Refunds, payouts, disputes from the escrow (`refund_sent`, `payout_sent`, `dispute_opened`, `dispute_resolved`, and others) are in chapters 06 and 07.
 
 Sources: server/src/Functions/OrderNotifyStreamFunction.cs, server/src/Services/NotificationRules.cs (DeriveOrder, OrderStatusChanged, FarmerAccepted, OrderCancelled, CommissionChanged, OrderMarkers, PickupCheckIns, DropoffCheckIn, DeriveDelivery), server/src/Services/NotificationEvent.cs (NotificationTypes)
 
@@ -778,15 +778,15 @@ Sources: server/src/Services/OrderCommitment.cs, server/src/Functions/SyncFuncti
 
 **Why is the order in `awaiting_transport`?** Read `transportFailure`: `trucker_declined`, `trucker_expired`, `trucker_cancelled` (drop-out), `trip_cancelled`, `trip_full`, or `trucker_no_show`. The buyer has until `buyerChoiceDeadlineAt`.
 
-**A trucker says they did come but was judged a no-show.** Open the pickup evidence card. If a real scan reached the server late and the buyer has not chosen yet, use "Re-open the no-show" (15.4). It also excuses the trucker's `NO_SHOW`. If the buyer already cancelled, the order cannot be re-opened; handle the reputation event in chapter 07.
+**A trucker says they did come but was judged a no-show.** Open the pickup evidence card. If a real scan reached the server late and the buyer has not chosen yet, use "Re-open the no-show" (15.4). It also excuses the trucker's `NO_SHOW`. If the buyer already cancelled, the order cannot be re-opened; handle the reputation event in chapter 08.
 
-**A farmer was judged a no-show by mistake.** The order is cancelled and the refund is armed; it cannot be re-opened. Excuse the `NO_SHOW` on the farmer's reputation (chapter 07).
+**A farmer was judged a no-show by mistake.** The order is cancelled and the refund is armed; it cannot be re-opened. Excuse the `NO_SHOW` on the farmer's reputation (chapter 08).
 
 **The order is `accepted` and in the admin queue as `both_present_no_scan`.** Both parties checked in but no QR scan reached the server. Call the parties. If the crops changed hands, re-open with `handoff_confirmed`; if not, re-open with `pending` and a new deadline (1 to 168 hours).
 
 **Why is a staging or prod order shown under Missed deadlines as `pickup_overdue`?** The overdue notice is stamped by `commitment_deadlines`, which does nothing while `COMMITMENTS_ENABLED` is off. The deadline itself is still written on the order, so an accepted order past its pickup deadline by more than 30 minutes shows up there with "the notice was not sent". The buyer can still cancel it.
 
-**Why was a payment marked failed even though the buyer says they paid?** T2 fails a `payment_submitted` order 24 h after submission when no payment was confirmed, unless a verified payment is pending in the webhook inbox or the order has a payment hold. A payment that arrives later for a failed order goes to the unapplied payments queue (chapter 06).
+**Why was a payment marked failed even though the buyer says they paid?** T2 fails a `payment_submitted` order 24 h after submission when no payment was confirmed, unless a verified payment is pending in the webhook inbox or the order has a payment hold. A payment that arrives later for a failed order goes to the unapplied payments queue (chapter 07).
 
 **The deadline sweep did not act on an order.** Check the order-cron logs for `ORDER_DEADLINE_STUCK` (rule mismatch), `ORDER_DEADLINE_REFUND_WAITING` (money frozen or settling), `ORDER_DEADLINE_ROW_FAILED`, `ORDER_CRON_COMMITMENTS_UNCONFIGURED`, or a summary with `stopReason`. The daily `deadline_repair` restamps rows with a missing or wrong deadline; it can also be invoked by hand.
 

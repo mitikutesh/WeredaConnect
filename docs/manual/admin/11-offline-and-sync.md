@@ -89,7 +89,7 @@ Sources: mobile/lib/core/sync/sync_executor.dart (syncNow, executeBatch, _holdNo
 | `error` with a step-up code (`AUTH_040` password, `AUTH_041` Fayda) | Back to `pending`, asks the user to sign in again, resends after | No |
 | `error` `APP_UPDATE_REQUIRED` on a non-order operation | Held on this build without loss | No |
 | `error` `ORDER_KYC_REQUIRED` | Rejected; the order goes back to its earlier state and the user is asked to verify | n/a |
-| `error` that can never pass (section 6.3) | Rejected; for many types the local change is undone and the user is told why | n/a |
+| `error` that can never pass (section 6.2) | Rejected; for many types the local change is undone and the user is told why | n/a |
 | any other `error` | Back to `pending` with retry count plus one; `failed` at 3 | Yes |
 | No answer for an operation in the batch | Back to `pending` | No |
 | Whole request: network failure or timeout | All back to `pending` | No |
@@ -174,7 +174,7 @@ Then each operation is handled on its own; one refused operation never stops the
 
 1. The first missing of `operationId`, `idempotencyKey`, `entityType`, `entityId`, `action` gives `SYNC_VALIDATION: <name> is required.`
 2. `action` must be `create`, `update` or `delete`.
-3. An `order` operation from an app build below the minimum is refused (section 6.4).
+3. An `order` operation from an app build below the minimum is refused (section 6.3).
 4. The idempotency key is scoped to the caller (section 4).
 5. Fields the server owns are removed from `data` (for orders, for example, totals, commission, deadlines, payment ids).
 6. Duplicate check, then the entity handler.
@@ -400,7 +400,7 @@ Sources: mobile/lib/shared/providers/settings_provider.dart (dataSaverEnabled), 
 | Counterpart phone numbers | Numbers cached by older app versions on listings, trips and messages are removed at start |
 | App lock | Device unlock (fingerprint or PIN) on cold start after auto-login and after more than 5 minutes in the background; on by default where the device supports it |
 | Certificate pinning | Android: always on in every environment. The app trusts only the Amazon Trust Services root certificates, so a proxy or other certificate authority is refused. A refused connection is reported as a secure connection failure, not as "no internet". Web: the browser handles certificates |
-| Web | No local database and no PII on disk; the session is kept in browser storage for up to 48 hours |
+| Web | No local database. The browser keeps the login tokens and the signed-in user's own profile (id, phone number, name, role, woreda, company name, Fayda status) in browser storage, so a reload stays signed in. A session older than 48 hours needs a new online sign-in. No other user's data is stored |
 
 Sources: mobile/lib/core/auth/offline_auth_cache.dart (_pbkdf2Iterations, _lockoutTiers, _permanentLockoutThreshold, _offlineSessionTtl), mobile/lib/core/auth/offline_auth_cache_web.dart, mobile/lib/core/database/isar_service.dart (initialize, KeyIntegrityFailure), mobile/lib/core/database/field_encryptor.dart, mobile/lib/core/database/contact_phone_purge.dart, mobile/lib/core/security/app_lock_service.dart (backgroundTimeout), mobile/lib/core/network/cert_pinning_io.dart, mobile/lib/core/network/api_client.dart (enableCertPinning, _handleError)
 

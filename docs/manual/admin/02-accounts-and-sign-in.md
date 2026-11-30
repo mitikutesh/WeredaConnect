@@ -1,7 +1,7 @@
 # Accounts and Sign-in
 
 What this chapter covers: how farmers, truckers and buyers create an account, prove their phone and national ID (Fayda), sign in online and offline, reset a password, confirm risky actions, edit their profile and delete their account. It also covers how administrators sign in to the admin console, every rate limit on these paths, and what an admin can do to a user's sign-in.
-For the rest of the admin console (user lists, fraud review, reputation, escrows) see chapter "11 Admin console".
+For the rest of the admin console (user lists, fraud review, reputation, escrows) see chapter "12 Admin console guide".
 
 ---
 
@@ -74,7 +74,7 @@ Sources: `server/src/Validation/RequestValidator.cs` (ValidateRegisterRequest, V
 |---------|------|------|
 | Phone proven by Fayda | `201` | tokens, user, "Registration successful. Fayda identity verified." |
 | SMS code needed | `202` | `otpRequired: true`, `otpExpiresAt`, no tokens, "Enter the code we sent by SMS to confirm your phone number." |
-| Code could not be issued or sent | `202` | `otpExpiresAt` null, "We could not send a code right now. Please request a new one." |
+| Code could not be issued | `202` | `otpExpiresAt` null, "We could not send a code right now. Please request a new one." A code that was issued but whose SMS failed answers like the row above. |
 
 Role differences: none in the flow. Only buyers may send `buyerType` and `companyName`.
 
@@ -208,7 +208,7 @@ Sources: `infra/lib/stacks/api-stack.ts` (accessTokenValidity, idTokenValidity, 
 1. Body must carry `refreshToken` (`400 AUTH_017`).
 2. Per-IP cap: 60 per 5 minutes (`429 AUTH_006`).
 3. Cognito refresh. Invalid, expired, revoked (logout, suspension, role change, deletion): `401 AUTH_018` "Refresh token is invalid or expired." Cognito does not say which.
-4. The profile is read. A deleted account: the refresh token is revoked and the answer is `401 AUTH_014`. A suspended account: the refresh token is revoked, a weight-0 fraud signal `AUTH_025` "a refresh token of a suspended profile was refused" is recorded for the admin, and the answer is `403 AUTH_025`.
+4. The profile is read. A deleted account: the refresh token is revoked and the answer is `401 AUTH_014`. A suspended account: the refresh token is revoked, a weight-0 fraud signal `SUSPENDED_TOKEN_USE` ("AUTH_025: a refresh token of a suspended profile was refused.") is recorded for the admin, and the answer is `403 AUTH_025`.
 5. `200` with a new ID and access token; `refreshToken` is null.
 
 The app refreshes on its own when a request gets `401`. If refresh fails it signs the user out.
@@ -313,8 +313,8 @@ Some actions need proof that the person holding the phone is the account owner r
 |--------|-----|--------------|
 | Paying for an order (`/sync` payment, `/escrow/initiate`) | Buyer | See 6.2 |
 | Opening a dispute | Buyer or the party disputing | Fresh password when the amount is 10,000 ETB or more (an unreadable amount counts as 10,000) |
-| Cancelling an order already accepted | Farmer | Fresh password, any amount |
-| Dropping out of an accepted delivery | Trucker | Fresh password, any amount |
+| Cancelling an order already accepted | Farmer | Fresh password, any amount. Only where `COMMITMENTS_ENABLED` is on (dev today). |
+| Dropping out of an accepted delivery | Trucker | Fresh password, any amount. Only where `COMMITMENTS_ENABLED` is on (dev today). |
 | Deleting the account | Any role | Fresh password |
 
 ### 6.2 Payments in detail
@@ -582,7 +582,7 @@ Sources: `infra/lib/stacks/api-stack.ts` (AdminUserPool, AdminClient, AdminGroup
 
 ## 12. What an admin can do to a user's sign-in
 
-All through `POST /admin/users/{id}/action` with an `action`. The console's user detail page shows **Suspend / Activate** and **Verify** buttons. `change_role` exists in the API but has no button. Everything else about users is in chapter "11 Admin console".
+All through `POST /admin/users/{id}/action` with an `action`. The console's user detail page shows **Suspend / Activate** and **Verify** buttons. `change_role` exists in the API but has no button. Everything else about users is in chapter "12 Admin console guide".
 
 | Action | Profile change | Cognito change | Effect on sign-in |
 |--------|----------------|----------------|-------------------|
