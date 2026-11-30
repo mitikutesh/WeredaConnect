@@ -348,6 +348,10 @@ describe('FRD-16: the anomaly alarm on total signal volume', () => {
     expect(rule).toMatch(/^\{"Fn::Join":\["",\["\(ALARM\(\\"",\{"Fn::GetAtt":\["FraudSignalVolumeAnomaly[0-9A-F]+","Arn"\]\},"\\"\) AND ALARM\(\\"",\{"Fn::GetAtt":\["FraudSignalVolumeFloor[0-9A-F]+","Arn"\]\},"\\"\)\)"\]\]\}$/);
     const description = String(composite.Properties.AlarmDescription ?? '');
     expect(description).toMatch(/FraudSignalsByType/);
+    // FUP-602: the types a client bug in a release writes for every user of that build.
+    expect(description).toMatch(
+      /ROLE_FORBIDDEN, IMMUTABLE_FIELD_CHANGE, STALE_VERSION_BURST, QR_HANDOFF_FAILURE, HANDOFF_FIELD_DROPPED\): suspect a client bug/,
+    );
     expect(description.length).toBeLessThanOrEqual(1024);
     // One composite: the spike is the only paging signal-volume alarm.
     template.resourceCountIs('AWS::CloudWatch::CompositeAlarm', 1);

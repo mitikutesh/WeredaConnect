@@ -473,7 +473,7 @@ Three checks run after a buyer's `delivered` write. Each is best effort and neve
    - Distance: great circle from the stored pickup scan point to the buyer's drop-off point, at least `FRAUD_DELIVERY_MIN_KM` (default 5 km). A point at (0, 0) skips.
    - Trip time: from the earlier of `pickedUpAt` and the phone's pickup capture time, to the server's `confirmedAt`. No time from the buyer's phone is used.
    - Flagged when the trip time is shorter than distance divided by `FRAUD_MAX_DELIVERY_KMH`.
-   - A row is written only if the check still flags after the buyer's point is replaced by the trucker's own point when that is nearer to the pickup: the trucker's drop-off check-in (with `dropoffClassification` on), else the trip's destination point. With neither, no row.
+   - A row is written only if the check still flags after the buyer's point is replaced by the trucker's own point when that is nearer to the pickup: the trucker's drop-off check-in (with `dropoffClassification` on, and not a check-in stored with `mocked: true`), else the trip's destination point. With neither, no row.
 
 Worked example (impossible delivery time). Pickup scan point and drop-off scan 100 km apart. The fastest possible trip at 120 km/h is 100 / 120 hours = 50 minutes. The pickup synced at 09:00 (`pickedUpAt`), but the phone captured the scan at 08:50 (`pickupCapturedAt`).
 - Buyer confirms at 09:40: trip time is the larger of 40 and 50 minutes, so 50 minutes. Not shorter than 50: no signal.

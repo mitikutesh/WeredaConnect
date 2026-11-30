@@ -266,11 +266,12 @@ public class TruckerGpsEvidenceTests
 
     /// <summary>A drop-off entry as the check-in handler stores it, at the farm unless a test says else.</summary>
     private static Dictionary<string, object> DropoffEntry(
-        DateTime receivedAt, double? distanceKm, string by = Trucker, TrackPoint? at = null)
+        DateTime receivedAt, double? distanceKm, string by = Trucker, TrackPoint? at = null, bool mocked = false)
     {
         var fix = at ?? Pickup;
         return PickupJudgement.Entry(
-            new ParsedCheckIn("order-001", PickupJudgement.Kind.ArrivedDropoff, receivedAt, fix.Latitude, fix.Longitude, 20),
+            new ParsedCheckIn(
+                "order-001", PickupJudgement.Kind.ArrivedDropoff, receivedAt, fix.Latitude, fix.Longitude, 20, mocked),
             by, receivedAt, distanceKm, late: false);
     }
 
@@ -407,6 +408,30 @@ public class TruckerGpsEvidenceTests
         CheckInPoint(StampedOrder(checkIn: DropoffEntry(PickedUpAt.AddSeconds(-1), 1.2, at: Addis))).Should().BeNull();
         CheckInPoint(StampedOrder()).Should().BeNull();
         CheckInPoint(null).Should().BeNull();
+    }
+
+    [Fact]
+    public void DropoffCheckInPoint_AMockedCheckIn_IsNull_SoTheTripsDestinationBounds()
+    {
+        // FUP-611: the phone flagged the fix as a mock location, so it is not where the truck was.
+        var mocked = DropoffEntry(ConfirmedAt.AddMinutes(-30), 1.2, at: Addis, mocked: true);
+        mocked[PickupJudgement.EntryMocked].Should().Be(true);
+
+        CheckInPoint(StampedOrder(checkIn: mocked)).Should().BeNull();
+        // As the order repository hands the flag back in other shapes.
+        mocked[PickupJudgement.EntryMocked] = "true";
+        CheckInPoint(StampedOrder(checkIn: mocked)).Should().BeNull();
+    }
+
+    [Fact]
+    public void DropoffCheckInPoint_ACheckInStoredNotMocked_IsItsFix()
+    {
+        var checkIn = DropoffEntry(ConfirmedAt.AddMinutes(-30), 1.2, at: Addis);
+        checkIn.Should().NotContainKey(PickupJudgement.EntryMocked);
+        CheckInPoint(StampedOrder(checkIn: checkIn)).Should().Be(Addis);
+
+        checkIn[PickupJudgement.EntryMocked] = false;
+        CheckInPoint(StampedOrder(checkIn: checkIn)).Should().Be(Addis);
     }
 
     [Fact]
