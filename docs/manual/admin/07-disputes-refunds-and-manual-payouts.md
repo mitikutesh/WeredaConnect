@@ -11,7 +11,8 @@ Every release and refund ends in a call to the Telebirr gateway. Whether that ca
 |---|---|---|
 | dev | Mock gateway (`TELEBIRR_MOCK=true`) | The mock answers success, so payouts and refunds complete on their own. A reference containing `FAIL` or `TIMEOUT` is answered as a failure or a timeout (test hooks only). |
 | staging | Mock gateway (`TELEBIRR_MOCK=true`) | Same as dev. |
-| prod | Real Telebirr gateway (`TelebirrSandboxGateway`), no `TELEBIRR_MOCK` | Telebirr payouts (B2B) are not integrated. Every release and every refund answers `PAYOUT_NOT_SUPPORTED`, makes no HTTP call, and waits in **Manual Payouts** for an admin to pay it in the Telebirr merchant portal. |
+| prod (as checked in, `enableTelebirrLive` off) | None: no `TELEBIRR_MOCK` and no Telebirr secret | The escrow and escrow-cron Lambdas cannot build a gateway and fail at start, so nothing is released or refunded until live Telebirr is deployed. |
+| any environment deployed with `enableTelebirrLive` | Real Telebirr gateway (`TelebirrSandboxGateway`) | Telebirr payouts (B2B) are not integrated. Every release and every refund answers `PAYOUT_NOT_SUPPORTED`, makes no HTTP call, and waits in **Manual Payouts** for an admin to pay it in the Telebirr merchant portal. |
 
 `TELEBIRR_MOCK` is set on the escrow and escrow-cron Lambdas unless the environment is prod or `enableTelebirrLive` is on. No environment sets `enableTelebirrLive` in `infra/lib/config/environments.ts`; it can be turned on per deploy with `-c enableTelebirrLive=true`.
 
@@ -20,7 +21,7 @@ Other flags that change this chapter:
 | Flag (env var) | dev | staging | prod | Effect here |
 |---|---|---|---|---|
 | `escrowLedgerEnabled` (`ESCROW_LEDGER_ENABLED`) | true | false | false | New order escrows settle through the escrow ledger (one row per money movement). Enables the per-leg split verdict and the automatic refund of a duplicate payment. Escrows already on the ledger keep settling there when the flag goes off. |
-| `fraudHoldEnabled` (`FRAUD_HOLD_ENABLED`) | true | false | false | A settlement sweep that finds a suspended or high-risk party writes the escrow to `held` instead of paying. Off, the sweep only skips the escrow for that run. |
+| `fraudHoldEnabled` (`FRAUD_HOLD_ENABLED`) | true | false | false | A settlement sweep that finds a suspended party or a party at risk tier CRITICAL writes the escrow to `held` instead of paying. Off, the sweep only skips the escrow for that run. |
 | `commitmentsEnabled` (`COMMITMENTS_ENABLED`) | true | false | false | Order deadlines own the order escrow. A cancel or verdict that cancels an order also gives back its trip booking. |
 | `monitoringEnabled` | false | default (on) | default (on) | Dev has no CloudWatch alarms. Staging and prod have every alarm in section 10. |
 
@@ -290,7 +291,7 @@ The hourly escrow-cron run (`auto_release_and_refund`) settles every `dispute_re
 | Settlement | `ReleaseAsync`, trigger `dispute_resolved`: farmer leg, and trucker leg when the escrow carries one (commission rules in chapter 06) | `RefundAsync`, trigger `dispute_resolved`: the full amount to the buyer (1.x), or every held leg in one `refund#all` row (ledger) | `SettleSplitVerdictAsync`: the three verdict rows |
 | Before-pickup order on buyer_wins | n/a | The refund first cancels the pending delivery, then the order (`cancelReason: escrow_refunded`), frees its trip booking (with commitments on) and restores listing stock | n/a |
 | Final escrow status | `released` then `completed` | `refunded` | per ledger rows |
-| Live gateway (prod) | Queued in Manual Payouts (`202 ESCROW_034`) | Queued in Manual Payouts | Each row to Manual Payouts |
+| Live gateway (live Telebirr) | Queued in Manual Payouts (`202 ESCROW_034`) | Queued in Manual Payouts | Each row to Manual Payouts |
 
 When the settlement cannot go ahead:
 
@@ -380,7 +381,7 @@ Sources: `server/src/Services/EscrowService.cs` (ScheduleRefundForOrderAsync, Ca
 | Gateway answer | Escrow | Caller gets |
 |---|---|---|
 | Success with a reference | `refunded`, `telebirrRefundRef`, `refundedAt`; audit `refund` | `200`, "Funds refunded to buyer's Telebirr account." |
-| `PAYOUT_NOT_SUPPORTED` (prod) | Lock kept, buyer leg queued in Manual Payouts; audit `manual_payout_queued` | `202 ESCROW_034` "This payout is waiting in the manual payout queue..." |
+| `PAYOUT_NOT_SUPPORTED` (live Telebirr) | Lock kept, buyer leg queued in Manual Payouts; audit `manual_payout_queued` | `202 ESCROW_034` "This payout is waiting in the manual payout queue..." |
 | Success without a reference | Queued as `GATEWAY_REF_MISSING` | `202 ESCROW_034` |
 | Timeout, lost answer, call threw | Queued as `GATEWAY_OUTCOME_UNKNOWN`; audit `refund_failed` | `202 ESCROW_034` "The gateway did not confirm this payout, so it may already have been made..." |
 | Definite refusal | Lock and idempotency key released; audit `refund_failed`; the next hourly sweep retries | `502 ESCROW_013` |
@@ -390,7 +391,7 @@ A ledger escrow refunds every held leg in one `refund#all` row, called at once; 
 
 A lock older than 15 minutes has no living owner. The hourly recovery step parks such an escrow in Manual Payouts as `GATEWAY_OUTCOME_UNKNOWN` (logged `stale_lock_parked`).
 
-Refund statuses as the app shows them: "Refund Pending" ("Order cancelled. Funds are being returned to the buyer") while an `escrowed` payment has a refund scheduled or its expiry passed without a confirmed delivery, "Refunded" once recorded, and the push "Refund sent". In prod the buyer stays at "Refund Pending" until an admin records the portal refund in Manual Payouts.
+Refund statuses as the app shows them: "Refund Pending" ("Order cancelled. Funds are being returned to the buyer") while an `escrowed` payment has a refund scheduled or its expiry passed without a confirmed delivery, "Refunded" once recorded, and the push "Refund sent". With live Telebirr the buyer stays at "Refund Pending" until an admin records the portal refund in Manual Payouts.
 
 Sources: `server/src/Services/EscrowService.cs` (RefundCoreAsync, RefundTransactionRef, ManualPayoutReason, QueueManualPayoutAsync, ManualPayoutWaiting, OutcomeUnknownWaiting, ParkStaleSettlementAsync, IsRefundPending), `server/src/Data/ManualPayoutFields.cs` (SettlementLockFields.StaleAfter), `server/src/Services/EscrowService.LedgerSettle.cs` (RefundLedgerAsync), `mobile/lib/features/escrow_payment/presentation/widgets/escrow_status_badge.dart`, `mobile/lib/shared/l10n/app_en.arb` (escrowStatusRefundPending, escrowDescRefundPending).
 
@@ -400,7 +401,7 @@ Sources: `server/src/Services/EscrowService.cs` (RefundCoreAsync, RefundTransact
 
 | Reason | Meaning | What the admin does |
 |---|---|---|
-| `PAYOUT_NOT_SUPPORTED` | The gateway has no payout API (every prod payout today). Nothing was sent. | Pay in the merchant portal, then record the portal transaction ID |
+| `PAYOUT_NOT_SUPPORTED` | The gateway has no payout API (every payout on live Telebirr today). Nothing was sent. | Pay in the merchant portal, then record the portal transaction ID |
 | `GATEWAY_REF_MISSING` | The gateway said paid but gave no reference | Find the payment in the portal and record its ID; pay only if it is missing |
 | `GATEWAY_OUTCOME_UNKNOWN` | Timeout, lost answer, call threw, or a lock older than 15 minutes. Money may have moved. | Search the portal for the gateway reference shown (`release:{escrowId}`, `release:{escrowId}:trucker`, `refund:{escrowId}`, or the ledger row's `WCL...` reference). Search again later before paying: a payment can show up late |
 | `GATEWAY_REFUSED_3` (ledger) | The gateway refused the row 3 times | Pay in the portal and record |
@@ -588,7 +589,7 @@ Sources: `server/src/Functions/EscrowCronFunction.cs` (HandleLedgerSweepAsync, L
 
 ### 7.3 Held escrows
 
-A settlement sweep (auto-release, auto-refund, or dispute settlement) writes an escrow to `held` when a party is suspended or high risk, and `FRAUD_HOLD_ENABLED` is on (dev only). Hold reasons: `account_suspended`, `fraud_confirmed`, `risk_critical`. The escrow keeps what it was held from (`heldFromStatus`) and what the sweep was about to do (`heldFor`: release or refund). Audit: escrow-audit and transaction-audit `fraud_hold`.
+A settlement sweep (auto-release, auto-refund, or dispute settlement) writes an escrow to `held` when a party is suspended or at risk tier CRITICAL, and `FRAUD_HOLD_ENABLED` is on (dev only). Hold reasons: `account_suspended`, `fraud_confirmed`, `risk_critical`. The escrow keeps what it was held from (`heldFromStatus`) and what the sweep was about to do (`heldFor`: release or refund). Audit: escrow-audit and transaction-audit `fraud_hold`.
 
 `GET /admin/escrows/held` lists them, oldest `expiresAt` first (20 per page, at most 50). The admin console shows the queue on the Fraud Review page. An admin in the admin group releases or refunds one with a reason of 10 to 500 characters through `POST /escrow/release` or `POST /escrow/refund`; the decision is audited first (`fraud_hold_release` or `fraud_hold_refund`; if that write fails: `503 ESCROW_012`, nothing moved). A held escrow cannot be disputed. See the fraud review chapter for the gate itself.
 
@@ -602,7 +603,7 @@ Sources: `server/src/Functions/AdminFunction.cs` (HandleListHeldEscrowsAsync), `
 
 A legacy escrow paid through `POST /escrow/initiate` that names an order whose own escrow (`escrow-order-{orderId}`) is `escrowed`, `released`, `completed`, `disputed`, `dispute_resolved` or `held` is a second payment for one trade. The hourly sweeps never settle it. The escrow page shows "Second payment for this order" with "Refund this payment to the buyer" (reason 10 to 500 characters, confirm "Refund {amount} to the buyer?").
 
-The call is `POST /escrow/refund` with `doubleEscrow: true` and trigger `admin_override`. The escrow must still be `escrowed`, not the order's own escrow, not a ledger escrow, and its order's own escrow must be in one of the statuses above: otherwise `409 ESCROW_049`. The decision is recorded on the escrow and audited (`double_escrow_refund`) before money moves. The order, its delivery and the order's own escrow are not touched. In prod the refund waits in Manual Payouts like any other.
+The call is `POST /escrow/refund` with `doubleEscrow: true` and trigger `admin_override`. The escrow must still be `escrowed`, not the order's own escrow, not a ledger escrow, and its order's own escrow must be in one of the statuses above: otherwise `409 ESCROW_049`. The decision is recorded on the escrow and audited (`double_escrow_refund`) before money moves. The order, its delivery and the order's own escrow are not touched. With live Telebirr the refund waits in Manual Payouts like any other.
 
 Sources: `server/src/Functions/AdminFunction.cs` (HandleEscrowAuditAsync, WithOrderEscrowAsync), `server/src/Services/EscrowService.DoubleEscrow.cs` (OrderEscrowPaidStatuses, DoubleEscrowRefusalCode), `admin/src/components/escrows/DoubleEscrowRefund.tsx`.
 
@@ -738,7 +739,7 @@ Sources: `server/src/Functions/AdminFunction.cs`, `server/src/Functions/AdminFun
 2. Read the Timeline, Photos and Handoffs. Open the messages only if you need them; the read is logged.
 3. Click **Buyer Wins**.
 4. If the console asks "The order cannot follow this verdict as it is": the goods are on the way. Choose **Return the goods to the farmer** or **The buyer keeps the goods**, give a reason of 10 to 500 characters, and click **Record the verdict**. If neither fits, choose **Settle as it is**.
-5. The verdict shows under Awaiting settlement until the next hourly run refunds the buyer. In prod the refund then appears in Manual Payouts: pay it in the portal and record it (next answer).
+5. The verdict shows under Awaiting settlement until the next hourly run refunds the buyer. With live Telebirr the refund then appears in Manual Payouts: pay it in the portal and record it (next answer).
 
 **Pay a farmer manually and record it**
 
@@ -768,7 +769,7 @@ Check in this order: the escrow is not `escrowed` (already disputed, decided, re
 
 **Why is the verdict still not settled after an hour?**
 
-Look at the escrow's audit trail. `dispute_verdict_mismatch`: the order cannot follow the verdict; record a disposition in Awaiting settlement. `dispute_settlement_blocked`: a read, cancel or restock failed; the alarm tells you the leg. A recorded `wait_for_delivery`: it waits for the delivery by design. In prod, a settled verdict waits in Manual Payouts. With fraud holds on, it may be `held`.
+Look at the escrow's audit trail. `dispute_verdict_mismatch`: the order cannot follow the verdict; record a disposition in Awaiting settlement. `dispute_settlement_blocked`: a read, cancel or restock failed; the alarm tells you the leg. A recorded `wait_for_delivery`: it waits for the delivery by design. With live Telebirr, a settled verdict waits in Manual Payouts. With fraud holds on, it may be `held`.
 
 **Can I change a verdict I recorded by mistake?**
 

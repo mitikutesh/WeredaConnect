@@ -123,7 +123,7 @@ Sources: `mobile/lib/shared/l10n/app_en.arb`, `app_am.arb`, `app_om.arb`; `admin
 |------|-------------------------|
 | Woreda | An Ethiopian district. Each user has one on their profile; listings and matching use it. |
 | Fayda | Ethiopia's national digital ID. Used to verify identity at sign-up, and again before a large payment (step-up). |
-| Step-up | A fresh identity check the server asks for before a payment of 10,000 ETB or more (error `AUTH_041`). |
+| Step-up | A fresh identity check the server asks for before a payment: a fresh password (error `AUTH_040`) up to 10,000 ETB, a fresh Fayda login (error `AUTH_041`) above 10,000 ETB. |
 | Listing | A farmer's crop offer (crop type, quantity, price per kg, photos). |
 | Trip | A trucker's offer of transport on a route and date, with capacity. |
 | Intent (request) | A buyer's saved description of what they want to buy. New listings are matched against active intents. |
@@ -147,7 +147,7 @@ Sources: `mobile/lib/shared/l10n/app_en.arb`, `app_am.arb`, `app_om.arb`; `admin
 | Commission | The platform's share of an order, 5% by default. An admin can set another rate on one unpaid order. |
 | Dispute | A buyer's or farmer's claim that the delivery went wrong. It freezes the escrow until an admin verdict. |
 | Dispute window | 48 hours after delivery confirmation, during which the buyer may still dispute. |
-| Held | An escrow status: settlement is paused because a party is suspended or at a high fraud risk (behind `FRAUD_HOLD_ENABLED`). |
+| Held | An escrow status: settlement is paused because a party is suspended, confirmed as fraud, or at risk tier CRITICAL (behind `FRAUD_HOLD_ENABLED`). |
 | Signal | A fraud signal row: one user, one signal type, one hour, with a weight. Signals add up to a risk score. |
 | Risk tier | LOW, MEDIUM, HIGH or CRITICAL, from the risk score (MEDIUM from 30 points, HIGH from 60, CRITICAL from 100, over 30 days by default). |
 | Fraud Review | The admin queue where signals and flagged users are reviewed (chapter 9). |

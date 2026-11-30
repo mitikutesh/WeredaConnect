@@ -101,7 +101,7 @@ Sources: server/src/Functions/DeliveryFunction.cs (HandleGetDeliveriesAsync, Han
 | `pickedUp` or `inTransit` | `delivered` | System (order cron, T9) | Only with `dropoffClassification` on (section 5.6). |
 | `pickedUp` or `inTransit` | `disputed` | System (order cron, T8 or T9) | Only with `dropoffClassification` on. |
 | `pickedUp` or `inTransit` | `cancelled` | Admin | Admin cancel after pickup (section 8.3), once the money is decided. |
-| `delivered` | `disputed` | Any party | Within 48 hours of `confirmedAt`. Above the step-up threshold (default 10,000 ETB) a fresh password is needed (`AUTH_040`). The escrow is frozen first. |
+| `delivered` | `disputed` | Any party | Within 48 hours of `confirmedAt`. At or above the step-up threshold (default 10,000 ETB) a fresh password is needed (`AUTH_040`). The escrow is frozen first. |
 
 No party can cancel after pickup. The refusal is `DELIVERY_CANCEL_NOT_ALLOWED: A delivery can be cancelled only before pickup (status: ...). After pickup, open a dispute or contact support.`
 
@@ -301,7 +301,7 @@ Sources: server/src/Functions/SyncFunction.cs (StampEscrowDeliveryConfirmedAsync
 
 ### 5.4 Disputes after delivery
 
-Any party may dispute a `delivered` delivery within 48 hours of `confirmedAt` (`DELIVERY_DISPUTE_EXPIRED` after). The app offers the Raise Dispute button to the farmer and the buyer only, though the server also accepts it from the trucker. The reason is 1 to 500 characters. The escrow is frozen before anything is written; a freeze that is refused writes nothing and the phone is told why. A dispute above the step-up threshold needs the password again (`AUTH_040`). A second dispute on an already disputed delivery finishes the freeze and order mirror without writing the delivery again. Admin decisions on disputes are in chapter 06.
+Any party may dispute a `delivered` delivery within 48 hours of `confirmedAt` (`DELIVERY_DISPUTE_EXPIRED` after). The app offers the Raise Dispute button to the farmer and the buyer only, though the server also accepts it from the trucker. The reason is 1 to 500 characters. The escrow is frozen before anything is written; a freeze that is refused writes nothing and the phone is told why. A dispute at or above the step-up threshold needs the password again (`AUTH_040`). A second dispute on an already disputed delivery finishes the freeze and order mirror without writing the delivery again. Admin decisions on disputes are in chapter 06.
 
 Sources: server/src/Functions/SyncFunction.cs (disputed case, FreezeBeforeDeliveryDisputeAsync, RepeatDeliveryDisputeAsync), mobile/lib/features/delivery_verification/presentation/screens/delivery_detail_screen.dart
 

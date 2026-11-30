@@ -147,9 +147,9 @@ Refusals of a sent message (inside a `/sync` result):
 | Message prefix | Meaning | App behaviour |
 |---|---|---|
 | `MESSAGE_UNAVAILABLE` | Messaging not configured on this environment | Retried |
-| `MESSAGE_VALIDATION` | Bad payload (length, ids, conversation id, order or delivery not found, unknown context) | Rejected |
+| `MESSAGE_VALIDATION` | Bad payload (length, ids, conversation id, order or delivery not found, unknown context) | Retried (3 tries, then shown as "could not be sent"; tried again each time the phone reconnects) |
 | `MESSAGE_UNAUTHORIZED` | Sender is not the signed-in user | Rejected |
-| `MESSAGE_FORBIDDEN` | Sender or recipient is not a party of the order | Rejected |
+| `MESSAGE_FORBIDDEN` | Sender or recipient is not a party of the order | Retried (3 tries, then shown as "could not be sent"; tried again each time the phone reconnects) |
 | `MESSAGE_CONTACT_LOCKED` | Contact is not open (crop or trip thread, order not yet accepted, or contact closed) | Rejected, the local message is removed |
 | `SYNC_VALIDATION: The recipient has deleted their account.` | Recipient deleting or deleted | Rejected |
 

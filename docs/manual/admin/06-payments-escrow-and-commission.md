@@ -120,7 +120,7 @@ Example A: an order with transport, standard rate 5 %.
 | Trucker receives at release | 1,200.00 |
 | Platform keeps | 450.00 |
 
-Because the total is above 10,000 ETB, the buyer and the farmer must both be Fayda-verified before the buyer can pay, and the buyer must have logged in with Fayda within the last 5 minutes (section 3.2). At payout, each leg is checked on its own amount: the farmer's 9,000.00 and the trucker's 1,200.00 are both at or below 10,000, so no Fayda check applies at payout.
+Because the total is above 10,000 ETB, the buyer and the farmer must both be Fayda-verified before the buyer can pay, and the buyer must have logged in with Fayda within the last 5 minutes (section 3.2). At payout, the farmer is checked on the whole escrow amount (10,650.00, above 10,000), so the farmer must still be Fayda-verified when the release runs. The trucker is checked on the transport leg alone (1,200.00), so no Fayda check applies to the trucker.
 
 Example B: rounding, self-pickup order (no trip).
 
@@ -190,7 +190,7 @@ Sources: server/src/Functions/SyncFunction.cs (order transition table near line 
 
 When the buyer moves an order to `payment_submitted`, the sync Lambda runs these checks in this order. The first one that fails refuses the payment and nothing moves.
 
-1. Trip still bookable (ESC-15): the trip is not cancelled, not full, and not leaving within 12 hours. Otherwise the buyer must place a new order.
+1. Trip still bookable (ESC-15, only with `commitmentsEnabled`, so dev only today): the trip is not cancelled, not full, and not leaving within 12 hours. Otherwise the buyer must place a new order.
 2. Listing still has the ordered stock.
 3. Buyer risk tier: CRITICAL is refused with `FRAUD_ACCOUNT_HELD` (chapter 09).
 4. No party (buyer, farmer, trucker) is being or has been deleted.
@@ -205,7 +205,8 @@ When the buyer moves an order to `payment_submitted`, the sync Lambda runs these
    |---|---|
    | up to 10,000 ETB, tier LOW | a password login within 5 minutes (`AUTH_040`) |
    | above 10,000 ETB, tier LOW | a Fayda login within 5 minutes (`AUTH_041`), no password |
-   | any amount, tier MEDIUM | a password login within 5 minutes |
+   | up to 10,000 ETB, tier MEDIUM | a password login within 5 minutes |
+   | above 10,000 ETB, tier MEDIUM | a Fayda login and a password login, both within 5 minutes |
    | any amount, tier HIGH | a Fayda login and a password login, both within 5 minutes |
 
    `AUTH_040` text: "Please sign in again to confirm this action." `AUTH_041` text: "Confirm it's you with Fayda to continue with this payment."
@@ -284,7 +285,7 @@ Body: `deliveryId`, `buyerId`, `farmerId`, `amount`, `currency`, `idempotencyKey
 
 Rules, in order:
 
-1. Authenticated, role `buyer` (403 `ESCROW_025`), risk tier not CRITICAL, velocity limit (429 `ESCROW_011`), step-up exactly as in section 3.2 (403 `AUTH_040` or `AUTH_041`).
+1. Authenticated, role `buyer` (403 `ESCROW_025`), risk tier not CRITICAL, step-up exactly as in section 3.2 (403 `AUTH_040` or `AUTH_041`), velocity limit (429 `ESCROW_011`).
 2. `buyerId` equals the caller (403 `ESCROW_006`).
 3. Idempotency: a key already used returns the existing escrow (200, only to its own buyer). Format `{actor}:{entityId}:{action}:{timestamp}`, four parts separated by colons, the last a number (400 `ESCROW_003`).
 4. Amount 100 to 500,000 ETB with at most 2 decimals (400 `ESCROW_001`); currency `ETB` (400 `ESCROW_004`); buyer is not the farmer (400 `ESCROW_001`).
@@ -453,8 +454,8 @@ Then it calls the release with trigger `delivery_confirmed` and idempotency key 
 
 What the release does:
 
-1. Checks the farmer payout identity: profile exists, phone verified, and Fayda-verified when the farmer leg is above 10,000 ETB (`ESCROW_029` otherwise). Then the payee risk check (suspended or CRITICAL blocks it quietly).
-2. Checks the trucker the same way on the trucker leg amount. A blocked trucker does not stop the farmer's payment: the trucker leg stays pending and is retried every hour.
+1. Checks the farmer payout identity: profile exists, phone verified, and Fayda-verified when the whole escrow amount is above 10,000 ETB (`ESCROW_029` otherwise). Then the payee risk check (suspended or CRITICAL blocks it quietly).
+2. Checks the trucker the same way, but on the trucker leg amount alone. A blocked trucker does not stop the farmer's payment: the trucker leg stays pending and is retried every hour.
 3. Takes the settlement lock (one settlement per escrow at a time).
 4. Pays the farmer (`farmerPayout`), then the trucker (`truckerPayout`).
 5. Moves the escrow to `released`, then `completed` when the trucker leg is paid or there is none. The order follows: `delivered` to `disbursing` when the release is committed, `disbursing` to `settled` when the escrow is `completed` with nothing owed.
@@ -486,8 +487,8 @@ At delivery confirmation each payee (the farmer, and the trucker when the escrow
 | Unscored | no computed score, or the payee's row could not be read | the longest of the three | |
 
 - `releaseNotBefore = max(disputeWindowEndsAt, deliveryConfirmedAt + delay)`. The delay never shortens the 48 hour window, so a trusted payee is paid after 48 hours and a new or flagged payee after 72 hours.
-- Account age threshold: `PAYOUT_TRUSTED_MIN_ACCOUNT_DAYS` (default 30, range 0 to 365). Completed escrows threshold: `PAYOUT_TRUSTED_MIN_COMPLETED` (default 3, range 0 to 50; counted among the payee's newest 50 escrows).
-- Each delay must be 0 to 168 hours and trusted, new, flagged must be in rising order; otherwise all three fall back to the defaults.
+- Account age threshold: `PAYOUT_TRUSTED_MIN_ACCOUNT_DAYS` (default 30, range 0 to 365). Completed escrows threshold: `PAYOUT_TRUSTED_MIN_COMPLETED` (default 3, range 0 to 50; at most 50 completed escrows are read).
+- Each delay must be 0 to 168 hours; a value outside that range keeps its own default. Trusted, new and flagged must not decrease in that order (equal values are allowed); if they do, all three fall back to the defaults.
 - None of these variables is set in infra, so the defaults apply in every environment.
 - With `reputationPenalties` on (off everywhere), a restricted payee waits as Flagged and a `low` reputation tier waits as New.
 - The farmer and the trucker can see their own `releaseNotBefore` on their escrow and history rows. The buyer never sees it (it would hint at the other party's risk).
@@ -562,7 +563,7 @@ Sources: server/src/Functions/EscrowCronFunction.cs (class summary, HandleAutoRe
 | Amount precision | 2 decimals | all | RoundEtb, RoundMoney |
 | Payment starts per buyer | 5 per clock hour | order checkout (only starts that reach Telebirr count), legacy initiate | FraudDetectionService `MaxPaymentsPerHour` |
 | Fayda verification of buyer and farmer | above 10,000 ETB order total | payment | KycPolicy `FaydaThresholdEtb` |
-| Fayda verification of a payee | leg above 10,000 ETB | payout | EscrowService `FaydaThreshold` |
+| Fayda verification of a payee | farmer: escrow amount above 10,000 ETB; trucker: transport leg above 10,000 ETB | payout | EscrowService `FaydaThreshold` |
 | Step-up window | 300 seconds (`STEP_UP_MAX_AGE_SECONDS`) | payment | StepUpPolicy |
 | Admin commission range | 0 % to 20 % | commission change | OrderCommissionChange `MaxRate` |
 | History page size | 1 to 50, default 20 | `GET /escrow/history` | EscrowFunction |
@@ -641,7 +642,7 @@ Sources: mobile/lib/features/escrow_payment/presentation/screens/escrow_status_s
 
 ## 11. What the admin sees
 
-Every signed-in admin (Cognito group `admin`) sees every page; there is no per-page permission. Money actions are checked again on the server. Pages do not refresh on a timer (data stays fresh for 30 seconds). A page that fails to load shows "No data available", not an error.
+Every signed-in admin (Cognito group `admin`) sees every page; there is no per-page permission. Money actions are checked again on the server. Pages do not refresh on a timer, except Manual Payouts (every 30 seconds); data stays fresh for 30 seconds. A page that fails to load shows "No data available", not an error.
 
 ### 11.1 Escrows (sidebar "Escrows", route `/escrows`)
 
@@ -746,7 +747,7 @@ Escrow route codes on the normal path. Dispute, refund and manual payout codes (
 | `ESCROW_026` | 403 | Caller is not the buyer of this delivery or order | "You are not authorized for this action." |
 | `ESCROW_027` | 400 | `farmerId` does not match the delivery | |
 | `ESCROW_028` | 400 | `amount` is not the order total | "Amount must be between ETB 100 and ETB 500,000." (the app reuses the amount message) |
-| `ESCROW_029` | 403 / 422 | Payout blocked: payee profile missing, phone not verified, or Fayda needed for a leg above 10,000 ETB | admin: "The payee is not verified. The payout stays blocked until they verify." |
+| `ESCROW_029` | 403 / 422 | Payout blocked: payee profile missing, phone not verified, or Fayda needed (farmer: escrow amount above 10,000 ETB; trucker: transport leg above 10,000 ETB) | admin: "The payee is not verified. The payout stays blocked until they verify." |
 | `ESCROW_030` | 409 / 422 | Order not waiting for payment, payment time run out, or cannot be paid online (no farmer, self-trade, a deleted party) | "This order is no longer waiting for payment." / "The time to pay for this order has run out..." / "This order can't be paid online. Contact support." |
 | `ESCROW_031` | 409 | Mock payments: there is no Telebirr checkout | "Payments are confirmed automatically here. Checking your order..." |
 | `ESCROW_032` | 409 | A checkout is being opened, or one is still open with an unknown outcome | "A Telebirr payment for this order is being set up or was interrupted. If you already paid, it will be confirmed here. Otherwise try again later (it can take up to 2 hours)." |
