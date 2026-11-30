@@ -9,13 +9,14 @@
 | **Ethiopian context** | [Local Reality](./local_reality/README.md) |
 | **Product roadmap** | [Roadmap](../specs/features/ROADMAP.md) |
 
-## Role-Specific Guides
+## Manuals
 
-| Role | Guide |
+| Reader | Manual |
 |------|-------|
-| **Farmer** | [Farmer Guide](./Farmer.md) — screen-by-screen walkthrough |
-| **Trucker** | [Trucker Guide](./Trucker.md) — delivery verification flow |
-| **Buyer** | [Buyer Guide](./Buyer.md) — escrow payment and confirmation |
+| **Administrators** | [Administrator manual](./manual/admin/index.md): how the platform behaves, every rule with its numbers, the admin console, operations |
+| **Farmers, truckers, buyers** | [User manual](./manual/user/index.md): also shown in the app under Profile > Help |
+| **Developers** | [API reference](./manual/api/index.md): OpenAPI file, endpoint tables, sync operations |
+| **Building the manual** | [Manual README](./manual/README.md) |
 
 ## Developer Guides
 
@@ -23,7 +24,7 @@
 |------|---------------|
 | **Set up dev environment** | [Getting Started](./developer/getting-started.md) |
 | **Day-to-day development** | [Development Workflow](./developer/dev-workflow.md) |
-| **Learn the API** | [API Reference](./developer/api-reference.md) |
+| **Learn the API** | [API Reference](./manual/api/index.md) |
 | **Write and run tests** | [Testing Guidelines](./developer/testing-guidelines.md) |
 | **Deploy to AWS** | [Deployment Guide](./developer/deployment.md) |
 | **E2E local testing** | [E2E Local Testing](./developer/e2e-local-testing.md) |
@@ -63,7 +64,6 @@
 | **Feasibility report** | [Feasibility](./Research/Ethiopia_Farming_App_Feasibility_Report.md) |
 | **Marketing strategy** | [Marketing](./Research/Marketing_Strategy_Deep_Dive.md) |
 | **Ad video script** | [Video Script](./ad-video-script.md) |
-| **Troubleshooting** | [Troubleshooting](./user/troubleshooting.md) |
 
 ## Other
 
@@ -78,14 +78,12 @@
 ```
 docs/
 ├── project-background.md    # Product Requirements Document (start here)
-├── Farmer.md                # Farmer role guide (screen-by-screen)
-├── Buyer.md                 # Buyer role guide (escrow + delivery)
-├── Trucker.md               # Trucker role guide (pickup + transit)
 ├── ad-video-script.md       # Marketing video script
 ├── ai-plans/                # AI planning artifacts
 ├── architecture/            # System design & technical architecture
-├── developer/               # Developer guides & API references
+├── developer/               # Developer guides
 ├── l10n/                    # Localization review notes
+├── manual/                  # Administrator manual, user manual, API reference (OpenAPI)
 ├── local_reality/           # Ethiopian context & constraints
 ├── mobile/optimization/     # 2GB RAM optimization guide
 ├── Research/                # Market research & feasibility
@@ -93,10 +91,9 @@ docs/
 ├── runbooks/                # Operational runbooks
 ├── screenshots/             # UI screenshots
 ├── security/                # Security audits & hardening docs
-├── user/                    # Troubleshooting guide
 └── ux/                      # UX designs and audit issues
 ```
 
 ---
 
-**Last Updated**: 2026-03-02
+**Last Updated**: 2026-11-30

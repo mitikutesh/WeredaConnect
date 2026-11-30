@@ -1,0 +1,2718 @@
+paths:
+  /sync:
+    post:
+      tags:
+        - Sync
+      operationId: postSyncBatch
+      summary: Apply a batch of offline operations
+      description: |
+        The offline-first write path. The app queues changes while offline and sends them here
+        in batches. Each operation is processed on its own, in the order sent, and gets its own
+        result; one refused operation does not stop the rest. The full list of accepted
+        operations, payloads, refusals and side effects is in `docs/manual/api/sync-operations.md`.
+
+        This route only writes. There is no cursor, `lastSync` or server-changes list in the
+        request or the response: the apps read current data through the GET routes.
+
+        Batch-level checks, in order (a failure here applies nothing):
+        1. Body must be JSON (400 SYNC_VALIDATION "Invalid JSON in request body."). A JSON
+           `null` body answers "Request must contain at least one operation.".
+        2. `syncBatchId`, then `clientId` must be present and not blank (400 SYNC_VALIDATION,
+           `field` names the member). `operations` must be a non-empty list (`field: operations`).
+        3. At most 50 operations (400 SYNC_VALIDATION "Maximum 50 operations per batch.").
+           No `null` entry (400 SYNC_VALIDATION "Operations must not contain null.").
+        4. A user id in the token (401 UNAUTHORIZED). The role is the `custom:role` claim.
+        5. Rate limit: 60 requests per user per 60-second window (429 SYNC_RATE_LIMITED with
+           `Retry-After: 60`). The request is counted after the check passes.
+        6. The caller's profile is read (consistent read). Unreadable: 503 SYNC_SERVER_ERROR.
+           Deleted or being deleted: 410 ACCOUNT_004 with `error.deletionState`. Suspended:
+           403 AUTH_025.
+
+        Per operation, in order:
+        1. `operationId`, `idempotencyKey`, `entityType`, `entityId`, `action` must be present;
+           the first missing one gives an `error` result `SYNC_VALIDATION: {member} is required.`
+           (`operationId` is `unknown` in that result when it is the missing one).
+        2. `action` must be `create`, `update` or `delete`.
+        3. `order` operations: the minimum app build gate (`MIN_ORDER_APP_BUILD`, 3 in dev,
+           staging and prod) against the `X-App-Build` header. No readable header:
+           `ORDER_VALIDATION: This version of the app is too old for orders. Update WeredaConnect to continue.`;
+           a lower build: `APP_UPDATE_REQUIRED: ...` with the same sentence.
+        4. Idempotency. The key is scoped to the caller (prefixed with `{callerId}:` unless it
+           already starts with it, so the `{userId}` segment of the client key is not trusted).
+           A stored key with the same payload fingerprint answers `duplicate`; with a different
+           payload it answers `error` `SYNC_VALIDATION: idempotency key already used for a
+           different operation payload; send this change with a new idempotency key.`. Keys are
+           stored for 7 days, only for `success`, `conflict` and `duplicate` results, so an
+           `error` or `deferred` operation can be sent again under the same key.
+        5. Server-only fields are dropped from `data` silently: `isFlagged`, `flagReason`,
+           `gpsAnomalyFlag`, `ownerTier`, `ownerEffectiveRating`, `ownerRatingCount`,
+           `ownerReliabilityPct`, `ownerReputationAt`, `farmerReliability`.
+        6. The entity handler runs. Unknown entity type: `SYNC_VALIDATION: Unsupported entity type: '...'.`.
+           An exception inside a handler gives `error` "Internal server error." (no code, so
+           the apps retry it).
+
+        Versions: the client version is `clientVersion`, else `data.version`; `clientVersion`
+        wins when both are sent. A missing version reads as 0 (orders require one).
+        Ten update or delete conflicts in one batch record a `STALE_VERSION_BURST` fraud signal.
+
+        Feature flags that change what this route accepts are listed in sync-operations.md
+        (`COMMITMENTS_ENABLED`, `PICKUP_CLASSIFICATION_ENABLED`, `DROPOFF_CLASSIFICATION_ENABLED`,
+        `REPUTATION_PENALTIES_ENABLED`, `REPUTATION_PUBLIC_TAGS_ENABLED`, `TELEBIRR_MOCK`,
+        `FRAUD_HOLD_ENABLED`).
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/SyncFunction.cs
+      parameters:
+        - name: X-App-Build
+          in: header
+          required: false
+          description: |
+            The app's build number, a positive integer. Read once per batch. Order operations
+            from a build below `MIN_ORDER_APP_BUILD` are refused, and some newer refusal codes are
+            rewritten to `ORDER_VALIDATION:` or `SYNC_VALIDATION:` for an app that sends none.
+          schema:
+            type: integer
+            minimum: 1
+            example: 3
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncRequest'
+            example:
+              syncBatchId: 0b6f3a52-6a0e-4c47-9d1c-2f6f6a1d9e10
+              clientId: mobile-1764490000000
+              operations:
+                - operationId: 7d2c1b1e-5b8f-4a52-8a7e-3c1f0d2e9b44
+                  idempotencyKey: 'farmer-sub-123:crop_listing:5f0c9a1e-2b7d-4c3e-9f10-1a2b3c4d5e6f:create:1764490000000'
+                  entityType: crop_listing
+                  entityId: 5f0c9a1e-2b7d-4c3e-9f10-1a2b3c4d5e6f
+                  action: create
+                  timestamp: '2026-11-30T08:00:00Z'
+                  platform: android
+                  data:
+                    farmerId: farmer-sub-123
+                    cropType: teff
+                    quantity: 12.5
+                    pricePerKg: 85
+                    woreda: Ada'a
+                    locationName: Bishoftu market road
+                    description: White teff, cleaned, this season's harvest.
+                    photoIds:
+                      - 3f1e2d4c-5b6a-4789-8a1b-2c3d4e5f6a7b
+                      - 9a8b7c6d-5e4f-4321-8b0a-1c2d3e4f5a6b
+                    version: 0
+                - operationId: 1a9e7c55-0d3b-4f6a-b2c1-7e8d9f0a1b2c
+                  idempotencyKey: 'farmer-sub-123:user:farmer-sub-123:update:1764490001000'
+                  entityType: user
+                  entityId: farmer-sub-123
+                  action: update
+                  data:
+                    preferredLanguage: am
+      responses:
+        '200':
+          description: |
+            The batch was processed. Each operation has its own result, in request order.
+            A per-operation refusal is a result with `status: error`, never an HTTP error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResponse'
+              example:
+                syncBatchId: 0b6f3a52-6a0e-4c47-9d1c-2f6f6a1d9e10
+                results:
+                  - operationId: 7d2c1b1e-5b8f-4a52-8a7e-3c1f0d2e9b44
+                    status: success
+                    serverVersion: 1
+                    serverData:
+                      cropId: 5f0c9a1e-2b7d-4c3e-9f10-1a2b3c4d5e6f
+                      farmerId: farmer-sub-123
+                      farmerName: Almaz Bekele
+                      cropType: teff
+                      quantity: 12.5
+                      pricePerKg: 85
+                      woreda: Ada'a
+                      status: available
+                      version: 1
+                  - operationId: 1a9e7c55-0d3b-4f6a-b2c1-7e8d9f0a1b2c
+                    status: success
+                    serverVersion: 4
+        '400':
+          description: |
+            SYNC_VALIDATION: the body is not JSON, `syncBatchId` or `clientId` is missing or
+            blank, `operations` is missing or empty, has more than 50 entries, or contains
+            `null`. Nothing in the batch was applied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: SYNC_VALIDATION
+                  message: syncBatchId is required.
+                  field: syncBatchId
+        '401':
+          description: |
+            UNAUTHORIZED: the token carries no user id ("Authentication required."). A missing or
+            invalid token is refused earlier by the API Gateway JWT authorizer with its own 401
+            body (`{"message":"Unauthorized"}`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 'AUTH_025: the account is suspended ("Account suspended.").'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: |
+            ACCOUNT_004: the account is deleted or being deleted ("This account has been
+            deleted."). The error object also carries `deletionState`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: |
+            SYNC_RATE_LIMITED: more than 60 sync requests in the user's 60-second window
+            ("Too many sync requests. Please try again later."). The `Retry-After` header is 60.
+          headers:
+            Retry-After:
+              description: Seconds to wait. Always 60 on this route.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: |
+            SYNC_SERVER_ERROR: the caller's profile could not be read ("Sync is temporarily
+            unavailable. Please retry."). Nothing was applied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /escrow/initiate:
+    post:
+      tags:
+        - Escrow
+      operationId: initiateDeliveryEscrow
+      summary: Hold a buyer's payment for a delivery (legacy, mock gateway only)
+      description: |
+        The older delivery-initiated escrow: the buyer pays for one delivery and the money is
+        held until release or refund. On live Telebirr it is refused (422 ESCROW_039); orders
+        are paid through `POST /escrow/order-checkout` there. With the mock gateway
+        (`TELEBIRR_MOCK=true`, set in dev and staging) the hold succeeds at once. In prod
+        without live Telebirr the escrow Lambda has neither the mock flag nor credentials and
+        fails at start, so every escrow route answers API Gateway's own 500.
+
+        Before the handler: a strongly consistent read of the caller's profile. Deleted or
+        deleting: 410 ACCOUNT_004 (with `error.deletionState`). Suspended: 403 AUTH_025. Read
+        failed: 503 ESCROW_012.
+
+        Processing order (first failure wins):
+        1. Body: JSON (ESCROW_001), then `deliveryId` (ESCROW_002), `buyerId`, `farmerId`
+           (ESCROW_VALIDATION), `amount` (ESCROW_001, 0 counts as missing), `currency`
+           (ESCROW_004), `idempotencyKey` (ESCROW_003).
+        2. Role must be buyer (403 ESCROW_025; a non-blank other role also writes a
+           `ROLE_FORBIDDEN` fraud signal).
+        3. Risk tier CRITICAL: 403 FRAUD_ACCOUNT_HELD.
+        4. Payment step-up, window 300 seconds. Amount up to 10,000 ETB: a password sign-in
+           (`auth_time`) within 300 s, else 403 AUTH_040. Above 10,000 ETB: a Fayda sign-in
+           within 300 s (403 AUTH_041), and for MEDIUM risk also the password. HIGH risk needs
+           both at any amount.
+        5. Velocity: 5 payment initiations per buyer per UTC clock hour (429 ESCROW_011, no
+           Retry-After). The counter goes up on success, including a 200 replay.
+        6. Live Telebirr: 422 ESCROW_039.
+        7. `buyerId` must equal the caller (403 ESCROW_006).
+        8. Idempotency: a key this buyer already used returns the stored escrow (200,
+           `isDuplicate: true`), even with a different body. Another buyer's key: 403 ESCROW_006.
+        9. Amount 100.00 to 500,000.00 ETB with at most 2 decimals (ESCROW_001); currency
+           exactly `ETB` (ESCROW_004); key format `{actor}:{entityId}:{action}:{timestampMs}`
+           (exactly 4 parts, the last an integer, ESCROW_003); buyer and farmer differ.
+        10. Delivery checks: no active escrow on it (409 ESCROW_009, or 409 ESCROW_024 when
+            the order's own escrow holds the money); exists (404 ESCROW_008); the caller is its
+            buyer (403 ESCROW_026); `farmerId` matches it (400 ESCROW_027); status `pending` or
+            `pickedUp` (422 ESCROW_010).
+        11. Linked order: same delivery, not already funded (409 ESCROW_024), found and owned
+            by the buyer, and `amount` equal to the order total (400 ESCROW_028).
+        12. Parties: none deleted (422 ESCROW_030); farmer exists, has role farmer, both phones
+            verified (ESCROW_VALIDATION); above 10,000 ETB both need a verified Fayda ID
+            (403 ESCROW_007).
+        13. Gateway hold. Failure: 502 ESCROW_013, the escrow becomes `cancelled` and the
+            idempotency row is deleted so the same key can retry.
+
+        Commission: `max(amount x 0.025, 5.00)` rounded to 2 decimals, the farmer payout is the
+        rest. When the linked order carries `cropCost`, `transportCost` or `commissionAmount`,
+        those legs are used and must add up to the amount (400 ESCROW_001). The escrow expires
+        7 days after creation (the escrow cron refunds expired holds).
+
+        Side effects: escrow row and escrow-audit rows (`initiate`, `hold_success`,
+        `hold_failed`). No order or delivery change and no notification.
+      security:
+        - userJwt: []
+      x-roles:
+        - buyer
+      x-handler: server/src/Functions/EscrowFunction.cs
+      parameters:
+        - name: X-App-Build
+          in: header
+          required: false
+          description: Build 2 or higher sees stored escrow statuses; older or missing shows `held` as `escrowed` and `dispute_resolved` as `disputed` (replay answer only on this route).
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EscrowInitiateRequest'
+            example:
+              deliveryId: 6f1d2c1e-8a77-4b0e-9d51-0c1f1f7e0a10
+              orderId: 0b3e5a9c-2f4d-4c61-a8f0-5d7e9c2b1a33
+              buyerId: 3f2a9c1e-7b4d-4e8a-9c0f-1a2b3c4d5e6f
+              farmerId: 8c7b6a5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d
+              amount: 1250.00
+              currency: ETB
+              idempotencyKey: '3f2a9c1e-7b4d-4e8a-9c0f-1a2b3c4d5e6f:6f1d2c1e-8a77-4b0e-9d51-0c1f1f7e0a10:initiate:1764500000000'
+      responses:
+        '200':
+          description: Replay of an idempotency key this buyer already used. The stored escrow, `isDuplicate` true.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowInitiateResponse'
+        '201':
+          description: Escrow created. With the mock gateway `status` is `escrowed`. `orderId` is not included.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowInitiateResponse'
+              example:
+                escrowId: escrow-5b0c2d9e8f7a4b3c9d1e0f2a3b4c5d6e
+                deliveryId: 6f1d2c1e-8a77-4b0e-9d51-0c1f1f7e0a10
+                buyerId: 3f2a9c1e-7b4d-4e8a-9c0f-1a2b3c4d5e6f
+                farmerId: 8c7b6a5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d
+                amount: 1250.00
+                commission: 31.25
+                commissionRate: 0.025
+                farmerPayout: 1218.75
+                currency: ETB
+                status: escrowed
+                telebirrRef: 'MOCK-HOLD-3f2a9c1e:6f1d2c1e:initiate:1764500000000-1764500000123'
+                createdAt: '2026-11-30T10:00:00.1234567Z'
+                expiresAt: '2026-12-07T10:00:00.1234567Z'
+                message: Escrow initiated. Funds held in escrow.
+                isDuplicate: false
+        '400':
+          description: |
+            ESCROW_001 (invalid JSON, body missing, amount missing, out of range 100 to 500000,
+            more than 2 decimals, self-trading, order split does not reconcile), ESCROW_002
+            (deliveryId missing), ESCROW_003 (idempotencyKey missing or malformed), ESCROW_004
+            (currency missing or not ETB), ESCROW_027 (farmerId is not the delivery's farmer),
+            ESCROW_028 (amount is not the order total), ESCROW_VALIDATION (buyerId or farmerId
+            missing, order is for another delivery).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'ESCROW_005: no authorizer context or no user id. A missing or bad token gets API Gateway''s own 401.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: |
+            AUTH_025 (suspended), ESCROW_025 (not a buyer), FRAUD_ACCOUNT_HELD (risk tier
+            CRITICAL), AUTH_040 (recent password sign-in needed), AUTH_041 (recent Fayda sign-in
+            needed), ESCROW_006 (buyerId is not the caller, or the key belongs to another buyer),
+            ESCROW_026 (not the delivery's buyer), ESCROW_007 (Fayda verification needed above
+            10,000 ETB, or the check is unavailable), ESCROW_VALIDATION (order of another buyer,
+            recipient not a farmer, phones not verified).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'ESCROW_008: delivery not found. ESCROW_VALIDATION: farmer account not found.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            ESCROW_009 (an active escrow exists for the delivery), ESCROW_024 (the order's funds
+            are already held), ESCROW_003 (the same key is being processed).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: 'ACCOUNT_004: the caller''s account is deleted or being deleted; `error.deletionState` is set.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: |
+            ESCROW_039 (live Telebirr: pay from the order page), ESCROW_010 (delivery not
+            `pending` or `pickedUp`), ESCROW_030 (a party deleted their account),
+            ESCROW_VALIDATION (linked order not found).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: 'ESCROW_011: 5 payment initiations this UTC hour. No Retry-After header.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: 'ESCROW_012: unexpected error ("Internal server error.").'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: 'ESCROW_013: the gateway refused the hold.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: 'ESCROW_012: the profile pre-check or the Fayda timestamp read failed ("Payment is temporarily unavailable. Please try again.").'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /escrow/order-checkout:
+    post:
+      tags:
+        - Escrow
+      operationId: openOrderCheckout
+      summary: Open or resume the Telebirr checkout for an order
+      description: |
+        The buyer gets a Telebirr H5 checkout URL for an order in `payment_submitted`. Amount,
+        buyer and merchant order id come from the server. The order is funded later by the
+        Telebirr webhook, not here.
+
+        With the mock gateway (`TELEBIRR_MOCK=true`, dev and staging) this route answers
+        409 ESCROW_031 before reading anything: payments are confirmed automatically by the
+        sync handler there.
+
+        Processing order: profile pre-check (410 ACCOUNT_004, 403 AUTH_025, 503 ESCROW_012);
+        role buyer (403 ESCROW_025, checked before the body); body and `orderId` (400
+        ESCROW_033); risk tier CRITICAL (403 FRAUD_ACCOUNT_HELD); velocity, 5 per UTC hour (429
+        ESCROW_011); stores missing (503 ESCROW_012); mock gateway (409 ESCROW_031); order found
+        (404 ESCROW_033); caller is its buyer (403 ESCROW_026); not already funded (409
+        ESCROW_024); status `payment_submitted` (409 ESCROW_030); payable (farmer set and not
+        the buyer, no party deleted: 422 ESCROW_030); order total 100 to 500,000 ETB (400
+        ESCROW_001).
+
+        Attempts: an open attempt whose URL was issued is returned again with a freshly signed
+        URL (`isExisting: true`). An open attempt whose outcome is unknown blocks new ones
+        until `openUntil` (409 ESCROW_032). The payment cycle runs out 20 hours after
+        `paymentSubmittedAt` (409 ESCROW_030). A new attempt gets merchant order id `WCO` + 24
+        hex characters of SHA-256(orderId) + a 3-digit attempt number, and stays open for 130
+        minutes after Telebirr answers (the 120-minute Telebirr timeout plus 10 minutes). A
+        definite Telebirr refusal frees the slot at once (502 ESCROW_013 "Telebirr could not
+        start the payment. Please try again."); a timeout or network failure keeps it blocked
+        (502 ESCROW_013 "Telebirr did not answer. ...").
+
+        KYC and step-up are not checked here; they ran when the order moved to
+        `payment_submitted` through `/sync`. The velocity counter goes up only when a new
+        attempt reached Telebirr. Side effects: checkout slot and merchant-order mapping rows
+        (the mapping is kept 400 days so a late webhook finds its order), escrow-audit rows
+        `order_checkout_opened`, `order_checkout_failed`, `order_checkout_unknown` on escrow id
+        `escrow-order-{orderId}`.
+      security:
+        - userJwt: []
+      x-roles:
+        - buyer
+      x-handler: server/src/Functions/EscrowFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EscrowOrderCheckoutRequest'
+            example:
+              orderId: 0b3e5a9c-2f4d-4c61-a8f0-5d7e9c2b1a33
+      responses:
+        '200':
+          description: A new or resumed checkout.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowOrderCheckoutResponse'
+              example:
+                orderId: 0b3e5a9c-2f4d-4c61-a8f0-5d7e9c2b1a33
+                amount: 1250.00
+                currency: ETB
+                toPayUrl: 'https://telebirr.example/payment/web/paygate?appid=APP&merch_code=MC&nonce_str=N&prepay_id=P&timestamp=1764500000&sign_type=SHA256WithRSA&version=1.0&trade_type=Checkout&sign=S'
+                openUntil: '2026-11-30T12:10:03.5550000Z'
+                isExisting: false
+        '400':
+          description: 'ESCROW_033: invalid JSON or orderId missing. ESCROW_001: order total outside 100 to 500000 ETB.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'ESCROW_005: no authorizer context or no user id.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 'AUTH_025 (suspended), ESCROW_025 (not a buyer), FRAUD_ACCOUNT_HELD (risk tier CRITICAL), ESCROW_026 (not the order''s buyer).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'ESCROW_033: order not found.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            ESCROW_031 (mock payments: no checkout to open), ESCROW_024 (already funded),
+            ESCROW_030 (not waiting for payment, or the 20-hour payment time ran out),
+            ESCROW_032 (an attempt is already open until `openUntil`, or one is being opened).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: ESCROW_031
+                  message: Payments are confirmed automatically in this environment; there is no Telebirr checkout to open.
+        '410':
+          description: 'ACCOUNT_004: the caller''s account is deleted or being deleted.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'ESCROW_030: this order cannot be paid online (no farmer, the farmer is the buyer, or a party deleted their account).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: 'ESCROW_011: 5 payment initiations this UTC hour. No Retry-After header.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: 'ESCROW_012: unexpected error.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: 'ESCROW_013: Telebirr refused or did not answer.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: 'ESCROW_012: profile pre-check failed or a store is not configured.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /escrow/release:
+    post:
+      tags:
+        - Escrow
+      operationId: releaseEscrow
+      summary: Pay out a held escrow to the farmer and trucker (admin)
+      description: |
+        Admin user pool only (API Gateway admin authorizer). The handler also needs the caller
+        in the `admin` Cognito group (`cognito:groups`), else 403 ESCROW_015. Routine
+        settlement is done by the escrow cron in-process, not through this route.
+
+        Processing order: body (ESCROW_001), `escrowId` and `trigger` (ESCROW_VALIDATION),
+        `idempotencyKey` (ESCROW_003); admin check (403 ESCROW_015); key format (ESCROW_003);
+        trigger in `delivery_confirmed`, `dispute_resolved`, `admin_override` (not cross-checked
+        against the status, stored as `releaseTrigger`); idempotent replay (200); escrow found
+        (404 ESCROW_016); `deliveryId`, when sent, matches (422 ESCROW_VALIDATION); a `held`
+        escrow needs the admin group and a `reason` of 10 to 500 characters.
+
+        The escrow must be `escrowed` or `dispute_resolved` with a verdict other than
+        `buyer_wins`; otherwise 422 ESCROW_INVALID_TRANSITION. A plain `escrowed` release needs
+        the order `delivered` or `disbursing`. Farmer payout checks: profile exists, phone
+        verified, Fayda verified when the escrow amount is above 10,000 ETB (ESCROW_029). A
+        settlement lock lets only one release or refund move money per escrow (409 when lost).
+
+        Gateway: the mock pays at once. Live Telebirr has no payout API, so every live release
+        goes to the manual payout queue and answers 202 ESCROW_034 (an admin pays in the
+        Telebirr portal and records the reference). Gateway refs are `release:{escrowId}` and
+        `release:{escrowId}:trucker`.
+
+        Side effects: escrow `released`, then `completed` (it stays `released` while the
+        trucker leg is pending); escrow-audit rows; order moved to `disbursing` while a leg is
+        owed and to `settled` when all are paid. Notifications come from the escrow table
+        stream: farmer `payout_sent` on `released`, trucker `payout_sent` on `completed`,
+        `payout_processing` when queued.
+      security:
+        - adminJwt: []
+      x-roles:
+        - admin
+      x-handler: server/src/Functions/EscrowFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EscrowReleaseRequest'
+            example:
+              escrowId: escrow-order-0b3e5a9c-2f4d-4c61-a8f0-5d7e9c2b1a33
+              trigger: admin_override
+              deliveryId: 6f1d2c1e-8a77-4b0e-9d51-0c1f1f7e0a10
+              idempotencyKey: 'admin-7c1d:escrow-order-0b3e5a9c:release:1764500000000'
+      responses:
+        '200':
+          description: Released, or a replay of a completed release.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowReleaseResponse'
+              example:
+                escrowId: escrow-order-0b3e5a9c-2f4d-4c61-a8f0-5d7e9c2b1a33
+                status: completed
+                farmerPayout: 1100.00
+                truckerPayout: 120.00
+                commission: 30.00
+                telebirrRef: 'MOCK-RELEASE-release:escrow-order-0b3e5a9c-1764500000999'
+                truckerTelebirrRef: 'MOCK-RELEASE-release:escrow-order-0b3e5a9c:trucker-1764500001500'
+                releasedAt: '2026-11-30T10:05:00.0000000Z'
+                message: 'Funds released: farmer, trucker, and platform commission split.'
+        '202':
+          description: |
+            ESCROW_034, in the error envelope: the payout waits in the manual payout queue
+            (always on live Telebirr, or when the gateway outcome is unknown).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: 'ESCROW_001 (invalid JSON, no body), ESCROW_003 (idempotencyKey missing or malformed), ESCROW_VALIDATION (escrowId or trigger missing, invalid trigger, reason length for a held escrow).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'ESCROW_005: no authorizer context or no user id.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 'ESCROW_015 (not an admin, or a held escrow without the admin group), ESCROW_029 (farmer phone or Fayda not verified, or payee under review).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'ESCROW_016: escrow not found.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 'ESCROW_INVALID_TRANSITION: a settlement is already in progress or completed for this escrow.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: |
+            ESCROW_INVALID_TRANSITION (wrong status, disputed without a verdict, buyer_wins or
+            split verdict, order not delivered, order cannot follow the verdict), ESCROW_029
+            (farmer profile not found), ESCROW_VALIDATION (deliveryId mismatch).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: 'ESCROW_012: unexpected error (also logged as money alarm `release_exception`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: 'ESCROW_013: the gateway refused the payout, or the payout could not be queued.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: 'ESCROW_012: an audit, order or ledger read or write failed; nothing moved.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /escrow/dispute:
+    post:
+      tags:
+        - Escrow
+      operationId: disputeEscrow
+      summary: Open a dispute on a held escrow
+      description: |
+        The buyer or the farmer of the escrow opens a dispute. Truckers cannot. The escrow
+        must be `escrowed`, within 48 hours of delivery confirmation, and (when the delivery is
+        not confirmed) the goods must be picked up.
+
+        Processing order: profile pre-check (410 ACCOUNT_004, 403 AUTH_025, 503 ESCROW_012);
+        body (ESCROW_001); `escrowId`, `disputedBy` (ESCROW_VALIDATION); `reason` (ESCROW_017);
+        `idempotencyKey` (ESCROW_003); escrow pre-read (503 ESCROW_012 on failure); step-up: a
+        party disputing an escrow of 10,000 ETB or more needs a password sign-in within 300
+        seconds (403 AUTH_040); key format; idempotent replay (200); escrow found (404
+        ESCROW_016); `disputedBy` is the caller and the escrow's buyer or farmer (403
+        ESCROW_019); not already disputed (409 ESCROW_020); status `escrowed` (422
+        ESCROW_INVALID_TRANSITION); no manual payout open (409 ESCROW_038); no refund scheduled
+        (409 ESCROW_INVALID_TRANSITION); 48-hour window (400 ESCROW_018); reason, description,
+        evidence rules (400 ESCROW_017); goods picked up (422 ESCROW_041); a buyer's
+        `not_delivered` while the goods are still inside their drop-off deadline (422
+        ESCROW_INVALID_TRANSITION, the message names the time).
+
+        Side effects: escrow `disputed` with the dispute fields (in one transaction with an
+        "order not closed" check); escrow-audit `dispute`; delivery `delivered` to `disputed`
+        and order to `disputed` (failures logged as `DISPUTE_PROPAGATION_FAILED`); a buyer's
+        dispute runs the dispute-rate fraud rule. Notifications from the escrow stream: the
+        disputer gets `dispute_received` (inbox only), the other parties `dispute_opened`.
+      security:
+        - userJwt: []
+      x-roles:
+        - buyer
+        - farmer
+      x-handler: server/src/Functions/EscrowFunction.cs
+      parameters:
+        - name: X-App-Build
+          in: header
+          required: false
+          description: Build 2 or higher sees stored escrow statuses in the answer; older or missing gets the old-app mapping.
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EscrowDisputeRequest'
+            example:
+              escrowId: escrow-order-0b3e5a9c-2f4d-4c61-a8f0-5d7e9c2b1a33
+              disputedBy: 3f2a9c1e-7b4d-4e8a-9c0f-1a2b3c4d5e6f
+              reason: damaged_goods
+              description: Half the teff sacks were wet.
+              evidenceRefs:
+                - uploads/photos/6f1d2c1e-8a77-4b0e-9d51-0c1f1f7e0a10/dropoff-1764499000000.webp
+              idempotencyKey: '3f2a9c1e-7b4d-4e8a-9c0f-1a2b3c4d5e6f:escrow-order-0b3e5a9c:dispute:1764500000000'
+      responses:
+        '200':
+          description: Dispute registered, or a replay.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowDisputeResponse'
+              example:
+                escrowId: escrow-order-0b3e5a9c-2f4d-4c61-a8f0-5d7e9c2b1a33
+                status: disputed
+                disputeId: dispute-9f8e7d6c5b4a39281706f5e4d3c2b1a0
+                disputedBy: 3f2a9c1e-7b4d-4e8a-9c0f-1a2b3c4d5e6f
+                reason: damaged_goods
+                disputeWindowEndsAt: '2026-12-02T10:00:00.0000000Z'
+                createdAt: '2026-11-30T10:00:00.0000000Z'
+                message: Dispute registered. Platform will review within 48 hours.
+        '400':
+          description: 'ESCROW_001 (invalid JSON, no body), ESCROW_VALIDATION (escrowId or disputedBy missing), ESCROW_017 (reason missing or invalid, description over 1000 characters, more than 5 evidence refs, a ref empty or over 200 characters), ESCROW_003 (key missing or malformed), ESCROW_018 (48-hour window expired).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'ESCROW_005: no authorizer context or no user id.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 'AUTH_025 (suspended), AUTH_040 (recent sign-in needed for 10,000 ETB or more), ESCROW_019 (disputedBy is not the caller, or not the escrow''s buyer or farmer).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'ESCROW_016: escrow not found.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 'ESCROW_020 (already disputed), ESCROW_038 (an admin is paying it out), ESCROW_INVALID_TRANSITION (refund scheduled, settlement in progress, escrow changed meanwhile), ESCROW_003 (the same key is being processed).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: 'ACCOUNT_004: the caller''s account is deleted or being deleted.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'ESCROW_INVALID_TRANSITION (escrow not `escrowed`, under review or already decided; not_delivered too early), ESCROW_041 (goods not picked up yet).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: 'ESCROW_012: unexpected error.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: 'ESCROW_012: profile pre-check, escrow pre-read or order read failed; nothing changed.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /escrow/refund:
+    post:
+      tags:
+        - Escrow
+      operationId: refundEscrow
+      summary: Refund a held escrow to the buyer (admin)
+      description: |
+        Admin user pool only. The handler also needs the `admin` group, else 403 ESCROW_021.
+        Refunds the full held amount.
+
+        Processing order: body checks as on release; admin check (403 ESCROW_021); key format;
+        trigger in `dispute_resolved`, `delivery_timeout`, `admin_override`;
+        `overrideOrderMismatch` and `doubleEscrow` need the admin group and a `reason` of 10 to
+        500 characters, cannot be combined, and `doubleEscrow` needs `admin_override`;
+        idempotent replay (200); escrow found (404); double-escrow checks (409 ESCROW_049); a
+        `held` escrow needs the admin group and a reason; status and verdict checks (422
+        ESCROW_INVALID_TRANSITION; a `farmer_wins` verdict can only be released).
+
+        Before refunding a plain `escrowed` escrow the order is aligned: a `funded` or
+        `accepted` order is cancelled in the same transaction as the refund arm and its stock
+        and trip quintals are given back; a `pickup_confirmed`, `in_transit` or `delivered`
+        order is refused unless `overrideOrderMismatch` is set (then logged as
+        `ESCROW_REFUND_ORDER_MISMATCH_OVERRIDDEN`).
+
+        Gateway ref `refund:{escrowId}`. Live Telebirr queues the refund for manual payout
+        (202 ESCROW_034). Side effects: escrow `refunded`, escrow-audit `refund`; the buyer gets
+        `refund_sent` from the escrow stream.
+      security:
+        - adminJwt: []
+      x-roles:
+        - admin
+      x-handler: server/src/Functions/EscrowFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EscrowRefundRequest'
+            example:
+              escrowId: escrow-order-0b3e5a9c-2f4d-4c61-a8f0-5d7e9c2b1a33
+              trigger: admin_override
+              reason: Buyer cancelled before pickup, confirmed by phone.
+              idempotencyKey: 'admin-7c1d:escrow-order-0b3e5a9c:refund:1764500000000'
+      responses:
+        '200':
+          description: Refunded, or a replay.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowRefundResponse'
+              example:
+                escrowId: escrow-order-0b3e5a9c-2f4d-4c61-a8f0-5d7e9c2b1a33
+                status: refunded
+                refundAmount: 1250.00
+                telebirrRef: 'MOCK-REFUND-refund:escrow-order-0b3e5a9c-1764500002000'
+                refundedAt: '2026-11-30T10:06:00.0000000Z'
+                message: Funds refunded to buyer's Telebirr account.
+        '202':
+          description: 'ESCROW_034, in the error envelope: the refund waits in the manual payout queue.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: 'ESCROW_001 (invalid JSON, no body), ESCROW_003 (key), ESCROW_VALIDATION (escrowId or trigger missing, invalid trigger, reason length, invalid flag combination).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'ESCROW_005: no authorizer context or no user id.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 'ESCROW_021: not an admin, or an admin-group-only refund without the group.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'ESCROW_016: escrow not found.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 'ESCROW_049 (not a double escrow), ESCROW_INVALID_TRANSITION (escrow changed during the refund, settlement already in progress).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'ESCROW_INVALID_TRANSITION: wrong status, verdict, or an order that cannot follow a refund.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: 'ESCROW_012: unexpected error (money alarm `refund_exception`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: 'ESCROW_013: the gateway refused, or the refund could not be queued.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: 'ESCROW_012: an order, audit or ledger read or write failed; nothing moved.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /escrow/history:
+    get:
+      tags:
+        - Escrow
+      operationId: listEscrowHistory
+      summary: List the caller's escrows
+      description: |
+        Newest first, from the buyer, farmer or trucker index, always keyed by the caller's own
+        user id. `status`, `fromDate` and `toDate` filter after the page is read, so a page can
+        hold fewer rows than `limit` (even none) while `hasMore` is true. `total` counts this
+        page only. An app without `X-App-Build` 2 or higher sees `held` as `escrowed` and
+        `dispute_resolved` as `disputed`, and its `status` filter matches both.
+      security:
+        - userJwt: []
+      x-roles:
+        - buyer
+        - farmer
+        - trucker
+      x-handler: server/src/Functions/EscrowFunction.cs
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/EscrowStatus'
+        - name: role
+          in: query
+          required: false
+          description: '`farmer` or `trucker` (case-insensitive) picks that index; anything else or absent reads the buyer index. Defaults to the token role.'
+          schema:
+            type: string
+        - name: fromDate
+          in: query
+          required: false
+          description: 'Text compare: `createdAt` greater than or equal.'
+          schema:
+            type: string
+        - name: toDate
+          in: query
+          required: false
+          description: 'Text compare: `createdAt` less than or equal.'
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: nextToken
+          in: query
+          required: false
+          description: 'The `nextToken` of the previous page: base64 key, a dot, base64 HMAC-SHA256 signature. Standard base64, so URL-encode it.'
+          schema:
+            type: string
+        - name: X-App-Build
+          in: header
+          required: false
+          description: Build 2 or higher sees stored escrow statuses.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: One page of escrows.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowHistoryResponse'
+              example:
+                escrows:
+                  - escrowId: escrow-order-0b3e5a9c-2f4d-4c61-a8f0-5d7e9c2b1a33
+                    deliveryId: 6f1d2c1e-8a77-4b0e-9d51-0c1f1f7e0a10
+                    orderId: 0b3e5a9c-2f4d-4c61-a8f0-5d7e9c2b1a33
+                    buyerId: 3f2a9c1e-7b4d-4e8a-9c0f-1a2b3c4d5e6f
+                    farmerId: 8c7b6a5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d
+                    counterpartyName: Abebe Kebede
+                    amount: 1250.00
+                    commission: 30.00
+                    commissionRate: 0.025
+                    farmerPayout: 1100.00
+                    truckerPayout: 120.00
+                    currency: ETB
+                    status: completed
+                    createdAt: '2026-11-30T09:00:00.0000000Z'
+                    completedAt: '2026-12-02T11:00:00.0000000Z'
+                    refundPending: false
+                nextToken: 'opaque-page-token'
+                hasMore: true
+                total: 1
+        '400':
+          description: 'ESCROW_023: invalid `limit` (not 1 to 50) or invalid pagination token.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'ESCROW_005: no authorizer context or no user id.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: 'ESCROW_012: unexpected error.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /escrow/{id}:
+    get:
+      tags:
+        - Escrow
+      operationId: getEscrowById
+      summary: Read one escrow
+      description: |
+        The buyer, farmer or trucker of the escrow, or an admin, may read it. The payee
+        (farmer or trucker) also sees `releaseNotBefore` while the escrow is `escrowed`. Old
+        apps get the status mapping described on `/escrow/history`.
+      security:
+        - userJwt: []
+      x-roles:
+        - buyer
+        - farmer
+        - trucker
+      x-handler: server/src/Functions/EscrowFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: escrow-order-0b3e5a9c-2f4d-4c61-a8f0-5d7e9c2b1a33
+        - name: X-App-Build
+          in: header
+          required: false
+          description: Build 2 or higher sees stored escrow statuses.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: The escrow.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowDetail'
+        '400':
+          description: 'ESCROW_001: missing escrow id in path.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'ESCROW_005: no authorizer context or no user id.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 'ESCROW_022: you are not a party to this escrow.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'ESCROW_016: escrow not found.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: 'ESCROW_012: unexpected error.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /escrow/by-delivery/{deliveryId}:
+    get:
+      tags:
+        - Escrow
+      operationId: getEscrowByDelivery
+      summary: Read the newest escrow of a delivery
+      description: |
+        Returns the most recently created escrow linked to the delivery, whatever its status.
+        Same party rule and body as `GET /escrow/{id}`.
+      security:
+        - userJwt: []
+      x-roles:
+        - buyer
+        - farmer
+        - trucker
+      x-handler: server/src/Functions/EscrowFunction.cs
+      parameters:
+        - name: deliveryId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: 6f1d2c1e-8a77-4b0e-9d51-0c1f1f7e0a10
+        - name: X-App-Build
+          in: header
+          required: false
+          description: Build 2 or higher sees stored escrow statuses.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: The escrow.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowDetail'
+              example:
+                escrowId: escrow-order-0b3e5a9c-2f4d-4c61-a8f0-5d7e9c2b1a33
+                deliveryId: 6f1d2c1e-8a77-4b0e-9d51-0c1f1f7e0a10
+                orderId: 0b3e5a9c-2f4d-4c61-a8f0-5d7e9c2b1a33
+                buyerId: 3f2a9c1e-7b4d-4e8a-9c0f-1a2b3c4d5e6f
+                farmerId: 8c7b6a5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d
+                amount: 1250.00
+                commission: 30.00
+                commissionRate: 0.025
+                farmerPayout: 1100.00
+                truckerPayout: 120.00
+                truckerId: 1d2e3f4a-5b6c-4d7e-8f90-a1b2c3d4e5f6
+                currency: ETB
+                status: escrowed
+                telebirrRef: TB-PAY-88231
+                buyerFaydaVerified: false
+                farmerFaydaVerified: false
+                createdAt: '2026-11-30T09:00:00.0000000Z'
+                updatedAt: '2026-11-30T09:20:00.0000000Z'
+                expiresAt: '2026-12-07T09:00:00.0000000Z'
+                refundPending: false
+                version: 3
+        '400':
+          description: 'ESCROW_001: missing delivery id in path.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'ESCROW_005: no authorizer context or no user id.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 'ESCROW_022: you are not a party to this escrow.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'ESCROW_016: no escrow for this delivery.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: 'ESCROW_012: unexpected error.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /webhooks/telebirr:
+    post:
+      tags:
+        - Webhooks
+      operationId: receiveTelebirrNotification
+      summary: Telebirr payment notification (live Telebirr only)
+      description: |
+        Telebirr calls this after a checkout payment. The route exists only when the stack is
+        deployed with `enableTelebirrLive` (environment config or `-c enableTelebirrLive=true`).
+        No environment in `infra/lib/config/environments.ts` sets it today, so dev, staging and
+        prod run without this route and fund orders through the mock in `/sync` (dev, staging).
+
+        Authentication (no JWT):
+        1. IP allow-list: the source IP (`requestContext.identity.sourceIp`, never
+           `X-Forwarded-For`) must be an exact match in `TELEBIRR_ALLOWED_IPS` (comma list; when
+           the env var is unset the credentials key `allowedSourceIps` is used). An empty list
+           skips this check. No environment sets it.
+        2. RSA signature: every scalar field except `sign`, `sign_type`, `header`,
+           `refund_info`, `openType`, `raw_request`, `wallet_reference_data` is sorted by key
+           (ordinal), joined as `key=value` with `&` (no URL encoding, empty values kept), and
+           verified with SHA-256 RSA against `telebirrPublicKeyPem` from the Telebirr
+           credentials (Secrets Manager in prod, SSM elsewhere). The configured padding
+           (`signPadding`, `pkcs1` or PSS) is tried first, then the other. A `biz_content`
+           object is flattened into the same map. If verification fails and the body has
+           `transId` but no `trans_id`, it is retried with the key renamed.
+        3. `notify_time` (or `timestamp`) must be epoch seconds or milliseconds, digits only.
+           `merch_code` must equal the configured merchant code.
+
+        Answers: only two bodies. 200 `{"code":"0","msg":"success"}` for everything refused
+        before verification (unknown IP, empty or unparseable body, missing `merch_order_id` or
+        `sign`, bad signature, bad `notify_time`, wrong `merch_code`) and for every final
+        outcome. 500 `{"code":"1","msg":"error"}` (no detail) when a verified notification
+        could not be recorded or applied for a reason a retry can fix, so Telebirr sends it
+        again. Responses carry only `Content-Type: application/json`, not the usual security
+        headers or error envelope.
+
+        Freshness: `notify_time` within 300 seconds is fresh; up to 48 hours is late; older
+        or more than 300 seconds ahead is out of window. A verified `Completed` payment out of
+        window is recorded as unprocessed (`ORDER_PAYMENT_UNPROCESSED`, admin refund queue).
+
+        Order path (merch order id found in the checkout mapping): an inbox row
+        `webhook-inbox:{merch_order_id}:{payment_order_id}:{trade_status}` (kept 30 days)
+        makes delivery idempotent. A replay sweep runs every 5 minutes (at most 100 rows, 8
+        attempts, back-off 5, 10, 20, 40, 60, 60, 60 minutes). Outcomes:
+        - `trade_status` `Completed`, matching currency `ETB`, amount within 0.01 of the
+          checkout, same buyer, same payment cycle, order still `payment_submitted`: the
+          order is funded (`funded`, `paymentVerifiedAt`, `telebirrPaymentOrderId`,
+          `telebirrTransId`; with commitments on also the farmer deadline), listing stock is
+          reduced, the escrow `escrow-order-{orderId}` is created (`escrowed`, expires in 7
+          days), trip quintals reserved (commitments on), checkout closed, transaction audit
+          `payment_verified`. If the listing has no stock left the order is cancelled
+          (`listing_out_of_stock`) and the refund armed.
+        - `Failed` or `Failure`: audit `order_payment_failed`, order untouched.
+        - any other status: audit `order_payment_status_ignored`.
+        - mismatches (no payment id, order missing, wrong status, currency, amount, payer when
+          `TELEBIRR_REQUIRE_PAYER_MATCH=true`, changed order, older payment cycle): audit
+          `order_payment_unmatched`, log `ORDER_PAYMENT_UNMATCHED` (alarmed), admin refund queue.
+        - a second payment for an already funded order: `order_payment_duplicate`, and a
+          ledger refund row when `ESCROW_LEDGER_ENABLED=true`.
+        Every new `Completed` notification also stamps `paymentHoldUntil` (now plus 287
+        minutes) on the order. The payer phone (`msisdn`), when present and not matching the
+        buyer, writes `TELEBIRR_PAYER_MISMATCH` (or `TELEBIRR_PAYER_REFUSED` when enforced).
+
+        Escrow path (legacy `/escrow/initiate` escrows, fresh notifications only): `Completed`
+        with a matching amount moves the escrow `initiated` to `escrowed`; a failed or expired
+        status moves it to `cancelled`.
+
+        The webhook sends no notification itself; the orders stream sends `payment_confirmed`
+        to the buyer and `order_request` to the farmer when the order becomes `funded`.
+      security: []
+      x-roles:
+        - public
+      x-handler: server/src/Functions/TelebirrWebhookFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TelebirrNotifyRequest'
+            example:
+              notify_url: 'https://abc123.execute-api.eu-north-1.amazonaws.com/webhooks/telebirr'
+              appid: '1234567890123456'
+              notify_time: '1795996800000'
+              merch_code: '245445'
+              merch_order_id: WCO3F2A9C1B7D4E5F60718293A4001
+              payment_order_id: 00801104C911443200001002
+              total_amount: '15000.00'
+              trans_id: '49485948475845'
+              trans_currency: ETB
+              trade_status: Completed
+              trans_end_time: '1795996798000'
+              sign: '<base64 SHA256withRSA signature>'
+              sign_type: SHA256WithRSA
+      responses:
+        '200':
+          description: |
+            Acknowledged. Sent for refusals before verification (nothing written) and for every
+            final outcome (funded, failed, ignored, unmatched, duplicate, out of window).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelebirrNotifyResponse'
+              example:
+                code: '0'
+                msg: success
+        '500':
+          description: |
+            Not recorded or applied yet, retry wanted: inbox read or write failed, checkout
+            mapping lookup failed, less than 4 seconds of Lambda time left, the apply step threw,
+            or the funding write lost a race twice. The row stays pending for the replay sweep.
+            The body says nothing about the cause. API Gateway's own 5xx (Lambda start failure,
+            timeout) has a different body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelebirrNotifyResponse'
+              example:
+                code: '1'
+                msg: error
+
+components:
+  schemas:
+    SyncRequest:
+      type: object
+      description: |
+        One sync batch (server/src/Models/SyncDtos.cs, record SyncRequest). No member is
+        required by the JSON reader; the handler checks them and answers 400 SYNC_VALIDATION.
+      required:
+        - syncBatchId
+        - clientId
+        - operations
+      properties:
+        syncBatchId:
+          type: string
+          description: Unique id of this sync attempt (UUID v4). Echoed in the response.
+        clientId:
+          type: string
+          description: Device identifier. The mobile app sends `mobile-<ms>`, the web app `web`.
+        operations:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SyncOperation'
+    SyncOperation:
+      type: object
+      description: |
+        One queued change (record SyncOperationRequest). `entityType` and `action` together
+        pick the handler; see SyncOperationType for every accepted pair. A pair outside that
+        list is answered with an `error` result, never a 400.
+      required:
+        - operationId
+        - idempotencyKey
+        - entityType
+        - entityId
+        - action
+      properties:
+        operationId:
+          type: string
+          description: Unique id of this operation (UUID v4). Echoed in its result.
+        idempotencyKey:
+          type: string
+          description: |
+            Client format `{userId}:{entityType}:{entityId}:{action}:{timestampMs}`. The server
+            scopes it to the caller before lookup and storage.
+        entityType:
+          type: string
+          enum:
+            - crop_listing
+            - trip
+            - order
+            - delivery
+            - buyer_intent
+            - match_event
+            - rating
+            - message
+            - user
+            - location_ping
+            - delivery_photo
+            - listing_report
+            - handoff_check_in
+          description: |
+            `handoff_check_in` is only routed when `COMMITMENTS_ENABLED` and
+            `PICKUP_CLASSIFICATION_ENABLED` or `DROPOFF_CLASSIFICATION_ENABLED` are on (off in
+            every environment today); otherwise it gets "Unsupported entity type".
+        entityId:
+          type: string
+          description: |
+            Id of the entity. Some types require a composite id: `rating` `{orderId}:{rateeId}`,
+            `location_ping` `{tripId}#{capturedAtEpochMs}`, `delivery_photo`
+            `{deliveryId}#pickup|dropoff|arrival`, `listing_report` `{listingType}#{listingId}`,
+            `user` the caller's own user id, `message` equal to `data.messageId`.
+        action:
+          type: string
+          enum:
+            - create
+            - update
+            - delete
+        clientVersion:
+          type: integer
+          nullable: true
+          description: The entity version the client held. Wins over `data.version` when both are sent.
+        data:
+          type: object
+          additionalProperties: true
+          description: |
+            Entity payload. Property names are camelCase on every entity type, orders included.
+            Order status and other order enum VALUES are snake_case (`payment_submitted`,
+            `awaiting_transport`); delivery and trip status values are camelCase (`pickedUp`,
+            `inTransit`). The shape per entity type is one of the Sync*Data schemas.
+          anyOf:
+            - $ref: '#/components/schemas/SyncCropListingData'
+            - $ref: '#/components/schemas/SyncTripData'
+            - $ref: '#/components/schemas/SyncOrderData'
+            - $ref: '#/components/schemas/SyncDeliveryData'
+            - $ref: '#/components/schemas/SyncBuyerIntentData'
+            - $ref: '#/components/schemas/SyncMatchEventData'
+            - $ref: '#/components/schemas/SyncRatingData'
+            - $ref: '#/components/schemas/SyncMessageData'
+            - $ref: '#/components/schemas/SyncUserProfileData'
+            - $ref: '#/components/schemas/SyncLocationPingData'
+            - $ref: '#/components/schemas/SyncDeliveryPhotoData'
+            - $ref: '#/components/schemas/SyncListingReportData'
+            - $ref: '#/components/schemas/SyncHandoffCheckInData'
+        timestamp:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the client made the change. Informational only, never used for conflicts.
+        platform:
+          type: string
+          nullable: true
+          description: |
+            `android` or `web`. Optional. Only the handoff evidence stamp reads it; any other
+            value is ignored, never refused.
+    SyncOperationType:
+      type: string
+      description: |
+        Not a wire field. Every `{entityType}/{action}` pair a handler accepts. Other pairs are
+        answered with an `error` result.
+      enum:
+        - crop_listing/create
+        - crop_listing/update
+        - crop_listing/delete
+        - trip/create
+        - trip/update
+        - trip/delete
+        - order/create
+        - order/update
+        - delivery/create
+        - delivery/update
+        - delivery/delete
+        - buyer_intent/create
+        - buyer_intent/update
+        - buyer_intent/delete
+        - match_event/create
+        - rating/create
+        - message/create
+        - user/update
+        - location_ping/create
+        - delivery_photo/create
+        - listing_report/create
+        - handoff_check_in/create
+    SyncResponse:
+      type: object
+      required:
+        - syncBatchId
+        - results
+      properties:
+        syncBatchId:
+          type: string
+          description: Echo of the request's `syncBatchId`.
+        results:
+          type: array
+          description: One result per operation, in request order.
+          items:
+            $ref: '#/components/schemas/SyncOperationResult'
+    SyncOperationResult:
+      type: object
+      description: |
+        Result of one operation (record SyncOperationResult). Null members are left out.
+        There is no separate conflicts list: a conflict is a result with `status: conflict`
+        that carries the stored row.
+      required:
+        - operationId
+        - status
+      properties:
+        operationId:
+          type: string
+          description: Echo of the operation's id (`unknown` when the operation had none).
+        status:
+          type: string
+          enum:
+            - success
+            - conflict
+            - duplicate
+            - deferred
+            - error
+          description: |
+            `success`: applied (or already in the asked state where the handler says so).
+            `conflict`: the client is behind or the entity is in a state the change cannot reach;
+            `serverVersion` and, for the owner or a party, `serverData` carry the stored row.
+            `duplicate`: already applied under this key, or the same message or report exists.
+            `deferred`: cannot be decided yet (a dependency has not synced, or a store could not
+            be read); re-queue without using a retry. `error`: refused; a message starting
+            with `CODE:` is permanent, one without a code prefix is retryable.
+        serverVersion:
+          type: integer
+          description: The entity version after processing (success) or the stored version (conflict).
+        serverData:
+          type: object
+          additionalProperties: true
+          description: |
+            The stored row, with numbers as JSON numbers (`version`, quantities, prices, money,
+            coordinates, `stars`) and a trip's `matchedListings` as an array of ids. Secrets and
+            phones are scrubbed from delivery rows. The owner reputation fields appear only
+            when `REPUTATION_PUBLIC_TAGS_ENABLED` is on.
+        message:
+          type: string
+          description: 'Refusal or note, usually `CODE: sentence`.'
+    SyncCropListingData:
+      type: object
+      description: |
+        `crop_listing` payload. Quantity in quintals, price in ETB per kg. Unknown fields are
+        refused (CROP_VALIDATION). `farmerName` and `farmerPhone` are overwritten on create
+        from the caller's profile, and immutable on update.
+      properties:
+        farmerId:
+          type: string
+          description: Required on create, must equal the caller. Immutable.
+        farmerName:
+          type: string
+        farmerPhone:
+          type: string
+        cropType:
+          type: string
+          enum: [teff, wheat, barley, maize, chickpea, lentils, sorghum, coffee, sesame]
+          description: Required on create. Case-insensitive.
+        quantity:
+          type: number
+          minimum: 0.01
+          maximum: 10000
+          description: Quintals. Required on create.
+        pricePerKg:
+          type: number
+          minimum: 0.01
+          maximum: 1000
+          description: ETB per kg. Required on create.
+        woreda:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Required on create. Screened for phone numbers unless equal to the profile woreda.
+        latitude:
+          type: number
+          minimum: 3
+          maximum: 15
+        longitude:
+          type: number
+          minimum: 33
+          maximum: 48
+        locationName:
+          type: string
+          description: Screened for phone numbers.
+        description:
+          type: string
+          maxLength: 500
+          description: Screened for phone numbers.
+        photoIds:
+          type: array
+          minItems: 2
+          maxItems: 4
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: Required on create. Stored lowercased.
+        status:
+          type: string
+          enum: [available, reserved, sold, deleted]
+          description: Ignored on create (set to `available`). On update must follow the transition table.
+        listingId:
+          type: string
+        audioNoteRef:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+          description: Not more than 24 hours in the future.
+        version:
+          type: integer
+    SyncTripData:
+      type: object
+      description: |
+        `trip` payload. Capacity in quintals, price in ETB per quintal. Unknown fields are
+        refused (TRIP_VALIDATION). `truckerName` and `truckerPhone` are stamped on create from
+        the caller's profile and are immutable.
+      properties:
+        truckerId:
+          type: string
+          description: Required on create, must equal the caller. Immutable.
+        truckerName:
+          type: string
+          maxLength: 100
+        truckerPhone:
+          type: string
+          description: Ethiopian format; stored as `+251XXXXXXXXX`.
+        vehiclePlate:
+          type: string
+        vehicleDescription:
+          type: string
+        fromWoreda:
+          type: string
+          minLength: 1
+          maxLength: 100
+        toWoreda:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Must differ from `fromWoreda`.
+        departureDate:
+          type: string
+          format: date-time
+          description: In the future and within 30 days (on update only when changed). Stored as UTC with milliseconds.
+        capacity:
+          type: number
+          minimum: 0.1
+          maximum: 1000
+        pricePerQuintal:
+          type: number
+          minimum: 0.01
+          maximum: 10000
+        destinationLatitude:
+          type: number
+          minimum: 3
+          maximum: 15
+          description: Sent together with `destinationLongitude`.
+        destinationLongitude:
+          type: number
+          minimum: 32.5
+          maximum: 48.5
+        status:
+          type: string
+          enum: [open, matched, inTransit, delivered, cancelled]
+          description: Must be `open` (or absent) on create.
+        matchedListings:
+          type: string
+          description: JSON text of listing ids, stored as text and returned as an array.
+        version:
+          type: integer
+    SyncOrderData:
+      type: object
+      description: |
+        `order` payload. Create (buyers only) and update; delete is refused. Property names are
+        camelCase; status values snake_case. Money fields (`cropCost`, `commissionRate`,
+        `commissionAmount`, `orderTotal`) and every other server field are dropped from input
+        and computed by the server. `buyerName`, `farmerName`, `truckerName` and
+        `transportCost` are replaced by server values. Unknown fields are refused
+        (ORDER_VALIDATION); `orderId` is unknown on create and an echo on update.
+      properties:
+        listingId:
+          type: string
+          description: Required on create. Immutable.
+        buyerId:
+          type: string
+          description: Required on create, must equal the caller. Immutable.
+        farmerId:
+          type: string
+          description: Required on create, the listing's farmer. Immutable.
+        buyerName:
+          type: string
+          maxLength: 100
+          description: Required on create; value replaced from the caller's profile.
+        farmerName:
+          type: string
+          maxLength: 100
+          description: Required on create; value replaced from the listing.
+        cropType:
+          type: string
+          enum: [teff, wheat, barley, maize, chickpea, lentils, sorghum, coffee, sesame]
+          description: Required on create; must equal the listing's crop.
+        quantity:
+          type: number
+          minimum: 0.01
+          maximum: 1000000
+          description: KILOGRAMS. Required on create; not above the listing stock (quintals x 100).
+        pricePerUnit:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          maximum: 10000
+          description: ETB per kg. Required on create; within 0.01 of the listing's `pricePerKg`.
+        tripId:
+          type: string
+          description: Optional, together with `truckerId`.
+        truckerId:
+          type: string
+        truckerName:
+          type: string
+        transportCost:
+          type: number
+          description: With a trip within 0.01 of kg / 100 x trip `pricePerQuintal`; without a trip absent or 0.
+        paymentMethod:
+          type: string
+          description: Checked only in live mode when moving to `payment_submitted`; must then be `telebirr`.
+        cbeTransactionId:
+          type: string
+          maxLength: 100
+        status:
+          type: string
+          enum:
+            - created
+            - pending_payment
+            - payment_submitted
+            - payment_failed
+            - funded
+            - awaiting_transport
+            - accepted
+            - rejected
+            - cancelled
+            - pickup_confirmed
+            - in_transit
+            - delivered
+            - disbursing
+            - settled
+            - disputed
+            - dispute_resolved
+          description: |
+            Ignored on create (forced `created`). On update a client may request
+            `pending_payment`, `payment_submitted`, `cancelled` (buyer), `accepted`,
+            `rejected` (farmer), `pickup_confirmed`, `in_transit`, `delivered` (any party);
+            the rest are server-only.
+        rejectionReason:
+          type: string
+          maxLength: 500
+        cancelReason:
+          type: string
+          maxLength: 500
+          description: A reserved server cancel code is moved to `cancelNote`.
+        farmerResponse:
+          type: string
+          description: 'Command, commitments on: `accept` or `decline` (also `accepted`, `declined`, `reject`, `rejected`). Refused on create.'
+        truckerResponse:
+          type: string
+          description: Command from the order's trucker, commitments on. Refused on create.
+        declineReason:
+          type: string
+          enum: [date, capacity, price, route, crop_not_ready, other]
+        dropoffNote:
+          type: string
+          nullable: true
+          maxLength: 80
+          description: Buyer only, one line, no phone number, before pickup.
+        deliveryLatitude:
+          type: number
+          nullable: true
+          minimum: 3
+          maximum: 15
+          description: Buyer only, with `deliveryLongitude`; ignored on orders without a trip.
+        deliveryLongitude:
+          type: number
+          nullable: true
+          minimum: 32.5
+          maximum: 48.5
+        orderId:
+          type: string
+          description: Update echo only; must equal `entityId`.
+        version:
+          type: integer
+          description: Required on update (or `clientVersion`).
+    SyncDeliveryData:
+      type: object
+      description: |
+        `delivery` payload. Party names and phones are stamped by the server; phones,
+        `qrNonce` and handoff evidence are never returned. Unknown fields are refused
+        (DELIVERY_VALIDATION).
+      properties:
+        deliveryId:
+          type: string
+          description: Echo; must equal `entityId`.
+        orderId:
+          type: string
+          description: Required on create. Immutable.
+        tripId:
+          type: string
+          format: uuid
+          description: Required on create for a trucker delivery; replaced by `entityId` for self-pickup.
+        listingId:
+          type: string
+          format: uuid
+        farmerId:
+          type: string
+          format: uuid
+        buyerId:
+          type: string
+          format: uuid
+        truckerId:
+          type: string
+          description: Trucker delivery only; must equal the caller on create.
+        farmerName:
+          type: string
+        farmerPhone:
+          type: string
+        truckerName:
+          type: string
+        truckerPhone:
+          type: string
+        buyerName:
+          type: string
+        buyerPhone:
+          type: string
+        deliveryType:
+          type: string
+          description: '`self_pickup` selects self-pickup; any other value is a trucker delivery.'
+        qrToken:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Required on create for a trucker delivery; ignored on update.
+        status:
+          type: string
+          enum: [pending, pickedUp, inTransit, delivered, disputed, cancelled]
+          description: Ignored on create (forced `pending`).
+        gpsPickup:
+          $ref: '#/components/schemas/SyncGpsPoint'
+        gpsDropoff:
+          $ref: '#/components/schemas/SyncGpsPoint'
+        disputeReason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        pickupPhotoRef:
+          type: string
+          description: Checked then dropped; photos attach through `delivery_photo`.
+        dropoffPhotoRef:
+          type: string
+        qrNonce:
+          type: string
+          description: The farmer's pickup code; farmer only, no status in the same op.
+        scannedQrNonce:
+          type: string
+          description: Update only; QR proof for `pickedUp` and `delivered`.
+        scannedQrCode:
+          type: string
+          pattern: '^[0-9]{9}$'
+          description: Update only; typed code with a Damm check digit.
+        gpsStatus:
+          type: string
+          enum: [fix, approximate, services_off, denied, denied_forever, timeout]
+        dropoffQrNonce:
+          type: string
+          minLength: 3
+          maxLength: 100
+          description: Trucker only, starts with `d.`, no status in the same op.
+        dropoffQrRenew:
+          type: boolean
+        version:
+          type: integer
+    SyncGpsPoint:
+      type: object
+      required:
+        - latitude
+        - longitude
+      properties:
+        latitude:
+          type: number
+          minimum: 3
+          maximum: 15
+        longitude:
+          type: number
+          minimum: 33
+          maximum: 48
+        capturedAt:
+          type: string
+          format: date-time
+          description: Evidence only.
+        accuracyM:
+          type: number
+          description: Evidence only.
+    SyncHandoffCheckInData:
+      type: object
+      description: |
+        `handoff_check_in` payload. Create only. `entityId` is `{orderId}#{kind}`. Off in every
+        environment today (needs `COMMITMENTS_ENABLED` plus a classification flag).
+      required:
+        - orderId
+        - kind
+      properties:
+        orderId:
+          type: string
+          maxLength: 128
+        kind:
+          type: string
+          enum: [arrived_pickup, crops_ready, arrived_dropoff]
+        capturedAt:
+          type: string
+          format: date-time
+        latitude:
+          type: number
+          minimum: 3
+          maximum: 15
+          description: Required for `arrived_pickup` and `arrived_dropoff`.
+        longitude:
+          type: number
+          minimum: 32.5
+          maximum: 48.5
+        accuracyM:
+          type: number
+          minimum: 0
+          maximum: 5000
+        mocked:
+          type: boolean
+        version:
+          type: integer
+    SyncBuyerIntentData:
+      type: object
+      description: '`buyer_intent` payload. Buyers only. Unknown fields are refused (INTENT_VALIDATION).'
+      properties:
+        intentId:
+          type: string
+        buyerId:
+          type: string
+          description: Required on create; when present must equal the caller.
+        cropType:
+          type: string
+          enum: [teff, wheat, barley, maize, chickpea, lentils, sorghum, coffee, sesame]
+          description: Required on create.
+        quantityNeeded:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+        maxPricePerKg:
+          type: number
+          minimum: 0
+        deliveryWoreda:
+          type: string
+        deliveryLatitude:
+          type: number
+        deliveryLongitude:
+          type: number
+        neededByDate:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [active, fulfilled, expired]
+          description: Forced to `active` on create.
+        createdAt:
+          type: string
+        version:
+          type: integer
+    SyncMatchEventData:
+      type: object
+      description: '`match_event` payload. Buyers only, create only. Unknown fields are refused; `version` is not allowed.'
+      required:
+        - buyerId
+        - eventType
+        - intentId
+      properties:
+        eventId:
+          type: string
+        intentId:
+          type: string
+        buyerId:
+          type: string
+          description: Must equal the caller.
+        eventType:
+          type: string
+          enum: [shown, opened, order_created]
+        listingId:
+          type: string
+          description: Required for `opened` and `order_created`.
+        score:
+          type: number
+          minimum: 0
+          maximum: 1
+        rank:
+          type: integer
+          minimum: 0
+        isSubstitute:
+          type: boolean
+        matchCount:
+          type: integer
+          minimum: 0
+        impressions:
+          type: string
+          maxLength: 8192
+          description: A JSON text.
+        occurredAt:
+          type: string
+          format: date-time
+        policyTag:
+          type: string
+    SyncRatingData:
+      type: object
+      description: |
+        `rating` payload. Buyers only, create only. `entityId` must be `{orderId}:{rateeId}`.
+      required:
+        - raterId
+        - orderId
+        - rateeId
+        - rateeRole
+        - stars
+      properties:
+        ratingId:
+          type: string
+        orderId:
+          type: string
+        raterId:
+          type: string
+          description: Must equal the caller.
+        rateeId:
+          type: string
+          description: The order's farmer or trucker.
+        rateeRole:
+          type: string
+          enum: [farmer, trucker]
+        stars:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          maxLength: 500
+        createdAt:
+          type: string
+        version:
+          type: integer
+    SyncMessageData:
+      type: object
+      description: |
+        `message` payload. Create only. Names and phones of sender and recipient are dropped
+        and the names re-stamped by the server.
+      required:
+        - messageId
+        - conversationId
+        - contextType
+        - contextId
+        - senderId
+        - recipientId
+        - body
+      properties:
+        messageId:
+          type: string
+          description: Must equal `entityId`.
+        conversationId:
+          type: string
+          description: '`{contextType}:{contextId}:{idA}:{idB}` with the two user ids sorted.'
+        contextType:
+          type: string
+          enum: [crop, order, trip, delivery]
+          description: '`crop` and `trip` take no new message (contact is locked there).'
+        contextId:
+          type: string
+        senderId:
+          type: string
+          description: Must equal the caller.
+        recipientId:
+          type: string
+          description: Must differ from `senderId`.
+        body:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        createdAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+    SyncUserProfileData:
+      type: object
+      description: |
+        `user` payload. Update only, `entityId` is the caller's id. At least one of the four
+        fields must be sent.
+      properties:
+        preferredLanguage:
+          type: string
+          enum: [en, am, om]
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        woreda:
+          type: string
+          minLength: 1
+          maxLength: 100
+        companyName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Only for a company buyer.
+    SyncLocationPingData:
+      type: object
+      description: |
+        `location_ping` payload. Create only, the trip's trucker only. `entityId` is
+        `{tripId}#{capturedAt in epoch ms}`. Unknown fields are refused (LOCATION_VALIDATION).
+      required:
+        - tripId
+        - kind
+        - capturedAt
+      properties:
+        tripId:
+          type: string
+          maxLength: 128
+        kind:
+          type: string
+          enum: [fix, paused, resumed, declined]
+        capturedAt:
+          type: string
+          format: date-time
+          description: At most 2 minutes ahead of the server and at most 7 days old.
+        source:
+          type: string
+          enum: [hourly, scan, near_stop, manual, arrived, start]
+          description: Required for `fix`.
+        latitude:
+          type: number
+          minimum: 3
+          maximum: 15
+          description: Required for `fix`.
+        longitude:
+          type: number
+          minimum: 32.5
+          maximum: 48.5
+          description: Required for `fix`.
+        accuracyM:
+          type: number
+          minimum: 0
+          maximum: 5000
+          description: Required for `fix`.
+        mocked:
+          type: boolean
+        pausedUntil:
+          type: string
+          format: date-time
+          description: Required for `paused`; after `capturedAt`, at most 18 hours later.
+        version:
+          type: integer
+    SyncDeliveryPhotoData:
+      type: object
+      description: |
+        `delivery_photo` payload. Create only. `entityId` is `{deliveryId}#pickup`,
+        `#dropoff` or (with drop-off judgement on) `#arrival`. `photoRef` is the only field.
+      required:
+        - photoRef
+      properties:
+        photoRef:
+          type: string
+          pattern: '^uploads/photos/[a-zA-Z0-9\-]+/(pickup|dropoff|arrival)-\d+\.(webp|jpg)$'
+          description: The key `POST /deliveries/{id}/photos` issued. The object must be 1 to 204800 bytes.
+    SyncListingReportData:
+      type: object
+      description: |
+        `listing_report` payload. Buyers only, create only. `entityId` is
+        `{listingType}#{listingId}`.
+      required:
+        - listingType
+        - listingId
+        - reason
+      properties:
+        listingType:
+          type: string
+          enum: [crop, trip]
+        listingId:
+          type: string
+          maxLength: 128
+          description: Must not contain `#`.
+        reason:
+          type: string
+          enum: [contact_info, misleading, scam, offensive, other]
+        version:
+          type: integer
+    EscrowStatus:
+      type: string
+      description: |
+        Stored escrow status. An app without `X-App-Build` 2 or higher sees `held` as
+        `escrowed` and `dispute_resolved` as `disputed` on the routes that apply the mapping.
+      enum:
+        - initiated
+        - escrowed
+        - released
+        - completed
+        - disputed
+        - dispute_resolved
+        - refunded
+        - cancelled
+        - held
+    EscrowInitiateRequest:
+      type: object
+      required:
+        - deliveryId
+        - buyerId
+        - farmerId
+        - amount
+        - currency
+        - idempotencyKey
+      properties:
+        deliveryId:
+          type: string
+        orderId:
+          type: string
+          description: Optional; must equal the delivery's order when both are set.
+        buyerId:
+          type: string
+          description: Must equal the caller.
+        farmerId:
+          type: string
+          description: Must be the delivery's farmer and not the buyer.
+        amount:
+          type: number
+          minimum: 100
+          maximum: 500000
+          description: ETB, at most 2 decimals. With a linked order must equal its `orderTotal`.
+        currency:
+          type: string
+          enum: [ETB]
+        idempotencyKey:
+          type: string
+          description: '`{actor}:{entityId}:{action}:{timestampMs}`, exactly 4 parts, the last an integer.'
+    EscrowInitiateResponse:
+      type: object
+      required:
+        - escrowId
+        - deliveryId
+        - buyerId
+        - farmerId
+        - amount
+        - commission
+        - farmerPayout
+        - currency
+        - status
+        - createdAt
+        - expiresAt
+        - isDuplicate
+      properties:
+        escrowId:
+          type: string
+          description: '`escrow-` plus 32 hex characters.'
+        deliveryId:
+          type: string
+        orderId:
+          type: string
+          description: Only on a replay.
+        buyerId:
+          type: string
+        farmerId:
+          type: string
+        amount:
+          type: number
+        commission:
+          type: number
+        commissionRate:
+          type: number
+        farmerPayout:
+          type: number
+        currency:
+          type: string
+        status:
+          $ref: '#/components/schemas/EscrowStatus'
+        telebirrRef:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: createdAt plus 7 days.
+        message:
+          type: string
+        isDuplicate:
+          type: boolean
+        toPayUrl:
+          type: string
+          description: Only with a hosted-checkout gateway that is not live (the local simulator).
+    EscrowOrderCheckoutRequest:
+      type: object
+      required:
+        - orderId
+      properties:
+        orderId:
+          type: string
+    EscrowOrderCheckoutResponse:
+      type: object
+      required:
+        - orderId
+        - amount
+        - currency
+        - toPayUrl
+        - openUntil
+        - isExisting
+      properties:
+        orderId:
+          type: string
+        amount:
+          type: number
+          description: The order total, rounded to 2 decimals.
+        currency:
+          type: string
+          enum: [ETB]
+        toPayUrl:
+          type: string
+          description: Signed Telebirr H5 checkout URL. Never stored.
+        openUntil:
+          type: string
+          format: date-time
+        isExisting:
+          type: boolean
+          description: True when an already open attempt is returned with a freshly signed URL.
+    EscrowReleaseRequest:
+      type: object
+      required:
+        - escrowId
+        - trigger
+        - idempotencyKey
+      properties:
+        escrowId:
+          type: string
+        trigger:
+          type: string
+          enum: [delivery_confirmed, dispute_resolved, admin_override]
+        deliveryId:
+          type: string
+          description: Optional; must match the escrow's delivery.
+        idempotencyKey:
+          type: string
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: Required only to release a `held` escrow.
+    EscrowReleaseResponse:
+      type: object
+      required:
+        - escrowId
+        - status
+        - farmerPayout
+        - commission
+        - releasedAt
+      properties:
+        escrowId:
+          type: string
+        status:
+          $ref: '#/components/schemas/EscrowStatus'
+        farmerPayout:
+          type: number
+        truckerPayout:
+          type: number
+        commission:
+          type: number
+        telebirrRef:
+          type: string
+        truckerTelebirrRef:
+          type: string
+        releasedAt:
+          type: string
+          format: date-time
+        message:
+          type: string
+    EscrowDisputeRequest:
+      type: object
+      required:
+        - escrowId
+        - disputedBy
+        - reason
+        - idempotencyKey
+      properties:
+        escrowId:
+          type: string
+        disputedBy:
+          type: string
+          description: Must equal the caller, the escrow's buyer or farmer.
+        reason:
+          type: string
+          enum: [damaged_goods, wrong_quantity, wrong_crop, not_delivered, quality_mismatch, other]
+        description:
+          type: string
+          maxLength: 1000
+        evidenceRefs:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+        idempotencyKey:
+          type: string
+    EscrowDisputeResponse:
+      type: object
+      required:
+        - escrowId
+        - status
+        - disputeId
+        - disputedBy
+        - reason
+        - disputeWindowEndsAt
+        - createdAt
+      properties:
+        escrowId:
+          type: string
+        status:
+          $ref: '#/components/schemas/EscrowStatus'
+        disputeId:
+          type: string
+        disputedBy:
+          type: string
+        reason:
+          type: string
+        disputeWindowEndsAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        message:
+          type: string
+    EscrowRefundRequest:
+      type: object
+      required:
+        - escrowId
+        - trigger
+        - idempotencyKey
+      properties:
+        escrowId:
+          type: string
+        trigger:
+          type: string
+          enum: [dispute_resolved, delivery_timeout, admin_override]
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: Required with `overrideOrderMismatch`, `doubleEscrow`, or for a `held` escrow.
+        idempotencyKey:
+          type: string
+        overrideOrderMismatch:
+          type: boolean
+          default: false
+        doubleEscrow:
+          type: boolean
+          default: false
+    EscrowRefundResponse:
+      type: object
+      required:
+        - escrowId
+        - status
+        - refundAmount
+        - refundedAt
+      properties:
+        escrowId:
+          type: string
+        status:
+          $ref: '#/components/schemas/EscrowStatus'
+        refundAmount:
+          type: number
+        telebirrRef:
+          type: string
+        refundedAt:
+          type: string
+          format: date-time
+        message:
+          type: string
+    EscrowDisputeInfo:
+      type: object
+      properties:
+        disputeId:
+          type: string
+        escrowId:
+          type: string
+        disputedBy:
+          type: string
+        reason:
+          type: string
+        createdAt:
+          type: string
+        description:
+          type: string
+        evidenceRefs:
+          type: array
+          items:
+            type: string
+        resolution:
+          type: string
+          enum: [farmer_wins, buyer_wins, partial_refund]
+        resolvedBy:
+          type: string
+        resolvedAt:
+          type: string
+    EscrowDetail:
+      type: object
+      description: The escrow as a party reads it. Null properties are left out.
+      required:
+        - escrowId
+        - deliveryId
+        - buyerId
+        - farmerId
+        - amount
+        - commission
+        - commissionRate
+        - farmerPayout
+        - currency
+        - status
+        - buyerFaydaVerified
+        - farmerFaydaVerified
+        - createdAt
+        - updatedAt
+        - expiresAt
+        - refundPending
+        - version
+      properties:
+        escrowId:
+          type: string
+        deliveryId:
+          type: string
+          description: Empty until the escrow is linked to a delivery.
+        orderId:
+          type: string
+        buyerId:
+          type: string
+        farmerId:
+          type: string
+        truckerId:
+          type: string
+        amount:
+          type: number
+        commission:
+          type: number
+        commissionRate:
+          type: number
+        farmerPayout:
+          type: number
+        truckerPayout:
+          type: number
+        currency:
+          type: string
+        status:
+          $ref: '#/components/schemas/EscrowStatus'
+        telebirrRef:
+          type: string
+        telebirrHoldRef:
+          type: string
+        telebirrReleaseRef:
+          type: string
+        telebirrRefundRef:
+          type: string
+        buyerFaydaVerified:
+          type: boolean
+        farmerFaydaVerified:
+          type: boolean
+        deliveryConfirmedAt:
+          type: string
+        disputeWindowEndsAt:
+          type: string
+        releaseNotBefore:
+          type: string
+          description: Only for the farmer or trucker reader, while `escrowed`.
+        releasedAt:
+          type: string
+        refundedAt:
+          type: string
+        completedAt:
+          type: string
+        refundReason:
+          type: string
+        refundPending:
+          type: boolean
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+        expiresAt:
+          type: string
+        version:
+          type: integer
+        dispute:
+          $ref: '#/components/schemas/EscrowDisputeInfo'
+        legStatus:
+          type: object
+          additionalProperties:
+            type: string
+          description: Ledger escrows only. Keys `crop`, `transport`, `commission`; values `held`, `released`, `refunded`, `kept`.
+        refundedTotal:
+          type: number
+        releasedTotal:
+          type: number
+    EscrowSummary:
+      type: object
+      required:
+        - escrowId
+        - deliveryId
+        - buyerId
+        - farmerId
+        - counterpartyName
+        - amount
+        - commission
+        - farmerPayout
+        - currency
+        - status
+        - createdAt
+        - refundPending
+      properties:
+        escrowId:
+          type: string
+        deliveryId:
+          type: string
+        orderId:
+          type: string
+        buyerId:
+          type: string
+        farmerId:
+          type: string
+        truckerId:
+          type: string
+        counterpartyName:
+          type: string
+          description: Buyer view shows the farmer's name, farmer and trucker views the buyer's (else the id).
+        amount:
+          type: number
+        commission:
+          type: number
+        commissionRate:
+          type: number
+        farmerPayout:
+          type: number
+        truckerPayout:
+          type: number
+        currency:
+          type: string
+        status:
+          $ref: '#/components/schemas/EscrowStatus'
+        createdAt:
+          type: string
+        completedAt:
+          type: string
+        expiresAt:
+          type: string
+        deliveryConfirmedAt:
+          type: string
+        refundReason:
+          type: string
+        refundPending:
+          type: boolean
+        releaseNotBefore:
+          type: string
+    EscrowHistoryResponse:
+      type: object
+      required:
+        - escrows
+        - hasMore
+        - total
+      properties:
+        escrows:
+          type: array
+          items:
+            $ref: '#/components/schemas/EscrowSummary'
+        nextToken:
+          type: string
+        hasMore:
+          type: boolean
+        total:
+          type: integer
+          description: Rows on this page only.
+    TelebirrNotifyRequest:
+      type: object
+      description: |
+        Telebirr's notification, read as one flat map of scalar fields (no DTO, the content
+        type is not checked). A `biz_content` object is flattened one level; any other nested
+        object or array, a repeated key, or `&` / `=` in a signed key or `&` in a value is
+        refused (answered 200, nothing recorded). Every scalar field except the excluded ones
+        is part of the signed string, including fields the server never reads.
+      required:
+        - merch_order_id
+        - sign
+        - notify_time
+        - merch_code
+      properties:
+        merch_order_id:
+          type: string
+          description: '`WCO` + 24 hex + 3-digit attempt for order checkouts.'
+        sign:
+          type: string
+          description: Base64 SHA-256 RSA signature (PSS or PKCS1).
+        sign_type:
+          type: string
+          description: Not checked.
+        notify_time:
+          type: string
+          description: Epoch seconds or milliseconds, digits only. `timestamp` is accepted instead.
+        merch_code:
+          type: string
+          description: Must equal the configured merchant code.
+        trade_status:
+          type: string
+          description: '`Completed` (case-insensitive) is a payment; `Failed` or `Failure` a failure; anything else is ignored.'
+        payment_order_id:
+          type: string
+          description: Telebirr payment reference. Required to fund an order.
+        total_amount:
+          type: string
+          description: Must be within 0.01 of the checkout amount.
+        trans_currency:
+          type: string
+          description: Must be `ETB` on the order path.
+        trans_id:
+          type: string
+          description: Stored as `telebirrTransId`. `transId` is accepted as an alias.
+        msisdn:
+          type: string
+          description: Optional payer phone, compared with the buyer's phone.
+        notify_url:
+          type: string
+        appid:
+          type: string
+        trans_end_time:
+          type: string
+    TelebirrNotifyResponse:
+      type: object
+      description: 'The only two bodies: `{"code":"0","msg":"success"}` (200) and `{"code":"1","msg":"error"}` (500).'
+      required:
+        - code
+        - msg
+      properties:
+        code:
+          type: string
+          enum: ['0', '1']
+        msg:
+          type: string
+          enum: [success, error]
