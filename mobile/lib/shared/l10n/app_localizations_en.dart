@@ -6689,4 +6689,24 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get deliveryErrorGpsDropoffFar =>
       'Delivery not confirmed: your location was more than 5 km from the drop-off point. Scan the trucker\'s QR code again where you receive the goods, or contact support.';
+
+  @override
+  String get helpIntro =>
+      'How to use WeredaConnect, step by step. You can read it without internet.';
+
+  @override
+  String get helpYourGuide => 'Your guide';
+
+  @override
+  String get helpMoreChapters => 'More chapters';
+
+  @override
+  String get helpEmpty =>
+      'The guide is not in this version of the app yet. Update the app to read it here.';
+
+  @override
+  String get helpEnglishOnly => 'The guide is in English only for now.';
+
+  @override
+  String get helpChapterUnavailable => 'This chapter could not be opened.';
 }

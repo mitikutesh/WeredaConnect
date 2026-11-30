@@ -6757,4 +6757,25 @@ class AppLocalizationsOm extends AppLocalizations {
   @override
   String get deliveryErrorGpsDropoffFar =>
       'Geejjibni hin mirkanoofne: bakki kee bakka buusuu irraa km 5 ol fagaatee ture. Bakka meeshaa itti fudhattutti koodii QR konkolaachisaa irra deebi\'ii iskaanii godhi, yookaan deeggarsa qunnami.';
+
+  @override
+  String get helpIntro =>
+      'WeredaConnect akkamitti akka fayyadamtan tarkaanfii tarkaanfiidhaan. Interneetii malee dubbisuu dandeessu.';
+
+  @override
+  String get helpYourGuide => 'Qajeelfama keessan';
+
+  @override
+  String get helpMoreChapters => 'Boqonnaalee dabalataa';
+
+  @override
+  String get helpEmpty =>
+      'Qajeelfamni kun gosa appii kanaa keessa ammaaf hin jiru. Asitti dubbisuuf appii haaromsaa.';
+
+  @override
+  String get helpEnglishOnly =>
+      'Qajeelfamni yeroof Afaan Ingiliffaa qofaan jira.';
+
+  @override
+  String get helpChapterUnavailable => 'Boqonnaan kun banamuu hin dandeenye.';
 }

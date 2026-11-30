@@ -3595,5 +3595,11 @@
   "deliveryErrorGpsSelfPickupNoFix": "Fudhachuun hin mirkanoofne: bilbilli kee bakka hin ergine, qonnaan bulaanis hanga ammaatti hin kaffalamne. Tajaajila bakkaa banii maasii irratti koodii QR qonnaan bulaa irra deebi'ii iskaanii godhi.",
   "deliveryErrorGpsSelfPickupNoFarmPoint": "Fudhachuun hin mirkanoofne: oomisha kanaaf bakki maasii galmaa'e waan hin jirreef bakki kee hin mirkanoofne, qonnaan bulaanis hanga ammaatti hin kaffalamne. Deeggarsa qunnami.",
   "deliveryErrorGpsSelfPickupFar": "Fudhachuun hin mirkanoofne: bakki kee maasii irraa km 5 ol fagaatee ture, qonnaan bulaanis hanga ammaatti hin kaffalamne. Maasii irratti koodii QR qonnaan bulaa irra deebi'ii iskaanii godhi.",
-  "deliveryErrorGpsDropoffFar": "Geejjibni hin mirkanoofne: bakki kee bakka buusuu irraa km 5 ol fagaatee ture. Bakka meeshaa itti fudhattutti koodii QR konkolaachisaa irra deebi'ii iskaanii godhi, yookaan deeggarsa qunnami."
+  "deliveryErrorGpsDropoffFar": "Geejjibni hin mirkanoofne: bakki kee bakka buusuu irraa km 5 ol fagaatee ture. Bakka meeshaa itti fudhattutti koodii QR konkolaachisaa irra deebi'ii iskaanii godhi, yookaan deeggarsa qunnami.",
+  "helpIntro": "WeredaConnect akkamitti akka fayyadamtan tarkaanfii tarkaanfiidhaan. Interneetii malee dubbisuu dandeessu.",
+  "helpYourGuide": "Qajeelfama keessan",
+  "helpMoreChapters": "Boqonnaalee dabalataa",
+  "helpEmpty": "Qajeelfamni kun gosa appii kanaa keessa ammaaf hin jiru. Asitti dubbisuuf appii haaromsaa.",
+  "helpEnglishOnly": "Qajeelfamni yeroof Afaan Ingiliffaa qofaan jira.",
+  "helpChapterUnavailable": "Boqonnaan kun banamuu hin dandeenye."
 }

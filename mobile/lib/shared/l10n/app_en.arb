@@ -5867,5 +5867,17 @@
   "deliveryErrorGpsSelfPickupFar": "Pickup not confirmed: your location was more than 5 km from the farm, and the farmer is not paid yet. Scan the farmer's QR code again at the farm.",
   "@deliveryErrorGpsSelfPickupFar": {"description": "FUP-439 (sync-protocol.md 1.62.0, delivery-verification-api.md 2.15.0). am and om machine drafted, native review owed. Self-pickup buyer: the server refused the confirm for good (DELIVERY_GPS_PROXIMITY self_pickup_far, more than 5 km from the listing's point); the local confirm was undone and the payment stays held"},
   "deliveryErrorGpsDropoffFar": "Delivery not confirmed: your location was more than 5 km from the drop-off point. Scan the trucker's QR code again where you receive the goods, or contact support.",
-  "@deliveryErrorGpsDropoffFar": {"description": "FUP-439 (sync-protocol.md 1.62.0, delivery-verification-api.md 2.15.0). am and om machine drafted, native review owed. Buyer at a trucker's drop-off: the server refused the confirm for good (DELIVERY_GPS_PROXIMITY dropoff_far, more than 5 km from both the trip's destination and the order's drop-off point); the local confirm was undone. Support is the way out when both stored points are wrong (a wrong pin, FUP-204), since every scan at the right place is refused then"}
+  "@deliveryErrorGpsDropoffFar": {"description": "FUP-439 (sync-protocol.md 1.62.0, delivery-verification-api.md 2.15.0). am and om machine drafted, native review owed. Buyer at a trucker's drop-off: the server refused the confirm for good (DELIVERY_GPS_PROXIMITY dropoff_far, more than 5 km from both the trip's destination and the order's drop-off point); the local confirm was undone. Support is the way out when both stored points are wrong (a wrong pin, FUP-204), since every scan at the right place is refused then"},
+  "helpIntro": "How to use WeredaConnect, step by step. You can read it without internet.",
+  "@helpIntro": {"description": "In-app Help (Profile > Help, the bundled user manual). am and om machine drafted, native review owed. Line under the Help screen's title"},
+  "helpYourGuide": "Your guide",
+  "@helpYourGuide": {"description": "In-app Help (Profile > Help, the bundled user manual). am and om machine drafted, native review owed. Section label over the chapter written for the signed-in person's role (farmer, trucker or buyer guide)"},
+  "helpMoreChapters": "More chapters",
+  "@helpMoreChapters": {"description": "In-app Help (Profile > Help, the bundled user manual). am and om machine drafted, native review owed. Section label over the other chapters, under the person's own guide"},
+  "helpEmpty": "The guide is not in this version of the app yet. Update the app to read it here.",
+  "@helpEmpty": {"description": "In-app Help (Profile > Help, the bundled user manual). am and om machine drafted, native review owed. Help screen when the app was built without any manual chapter"},
+  "helpEnglishOnly": "The guide is in English only for now.",
+  "@helpEnglishOnly": {"description": "In-app Help (Profile > Help, the bundled user manual). am and om machine drafted, native review owed. Note on the Help screen while the app language is Amharic or Afan Oromo: the chapters themselves are English"},
+  "helpChapterUnavailable": "This chapter could not be opened.",
+  "@helpChapterUnavailable": {"description": "In-app Help (Profile > Help, the bundled user manual). am and om machine drafted, native review owed. A Help chapter whose bundled file could not be read"}
 }

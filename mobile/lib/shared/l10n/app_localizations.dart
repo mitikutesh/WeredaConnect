@@ -11278,6 +11278,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Delivery not confirmed: your location was more than 5 km from the drop-off point. Scan the trucker\'s QR code again where you receive the goods, or contact support.'**
   String get deliveryErrorGpsDropoffFar;
+
+  /// In-app Help (Profile > Help, the bundled user manual). am and om machine drafted, native review owed. Line under the Help screen's title
+  ///
+  /// In en, this message translates to:
+  /// **'How to use WeredaConnect, step by step. You can read it without internet.'**
+  String get helpIntro;
+
+  /// In-app Help (Profile > Help, the bundled user manual). am and om machine drafted, native review owed. Section label over the chapter written for the signed-in person's role (farmer, trucker or buyer guide)
+  ///
+  /// In en, this message translates to:
+  /// **'Your guide'**
+  String get helpYourGuide;
+
+  /// In-app Help (Profile > Help, the bundled user manual). am and om machine drafted, native review owed. Section label over the other chapters, under the person's own guide
+  ///
+  /// In en, this message translates to:
+  /// **'More chapters'**
+  String get helpMoreChapters;
+
+  /// In-app Help (Profile > Help, the bundled user manual). am and om machine drafted, native review owed. Help screen when the app was built without any manual chapter
+  ///
+  /// In en, this message translates to:
+  /// **'The guide is not in this version of the app yet. Update the app to read it here.'**
+  String get helpEmpty;
+
+  /// In-app Help (Profile > Help, the bundled user manual). am and om machine drafted, native review owed. Note on the Help screen while the app language is Amharic or Afan Oromo: the chapters themselves are English
+  ///
+  /// In en, this message translates to:
+  /// **'The guide is in English only for now.'**
+  String get helpEnglishOnly;
+
+  /// In-app Help (Profile > Help, the bundled user manual). am and om machine drafted, native review owed. A Help chapter whose bundled file could not be read
+  ///
+  /// In en, this message translates to:
+  /// **'This chapter could not be opened.'**
+  String get helpChapterUnavailable;
 }
 
 class _AppLocalizationsDelegate

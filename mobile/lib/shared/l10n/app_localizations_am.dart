@@ -6529,4 +6529,24 @@ class AppLocalizationsAm extends AppLocalizations {
   @override
   String get deliveryErrorGpsDropoffFar =>
       'ማድረሻው አልተረጋገጠም፤ ቦታዎ ከማውረጃ ቦታው ከ5 ኪ.ሜ በላይ ርቆ ነበር። እቃውን በሚቀበሉበት ቦታ የሹፌሩን QR ኮድ እንደገና ይቃኙ፣ ወይም ድጋፍ ሰጪን ያግኙ።';
+
+  @override
+  String get helpIntro =>
+      'WeredaConnect ን እንዴት እንደሚጠቀሙ ደረጃ በደረጃ። ያለ ኢንተርኔት ማንበብ ይችላሉ።';
+
+  @override
+  String get helpYourGuide => 'የእርስዎ መመሪያ';
+
+  @override
+  String get helpMoreChapters => 'ተጨማሪ ምዕራፎች';
+
+  @override
+  String get helpEmpty =>
+      'መመሪያው በዚህ የመተግበሪያ ስሪት ውስጥ ገና የለም። እዚህ ለማንበብ መተግበሪያውን ያዘምኑ።';
+
+  @override
+  String get helpEnglishOnly => 'መመሪያው ለጊዜው በእንግሊዝኛ ብቻ ነው።';
+
+  @override
+  String get helpChapterUnavailable => 'ይህን ምዕራፍ መክፈት አልተቻለም።';
 }
