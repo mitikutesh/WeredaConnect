@@ -7627,6 +7627,7 @@ The console itself only lets `admin` group members sign in, so anyone using the 
 | Listing report dismiss or mark actioned | Admin |
 | Record a dispute verdict | Admin group (`ESCROW_015`) |
 | Dispute evidence (timeline, photos, messages) and trip trail | Admin group (`ADMIN_001`) |
+| The Manual page (this manual) | Admin group (`ADMIN_001`) |
 | Claim, release, record or correct a manual payout leg | Admin group (`ESCROW_015`) |
 | Record the manual refund of an unapplied payment | Admin group (`ESCROW_015`) |
 | Release or refund a held escrow | Admin group (`ESCROW_015` release, `ESCROW_021` refund) |
@@ -7674,6 +7675,7 @@ The left menu, top to bottom:
 | Audit Log | `/audit-log` | 16 |
 | System Health | `/system-health` | 17 |
 | Compliance | `/compliance` | 18 |
+| Manual | `/manual` and `/manual/{page}` | 22 |
 
 "Disputes" shows a count of open disputes, for example "Disputes · 3". The console counts them by reading up to 10 pages of the disputes list. No count appears while it loads, when the read fails, when there are none, or when there are more than 10 pages. The count is read when the console opens and again each time you enter or leave a dispute page. A verdict refreshes it too.
 
@@ -8546,6 +8548,38 @@ Sources: server/src/Functions/AdminFunction.cs (FunctionHandler route table), ad
 **The Analytics bars do not add up to Total Transactions.** Only four statuses have bars (section 15).
 
 Sources: as cited in the sections referenced
+
+---
+
+## 22. Manual
+
+The last item of the left menu. It shows this manual inside the console: the contents page, chapters 01 to 13, then the two API pages (the endpoint tables and the sync operations). `/manual` opens the contents page; `/manual/{page}` opens one page, for example `/manual/04-orders`.
+
+Endpoint: `GET /admin/manual/{slug}`. The slug `index` answers the list of pages in reading order; any other slug answers that page as markdown.
+
+| Part | Behaviour |
+|---|---|
+| Chapters list | Every page by its first heading, in reading order. The open page is marked. On a narrow screen the list is one row that scrolls sideways. |
+| Page | The markdown rendered with headings, tables, lists and code. A wide table scrolls sideways inside its own box. |
+| Links between chapters | Open inside the console, at the heading the link names when it has one |
+| Links to the API pages | Open the endpoint tables or the sync operations page |
+| Web links | Open in a new tab |
+| Links to files the console does not serve (source code, the OpenAPI file) | Shown as plain text |
+
+Things to know:
+
+- **Who can read it.** A signed-in admin in the `admin` group. The manual describes fraud rules, thresholds and security limits, and the console is a public website, so the text is not part of the console's own files. It is read from the server after sign-in. Anyone outside the admin group gets 403 `ADMIN_001`.
+- **Language.** The manual is English only. In Amharic and Afan Oromo the page labels are translated and a line under the title says the manual is in English.
+- **When it changes.** The text is built into the server from `docs/manual` and changes only with a server deploy. After editing a chapter, a developer runs `npm run build:admin-manual` in `docs/manual`; a server test fails while the built copy is out of date. The console keeps a page it has read for an hour, so reload the browser tab after a deploy.
+- **No record.** Reading the manual reads no table and writes no audit row.
+
+| Error | Meaning |
+|---|---|
+| "There is no such chapter in the manual." (404 `ADMIN_022`) | The address names a page that does not exist. Use "Back to the contents". |
+| "The manual could not be loaded. Reload the page." | The list of pages could not be read |
+| "This chapter could not be loaded. Reload the page." | The page could not be read |
+
+Sources: admin/src/pages/ManualPage.tsx, admin/src/lib/manual.ts (resolveManualLink, headingSlug, rehypeHeadingIds), admin/src/hooks/useQuery.ts (useManualChapters, useManualChapter, MANUAL_STALE_MS), admin/src/components/layout/Sidebar.tsx, admin/src/i18n/en.json (manual.*), server/src/Functions/AdminFunction.Manual.cs (HandleManualChapter), server/src/Generated/AdminManualContent.g.cs, docs/manual/scripts/gen-admin-manual.mjs, infra/lib/stacks/api-stack.ts (adminGetPaths)
 
 """),
         // docs/manual/admin/13-operations-and-configuration.md
