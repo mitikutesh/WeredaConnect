@@ -1,7 +1,7 @@
 # Sync Protocol Contract
 
 ## Version
-1.73.0
+1.74.0
 
 ## Parties
 - **Mobile** (client) — enqueues operations offline, syncs when connected
@@ -1585,6 +1585,11 @@ any party's dispute, or the trucker's update without a status, could rewrite bot
 reads as dispute evidence (`fraud-detection-architecture.md` 3.34.0,
 `delivery-verification-api.md` 2.5.0).
 
+Since 1.74.0 (FUP-510) an operation that dropped any of these fields also writes the soft fraud
+signal `HANDOFF_FIELD_DROPPED` (weight 5) on its sender, the delivery as the entity: one row per
+operation however many fields it dropped, at most one per user and hour, best effort. The answer and
+the log line above are unchanged (`fraud-detection-architecture.md` 3.48.0).
+
 Shipped clients are unaffected: mobile and web send `gpsPickup` only in the pickup confirm,
 `gpsDropoff` only in the delivery confirm and `disputeReason` only in the dispute, and none of them
 on a create, `inTransit` or the farmer's `qrNonce` update.
@@ -1784,9 +1789,9 @@ The buyer's confirm:
 
 | Server answer | Mobile client (sync queue) | Web client |
 |---|---|---|
-| `deferred` `DELIVERY_NONCE_PENDING: Waiting for the trucker's drop-off QR code to sync. ...` (a scan tagged `d.` while no trucker's nonce is stored, or one that differs from the stored code and was scanned after it was stored: a renewal made offline); no miss, no fraud signal | Re-queued without a retry, as for any scan. | Shows its own text naming the trucker's drop-off code (`deliveryErrorDropoffQrPending`), chosen by that server text: other `DELIVERY_NONCE_PENDING` texts (the farmer's QR, a payment check) keep `deliveryErrorQrPending`. |
-| `DELIVERY_NONCE_MISSING: The trucker's drop-off QR code never reached the server. ...` (14 days later) | Permanent and reverted under the existing `DELIVERY_NONCE_MISSING` rule (1.43.0). | Failure with the generic delivery text. |
-| `DELIVERY_NONCE_MISMATCH` (a tagged scan taken before the stored code was stored: a replaced code; or an untagged wrong scan) | Unchanged (retryable, 1.43.0). | Unchanged. |
+| `deferred` `DELIVERY_NONCE_PENDING: Waiting for the trucker's drop-off QR code to sync. ...` (a scan tagged `d.` while no trucker's nonce is stored, or one that differs from the stored code and was scanned after it was stored: a renewal made offline; since 1.74.0 the second only for 6 hours, see the mismatch row); no miss, no fraud signal | Re-queued without a retry, as for any scan. | Shows its own text naming the trucker's drop-off code (`deliveryErrorDropoffQrPending`), chosen by that server text: other `DELIVERY_NONCE_PENDING` texts (the farmer's QR, a payment check) keep `deliveryErrorQrPending`. |
+| `DELIVERY_NONCE_MISSING: The trucker's drop-off QR code never reached the server. ...` (14 days later, only while no trucker's nonce is stored since 1.74.0) | Permanent and reverted under the existing `DELIVERY_NONCE_MISSING` rule (1.43.0). | Failure with the generic delivery text. |
+| `DELIVERY_NONCE_MISMATCH` (a tagged scan taken before the stored code was stored: a replaced code; or an untagged wrong scan; since 1.74.0, FUP-335, also a tagged scan that differs from the stored code and was scanned after it, once 6 hours (`DropoffRenewalWaitHours`) have passed since the latest of the delivery's creation, the stored code's time and the scan's `timestamp` when plausible). Each writes the soft `QR_HANDOFF_FAILURE` on the buyer, counted once per delivery. | Unchanged (retryable, 1.43.0): the queue sends it again, so a renewal that reaches the server later still confirms. | Unchanged (web sends a scan at once, so it meets the wait, not this). |
 | `DELIVERY_CODE_LOCKED: Too many wrong codes for this drop-off. ...` (the trucker's code, renewable; a typed code is always compared, so the five-miss cap holds) | Permanent and reverted (1.33.0); the shared lock text no longer names the farmer. Shipped builds show their old text naming the farmer (known limit). | Its own text naming the trucker (`deliveryErrorDropoffCodeLocked`), chosen by that server text; other `DELIVERY_CODE_LOCKED` texts keep `deliveryErrorCodeLocked`. |
 | `DELIVERY_NONCE_EXPIRED: QR code has expired. Ask the trucker for a new drop-off code.` | Unchanged (retryable, 1.43.0). | Unchanged. |
 
@@ -2022,6 +2027,7 @@ which the same operation always got anyway. Either side may deploy first.
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.74.0 | 2026-11-30 | Handoff soft signals, server only (FUP-510, FUP-335; `fraud-detection-architecture.md` 3.48.0, `delivery-verification-api.md` 2.21.0). A `delivery` operation that carried a handoff field its status does not write still has it dropped and logged as before, and now also writes the soft signal `HANDOFF_FIELD_DROPPED` on its sender (one row per operation, at most one per user and hour); the answer is unchanged. A buyer's `d.`-tagged drop-off scan that differs from the trucker's stored code and was scanned after it waits (`deferred`) 6 hours instead of 14 days, counted from the latest of the delivery's creation, the stored code's time and the scan's plausible `timestamp`, then answers `DELIVERY_NONCE_MISMATCH` (retryable on the phone, as before) with `QR_HANDOFF_FAILURE`, not `DELIVERY_NONCE_MISSING`. The 14-day wait and its `DELIVERY_NONCE_MISSING` while no trucker's code is stored are unchanged. No client change: shipped apps send no dropped field, and the phone already retries the mismatch |
 | 1.73.0 | 2026-11-27 | Order and delivery profile refusals (FUP-553; `order-lifecycle.md` 2.27.0, `delivery-verification-api.md` 2.20.0) and the web cancel and drop-out step-up (FUP-552). Server: an order create whose buyer profile cannot be read answers `ORDER_PROFILE_UNAVAILABLE`, one whose profile has no name `ORDER_PROFILE_INCOMPLETE` (both were `ORDER_VALIDATION`); a delivery create whose party profile cannot be read answers `DELIVERY_PROFILE_UNAVAILABLE`, one with no name known `DELIVERY_PROFILE_INCOMPLETE` (both were `DELIVERY_VALIDATION`). Mobile: the two order codes, and the same texts under an older server's `ORDER_VALIDATION`, are retried and the local order kept, the only `ORDER_*` refusals besides `ORDER_KYC_REQUIRED` that are; every `DELIVERY_VALIDATION` is permanent and not reverted, but the two profile texts of an older server; the delivery codes are retried. Web: a farmer's cancel of an accepted order or a trucker's drop-out answered `AUTH_040:` opens the password prompt in neutral words and is sent once more after it. Either side may deploy first. See Order and delivery profile refusals, and Step-up leftovers on the clients |
 | 1.72.0 | 2026-11-27 | Profile refusals and the unsupported entity (FUP-74, FUP-315; `crop-listing-api.md` 1.18.0, `trip-listing-api.md` 2.11.0). Server: a crop or trip create whose owner's profile cannot be read answers `CROP_PROFILE_UNAVAILABLE` or `TRIP_PROFILE_UNAVAILABLE`, one whose profile has no name `CROP_PROFILE_INCOMPLETE` or `TRIP_PROFILE_INCOMPLETE` (both were `CROP_VALIDATION` or `TRIP_VALIDATION`); an unrouted `entityType` answers `SYNC_VALIDATION: Unsupported entity type: '<type>'.` (was unprefixed), so a build before FUP-18 stops resending `cropListing`. Mobile: every `CROP_VALIDATION` and `TRIP_VALIDATION` is permanent and not reverted, but the two profile texts of an older server; `USER_PROFILE_VALIDATION` and `AUTH_027` on a `user` operation are permanent and put the phone's copy of the profile and the session back from `GET /user/profile`, with the edits still waiting on top; the check-in rules read the unsupported answer with or without the prefix. Web unchanged (a refused profile save changes nothing on the device). Either side may deploy first. See Profile refusals and the unsupported entity, and Profile text |
 | 1.71.0 | 2026-11-26 | Handoff evidence (FUP-440, GCR-01, GCR-02; `delivery-verification-api.md` 2.19.0): every operation may carry an optional `platform` (`android`, `web`); a handoff's `data` may carry the input-only `gpsStatus`, and its `gpsPickup` or `gpsDropoff` the fix's `capturedAt` and `accuracyM`, which are never stored in the point. The server stamps them server-only on the delivery with the leg's method and, for the drop-off, the phone's time of the operation; never in `serverData`; a client value of a stamp is an unknown field. A bad value is dropped, never refused; old clients unchanged. Server deploys first (an older server refuses `gpsStatus` as an unknown field). See Handoff evidence |
@@ -2101,5 +2107,5 @@ which the same operation always got anyway. Either side may deploy first.
 
 ---
 
-**Last Updated**: 2026-11-27
-**Version**: 1.73.0
+**Last Updated**: 2026-11-30
+**Version**: 1.74.0

@@ -660,6 +660,7 @@ public class FraudDetectionServiceTests
     [InlineData("TELEBIRR_PAYER_REFUSED", 5, true, "low")]
     [InlineData("STALE_VERSION_BURST", 0, true, "low")]
     [InlineData("SUSPENDED_TOKEN_USE", 0, true, "low")]
+    [InlineData("HANDOFF_FIELD_DROPPED", 5, true, "low")]
     [InlineData("GPS_JUMP", 10, true, "medium")]
     [InlineData("GPS_MOCKED", 25, true, "high")]
     public async Task RecordFraudSignal_RejectSignalsCarryTheCatalogueWeightAndClass(
@@ -845,6 +846,23 @@ public class FraudDetectionServiceTests
         // A row without an id keeps the hourly bucket of section 14.2: SUSPENDED_TOKEN_USE weighs 0, so
         // use TELEBIRR_PAYER_REFUSED rows without an id.
         Assert.Equal(15, ScoreOf(Enumerable.Range(1, 3).Select(h => (h, "TELEBIRR_PAYER_REFUSED", (string?)null)).ToArray()).Score);
+    }
+
+    [Fact]
+    public void HandoffFieldDropped_CountsOncePerDelivery_AndAloneStopsAtMedium()
+    {
+        // FUP-510: a crafted client dropping a field on one delivery in every hour of a day is one delivery (5);
+        // a client bug dropping one on each of 30 deliveries stops at the reject cap (50, MEDIUM).
+        var oneDelivery = Enumerable.Range(1, 24).Select(h => (h, "HANDOFF_FIELD_DROPPED", (string?)"delivery-1")).ToArray();
+        var manyDeliveries = Enumerable.Range(1, 30).Select(h => (h, "HANDOFF_FIELD_DROPPED", (string?)$"delivery-{h}")).ToArray();
+
+        Assert.Equal(5, ScoreOf(oneDelivery).Score);
+        Assert.Equal(50, ScoreOf(manyDeliveries).Score);
+        Assert.Equal(RiskTier.Medium, ScoreOf(manyDeliveries).Tier);
+        Assert.True(FraudDetectionService.CountsOncePerEntity(FraudDetectionService.HandoffFieldDroppedSignal));
+        Assert.True(FraudDetectionService.IsCappedRejectType(FraudDetectionService.HandoffFieldDroppedSignal));
+        // A whitelist skips it.
+        Assert.True(FraudDetectionService.IsSoftSignal(FraudDetectionService.HandoffFieldDroppedSignal));
     }
 
     [Theory]

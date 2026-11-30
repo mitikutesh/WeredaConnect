@@ -219,7 +219,8 @@ class _QrScanScreenState extends State<QrScanScreen> {
   /// A confirmed pickup of a trucker delivery: the trucker's own drop-off
   /// code is made, kept on the phone and registered now (ESC-35), so on a
   /// phone its registration goes in the queue behind the pickup. Never
-  /// fails the pickup: the drop-off QR makes one when it opens without.
+  /// fails the pickup: opened without a kept code, the drop-off QR says so,
+  /// and its New drop-off code makes one (none is made on open).
   Future<void> _keepHandoff() async {
     final delivery = widget.delivery;
     if (widget.verificationType != VerificationType.pickup ||

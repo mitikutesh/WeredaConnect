@@ -923,6 +923,15 @@ public sealed class FraudDetectionService : IFraudDetectionService
     /// <summary>A suspended profile's refresh token was refused. The app does this on its own: never scores.</summary>
     internal const string SuspendedTokenUseSignal = "SUSPENDED_TOKEN_USE";
 
+    /// <summary>
+    /// FUP-510: a delivery operation carried a handoff field its status does not write (FUP-246: <c>gpsPickup</c>
+    /// only with <c>pickedUp</c>, <c>gpsDropoff</c> only with <c>delivered</c>, <c>disputeReason</c> only with
+    /// <c>disputed</c>), so the field was dropped. No shipped client sends one; a client bug could, so it is soft,
+    /// counted once per delivery and capped like the FRD-08 reject types. Not named after the sync log line
+    /// of the drop, so that line's metric filter never counts the signal's own lines.
+    /// </summary>
+    internal const string HandoffFieldDroppedSignal = "HANDOFF_FIELD_DROPPED";
+
     // LT-07 check-in signals (live-trip.md section 6.3), written on the trip's trucker with the trip
     // as the entity. Flag-only: the trail is supporting evidence, the QR scans prove the handoffs.
 
@@ -1036,6 +1045,7 @@ public sealed class FraudDetectionService : IFraudDetectionService
         TelebirrPayerRefusedSignal => 5,
         StaleVersionBurstSignal => 0,
         SuspendedTokenUseSignal => 0,
+        HandoffFieldDroppedSignal => 5,
         GpsJumpSignal => 10,
         GpsMockedSignal => 25,
         AmountAnomalySignal => 10,
@@ -1066,11 +1076,12 @@ public sealed class FraudDetectionService : IFraudDetectionService
     /// pattern rules except the structuring one, which is about dodging the Fayda rule and so a money
     /// signal a whitelist does not silence. FRD-15: the shared device (a family or cooperative phone) and
     /// the repeated pair (a regular customer); <c>SELF_TRADE</c> is hard, since those identities are unique.
+    /// FUP-510: the dropped handoff field, which nothing refuses and a client bug can also produce.
     /// </summary>
     internal static bool IsSoftSignal(string signalType) =>
         signalType is "GPS_ANOMALY" or "PRICE_ANOMALY"
             or QrHandoffFailureSignal or TelebirrPayerMismatchSignal or TelebirrPayerRefusedSignal
-            or StaleVersionBurstSignal or SuspendedTokenUseSignal
+            or StaleVersionBurstSignal or SuspendedTokenUseSignal or HandoffFieldDroppedSignal
             or GpsJumpSignal or GpsMockedSignal
             or AmountAnomalySignal or NewAccountLargeAmountSignal or CancelAfterFundRateSignal
             or DisputeRateSignal or ImpossibleDeliveryTimeSignal
@@ -1126,12 +1137,13 @@ public sealed class FraudDetectionService : IFraudDetectionService
     /// LT-07: the check-in signals count once per trip, since a trip with a mock-location app on (or
     /// a phone with a bad GPS) writes a row in every hour it drives. FRD-09: the pattern types count
     /// once per observed order, escrow, delivery or trip (<see cref="IsPatternSignal"/>). FRD-15: the
-    /// relationship types once per order (<see cref="IsRelationshipSignal"/>).
+    /// relationship types once per order (<see cref="IsRelationshipSignal"/>). FUP-510: the dropped handoff
+    /// field once per delivery, since the queue sends the operation that carried it again.
     /// </summary>
     internal static bool CountsOncePerEntity(string signalType) =>
         signalType is RoleForbiddenSignal or ImmutableFieldChangeSignal
             or QrHandoffFailureSignal or TelebirrPayerMismatchSignal or TelebirrPayerRefusedSignal
-            or StaleVersionBurstSignal or SuspendedTokenUseSignal
+            or StaleVersionBurstSignal or SuspendedTokenUseSignal or HandoffFieldDroppedSignal
             or GpsJumpSignal or GpsMockedSignal
             || IsPatternSignal(signalType)
             || IsRelationshipSignal(signalType)
@@ -1140,10 +1152,11 @@ public sealed class FraudDetectionService : IFraudDetectionService
     /// <summary>
     /// FRD-08 types whose counted weight is capped per type over the window (<c>RISK_REJECT_TYPE_CAP</c>):
     /// honest software can still repeat them on several stuck operations (an old-role queue after a
-    /// role change, a client bug), so one type alone stops at MEDIUM.
+    /// role change, a client bug), so one type alone stops at MEDIUM. FUP-510: the dropped handoff field
+    /// too, which a client bug would write on every delivery of every user of that build.
     /// </summary>
     internal static bool IsCappedRejectType(string signalType) =>
-        signalType is RoleForbiddenSignal or ImmutableFieldChangeSignal;
+        signalType is RoleForbiddenSignal or ImmutableFieldChangeSignal or HandoffFieldDroppedSignal;
 
     /// <summary>
     /// FRD-05: the whitelist duration in days. A value that is not an integer from 1 to
