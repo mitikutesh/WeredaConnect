@@ -52,6 +52,10 @@ dependencies:
   cached_network_image: ^4.0.7
   shimmer: ^3.0.0
 
+  # In-app Help: parses the bundled user manual (assets/help/en/); the
+  # app draws it with its own widgets (features/help). Pure Dart.
+  markdown: ^7.3.1
+
   # F-12: Delivery Verification
   crypto: ^3.0.8
   qr_flutter: ^4.1.0
@@ -105,6 +109,9 @@ flutter:
   # Assets
   assets:
     - assets/data/ethiopia_woredas.json
+    # The user manual's numbered chapters, copied from docs/manual/user by
+    # `npm run build:user-manual` in docs/manual (a test checks the copy).
+    - assets/help/en/
 
   # Fonts: Bricolage Grotesque (Latin, the design canvas face) + Noto Sans
   # Ethiopic (Amharic fidäl), bundled so all three languages render

@@ -34,6 +34,7 @@ import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/auth/fayda/screens/fayda_verification_screen.dart';
 import 'package:wereda_connect/core/security/app_lock_service.dart';
 import 'package:wereda_connect/features/escrow_payment/presentation/screens/payment_history_screen.dart';
+import 'package:wereda_connect/features/help/presentation/screens/help_screen.dart';
 import 'package:wereda_connect/features/rating/domain/repositories/base_rating_repository.dart';
 import 'package:wereda_connect/features/rating/presentation/bloc/rating_bloc.dart';
 import 'package:wereda_connect/features/reputation/data/reputation_repository.dart';
@@ -272,6 +273,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         context,
                         l10n,
                         stats,
+                        role: role,
                         isVerified: isVerified,
                         // ESC-31: a farmer's or trucker's own reputation,
                         // once the server says penalties are switched on.
@@ -302,11 +304,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// The user manual bundled with the app, the same entry for every role;
+  /// [role] only puts that role's own guide first.
+  void _openHelp(BuildContext context, UserRole role) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => HelpScreen(role: role)),
+    );
+  }
+
   /// The menu as card groups: Account, Money, App, then Delete account.
   List<Widget> _menuSections(
     BuildContext context,
     AppLocalizations l10n,
     Map<String, String> stats, {
+    required UserRole role,
     bool isVerified = false,
     String? myReputationUserId,
   }) {
@@ -385,10 +397,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
             onTap: () => _openSettings(context),
           ),
           _ProfileRow(
+            key: const Key('profile_help'),
             icon: Icons.help_outline,
             title: l10n.help,
             subtitle: l10n.faqAndSupport,
-            onTap: () => _showComingSoon(context, l10n),
+            onTap: () => _openHelp(context, role),
           ),
           if (kDebugMode)
             _ProfileRow(
