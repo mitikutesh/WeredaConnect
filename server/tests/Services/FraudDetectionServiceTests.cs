@@ -883,6 +883,23 @@ public class FraudDetectionServiceTests
     }
 
     [Fact]
+    public void FUP68_TheRefusedPhoneNumber_IsSoft_CountsOncePerEntity_AndIsCappedAtMedium()
+    {
+        // A queue that sends one refused listing again in six hours counts once; twenty listings stop at the cap.
+        var oneListing = Enumerable.Range(1, 6).Select(h => (h, "CONTACT_IN_TEXT_REFUSED", (string?)"crop-1")).ToArray();
+        var manyListings = Enumerable.Range(1, 20).Select(h => (h, "CONTACT_IN_TEXT_REFUSED", (string?)$"crop-{h}")).ToArray();
+
+        Assert.Equal(5, ScoreOf(oneListing).Score);
+        Assert.Equal(RiskTier.Low, ScoreOf(oneListing).Tier);
+        Assert.Equal(50, ScoreOf(manyListings).Score);
+        Assert.Equal(RiskTier.Medium, ScoreOf(manyListings).Tier);
+        Assert.Equal(5, FraudDetectionService.SignalWeight("CONTACT_IN_TEXT_REFUSED"));
+        Assert.True(FraudDetectionService.IsSoftSignal("CONTACT_IN_TEXT_REFUSED"));
+        Assert.True(FraudDetectionService.CountsOncePerEntity("CONTACT_IN_TEXT_REFUSED"));
+        Assert.True(FraudDetectionService.IsCappedRejectType("CONTACT_IN_TEXT_REFUSED"));
+    }
+
+    [Fact]
     public void RejectSignals_TheEarlierProducersKeepTheHourlyCount()
     {
         // Only FRD-08 types count per entity: a velocity refusal of one listing in three hours is 45.

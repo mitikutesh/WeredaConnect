@@ -1,7 +1,7 @@
 # Sync Protocol Contract
 
 ## Version
-1.75.0
+1.76.0
 
 ## Parties
 - **Mobile** (client) — enqueues operations offline, syncs when connected
@@ -971,11 +971,12 @@ logged. Signals feed the caller's risk score (`specs/architecture/fraud-detectio
 | `CROP_VALIDATION`, `TRIP_VALIDATION`, `DELIVERY_VALIDATION` or `ORDER_VALIDATION` for a changed identity or money field (`... is immutable and cannot be changed on update.`), and `ORDER_VALIDATION: orderId does not match the operation entityId.` | `IMMUTABLE_FIELD_CHANGE` | 25 |
 | `DELIVERY_NONCE_MISMATCH`, `DELIVERY_NONCE_REPLAY`, `DELIVERY_NONCE_MISSING: QR nonce verification required for this transition.`, and since 1.33.0 `DELIVERY_CODE_MISMATCH`, `DELIVERY_CODE_LOCKED` (except the one for a delivery without the secret store) and `DELIVERY_CODE_LOCKED_DROPOFF` | `QR_HANDOFF_FAILURE` | 5 |
 | The 10th `conflict` on an `update` or `delete` in one batch | `STALE_VERSION_BURST` | 0 |
+| Since 1.76.0 (FUP-68): `CROP_CONTACT_IN_TEXT`, `TRIP_CONTACT_IN_TEXT`, `ORDER_CONTACT_IN_TEXT` (the drop-off note) and `AUTH_027` (the profile edit), a phone number in text other users read before contact opens; the operation's entity is the signal's (a listing as `crop`), the refusal text (field names, never the number) its description | `CONTACT_IN_TEXT_REFUSED` | 5 |
 
 The caller holds at most one row per signal type per hour, and the score counts these types once
 per refused entity (except `IDOR_CREATE_CONFLICT`, which no honest retry repeats), so an operation
-the queue keeps retrying after every reconnect counts once; `ROLE_FORBIDDEN` and
-`IMMUTABLE_FIELD_CHANGE` add at most 50 each, and an admin approve clears the operation.
+the queue keeps retrying after every reconnect counts once; `ROLE_FORBIDDEN`,
+`IMMUTABLE_FIELD_CHANGE` and (1.76.0) `CONTACT_IN_TEXT_REFUSED` add at most 50 each, and an admin approve clears the operation.
 What the shipped clients do in normal use scores nothing or little: a version conflict after
 offline edits writes nothing below 10 in one batch and weighs 0 above; the owner's own create retry
 writes nothing; an unchanged echo of an identity field writes nothing; a QR failure weighs 5 once
@@ -2035,6 +2036,7 @@ which the same operation always got anyway. Either side may deploy first.
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.76.0 | 2026-11-30 | FUP-68: a phone number refused in text (`CROP_CONTACT_IN_TEXT`, `TRIP_CONTACT_IN_TEXT`, `ORDER_CONTACT_IN_TEXT`, `AUTH_027`) also writes the soft signal `CONTACT_IN_TEXT_REFUSED` (5, once per entity, capped at 50) on the caller; responses unchanged (table in "Fraud signals from refusals"). FUP-48: a buyer's third transport-failure cancel after contact among the orders created in 30 days (counted from the buyer's orders), and each one after it, also writes `TRANSPORT_CANCEL_REPEAT` (weight 0, review only, at most one row per hour); the cancel's answer is unchanged. Clients unchanged |
 | 1.75.0 | 2026-11-30 | A mocked fix on a check-in (FUP-289, `delivery-verification-api.md` 2.22.0): `handoff_check_in` takes `mocked` with its fix, as `location_ping` does (absent or `null` is false, a non-boolean is `CHECKIN_VALIDATION`, ignored without a fix); a mocked check-in gets the answer any check-in gets, is stored unmeasured (`distanceChecked: false` in the order's `checkIns`) and writes `GPS_MOCKED` on its sender. Mobile sends `mocked: true` only when the platform flagged the fix (`Position.isMocked`), for the arrival, "Crops are ready" and the drop-off check-in, queued as before; web never sends it (the browser has no such flag). A server before 1.75.0 refuses the field (`Unknown fields: mocked.`, a permanent refusal that drops the check-in), so the server ships before the apps. See "Arrival check-ins" |
 | 1.74.0 | 2026-11-30 | Handoff soft signals, server only (FUP-510, FUP-335; `fraud-detection-architecture.md` 3.48.0, `delivery-verification-api.md` 2.21.0). A `delivery` operation that carried a handoff field its status does not write still has it dropped and logged as before, and now also writes the soft signal `HANDOFF_FIELD_DROPPED` on its sender (one row per operation, at most one per user and hour); the answer is unchanged. A buyer's `d.`-tagged drop-off scan that differs from the trucker's stored code and was scanned after it waits (`deferred`) 6 hours instead of 14 days, counted from the latest of the delivery's creation, the stored code's time and the scan's plausible `timestamp`, then answers `DELIVERY_NONCE_MISMATCH` (retryable on the phone, as before) with `QR_HANDOFF_FAILURE`, not `DELIVERY_NONCE_MISSING`. The 14-day wait and its `DELIVERY_NONCE_MISSING` while no trucker's code is stored are unchanged. No client change: shipped apps send no dropped field, and the phone already retries the mismatch |
 | 1.73.0 | 2026-11-27 | Order and delivery profile refusals (FUP-553; `order-lifecycle.md` 2.27.0, `delivery-verification-api.md` 2.20.0) and the web cancel and drop-out step-up (FUP-552). Server: an order create whose buyer profile cannot be read answers `ORDER_PROFILE_UNAVAILABLE`, one whose profile has no name `ORDER_PROFILE_INCOMPLETE` (both were `ORDER_VALIDATION`); a delivery create whose party profile cannot be read answers `DELIVERY_PROFILE_UNAVAILABLE`, one with no name known `DELIVERY_PROFILE_INCOMPLETE` (both were `DELIVERY_VALIDATION`). Mobile: the two order codes, and the same texts under an older server's `ORDER_VALIDATION`, are retried and the local order kept, the only `ORDER_*` refusals besides `ORDER_KYC_REQUIRED` that are; every `DELIVERY_VALIDATION` is permanent and not reverted, but the two profile texts of an older server; the delivery codes are retried. Web: a farmer's cancel of an accepted order or a trucker's drop-out answered `AUTH_040:` opens the password prompt in neutral words and is sent once more after it. Either side may deploy first. See Order and delivery profile refusals, and Step-up leftovers on the clients |
@@ -2117,4 +2119,4 @@ which the same operation always got anyway. Either side may deploy first.
 ---
 
 **Last Updated**: 2026-11-30
-**Version**: 1.75.0
+**Version**: 1.76.0

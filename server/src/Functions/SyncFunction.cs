@@ -63,6 +63,10 @@ public partial class SyncFunction
     private readonly HashSet<string> _batchSignals = new(StringComparer.Ordinal);
     private int _batchStaleConflicts;
 
+    // FUP-48: the orders each buyer cancelled after a transport failure in this batch, since the signal
+    // writer keeps one CONTACT_THEN_TRANSPORT_CANCEL row per hour and the repeat count must see them all.
+    private readonly Dictionary<string, HashSet<string>> _batchTransportCancels = new(StringComparer.Ordinal);
+
     /// <summary>FRD-08: update and delete version conflicts in one batch that make a <c>STALE_VERSION_BURST</c>.</summary>
     internal const int StaleVersionBurstThreshold = 10;
 
@@ -303,8 +307,87 @@ public partial class SyncFunction
     };
 
     /// <summary>FUP-49: the refusal for a phone number in listing text; deterministic for a payload.</summary>
-    private static string ContactInTextRefusal(string code, List<string> fields) =>
-        $"{code}: Remove the phone number from {string.Join(", ", fields)}. Contact opens after payment is held in escrow.";
+    internal static string ContactInTextRefusal(string code, List<string> fields) =>
+        $"{code}{ContactInTextRefusalText}{string.Join(", ", fields)}. Contact opens after payment is held in escrow.";
+
+    /// <summary>FUP-68: the text after the code that only <see cref="ContactInTextRefusal"/> writes.</summary>
+    private const string ContactInTextRefusalText = ": Remove the phone number from ";
+
+    /// <summary>FUP-68: the codes <see cref="ContactInTextRefusal"/> is called with (FUP-49, FUP-52, LT-12).</summary>
+    private static readonly string[] ContactInTextRefusalCodes =
+    {
+        "CROP_CONTACT_IN_TEXT", "TRIP_CONTACT_IN_TEXT", OrderDropoffNote.ContactInTextCode, "AUTH_027"
+    };
+
+    /// <summary>FUP-68: whether an operation was refused for a phone number in text (<see cref="ContactInTextRefusal"/>).</summary>
+    internal static bool IsContactInTextRefusal(SyncOperationResult result)
+        => result.Status == "error" && result.Message is { } message
+           && ContactInTextRefusalCodes.Any(code => message.StartsWith(code + ContactInTextRefusalText, StringComparison.Ordinal));
+
+    /// <summary>
+    /// FUP-48: after a buyer's cancel that wrote <c>CONTACT_THEN_TRANSPORT_CANCEL</c>, the buyer's orders cancelled
+    /// the same way in 30 days, counted from the orders index
+    /// (<see cref="TransactionPatternService.BuyerTransportCancelsAfterContactAsync"/>, not the signal rows, which
+    /// the writer folds into one per hour, and whatever an admin decided on them), plus this batch's own (the
+    /// index can lag). From the <see cref="FraudDetectionService.TransportCancelRepeatCount"/>th on, the cancel
+    /// writes a <c>TRANSPORT_CANCEL_REPEAT</c> row (weight 0) naming the count and the orders, at most one per hour
+    /// (the writer's key; a later cancel in the same hour writes nothing, and the next hour's row names it). Checked with <c>HasSignalAsync</c> on the
+    /// order first, so a retried cancel writes no second row. Best effort: a failure logs and never changes the
+    /// cancel.
+    /// </summary>
+    internal async Task RecordTransportCancelRepeatAsync(string buyerId, string orderId, ILambdaContext context)
+    {
+        if (_fraudService == null || PatternRules == null || string.IsNullOrEmpty(buyerId) || string.IsNullOrEmpty(orderId))
+        {
+            return;
+        }
+
+        if (!_batchTransportCancels.TryGetValue(buyerId, out var inBatch))
+        {
+            _batchTransportCancels[buyerId] = inBatch = new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        inBatch.Add(orderId);
+        try
+        {
+            var orders = new SortedSet<string>(
+                await PatternRules.BuyerTransportCancelsAfterContactAsync(
+                    buyerId, orderId, DateTime.UtcNow, FraudDetectionService.SignalTtlDays),
+                StringComparer.Ordinal);
+            orders.UnionWith(inBatch);
+            if (orders.Count < FraudDetectionService.TransportCancelRepeatCount
+                || await _fraudService.HasSignalAsync(buyerId, FraudDetectionService.TransportCancelRepeatSignal, orderId))
+            {
+                return;
+            }
+
+            var listed = string.Join(", ", orders.Take(MaxListedRepeatOrders)) + (orders.Count > MaxListedRepeatOrders ? ", ..." : "");
+            await _fraudService.RecordFraudSignalAsync(
+                buyerId, FraudDetectionService.TransportCancelRepeatSignal, orderId, "order",
+                $"Buyer cancelled {orders.Count} orders after a transport failure while contact was open, in 30 days: {listed}.");
+        }
+        catch (Exception ex)
+        {
+            context.Logger.LogWarning(
+                $"Failed to record fraud signal {FraudDetectionService.TransportCancelRepeatSignal} for user {buyerId}: [{ex.GetType().Name}]");
+        }
+    }
+
+    /// <summary>FUP-48: the orders a repeat row names in its description at most.</summary>
+    private const int MaxListedRepeatOrders = 10;
+
+    /// <summary>
+    /// FUP-68: a phone number refused in text writes the soft <c>CONTACT_IN_TEXT_REFUSED</c> signal on the sender, the
+    /// operation's entity (the listing, trip, order or profile; a listing as <c>crop</c>, like the other crop signals) as the entity, through the FRD-08 writer (one try
+    /// per batch, one row per user and hour). The description is the refusal, which names the fields and never
+    /// the number. Best effort: the answer is the same whether the write works or not.
+    /// </summary>
+    private Task RecordContactInTextRefusalAsync(
+        SyncOperationRequest operation, SyncOperationResult result, string? authenticatedUserId, ILambdaContext context)
+        => IsContactInTextRefusal(result)
+            ? TryRecordFraudSignalAsync(authenticatedUserId ?? "", FraudDetectionService.ContactInTextRefusedSignal,
+                operation.EntityId, operation.EntityType == "crop_listing" ? "crop" : operation.EntityType, result.Message, context)
+            : Task.CompletedTask;
 
     /// <summary>
     /// FUP-98: a crop <c>woreda</c> equal to the farmer's profile woreda is not refused. Clients
@@ -936,6 +1019,7 @@ public partial class SyncFunction
         _requestAuthTime = AuthHelper.GetAuthTime(request);
         _batchRiskScores = _fraudService == null ? null : new RiskScoreMemo(_fraudService);
         _batchSignals.Clear();
+        _batchTransportCancels.Clear();
         _batchStaleConflicts = 0;
         _batchDeliveryWritten = false;
         _batchTripRows.Clear();
@@ -996,6 +1080,7 @@ public partial class SyncFunction
         foreach (var operation in syncRequest.Operations)
         {
             var result = await ProcessOperationAsync(operation, authenticatedUserId, authenticatedRole, context);
+            await RecordContactInTextRefusalAsync(operation, result, authenticatedUserId, context);
             context.Logger.LogInformation(
                 $"Op {MoneyAlarmLog.LogId(result.OperationId)}: status={result.Status}, msg={MoneyAlarmLog.LogText(result.Message ?? "none")}");
             // SIM-25: numbers and matchedListings in serverData go out typed, as GET returns them.
@@ -8801,6 +8886,7 @@ public partial class SyncFunction
                 ItemString(order, "buyerId"), ContactReveal.TransportCancelSignal, orderId, "order",
                 $"Buyer cancelled after a transport failure while contact with farmer {ItemString(order, "farmerId")} was open.",
                 context);
+            await RecordTransportCancelRepeatAsync(ItemString(order, "buyerId"), orderId, context);
         }
 
         // FRD-09: the farmer backed out of a funded order they had accepted (at fault). The other committed

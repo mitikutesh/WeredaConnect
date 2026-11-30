@@ -415,6 +415,33 @@ public class AdminFraudReviewQueueTests
     }
 
     [Fact]
+    public async Task FUP48_ABuyersRepeatedTransportCancelsAfterContact_AreACaseInTheQueueFromTheFirstOne()
+    {
+        // ESC-48: each buyer cancel after a transport failure of an order whose contact had opened writes
+        // CONTACT_THEN_TRANSPORT_CANCEL (weight 10) on the buyer, the order as the entity. Every row is a pending
+        // signal, so the buyer is in To review from the first one, with each order linked and the score that
+        // the repeats raise (three in separate hours: 30, MEDIUM), long before ten make the buyer CRITICAL.
+        var now = DateTime.UtcNow;
+        var rows = new[] { 1, 26, 50 }.Select((hours, i) => SignalRow(
+            "buyer-9", "CONTACT_THEN_TRANSPORT_CANCEL", now.AddHours(-hours), entityType: "order", entityId: $"ord-{i + 1}")).ToArray();
+        IndexPages(FraudIndex, Page(null, rows));
+        _scoreRows["buyer-9"] = rows.ToList();
+
+        var response = await GetAsync("/admin/fraud-signals");
+
+        response.StatusCode.Should().Be(200, response.Body);
+        var signals = Json(response).GetProperty("signals").EnumerateArray().ToList();
+        signals.Should().HaveCount(3);
+        signals.Should().OnlyContain(s => s.GetProperty("signalType").GetString() == "CONTACT_THEN_TRANSPORT_CANCEL"
+                                          && s.GetProperty("userId").GetString() == "buyer-9");
+        signals.Select(s => s.GetProperty("orderId").GetString()).Should().Equal("ord-1", "ord-2", "ord-3");
+        var user = Json(response).GetProperty("users").EnumerateArray().Single();
+        user.GetProperty("userId").GetString().Should().Be("buyer-9");
+        user.GetProperty("riskScore").GetInt32().Should().Be(30);
+        user.GetProperty("riskTier").GetString().Should().Be("medium");
+    }
+
+    [Fact]
     public async Task List_AScoreThatCannotBeRead_IsShownUnavailable_NotLow_AndThePageStillAnswers()
     {
         IndexPages(FraudIndex, Page(null, SignalRow("farmer-1", "GPS_ANOMALY", DateTime.UtcNow.AddHours(-1))));

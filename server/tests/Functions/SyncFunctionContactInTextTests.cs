@@ -491,4 +491,104 @@ public class SyncFunctionContactInTextTests
         Assert.DoesNotContain("CONTACT_IN_TEXT", response.Body);
         await _ddb.Received(1).UpdateItemAsync(Arg.Any<UpdateItemRequest>());
     }
+
+    // ===== FUP-68: the soft signal of a refusal =====
+
+    private readonly IFraudDetectionService _fraud = Substitute.For<IFraudDetectionService>();
+
+    private SyncFunction WithFraud() => new(_meta, _crops, _ddb, "trips", "deliveries", fraudService: _fraud, userRepo: _users);
+
+    [Fact]
+    public async Task FUP68_ACropRefusedForAPhoneNumber_WritesTheSoftSignalOnTheFarmer_NamingTheFieldNotTheNumber()
+    {
+        var op = Op("crop_listing", "crop-001", "create", CropCreateData(("description", "Call 0911234567")));
+
+        var response = await WithFraud().FunctionHandler(Req(op, "farmer-001", "farmer"), _ctx);
+
+        Assert.Contains("CROP_CONTACT_IN_TEXT: Remove the phone number from description.", response.Body);
+        await _fraud.Received(1).RecordFraudSignalAsync("farmer-001", "CONTACT_IN_TEXT_REFUSED", "crop-001", "crop",
+            Arg.Is<string?>(d => d != null && d.StartsWith("CROP_CONTACT_IN_TEXT: Remove the phone number from description.")
+                                 && !d.Contains("0911")));
+    }
+
+    [Fact]
+    public async Task FUP68_ATripRefusedForAPhoneNumber_WritesTheSoftSignalOnTheTrucker()
+    {
+        var op = Op("trip", "trip-001", "create", TripCreateData(("vehiclePlate", "0911234567")));
+
+        await WithFraud().FunctionHandler(Req(op, "trucker-001", "trucker"), _ctx);
+
+        await _fraud.Received(1).RecordFraudSignalAsync(
+            "trucker-001", "CONTACT_IN_TEXT_REFUSED", "trip-001", "trip", Arg.Any<string?>());
+    }
+
+    [Fact]
+    public async Task FUP68_AFieldErrorThatHidesANumber_WritesNoSignal()
+    {
+        var op = Op("crop_listing", "crop-001", "create", CropCreateData(
+            ("description", "Call 0911234567 " + new string('x', 500))));
+
+        await WithFraud().FunctionHandler(Req(op, "farmer-001", "farmer"), _ctx);
+
+        await _fraud.DidNotReceive().RecordFraudSignalAsync(
+            Arg.Any<string>(), "CONTACT_IN_TEXT_REFUSED", Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string?>());
+    }
+
+    [Fact]
+    public async Task FUP68_TwoRefusalsInOneBatch_TryOneWrite()
+    {
+        var body = new SyncRequest
+        {
+            SyncBatchId = "batch-1",
+            ClientId = "device-1",
+            Operations = new List<SyncOperationRequest>
+            {
+                Op("crop_listing", "crop-001", "create", CropCreateData(("description", "Call 0911234567"))) with { OperationId = "op-1" },
+                Op("crop_listing", "crop-002", "create", CropCreateData(("description", "Call 0911234568"))) with
+                {
+                    OperationId = "op-2", IdempotencyKey = "user:crop_listing:crop-002:create:12345"
+                },
+            },
+        };
+        var request = Req(body.Operations[0], "farmer-001", "farmer");
+        request.Body = JsonSerializer.Serialize(body, Json);
+
+        await WithFraud().FunctionHandler(request, _ctx);
+
+        // The writer keeps one row per user, type and hour: one try per batch (FRD-08).
+        await _fraud.Received(1).RecordFraudSignalAsync(
+            "farmer-001", "CONTACT_IN_TEXT_REFUSED", Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string?>());
+        await _fraud.Received(1).RecordFraudSignalAsync(
+            "farmer-001", "CONTACT_IN_TEXT_REFUSED", "crop-001", "crop", Arg.Any<string?>());
+    }
+
+    [Theory]
+    [InlineData("CROP_CONTACT_IN_TEXT: Remove the phone number from description. Contact opens after payment is held in escrow.", "error", true)]
+    [InlineData("TRIP_CONTACT_IN_TEXT: Remove the phone number from vehiclePlate. Contact opens after payment is held in escrow.", "error", true)]
+    [InlineData("ORDER_CONTACT_IN_TEXT: Remove the phone number from dropoffNote. Contact opens after payment is held in escrow.", "error", true)]
+    [InlineData("AUTH_027: Remove the phone number from displayName. Contact opens after payment is held in escrow.", "error", true)]
+    [InlineData("CROP_VALIDATION: description must not exceed 500 characters.", "error", false)]
+    [InlineData("MESSAGE_CONTACT_LOCKED: Contact opens after payment is held in escrow and the farmer accepts the order.", "error", false)]
+    [InlineData("CROP_CONTACT_IN_TEXT: Remove the phone number from description.", "success", false)]
+    public void FUP68_OnlyTheFourPhoneRefusalsCount(string message, string status, bool counts)
+    {
+        var result = new SyncOperationResult { OperationId = "op-1", Status = status, Message = message };
+
+        Assert.Equal(counts, SyncFunction.IsContactInTextRefusal(result));
+    }
+
+    [Theory]
+    [InlineData("CROP_CONTACT_IN_TEXT", "description")]
+    [InlineData("TRIP_CONTACT_IN_TEXT", "vehiclePlate")]
+    [InlineData("ORDER_CONTACT_IN_TEXT", "dropoffNote")]
+    [InlineData("AUTH_027", "displayName")]
+    public void FUP68_TheRefusalTheServerBuilds_IsTheOneThatCounts(string code, string field)
+    {
+        // The drop-off note and the profile edit refuse through the same builder as the listings.
+        var message = SyncFunction.ContactInTextRefusal(code, new List<string> { field });
+
+        Assert.True(SyncFunction.IsContactInTextRefusal(new SyncOperationResult { OperationId = "op-1", Status = "error", Message = message }));
+        Assert.False(SyncFunction.IsContactInTextRefusal(
+            new SyncOperationResult { OperationId = "op-1", Status = "error", Message = "X" + message }));
+    }
 }

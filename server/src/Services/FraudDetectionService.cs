@@ -932,6 +932,15 @@ public sealed class FraudDetectionService : IFraudDetectionService
     /// </summary>
     internal const string HandoffFieldDroppedSignal = "HANDOFF_FIELD_DROPPED";
 
+    /// <summary>
+    /// FUP-68: a /sync operation refused for a phone number in text other users read before contact opens
+    /// (FUP-49 and FUP-52: <c>CROP_CONTACT_IN_TEXT</c>, <c>TRIP_CONTACT_IN_TEXT</c>, <c>ORDER_CONTACT_IN_TEXT</c>,
+    /// <c>AUTH_027</c>). The app runs the same check in each form first, so a refusal means an old build, a
+    /// change queued before the rule, or a client that skips the form. Soft, counted once per entity, capped
+    /// like the FRD-08 reject types.
+    /// </summary>
+    internal const string ContactInTextRefusedSignal = "CONTACT_IN_TEXT_REFUSED";
+
     // LT-07 check-in signals (live-trip.md section 6.3), written on the trip's trucker with the trip
     // as the entity. Flag-only: the trail is supporting evidence, the QR scans prove the handoffs.
 
@@ -1033,6 +1042,18 @@ public sealed class FraudDetectionService : IFraudDetectionService
     /// <summary>A buyer whose paid orders farmers and truckers declined or let expire several times in a few weeks.</summary>
     internal const string BuyerDeclinePatternSignal = "BUYER_DECLINE_PATTERN";
 
+    /// <summary>
+    /// FUP-48: a buyer's repeated cancels after a transport failure while contact was open: from the
+    /// <see cref="TransportCancelRepeatCount"/>th such order among those created in the last 30 days, counted from
+    /// the orders (not the signal rows), a cancel writes one, at most one per hour. Weight 0, review only: it keeps
+    /// the account in the Fraud Review queue with the count and the orders even when an admin approved the earlier
+    /// cancels, and never changes the risk score.
+    /// </summary>
+    internal const string TransportCancelRepeatSignal = "TRANSPORT_CANCEL_REPEAT";
+
+    /// <summary>FUP-48: the number of a buyer's transport-failure cancels after contact in 30 days that is a repeat.</summary>
+    internal const int TransportCancelRepeatCount = 3;
+
     // Weights per fraud-detection-architecture.md §2 Rule 5 and section 15.
     internal static int SignalWeight(string signalType) => signalType switch
     {
@@ -1049,6 +1070,7 @@ public sealed class FraudDetectionService : IFraudDetectionService
         StaleVersionBurstSignal => 0,
         SuspendedTokenUseSignal => 0,
         HandoffFieldDroppedSignal => 5,
+        ContactInTextRefusedSignal => 5,
         GpsJumpSignal => 10,
         GpsMockedSignal => 25,
         AmountAnomalySignal => 10,
@@ -1069,6 +1091,7 @@ public sealed class FraudDetectionService : IFraudDetectionService
         PickupNoFixSignal => 0,
         OrderRouteMismatchSignal => 0,
         ChatContactBeforeDeliverySignal => 0,
+        TransportCancelRepeatSignal => 0,
         _ => 10
     };
 
@@ -1080,11 +1103,13 @@ public sealed class FraudDetectionService : IFraudDetectionService
     /// signal a whitelist does not silence. FRD-15: the shared device (a family or cooperative phone) and
     /// the repeated pair (a regular customer); <c>SELF_TRADE</c> is hard, since those identities are unique.
     /// FUP-510: the dropped handoff field, which nothing refuses and a client bug can also produce.
+    /// FUP-68: the phone number refused in text, which an old build can also send.
     /// </summary>
     internal static bool IsSoftSignal(string signalType) =>
         signalType is "GPS_ANOMALY" or "PRICE_ANOMALY"
             or QrHandoffFailureSignal or TelebirrPayerMismatchSignal or TelebirrPayerRefusedSignal
             or StaleVersionBurstSignal or SuspendedTokenUseSignal or HandoffFieldDroppedSignal
+            or ContactInTextRefusedSignal
             or GpsJumpSignal or GpsMockedSignal
             or AmountAnomalySignal or NewAccountLargeAmountSignal or CancelAfterFundRateSignal
             or DisputeRateSignal or ImpossibleDeliveryTimeSignal
@@ -1141,12 +1166,14 @@ public sealed class FraudDetectionService : IFraudDetectionService
     /// a phone with a bad GPS) writes a row in every hour it drives. FRD-09: the pattern types count
     /// once per observed order, escrow, delivery or trip (<see cref="IsPatternSignal"/>). FRD-15: the
     /// relationship types once per order (<see cref="IsRelationshipSignal"/>). FUP-510: the dropped handoff
-    /// field once per delivery, since the queue sends the operation that carried it again.
+    /// field once per delivery, since the queue sends the operation that carried it again. FUP-68: the phone
+    /// number refused in text once per listing, trip, order or profile.
     /// </summary>
     internal static bool CountsOncePerEntity(string signalType) =>
         signalType is RoleForbiddenSignal or ImmutableFieldChangeSignal
             or QrHandoffFailureSignal or TelebirrPayerMismatchSignal or TelebirrPayerRefusedSignal
             or StaleVersionBurstSignal or SuspendedTokenUseSignal or HandoffFieldDroppedSignal
+            or ContactInTextRefusedSignal
             or GpsJumpSignal or GpsMockedSignal
             || IsPatternSignal(signalType)
             || IsRelationshipSignal(signalType)
@@ -1156,10 +1183,12 @@ public sealed class FraudDetectionService : IFraudDetectionService
     /// FRD-08 types whose counted weight is capped per type over the window (<c>RISK_REJECT_TYPE_CAP</c>):
     /// honest software can still repeat them on several stuck operations (an old-role queue after a
     /// role change, a client bug), so one type alone stops at MEDIUM. FUP-510: the dropped handoff field
-    /// too, which a client bug would write on every delivery of every user of that build.
+    /// too, which a client bug would write on every delivery of every user of that build. FUP-68: the phone
+    /// number refused in text too, which every listing of an old build could write.
     /// </summary>
     internal static bool IsCappedRejectType(string signalType) =>
-        signalType is RoleForbiddenSignal or ImmutableFieldChangeSignal or HandoffFieldDroppedSignal;
+        signalType is RoleForbiddenSignal or ImmutableFieldChangeSignal or HandoffFieldDroppedSignal
+            or ContactInTextRefusedSignal;
 
     /// <summary>
     /// FRD-05: the whitelist duration in days. A value that is not an integer from 1 to
