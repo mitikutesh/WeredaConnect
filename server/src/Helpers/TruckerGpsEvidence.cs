@@ -257,13 +257,16 @@ public static class TruckerGpsEvidence
     /// FUP-265: where the trucker's own phone checked in at the drop-off for the delivery: the stored drop-off
     /// check-in's fix, under the checks of <see cref="DropoffEvidence"/> (the order stamped at pickup, the delivery
     /// active on it, sent by the delivery's trucker, received in the delivery's window). Never the out-of-range
-    /// attempt, which is not where the handoff was. Null when there is no such check-in or it holds no fix.
+    /// attempt, which is not where the handoff was. FUP-611: nor a fix the phone flagged as a mock location
+    /// (<see cref="PickupJudgement.EntryMocked"/>, stored as unmeasured since FUP-289), which says nothing about
+    /// where the truck was. Null when there is no such check-in, it is mocked or it holds no fix.
     /// </summary>
     public static TrackPoint? DropoffCheckInPoint(
         IReadOnlyDictionary<string, object>? order, string deliveryId, string truckerId,
         DateTime pickedUpAtUtc, DateTime confirmedAtUtc)
         => DropoffEvidence(order, deliveryId, truckerId, pickedUpAtUtc, confirmedAtUtc) is { IsAttempt: false }
            && DropoffJudgement.CheckInOf(order!) is { } entry
+           && !PickupJudgement.Bool(entry, PickupJudgement.EntryMocked)
             ? TripTrack.PointOf(entry, PickupJudgement.EntryLatitude, PickupJudgement.EntryLongitude)
             : null;
 
