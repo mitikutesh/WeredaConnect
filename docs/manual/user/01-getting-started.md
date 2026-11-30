@@ -73,9 +73,9 @@ The top of each step shows where you are, for example **Step 2 of 4**. A farmer 
 
 ### Password rules
 
-The app asks for a password of at least 8 characters with a lowercase letter and a number.
+Your password must have 12 characters or more, with a small letter, a capital letter, a number and a symbol (for example ! or #).
 
-For a safer password, use 12 characters or more with a small letter, a capital letter, a number and a symbol. If the app does not accept your password, choose a longer one made this way.
+Some messages in the app still speak of 8 characters. A password that short is refused. Choose one of 12 characters or more made as above.
 
 Never share your password with anyone. The WeredaConnect team never asks for it.
 
