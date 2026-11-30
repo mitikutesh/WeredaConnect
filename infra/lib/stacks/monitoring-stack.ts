@@ -2559,8 +2559,9 @@ export class MonitoringStack extends cdk.Stack {
     // RecordFraudSignalAsync logs one line per row it writes:
     //   {"event":"FRAUD_SIGNAL_RECORDED","signalType":"<type>","entityType":"<kind>"}
     // A refusal the hourly per-user, per-type write limit absorbs logs nothing, so the metrics count
-    // the rows Fraud Review shows. Today sync, escrow, auth-refresh and the webhook write signals;
-    // sync, escrow, escrow-cron and admin read scores; order-cron gets FRD-15's relationship scan.
+    // the rows Fraud Review shows. Today sync, escrow, auth-refresh, the webhook and (FUP-111) the
+    // crops, trips, orders, deliveries, messages and match reads write signals; sync, escrow,
+    // escrow-cron and admin read scores; order-cron gets FRD-15's relationship scan.
     // Filters are free and a log group without the line publishes nothing new.
     const fraudLogGroupOf = (nameSuffix: string): logs.ILogGroup =>
       logs.LogGroup.fromLogGroupName(this, `FraudLogGroup-${nameSuffix}`, `/aws/lambda/${prefix}-${nameSuffix}`);
@@ -2576,6 +2577,13 @@ export class MonitoringStack extends cdk.Stack {
       // ESC-28: the reputation stream builds the fraud service for the earn-back check (it reads
       // SELF_TRADE and SHARED_DEVICE_TRADE rows); ESC-33 makes it write NO_SHOW and DELIVERY_OVERDUE.
       ['ReputationStream', fraudLogGroupOf('reputation-stream')],
+      // FUP-111: the read Lambdas write ROLE_FORBIDDEN for the refused reads no app asks for.
+      ['Crops', fraudLogGroupOf('crops')],
+      ['Trips', fraudLogGroupOf('trips')],
+      ['Orders', fraudLogGroupOf('orders')],
+      ['Deliveries', fraudLogGroupOf('deliveries')],
+      ['Messages', fraudLogGroupOf('messages')],
+      ['Match', fraudLogGroupOf('match')],
       // The webhook log group exists only with the live gateway.
       ...(telebirrLive ? [['TelebirrWebhook', fraudLogGroupOf('telebirr-webhook')] as [string, logs.ILogGroup]] : []),
     ];

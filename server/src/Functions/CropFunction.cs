@@ -5,6 +5,8 @@ using Amazon.S3.Model;
 using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Helpers;
 using WeredaConnect.Server.Models;
+using WeredaConnect.Server.RateLimiting;
+using WeredaConnect.Server.Services;
 
 namespace WeredaConnect.Server.Functions;
 
@@ -34,6 +36,9 @@ public class CropFunction
     private readonly IAmazonS3? _s3Client;
     private readonly string? _incomingBucket;
     private readonly string? _photosBucket;
+
+    // FUP-111: a farmer's GET /crops naming another farmer writes ROLE_FORBIDDEN. Null without FRAUD_SIGNALS_TABLE.
+    private readonly IFraudDetectionService? _fraudService;
 
     /// <summary>Lifetime of a presigned PUT for one original.</summary>
     internal const int UploadUrlExpirySeconds = 900;
@@ -82,6 +87,11 @@ public class CropFunction
         _s3Client = new AmazonS3Client();
         _incomingBucket = Environment.GetEnvironmentVariable("CROP_PHOTO_INCOMING_BUCKET");
         _photosBucket = Environment.GetEnvironmentVariable("CROP_PHOTOS_BUCKET");
+
+        var fraudSignalsTable = Environment.GetEnvironmentVariable("FRAUD_SIGNALS_TABLE");
+        _fraudService = string.IsNullOrEmpty(fraudSignalsTable)
+            ? null
+            : new FraudDetectionService(dynamoDb, "", fraudSignalsTable, new RateLimitRepository(dynamoDb, ""));
     }
 
     /// <summary>
@@ -92,12 +102,14 @@ public class CropFunction
         ICropRepository cropRepo,
         IAmazonS3? s3Client = null,
         string? incomingBucket = null,
-        string? photosBucket = null)
+        string? photosBucket = null,
+        IFraudDetectionService? fraudService = null)
     {
         _cropRepo = cropRepo ?? throw new ArgumentNullException(nameof(cropRepo));
         _s3Client = s3Client;
         _incomingBucket = incomingBucket;
         _photosBucket = photosBucket;
+        _fraudService = fraudService;
     }
 
     public async Task<APIGatewayProxyResponse> FunctionHandler(
@@ -154,6 +166,9 @@ public class CropFunction
             // Farmers can only see their own crop listings
             if (!string.IsNullOrEmpty(farmerId) && farmerId != authenticatedUserId)
             {
+                // FUP-111: the apps send the caller's own id here, so another farmer's is a probe.
+                await ReadRefusalSignal.RecordAsync(_fraudService, request, farmerId, "user",
+                    "CROP_FORBIDDEN: GET /crops named another farmer's id.", context);
                 return LambdaResponse.Error(403, "CROP_FORBIDDEN",
                     "Farmers can only view their own crop listings.");
             }

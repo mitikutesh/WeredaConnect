@@ -783,6 +783,8 @@ export class ApiStack extends cdk.Stack {
         // ESC-29 (reputation-api.md 8.3 and section 7): off, nothing is hidden and no owner field is returned.
         REPUTATION_PENALTIES_ENABLED: reputationPenalties,
         REPUTATION_PUBLIC_TAGS_ENABLED: reputationPublicTags,
+        // FUP-111: a farmer's GET /crops naming another farmer is a ROLE_FORBIDDEN signal.
+        FRAUD_SIGNALS_TABLE: props.fraudSignalsTable.tableName,
       },
       timeout: cdk.Duration.seconds(10),
       memorySize: 256,
@@ -791,6 +793,8 @@ export class ApiStack extends cdk.Stack {
     // Crop function needs read-only access to crops table
     props.cropsTable.grantReadData(cropFn.function);
     paginationSecret.grantRead(cropFn.function);
+    // FUP-111: append only, one conditional PutItem per refused read (one row per user, type and hour).
+    props.fraudSignalsTable.grant(cropFn.function, "dynamodb:PutItem");
     // Presigned URLs carry the signer's rights: PUT originals only, GET
     // renditions only. Nothing else on either bucket.
     cropPhotoIncomingBucket.grantPut(cropFn.function);
@@ -811,6 +815,8 @@ export class ApiStack extends cdk.Stack {
         // ESC-29 (reputation-api.md 8.3 and section 7): off, nothing is hidden and no owner field is returned.
         REPUTATION_PENALTIES_ENABLED: reputationPenalties,
         REPUTATION_PUBLIC_TAGS_ENABLED: reputationPublicTags,
+        // FUP-111: a trucker's GET /trips naming another trucker is a ROLE_FORBIDDEN signal.
+        FRAUD_SIGNALS_TABLE: props.fraudSignalsTable.tableName,
       },
       timeout: cdk.Duration.seconds(10),
       memorySize: 256,
@@ -819,6 +825,8 @@ export class ApiStack extends cdk.Stack {
     // Trip function needs read-only access to trips table
     props.tripsTable.grantReadData(tripFn.function);
     paginationSecret.grantRead(tripFn.function);
+    // FUP-111: append only, one conditional PutItem per refused read.
+    props.fraudSignalsTable.grant(tripFn.function, "dynamodb:PutItem");
 
     // ─── Match Function ───────────────────────────────────────────────
 
@@ -833,6 +841,8 @@ export class ApiStack extends cdk.Stack {
         // ESC-29 (reputation-api.md 8.3 and section 7): off, nothing is hidden and no owner field is returned.
         REPUTATION_PENALTIES_ENABLED: reputationPenalties,
         REPUTATION_PUBLIC_TAGS_ENABLED: reputationPublicTags,
+        // FUP-111: GET /match by a role other than buyer is a ROLE_FORBIDDEN signal.
+        FRAUD_SIGNALS_TABLE: props.fraudSignalsTable.tableName,
       },
       timeout: cdk.Duration.seconds(10),
       memorySize: 256,
@@ -842,6 +852,8 @@ export class ApiStack extends cdk.Stack {
     props.cropsTable.grantReadData(matchFn.function);
     // SIM-56: GET /intents is one Query of the caller's partition, nothing else.
     props.intentsTable.grant(matchFn.function, "dynamodb:Query");
+    // FUP-111: append only, one conditional PutItem per refused read.
+    props.fraudSignalsTable.grant(matchFn.function, "dynamodb:PutItem");
 
     // ─── Push Alerts: SNS Platform Application (FCM) ───────────────────
     // FCM is the only delivery path to Android; SNS wraps it. CloudFormation
@@ -1543,11 +1555,16 @@ export class ApiStack extends cdk.Stack {
         // /deliveries/{id}/photos takes the trucker's arrival photo of a delivery on the road.
         DROPOFF_CLASSIFICATION_ENABLED: dropoffClassification,
         COMMITMENTS_ENABLED: commitmentsEnabled,
+        // FUP-111: a party filter naming another user, or GET /deliveries/{id} by a non-party, is a
+        // ROLE_FORBIDDEN signal.
+        FRAUD_SIGNALS_TABLE: props.fraudSignalsTable.tableName,
       },
       timeout: cdk.Duration.seconds(15),
       memorySize: 512,
       reservedConcurrentExecutions: 10,
     });
+    // FUP-111: append only, one conditional PutItem per refused read.
+    props.fraudSignalsTable.grant(deliveryFn.function, "dynamodb:PutItem");
     props.deliveriesTable.grantReadData(deliveryFn.function);
     props.tripsTable.grantReadData(deliveryFn.function);
     props.usersTable.grantReadData(deliveryFn.function);
@@ -2056,6 +2073,8 @@ export class ApiStack extends cdk.Stack {
         // dropoffConfirmAt, computed with the order timings (silent-buyer-hours) read below.
         DROPOFF_CLASSIFICATION_ENABLED: dropoffClassification,
         COMMITMENTS_ENABLED: commitmentsEnabled,
+        // FUP-111: a party filter naming another user is a ROLE_FORBIDDEN signal.
+        FRAUD_SIGNALS_TABLE: props.fraudSignalsTable.tableName,
       },
       timeout: cdk.Duration.seconds(10),
       memorySize: 256,
@@ -2064,6 +2083,8 @@ export class ApiStack extends cdk.Stack {
     props.ordersTable.grantReadData(orderFn.function);
     props.usersTable.grantReadData(orderFn.function);
     paginationSecret.grantRead(orderFn.function);
+    // FUP-111: append only, one conditional PutItem per refused read.
+    props.fraudSignalsTable.grant(orderFn.function, "dynamodb:PutItem");
 
     // ─── Rating Function ─────────────────────────────────────────────
 
@@ -2148,6 +2169,8 @@ export class ApiStack extends cdk.Stack {
         ORDERS_TABLE: props.ordersTable.tableName,
         DELIVERIES_TABLE: props.deliveriesTable.tableName,
         PAGINATION_SECRET_ARN: paginationSecret.reference,
+        // FUP-111: GET /messages/{id} by a caller who neither sent nor received it is a ROLE_FORBIDDEN signal.
+        FRAUD_SIGNALS_TABLE: props.fraudSignalsTable.tableName,
       },
       timeout: cdk.Duration.seconds(10),
       memorySize: 256,
@@ -2158,6 +2181,8 @@ export class ApiStack extends cdk.Stack {
     // FUP-124: the order and delivery reads by id are a key Query each; nothing else on those tables.
     props.ordersTable.grant(messageFn.function, "dynamodb:Query");
     props.deliveriesTable.grant(messageFn.function, "dynamodb:Query");
+    // FUP-111: append only, one conditional PutItem per refused read.
+    props.fraudSignalsTable.grant(messageFn.function, "dynamodb:PutItem");
 
     // ─── Notification Function (ESC-21 inbox read) ───────────────────
 

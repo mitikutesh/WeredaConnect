@@ -1,7 +1,7 @@
 # Delivery Verification API Contract
 
 ## Version
-2.22.0
+2.22.1
 
 ## Parties
 - **Mobile** (client) -- farmers, truckers, and buyers verifying delivery handoffs
@@ -554,7 +554,7 @@ in the transaction view (`GET /admin/transactions/{orderId}`).
 
 **Error Codes**:
 - `401 Unauthorized` -- Authentication required
-- `403 Forbidden` -- User is not a participant in this delivery
+- `403 Forbidden` -- User is not a participant in this delivery. Since 2.22.1 (FUP-111) this refusal, and a `GET /deliveries` `farmerId` or `truckerId` that is not the caller, also record a `ROLE_FORBIDDEN` fraud signal on the caller, the delivery or the named id as the entity (best effort, the answer is the same)
 - `404 Not Found` -- Delivery not found, or soft-deleted before 1.9.0 (a delivery cancelled since 1.9.0 is returned with `status: cancelled`)
 - `500 Internal Server Error` -- Server-side failure
 
@@ -2159,6 +2159,7 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.22.1 | 2026-11-30 | Fraud signals on refused reads (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): `GET /deliveries/{id}` by a caller who is no party to the delivery, and `GET /deliveries` with a `farmerId` or `truckerId` that is not the caller, record `ROLE_FORBIDDEN` on the caller (the delivery, or the named id, as the entity). The apps read only the deliveries of the caller's own lists, send the caller's own id, and a delivery's parties never change. The answers are unchanged |
 | 2.22.0 | 2026-11-30 | A mocked fix on a handoff check-in (FUP-289, P.2 "A mocked fix", P.4; `sync-protocol.md` 1.75.0). `handoff_check_in` takes `mocked` with its fix, read as `location_ping` reads it (absent or `null` is false, a non-boolean is `CHECKIN_VALIDATION`, ignored without a fix). A mocked check-in is taken as before (the 5 km rule unchanged) but stored unmeasured (`distanceChecked: false`, `mocked: true` and the distance kept): a farmer no-show resting on a mocked arrival goes to the admin queue (`unchecked_check_in`) instead of `farmer_no_show` and its points, and a mocked drop-off check-in never lets T9 confirm (a `silent_buyer` dispute instead). Every stored mocked check-in writes `GPS_MOCKED` on its sender with the order as the entity (`fraud-detection-architecture.md` 3.49.0); a repeat or a refusal writes nothing; the audit row adds `;mocked=true`. Clients send `mocked: true` only when the platform flagged the fix (`Position.isMocked`; never on web). A server before 2.22.0 refuses the field as unknown, so the server ships first |
 | 2.21.0 | 2026-11-30 | Handoff soft signals (FUP-510, FUP-335; `sync-protocol.md` 1.74.0, fraud spec 3.48.0), server only: a dropped handoff field (Validation Rules 6) also writes the soft signal `HANDOFF_FIELD_DROPPED` on the sender; a `d.`-tagged drop-off scan that differs from the trucker's stored code waits 6 hours instead of 14 days and is then `DELIVERY_NONCE_MISMATCH` with `QR_HANDOFF_FAILURE` (QR Secret Storage, "Offline, and codes that changed"); the 14-day `DELIVERY_NONCE_MISSING` while no trucker's code is stored is unchanged. No client change |
 | 2.20.0 | 2026-11-27 | Party profile refusals of a create (FUP-553, `sync-protocol.md` 1.73.0; Validation Rules 4): a party whose profile cannot be read is `DELIVERY_PROFILE_UNAVAILABLE`, one with no name known `DELIVERY_PROFILE_INCOMPLETE`, with the same sentences (both were `DELIVERY_VALIDATION`). `DELIVERY_VALIDATION` now judges only the operation and the rows it names, and the mobile queue treats it as permanent, not reverted; the two profile codes, and the same texts from an older server, are retried. Web unchanged (a failure). Footer drift fixed (it still said 2.18.0). |
@@ -2218,5 +2219,5 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 ---
 
 **Last Updated**: 2026-11-30
-**Version**: 2.22.0
+**Version**: 2.22.1
 **Status**: Draft (Phase R4.2)

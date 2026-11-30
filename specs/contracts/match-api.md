@@ -1,7 +1,7 @@
 # Buyer Match API Contract
 
 ## Version
-1.6.0
+1.6.1
 
 ## Parties
 - **Mobile** (client) — buyers matching their purchase intents against crop listings
@@ -109,7 +109,7 @@ GET /match?cropType=wheat&maxPricePerKg=120&quantityNeeded=10&deliveryWoreda=Ada
 **Error Codes**:
 - `400 MATCH_VALIDATION` — Missing `cropType`, or a non-numeric
   `maxPricePerKg` / `quantityNeeded` / `latitude` / `longitude` / `limit`.
-- `403 MATCH_FORBIDDEN` — Caller is not a buyer or admin.
+- `403 MATCH_FORBIDDEN`: Caller is not a buyer or admin. Since 1.6.1 (FUP-111) a caller whose token carries a role claim also gets a `ROLE_FORBIDDEN` fraud signal, with no entity (best effort, the answer is the same).
 - `405 MATCH_VALIDATION` — Method other than GET.
 - `500 MATCH_SERVER_ERROR` — Server-side failure.
 
@@ -355,9 +355,10 @@ distances, scores and order. The two matching services run the same scenario
 | 1.5.0 | 2026-11-12 | Trip pairing by distance (MATCH-01): a trip is suggested when each end is the same woreda, within 40 km of it by centroid distance (rounded to 0.1 km), or a whole-word name match (the best of the three counts), and it does not run the other way (the route with crop and delivery swapped must not score higher); room left must cover the quantity less 0.01 quintal (now also on web), 1 quintal when no quantity; order is price, route score (exact above a neighbouring woreda), trucker reliability, earlier departure, `tripId`, so ties no longer depend on input order. One pure rule, `MatchScorer.suggestTrips`, on phone and web, mirrored in `MatchScoring.SuggestTrips` with shared golden vectors. `/match` unchanged. No wire change. |
 | 1.5.1 | 2026-11-17 | Push alert reliability (FUP-185): `CropMatchStreamFunction` gets `REPUTATION_PUBLIC_TAGS_ENABLED` from the same config as the match Lambda and scores a new listing's reliability through the rule `GET /match` uses (`OwnerReputationView`): the stamped `ownerReliabilityPct` with the flag on, the neutral 0.7 off or without the value. Flag off (every environment today) the alert score is unchanged. `/match` unchanged. No wire change. |
 | 1.6.0 | 2026-11-27 | `farmerReliability` leaves `MatchDto` (FUP-186, `crop-listing-api.md` 1.19.0): deprecated since 1.4.0 and returned only for a listing that still stored it, it is no longer returned at all. The stored attribute stays on old rows. Every app reads it as an optional number, so none fails on its absence. The score is unchanged. |
+| 1.6.1 | 2026-11-30 | Fraud signal on a refused match (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): `GET /match` from a farmer, a trucker or another role records `ROLE_FORBIDDEN` on the caller, with no entity; no app calls `GET /match`. A token without the role claim records nothing. The answer is unchanged |
 
 ---
 
-**Last Updated**: 2026-11-27
-**Version**: 1.6.0
+**Last Updated**: 2026-11-30
+**Version**: 1.6.1
 **Status**: Draft

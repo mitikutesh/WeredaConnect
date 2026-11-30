@@ -4,6 +4,8 @@ using Amazon.DynamoDBv2.Model;
 using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Helpers;
 using WeredaConnect.Server.Models;
+using WeredaConnect.Server.RateLimiting;
+using WeredaConnect.Server.Services;
 
 namespace WeredaConnect.Server.Functions;
 
@@ -49,6 +51,9 @@ public partial class MatchFunction
     /// </summary>
     private readonly IIntentRepository? _intentRepo;
 
+    // FUP-111: GET /match by a role other than buyer writes ROLE_FORBIDDEN. Null without FRAUD_SIGNALS_TABLE.
+    private readonly IFraudDetectionService? _fraudService;
+
     /// <summary>
     /// ESC-29 (reputation-api.md 8.3), <c>reputationPenalties</c>: a buyer's read leaves out rows
     /// whose owner is restricted. Off by default.
@@ -82,13 +87,20 @@ public partial class MatchFunction
 
         var intentsTable = Environment.GetEnvironmentVariable("INTENTS_TABLE");
         _intentRepo = string.IsNullOrEmpty(intentsTable) ? null : new IntentRepository(dynamoDb, intentsTable);
+
+        var fraudSignalsTable = Environment.GetEnvironmentVariable("FRAUD_SIGNALS_TABLE");
+        _fraudService = string.IsNullOrEmpty(fraudSignalsTable)
+            ? null
+            : new FraudDetectionService(dynamoDb, "", fraudSignalsTable, new RateLimitRepository(dynamoDb, ""));
     }
 
     /// <summary>Constructor for testing with mocked repositories.</summary>
-    public MatchFunction(ICropRepository cropRepo, IIntentRepository? intentRepo = null)
+    public MatchFunction(
+        ICropRepository cropRepo, IIntentRepository? intentRepo = null, IFraudDetectionService? fraudService = null)
     {
         _cropRepo = cropRepo ?? throw new ArgumentNullException(nameof(cropRepo));
         _intentRepo = intentRepo;
+        _fraudService = fraudService;
     }
 
     public async Task<APIGatewayProxyResponse> FunctionHandler(
@@ -120,6 +132,14 @@ public partial class MatchFunction
         if (!string.Equals(role, "buyer", StringComparison.OrdinalIgnoreCase)
             && !AdminAuthHelper.IsAdmin(request))
         {
+            // FUP-111: no app calls GET /match, so another role asking is a probe. A token without the
+            // role claim (an access token instead of the ID token) is a set-up problem and writes nothing.
+            if (!string.IsNullOrWhiteSpace(role))
+            {
+                await ReadRefusalSignal.RecordAsync(_fraudService, request, null, "match",
+                    "MATCH_FORBIDDEN: a non-buyer role asked GET /match.", context);
+            }
+
             return LambdaResponse.Error(403, "MATCH_FORBIDDEN",
                 "Only buyers and administrators can match crop listings.");
         }

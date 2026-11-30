@@ -3,6 +3,7 @@ using Amazon.DynamoDBv2.Model;
 using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Helpers;
 using WeredaConnect.Server.Models;
+using WeredaConnect.Server.RateLimiting;
 using WeredaConnect.Server.Services;
 
 namespace WeredaConnect.Server.Functions;
@@ -33,6 +34,9 @@ public class OrderFunction
     private readonly IOrderRepository _orderRepo;
     private readonly IUserRepository? _userRepo;
 
+    // FUP-111: a party filter naming another user writes ROLE_FORBIDDEN. Null without FRAUD_SIGNALS_TABLE.
+    private readonly IFraudDetectionService? _fraudService;
+
     private static readonly IReadOnlyDictionary<string, string> NoPhones = new Dictionary<string, string>();
 
     /// <summary>
@@ -62,15 +66,22 @@ public class OrderFunction
         // Without the users table no phone is ever returned (fail closed), and orders still load.
         var usersTable = Environment.GetEnvironmentVariable("USERS_TABLE");
         _userRepo = string.IsNullOrEmpty(usersTable) ? null : new UserRepository(dynamoDb, usersTable);
+
+        var fraudSignalsTable = Environment.GetEnvironmentVariable("FRAUD_SIGNALS_TABLE");
+        _fraudService = string.IsNullOrEmpty(fraudSignalsTable)
+            ? null
+            : new FraudDetectionService(dynamoDb, "", fraudSignalsTable, new RateLimitRepository(dynamoDb, ""));
     }
 
     /// <summary>
     /// Constructor for testing with mocked dependencies.
     /// </summary>
-    public OrderFunction(IOrderRepository orderRepo, IUserRepository? userRepo = null)
+    public OrderFunction(
+        IOrderRepository orderRepo, IUserRepository? userRepo = null, IFraudDetectionService? fraudService = null)
     {
         _orderRepo = orderRepo ?? throw new ArgumentNullException(nameof(orderRepo));
         _userRepo = userRepo;
+        _fraudService = fraudService;
     }
 
     public async Task<APIGatewayProxyResponse> FunctionHandler(
@@ -135,22 +146,17 @@ public class OrderFunction
         }
 
         // Security: users can only query orders they participate in
-        if (!string.IsNullOrEmpty(buyerId) && buyerId != authenticatedUserId)
+        foreach (var (name, value) in new[] { ("buyerId", buyerId), ("farmerId", farmerId), ("truckerId", truckerId) })
         {
-            return LambdaResponse.Error(403, "ORDER_FORBIDDEN",
-                "You can only query your own orders.");
-        }
-
-        if (!string.IsNullOrEmpty(farmerId) && farmerId != authenticatedUserId)
-        {
-            return LambdaResponse.Error(403, "ORDER_FORBIDDEN",
-                "You can only query your own orders.");
-        }
-
-        if (!string.IsNullOrEmpty(truckerId) && truckerId != authenticatedUserId)
-        {
-            return LambdaResponse.Error(403, "ORDER_FORBIDDEN",
-                "You can only query your own orders.");
+            if (!string.IsNullOrEmpty(value) && value != authenticatedUserId)
+            {
+                // FUP-111: the apps send the caller's own id here, so another user's is a probe. A refused
+                // GET /orders/{id} is not a source: a push for another account on a shared phone reads it.
+                await ReadRefusalSignal.RecordAsync(_fraudService, request, value, "user",
+                    $"ORDER_FORBIDDEN: GET /orders named another user's id as {name}.", context);
+                return LambdaResponse.Error(403, "ORDER_FORBIDDEN",
+                    "You can only query your own orders.");
+            }
         }
 
         // Default: no party filter given, so scope by the caller's role claim

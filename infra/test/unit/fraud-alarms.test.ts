@@ -158,7 +158,8 @@ function fraudServiceLambdaLogGroups(): { always: string[]; liveOnly: string[] }
       .map((f) => f.split('.')[0]),
   );
   const apiStack = fs.readFileSync(path.join(__dirname, '../../lib/stacks/api-stack.ts'), 'utf8');
-  const pairs = [...apiStack.matchAll(/functionName:\s*`\$\{prefix\}-([a-z0-9-]+)`[^}]*?handlerName:\s*"(\w+)"/g)];
+  // A route parameter in the description ("/crops/{id}/photos") is not the end of the construct props.
+  const pairs = [...apiStack.matchAll(/functionName:\s*`\$\{prefix\}-([a-z0-9-]+)`(?:[^{}]|\{\w+\})*?handlerName:\s*"(\w+)"/g)];
   const always: string[] = [];
   const liveOnly: string[] = [];
   for (const handler of handlers) {
@@ -207,8 +208,9 @@ describe('FRD-16: fraud signal metrics', () => {
   test('the total is a plain term with a zero default, so it counts the line bare or behind the runtime prefix', () => {
     const template = monitoringTemplate(true);
     const filters = filtersPublishing(template, 'FraudSignalsRecorded');
-    // Seven since FRD-16 and FRD-15, eight with FRD-19's fraud-advisory cron, nine with ESC-28's reputation stream.
-    expect(filters.length).toBe(9);
+    // Seven since FRD-16 and FRD-15, eight with FRD-19's fraud-advisory cron, nine with ESC-28's reputation stream,
+    // fifteen with FUP-111's six read Lambdas.
+    expect(filters.length).toBe(15);
     for (const filter of filters) {
       const pattern = filter.Properties.FilterPattern;
       expect(pattern).toBe('"FRAUD_SIGNAL_RECORDED"');
@@ -228,7 +230,7 @@ describe('FRD-16: fraud signal metrics', () => {
   test('the per-type metric takes the signal type as its one dimension, with no default (CloudWatch forbids both)', () => {
     const template = monitoringTemplate(true);
     const filters = filtersPublishing(template, 'FraudSignalsByType');
-    expect(filters.length).toBe(9);
+    expect(filters.length).toBe(15);
     for (const filter of filters) {
       const pattern = filter.Properties.FilterPattern;
       expect(pattern).toBe('{ $.event = "FRAUD_SIGNAL_RECORDED" }');

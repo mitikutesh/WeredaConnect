@@ -1,7 +1,7 @@
 # Order Lifecycle Contract (Status Levels & Escrow Semantics)
 
 ## Version
-2.28.0
+2.28.1
 
 ## Parties
 - **Mobile / Web** (client) — displays the status timeline, requests buyer/farmer/logistics transitions via `POST /sync`
@@ -312,7 +312,7 @@ that send them.
 
 ## List Scoping (GET /orders, 1.4.3)
 
-`GET /orders` takes `buyerId`, `farmerId`, `truckerId` (each must equal the caller, else `403 ORDER_FORBIDDEN`), `status`, `listingId`, `limit` and `nextToken`. With no party filter the list is scoped to the caller by the token's role claim: farmer → `farmerId`, trucker → `truckerId`, buyer (or a token without a role claim) → `buyerId` (SIM-16). It used to assume buyer, so an unfiltered farmer or trucker read returned `[]`.
+`GET /orders` takes `buyerId`, `farmerId`, `truckerId` (each must equal the caller, else `403 ORDER_FORBIDDEN`; since 2.28.1, FUP-111, that refusal also records a `ROLE_FORBIDDEN` fraud signal on the caller with the named id as the entity, best effort, while a refused `GET /orders/{id}` records none), `status`, `listingId`, `limit` and `nextToken`. With no party filter the list is scoped to the caller by the token's role claim: farmer → `farmerId`, trucker → `truckerId`, buyer (or a token without a role claim) → `buyerId` (SIM-16). It used to assume buyer, so an unfiltered farmer or trucker read returned `[]`.
 
 ## Invariants
 
@@ -1199,6 +1199,7 @@ confirm step naming the old and the new total.
 
 ## Changelog
 
+- **2.28.1 (2026-11-30)**: Fraud signal on a refused list (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): `GET /orders` with a `buyerId`, `farmerId` or `truckerId` that is not the caller records `ROLE_FORBIDDEN` on the caller, the named id as the entity; no app sends another user's id there. The answer is unchanged. Not a source: `GET /orders/{id}` of an order the caller is no party to (a push for another account on a shared phone reads it, and the web route `/orders/{orderId}` can be opened from the browser history).
 - **2.28.0 (2026-11-29)**: Rating reminder (GCR-12, `notifications-api.md` 1.9.0, `data-models.md` 1.26.0): the order cron's new hourly action `rating_reminders` reads the deliveries confirmed 48 to 51 hours ago (the deliveries' `StatusIndex`, oldest first) and stamps the new server-only `ratingReminderAt` once on an order whose buyer can still rate it and has not rated every ratee (Fields above); the order notifier tells the buyer `rating_reminder`. The ratings are read through the cron's Query grant on `RateeIdCreatedAtIndex` (`createdAt` at least an hour before the confirm, the rating id as the filter); no new grant, no flag. The marker is dropped from client payloads. The escrow rule a rating and the reminder share (`RatingRules.EscrowStatusAsync`) is the sync's existing one, unchanged. No status, money or client-model change.
 - **2.27.0 (2026-11-27)**: Buyer profile refusals of an order create (FUP-553, `sync-protocol.md` 1.73.0): a create whose buyer profile cannot be read answers `ORDER_PROFILE_UNAVAILABLE`, one whose profile has no name `ORDER_PROFILE_INCOMPLETE`, with the same sentences (both were `ORDER_VALIDATION`). The mobile queue retries both and keeps the local order (before, the order was removed); web shows them as a failure. Nothing else changes. Also client only (FUP-552): on web a farmer's cancel of an order they accepted, or a trucker's drop-out, answered `AUTH_040` opens the password prompt in neutral words and is sent once more after it.
 - **2.26.0 (2026-11-26)**: Admin commission change (section above, `notifications-api.md` 1.7.0): the commission is negotiable per order. `POST /admin/orders/{orderId}/commission` (`admin` group, `commissionRate` 0 to 0.20 with at most 4 decimals, `reason` 10 to 500, `expectedVersion`) sets another rate on a `created` or `pending_payment` order with no verified or held payment, recomputes `commissionAmount` and `orderTotal` from the unchanged `cropCost` and `transportCost`, stamps the server-only `commissionChange`, writes the `admin_commission_changed` audit row and tells the buyer `order_commission_changed`. Errors `COMMISSION_CHANGE_INVALID`, `COMMISSION_CHANGE_NOT_ALLOWED`, `COMMISSION_CHANGE_CHANGED`. Clients: every commission row shows the order's own rate (no fixed 5 %); the admin transaction page has the form. Also client only: Home's Pending Orders tile counts the orders waiting for the farmer's answer and opens Orders on a "Waiting for you" chip (the Pending chip still means not paid yet), and the old web addresses `/marketplace` and `/listings` redirect to `/find-crops` and `/my-crops`.
