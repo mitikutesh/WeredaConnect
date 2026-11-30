@@ -5,6 +5,8 @@ using Amazon.DynamoDBv2.Model;
 using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Helpers;
 using WeredaConnect.Server.Models;
+using WeredaConnect.Server.RateLimiting;
+using WeredaConnect.Server.Services;
 
 namespace WeredaConnect.Server.Functions;
 
@@ -43,6 +45,10 @@ public partial class MessageFunction
     private readonly IOrderRepository? _orderRepo;
     private readonly IDeliveryRepository? _deliveryRepo;
 
+    // FUP-111: GET /messages/{id} by a caller who neither sent nor received it writes ROLE_FORBIDDEN.
+    // Null without FRAUD_SIGNALS_TABLE.
+    private readonly IFraudDetectionService? _fraudService;
+
     /// <summary>How many order or delivery rows one request reads at a time.</summary>
     private const int ContextReadBatchSize = 8;
 
@@ -67,17 +73,24 @@ public partial class MessageFunction
         _orderRepo = string.IsNullOrEmpty(ordersTable) ? null : new OrderRepository(dynamoDb, ordersTable);
         var deliveriesTable = Environment.GetEnvironmentVariable("DELIVERIES_TABLE");
         _deliveryRepo = string.IsNullOrEmpty(deliveriesTable) ? null : new DeliveryRepository(dynamoDb, deliveriesTable);
+
+        var fraudSignalsTable = Environment.GetEnvironmentVariable("FRAUD_SIGNALS_TABLE");
+        _fraudService = string.IsNullOrEmpty(fraudSignalsTable)
+            ? null
+            : new FraudDetectionService(dynamoDb, "", fraudSignalsTable, new RateLimitRepository(dynamoDb, ""));
     }
 
     /// <summary>Constructor for testing with mocked dependencies.</summary>
     public MessageFunction(
         IMessageRepository messageRepo,
         IOrderRepository? orderRepo = null,
-        IDeliveryRepository? deliveryRepo = null)
+        IDeliveryRepository? deliveryRepo = null,
+        IFraudDetectionService? fraudService = null)
     {
         _messageRepo = messageRepo ?? throw new ArgumentNullException(nameof(messageRepo));
         _orderRepo = orderRepo;
         _deliveryRepo = deliveryRepo;
+        _fraudService = fraudService;
     }
 
     public async Task<APIGatewayProxyResponse> FunctionHandler(
@@ -271,10 +284,19 @@ public partial class MessageFunction
             }
 
             var dto = MapToMessageDto(message);
+            var party = dto.SenderId == authenticatedUserId || dto.RecipientId == authenticatedUserId;
             // FUP-124: a trucker who is not committed to the order is no longer a participant either.
-            if ((dto.SenderId != authenticatedUserId && dto.RecipientId != authenticatedUserId)
+            if (!party
                 || (await FilterReadableAsync([dto], authenticatedUserId, AuthHelper.GetRole(request))).Count == 0)
             {
+                if (!party)
+                {
+                    // FUP-111: no app reads a message by id, so a message of another pair is a probe. The
+                    // FUP-124 refusal of a trucker who was a party is not a source.
+                    await ReadRefusalSignal.RecordAsync(_fraudService, request, messageId, "message",
+                        "MESSAGE_FORBIDDEN: GET /messages/{id} of a message the caller neither sent nor received.", context);
+                }
+
                 return LambdaResponse.Error(403, "MESSAGE_FORBIDDEN",
                     "You are not a participant in this conversation.");
             }

@@ -1557,10 +1557,20 @@ describe('ApiStack', () => {
         .flatMap((s) => (Array.isArray(s.Action) ? s.Action : [s.Action]));
 
     // /sync and /escrow write the signal with a conditional PutItem (one row per user, type and hour).
+    // FUP-111: so do the REST reads (ROLE_FORBIDDEN for the refused reads no app asks for).
+    const readLambdas = [
+      ['CropFunctionServiceRole', 'wereda-connect-dev-crops'],
+      ['TripFunctionServiceRole', 'wereda-connect-dev-trips'],
+      ['OrderFunctionServiceRole', 'wereda-connect-dev-orders'],
+      ['DeliveryFunctionServiceRole', 'wereda-connect-dev-deliveries'],
+      ['MessageFunctionServiceRole', 'wereda-connect-dev-messages'],
+      ['MatchFunctionServiceRole', 'wereda-connect-dev-match'],
+    ];
     for (const [rolePrefix, functionName] of [
       ['SyncFunctionServiceRole', 'wereda-connect-dev-sync'],
       ['EscrowFunctionServiceRole', 'wereda-connect-dev-escrow'],
       ['RefreshFunctionServiceRole', 'wereda-connect-dev-auth-refresh'],
+      ...readLambdas,
     ]) {
       expect([rolePrefix, signalActions(rolePrefix)]).toEqual([rolePrefix, expect.arrayContaining(['dynamodb:PutItem'])]);
       template.hasResourceProperties('AWS::Lambda::Function', {
@@ -1569,8 +1579,11 @@ describe('ApiStack', () => {
       });
     }
 
-    // The refresh Lambda only appends: no read, no update of a reviewed row, no delete.
-    expect(signalActions('RefreshFunctionServiceRole')).toEqual(['dynamodb:PutItem']);
+    // The refresh Lambda and the read Lambdas only append: no read, no update of a reviewed row,
+    // no delete.
+    for (const rolePrefix of ['RefreshFunctionServiceRole', ...readLambdas.map(([prefix]) => prefix)]) {
+      expect([rolePrefix, signalActions(rolePrefix)]).toEqual([rolePrefix, ['dynamodb:PutItem']]);
+    }
   });
 
   test('ESC-10: escrow-cron can read the escrow audit trail the sweep freeze checks', () => {

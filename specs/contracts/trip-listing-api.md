@@ -1,7 +1,7 @@
 # Trip Listing API Contract
 
 ## Version
-2.11.0
+2.11.1
 
 ## Parties
 - **Mobile** (client) — truckers creating and browsing trip listings
@@ -180,7 +180,7 @@ GET /trips?fromWoreda=Bishoftu&toWoreda=Addis%20Ababa&status=open&limit=20
 **Error Codes**:
 - `400 Bad Request`: Invalid query parameter (e.g., negative minCapacity, invalid date format)
 - `401 Unauthorized`: No valid token (API Gateway, 2.3.1)
-- `403 TRIP_FORBIDDEN`: A farmer or another role, or a trucker asking for another trucker's trips (2.3.1)
+- `403 TRIP_FORBIDDEN`: A farmer or another role, or a trucker asking for another trucker's trips (2.3.1). Since 2.11.1 (FUP-111) the last also records a `ROLE_FORBIDDEN` fraud signal on the caller, the named id as the entity (best effort, the answer is the same); the other refusals here and on `GET /trips/{id}` record none
 - `500 Internal Server Error`: Server-side failure
 
 ---
@@ -642,9 +642,10 @@ Common route patterns:
 | 2.9.0 | 2026-11-13 | The cost of the trucker's own-trip pull (FUP-385, Browse Trips). The 2.8.0 pull read the trucker's whole history on every pull and the home card waited for it, while the home header mounts the card again on every sync result (about every 30 seconds while syncing). Mobile now shows the stored trips first (a spinner, not "No active trip", while the phone holds none and the pull runs) and reads them again only when the pull changed one, stamps the 30 second throttle when the pull starts and lets a load that comes meanwhile wait for the pull on its way, reads every page once per run of the app and afterwards stops after the page that ends on a trip the phone holds as `delivered` with a departure more than 14 days ago (unless a trip the phone holds that the server may still move sits on a later page), and keeps the stored `truckerName` and `truckerPhone` when a listed row has none. Documents that a trucker's own list comes newest created first (unchanged server behaviour, now pinned by a repository test). Mobile only; no wire change |
 | 2.10.0 | 2026-11-19 | One trip per route, day and truck (new rule 14, persona simulation 2026-11-19 BUG-4, fraud spec 3.43.0 Rule 6): a `create` on the route, Ethiopia departure day and vehicle (the same `vehiclePlate`, or none on either) of one of the trucker's `open` or `matched` trips is refused with `FRAUD_DUPLICATE_LISTING` whatever the price; another plate, another route or another day is accepted, and another trip of the same day is recorded for review only (`TRIP_SAME_DAY`). A hit is confirmed on the trip row read strongly consistent; a failed read never blocks the create; the refusal never scores (`DUPLICATE_TRIP`, weight 0). Clients (`sync-protocol.md` 1.69.0): mobile removes the local copy of the refused trip and mobile and web show a trip sentence of their own; older apps treat the code as permanent and show the listing sentence |
 | 2.11.0 | 2026-11-27 | The owner's profile has its own codes (FUP-74, `sync-protocol.md` 1.72.0): a create whose profile cannot be read is `TRIP_PROFILE_UNAVAILABLE`, one whose profile has no name `TRIP_PROFILE_INCOMPLETE`; both were `TRIP_VALIDATION`, which now judges only the operation and is permanent on mobile. Nothing else changes |
+| 2.11.1 | 2026-11-30 | Fraud signal on a refused list (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): a trucker's `GET /trips` with another trucker's `truckerId` records `ROLE_FORBIDDEN` on the caller, the named id as the entity; no app sends another trucker's id there. The answer is unchanged. Not sources: the role refusals and `GET /trips/{id}` of another trucker's trip (an account's old role and old threads after an admin role change) |
 
 ---
 
-**Last Updated**: 2026-11-27
-**Version**: 2.11.0
+**Last Updated**: 2026-11-30
+**Version**: 2.11.1
 **Status**: Draft (Phase R4.1)

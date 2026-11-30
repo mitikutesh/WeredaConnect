@@ -3,6 +3,7 @@ using Amazon.DynamoDBv2.Model;
 using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Helpers;
 using WeredaConnect.Server.Models;
+using WeredaConnect.Server.RateLimiting;
 using WeredaConnect.Server.Services;
 
 namespace WeredaConnect.Server.Functions;
@@ -27,6 +28,9 @@ public class TripFunction
 {
     private readonly ITripRepository _tripRepo;
 
+    // FUP-111: a trucker's GET /trips naming another trucker writes ROLE_FORBIDDEN. Null without FRAUD_SIGNALS_TABLE.
+    private readonly IFraudDetectionService? _fraudService;
+
     /// <summary>
     /// Default constructor for Lambda runtime.
     /// Reads table names from environment variables.
@@ -38,14 +42,20 @@ public class TripFunction
 
         var dynamoDb = new AmazonDynamoDBClient();
         _tripRepo = new TripRepository(dynamoDb, tripsTable);
+
+        var fraudSignalsTable = Environment.GetEnvironmentVariable("FRAUD_SIGNALS_TABLE");
+        _fraudService = string.IsNullOrEmpty(fraudSignalsTable)
+            ? null
+            : new FraudDetectionService(dynamoDb, "", fraudSignalsTable, new RateLimitRepository(dynamoDb, ""));
     }
 
     /// <summary>
     /// Constructor for testing with mocked dependencies.
     /// </summary>
-    public TripFunction(ITripRepository tripRepo)
+    public TripFunction(ITripRepository tripRepo, IFraudDetectionService? fraudService = null)
     {
         _tripRepo = tripRepo ?? throw new ArgumentNullException(nameof(tripRepo));
+        _fraudService = fraudService;
     }
 
     /// <summary>
@@ -123,6 +133,9 @@ public class TripFunction
             // Truckers can only see their own trip listings
             if (!string.IsNullOrEmpty(truckerId) && truckerId != authenticatedUserId)
             {
+                // FUP-111: the apps send the caller's own id here, so another trucker's is a probe.
+                await ReadRefusalSignal.RecordAsync(_fraudService, request, truckerId, "user",
+                    "TRIP_FORBIDDEN: GET /trips named another trucker's id.", context);
                 return LambdaResponse.Error(403, "TRIP_FORBIDDEN",
                     "Truckers can only view their own trip listings.");
             }

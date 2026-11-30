@@ -4,7 +4,7 @@
 Application step (see `.ai/push-notifications-setup.md`) for push delivery.
 
 ## Version
-1.6.0
+1.6.1
 
 Offline-first, asynchronous chat between the two legitimate parties of a
 marketplace context. There is **no real-time transport**: messages are created
@@ -129,7 +129,7 @@ answer is unchanged.
 |--------|------|------|
 | 400 | `MESSAGE_VALIDATION` | neither `conversationId` nor `since` given, bad `limit`, bad `nextToken`, or an invalid `since` |
 | 401 | `UNAUTHORIZED` | not authenticated |
-| 403 | `MESSAGE_FORBIDDEN` | `GET /messages/{id}` for a message the caller did not send or receive, or (1.3.0) may not read under the read rule |
+| 403 | `MESSAGE_FORBIDDEN` | `GET /messages/{id}` for a message the caller did not send or receive, or (1.3.0) may not read under the read rule. Since 1.6.1 (FUP-111) the first case also records a `ROLE_FORBIDDEN` fraud signal on the caller, the message as the entity (best effort; the read rule's refusal records none) |
 | 404 | `MESSAGE_NOT_FOUND` | message does not exist |
 | 500 | `MESSAGE_SERVER_ERROR` | unexpected server failure, including a failed order or delivery read for the read rule (1.3.0) |
 
@@ -237,6 +237,7 @@ decides).
 - A conversation's title and its inbox row show the counterpart's name, or a localized noun ("User", `unnamedUser`) when there is none (1.5.0, FUP-130). The counterpart's id is never shown as a name, and an id held where a name belongs (older order rows) counts as no name. The client does not keep such an id as the local `recipientName` either.
 
 ## Changelog
+- **1.6.1** (2026-11-30): Fraud signal on a refused read (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): `GET /messages/{id}` of a message the caller neither sent nor received records `ROLE_FORBIDDEN` on the caller, the message as the entity. No app reads a message by id. The answer is unchanged. The read rule's refusal (1.3.0, a trucker who was a party) and the send refusal on `/sync` record none.
 - **1.6.0** (2026-11-19): Server only (persona simulation BUG-14): a stored order or delivery message with a phone number before the order is delivered records the weight 0 review flag `CHAT_CONTACT_BEFORE_DELIVERY` on the sender (once per order and sender, no message text). Nothing is refused; wire unchanged.
 - **1.5.0** (2026-11-11): Clients only (FUP-130): the conversation title and the inbox row fall back to a localized noun instead of the counterpart's id; the arrival banner hides an id in a sender name. No server or wire change: `senderName` and `recipientName` were already the profile name or empty.
 - **1.4.0** (2026-11-07): Admin read of a dispute (FRD-14): an admin in the admin group reads the order and delivery threads of a disputed order through `GET /admin/disputes/{escrowId}/evidence?include=messages` (`escrow-protocol.md` 1.40.0), read only, at most 100 per thread, every read audited (`admin_dispute_messages_read`) before it is answered. The parties' reads are unchanged.

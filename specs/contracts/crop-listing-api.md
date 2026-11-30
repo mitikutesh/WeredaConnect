@@ -1,7 +1,7 @@
 # Crop Listing API Contract
 
 ## Version
-1.19.0
+1.19.1
 
 ## Parties
 - **Mobile** (client) — farmers creating and browsing crop listings
@@ -176,7 +176,7 @@ GET /crops?cropType=teff&woreda=Debre%20Birhan&limit=20
 
 **Error Codes**:
 - `400 CROP_VALIDATION`: `limit` is not a whole number of at least 1, or `nextToken` is malformed or was changed (tokens are HMAC-signed)
-- `403 CROP_FORBIDDEN`: a trucker, another role or no caller identity; a farmer asking for another farmer's listings
+- `403 CROP_FORBIDDEN`: a trucker, another role or no caller identity; a farmer asking for another farmer's listings. Since 1.19.1 (FUP-111) the last also records a `ROLE_FORBIDDEN` fraud signal on the caller, the named id as the entity (best effort, the answer is the same); the other refusals here and on `GET /crops/{id}` record none
 - `500 CROP_SERVER_ERROR`: server-side failure
 
 ---
@@ -646,9 +646,10 @@ Users manually enter woreda/zone/region (not GPS-only) because:
 | 1.17.0 | 2026-11-19 | A create for an existing id is a conflict, not a fraud refusal (persona simulation BUG-13, rule 8, `sync-protocol.md` 1.70.0): the id is looked up before the fraud listing checks, which are skipped for an id that exists; the farmer's re-queued create gets the create-conflict echo with the row and no fraud signal. No client change. |
 | 1.18.0 | 2026-11-27 | The owner's profile has its own codes (FUP-74, `sync-protocol.md` 1.72.0): a create whose profile cannot be read is `CROP_PROFILE_UNAVAILABLE`, one whose profile has no name `CROP_PROFILE_INCOMPLETE`; both were `CROP_VALIDATION`, which now judges only the operation and is permanent on mobile. Nothing else changes |
 | 1.19.0 | 2026-11-27 | `farmerReliability`, retired in 1.12.0 (ESC-30), leaves the read model (FUP-186, `match-api.md` 1.6.0, `data-models.md` 1.25.0): `CropDto` no longer returns it, also for a listing that still stores it (the stored attribute is left on old rows, and `/sync` still drops a client value). Every app reads it as an optional number, so none fails on its absence; the apps no longer read or store it |
+| 1.19.1 | 2026-11-30 | Fraud signal on a refused list (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): a farmer's `GET /crops` with another farmer's `farmerId` records `ROLE_FORBIDDEN` on the caller, the named id as the entity; no app sends another farmer's id there. The answer is unchanged. Not sources: the role refusals (after an admin role change an app keeps its old role and calls the old role's routes) and `GET /crops/{id}` of another farmer's listing (threads and listing details an account opened before its role change) |
 
 ---
 
-**Last Updated**: 2026-11-27
-**Version**: 1.18.0
+**Last Updated**: 2026-11-30
+**Version**: 1.19.1
 **Status**: Implemented (Phase R3)

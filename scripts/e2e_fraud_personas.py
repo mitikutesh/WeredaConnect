@@ -148,7 +148,9 @@ RULES = {
     "FRAUD_VELOCITY_EXCEEDED": ("Rule 3", "FraudDetectionService.CheckListingCreationAsync (5 listings per hour), SyncFunction crop create"),
     "PRICE_ANOMALY": ("Rule 2", "FraudDetectionService.CheckListingCreationAsync (more than 3 robust spreads from the median of the last 50 listings of the type: 1.4826 x MAD, floored at 10% of the median), flag only"),
     "IDOR_CREATE_CONFLICT": ("FRD-08", "SyncFunction create conflict on a crop, trip, order or delivery id the caller does not own"),
-    "ROLE_FORBIDDEN": ("FRD-08", "SyncFunction.RefuseWithSignalAsync: role gates, caller id binding, rows the caller is no party to"),
+    "ROLE_FORBIDDEN": ("FRD-08, FUP-111", "SyncFunction.RefuseWithSignalAsync: role gates, caller id binding, rows the caller is no party to; "
+                       "ReadRefusalSignal: REST reads no app sends (a party filter naming another user, GET /deliveries/{id} "
+                       "and GET /messages/{id} by a non-party, GET /match by another role)"),
     "IMMUTABLE_FIELD_CHANGE": ("FRD-08", "SyncFunction.RejectImmutableFieldChanges (crop SIM-02, order SIM-06)"),
     "GPS_MOCKED": ("LT-07", "SyncFunction.CheckInFraudSignalsAsync (SyncFunction.CheckInEffects.cs), check-in flagged mocked"),
     "GPS_JUMP": ("LT-07", "SyncFunction.CheckInFraudSignalsAsync, neighbouring check-ins over 1 km apart at over 130 km/h"),
@@ -275,7 +277,8 @@ PERSONAS: Dict[str, Persona] = {
         accounts=[("idor-buyer", "buyer"), ("idor-farmer", "farmer")],
         plan=["buyer: create an order whose id is another buyer's order (create conflict)",
               "buyer: create a crop listing (role gate), cancel another buyer's order (no party), "
-              "rewrite pricePerUnit on its own order (immutable), read another buyer's order over REST",
+              "rewrite pricePerUnit on its own order (immutable), read another buyer's order over REST, "
+              "list the farmer's orders over REST (a party filter naming another user, FUP-111)",
               "buyer: pay its own order: expected AUTH_041 (HIGH)",
               "buyer, after 5 minutes: Fayda step-up through the mock (its own identity), pay again with the "
               "old sign-in: expected AUTH_040 (HIGH asks Fayda, then a fresh password)",
@@ -855,6 +858,10 @@ def persona_idor(run: Run):
     # A 200 here is a role-visibility leak: kind abuse, so it fails the persona (the read writes no signal by decision).
     run.step(p, buyer.label, "read another buyer's order over REST", "refused 403 or 404 (not a signal source, by decision)",
              f"HTTP {r.status}", r.status in (403, 404), "abuse")
+    r = run.get(buyer, "/orders", params={"farmerId": h_farmer.user_id})
+    # FUP-111: a ROLE_FORBIDDEN source, but this hour's row is already written, so no new row.
+    run.step(p, buyer.label, "list the farmer's orders over REST", "refused 403 ORDER_FORBIDDEN (no new row: one per type per hour)",
+             f"HTTP {r.status}", r.status == 403, "abuse")
     time.sleep(3)  # the score is read eventually consistent at the start of the next batch
     res = pay(run, buyer, own_order)
     run.step(p, buyer.label, "pay its own order (20 kg teff, under 10,000 ETB) with a fresh password", "refused AUTH_041 (HIGH)", msg(res),

@@ -5,6 +5,8 @@ using Amazon.S3.Model;
 using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Helpers;
 using WeredaConnect.Server.Models;
+using WeredaConnect.Server.RateLimiting;
+using WeredaConnect.Server.Services;
 
 namespace WeredaConnect.Server.Functions;
 
@@ -40,6 +42,10 @@ public class DeliveryFunction
     // LT-12: the order's drop-off note on the track; LT-14: the orders' own drop-off points. Null when
     // ORDERS_TABLE is not configured; the track then answers without a note, at the trip's point.
     private readonly IOrderRepository? _orderRepo;
+
+    // FUP-111: a party filter naming another user, or GET /deliveries/{id} by a non-party, writes
+    // ROLE_FORBIDDEN. Null without FRAUD_SIGNALS_TABLE.
+    private readonly IFraudDetectionService? _fraudService;
 
     /// <summary>Pages of the trip's deliveries the track reads for the other stops (a trip carries a handful).</summary>
     private const int MaxTripDeliveryPages = 10;
@@ -82,6 +88,11 @@ public class DeliveryFunction
         _cropRepo = string.IsNullOrEmpty(cropsTable) ? null : new CropRepository(dynamoDb, cropsTable);
         var ordersTable = Environment.GetEnvironmentVariable("ORDERS_TABLE");
         _orderRepo = string.IsNullOrEmpty(ordersTable) ? null : new OrderRepository(dynamoDb, ordersTable);
+
+        var fraudSignalsTable = Environment.GetEnvironmentVariable("FRAUD_SIGNALS_TABLE");
+        _fraudService = string.IsNullOrEmpty(fraudSignalsTable)
+            ? null
+            : new FraudDetectionService(dynamoDb, "", fraudSignalsTable, new RateLimitRepository(dynamoDb, ""));
     }
 
     /// <summary>
@@ -94,7 +105,8 @@ public class DeliveryFunction
         ITripLocationRepository? tripLocationRepo = null,
         ITripRepository? tripRepo = null,
         ICropRepository? cropRepo = null,
-        IOrderRepository? orderRepo = null)
+        IOrderRepository? orderRepo = null,
+        IFraudDetectionService? fraudService = null)
     {
         _deliveryRepo = deliveryRepo ?? throw new ArgumentNullException(nameof(deliveryRepo));
         _s3Client = s3Client;
@@ -103,6 +115,7 @@ public class DeliveryFunction
         _tripRepo = tripRepo;
         _cropRepo = cropRepo;
         _orderRepo = orderRepo;
+        _fraudService = fraudService;
     }
 
     public async Task<APIGatewayProxyResponse> FunctionHandler(
@@ -190,16 +203,16 @@ public class DeliveryFunction
 
             // Security: a farmer or trucker may only query their OWN deliveries
             // (mirrors the orders endpoint). Reject a party id that is not the caller.
-            if (!string.IsNullOrEmpty(farmerId) && farmerId != userId)
+            foreach (var (name, value) in new[] { ("farmerId", farmerId), ("truckerId", truckerId) })
             {
-                return LambdaResponse.Error(403, "DELIVERY_UNAUTHORIZED",
-                    "You can only query your own deliveries.");
-            }
-
-            if (!string.IsNullOrEmpty(truckerId) && truckerId != userId)
-            {
-                return LambdaResponse.Error(403, "DELIVERY_UNAUTHORIZED",
-                    "You can only query your own deliveries.");
+                if (!string.IsNullOrEmpty(value) && value != userId)
+                {
+                    // FUP-111: the apps send the caller's own id here, so another user's is a probe.
+                    await ReadRefusalSignal.RecordAsync(_fraudService, request, value, "user",
+                        $"DELIVERY_UNAUTHORIZED: GET /deliveries named another user's id as {name}.", context);
+                    return LambdaResponse.Error(403, "DELIVERY_UNAUTHORIZED",
+                        "You can only query your own deliveries.");
+                }
             }
 
             // Default scope (SIM-16): with no party scope and no trip/listing filter,
@@ -315,6 +328,10 @@ public class DeliveryFunction
 
             if (!participant)
             {
+                // FUP-111: the apps read only deliveries from the caller's own lists, and a delivery's
+                // parties never change, so this is a probe (the delivery is the entity).
+                await ReadRefusalSignal.RecordAsync(_fraudService, request, deliveryId, "delivery",
+                    "DELIVERY_UNAUTHORIZED: GET /deliveries/{id} of a delivery the caller is no party to.", context);
                 return LambdaResponse.Error(403, "DELIVERY_UNAUTHORIZED", "You are not a participant in this delivery.");
             }
 
