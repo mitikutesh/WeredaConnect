@@ -696,6 +696,12 @@ public sealed partial class EscrowService
         public int Invariant { get; set; }
         public bool Truncated { get; set; }
         public bool QueryFailed { get; set; }
+
+        /// <summary>
+        /// FUP-154: the escrows whose <c>release#farmer</c> row this run finished (paid, or found paid), each once,
+        /// so escrow-cron can write the clean-delivery credit an auto-release earns (fraud spec section 20).
+        /// </summary>
+        public List<string> FarmerReleases { get; } = new();
     }
 
     /// <summary>
@@ -822,6 +828,13 @@ public sealed partial class EscrowService
             case LedgerCallOutcome.Manual: counts.Manual++; break;
             case LedgerCallOutcome.Blocked: counts.Blocked++; break;
             default: counts.Skipped++; break;
+        }
+
+        // FUP-154: the farmer's payout of a release wrote the escrow's releasedAt; the credit follows in escrow-cron.
+        if (result.Outcome == LedgerCallOutcome.Done && row.Ref == LedgerRefs.ReleaseFarmer
+            && !counts.FarmerReleases.Contains(row.EscrowId))
+        {
+            counts.FarmerReleases.Add(row.EscrowId);
         }
     }
 

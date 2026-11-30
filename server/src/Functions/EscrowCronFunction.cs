@@ -920,8 +920,9 @@ public class EscrowCronFunction
                 {
                     NoteManualPayoutWaiting(context, escrowId, "auto-release");
                     // FUP-155: a 1.x escrow in the manual payout queue is credited by the admin's close, never
-                    // by this cron, so its entry goes now. A ledger escrow keeps it: a row the ledger sweep
-                    // finishes is credited only by the next run's recovery (and the release sweep skips it).
+                    // by this cron, so its entry goes now. A ledger escrow keeps it as a backup: a row the ledger
+                    // sweep finishes is credited by that sweep (FUP-154), and the next run's recovery writes what
+                    // the sweep could not (the release sweep skips it).
                     if (!EscrowService.IsLedgerEscrow(escrow))
                     {
                         await ClearCleanDeliveryPendingAsync(escrowId, context);
@@ -1007,12 +1008,15 @@ public class EscrowCronFunction
         }
     }
 
-    /// <summary>FUP-137: adds the escrow to the journal. A failed or refused add only logs: the release goes on.</summary>
-    private async Task NoteCleanDeliveryPendingAsync(string escrowId, ILambdaContext context)
+    /// <summary>
+    /// FUP-137: adds the escrow to the journal. A failed or refused add only logs: the release goes on. FUP-154:
+    /// true when the escrow is in the journal.
+    /// </summary>
+    private async Task<bool> NoteCleanDeliveryPendingAsync(string escrowId, ILambdaContext context)
     {
         if (CleanDeliveryJournal == null)
         {
-            return;
+            return false;
         }
 
         try
@@ -1021,12 +1025,16 @@ public class EscrowCronFunction
             {
                 context.Logger.LogWarning(
                     $"{CleanDeliveryJournalFailedToken} op=add escrowId={MoneyAlarmLog.LogId(escrowId)} error=journal_full");
+                return false;
             }
+
+            return true;
         }
         catch (Exception ex)
         {
             context.Logger.LogWarning(
                 $"{CleanDeliveryJournalFailedToken} op=add escrowId={MoneyAlarmLog.LogId(escrowId)} error={MoneyAlarmLog.LogId(ex.GetType().Name)}");
+            return false;
         }
     }
 
@@ -2138,6 +2146,8 @@ public class EscrowCronFunction
                 null, "sweep_truncated", MoneyAlarmLog.OutcomeFailed, $"ledger_sweep:{slice.StopReason ?? "time"}"));
         }
 
+        await CreditLedgerReleasesAsync(counts.FarmerReleases, context);
+
         var summary = new Dictionary<string, string>
         {
             { "action", "ledger_sweep" },
@@ -2172,6 +2182,79 @@ public class EscrowCronFunction
 
     /// <summary>ESC-20: how long the ledger sweep may run (the escrow-cron Lambda has 5 minutes).</summary>
     internal TimeSpan LedgerSweepSlice { get; init; } = TimeSpan.FromMinutes(4);
+
+    /// <summary>
+    /// FUP-154: the time a ledger sweep run keeps for the credits after it. With less left, an escrow goes into the
+    /// journal (one write) instead, and the next hourly run's recovery credits it. Tests set it.
+    /// </summary>
+    internal TimeSpan LedgerCreditReserve { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>FUP-154: the summary line of the credits after a ledger sweep (not alarmed, like the other credit lines).</summary>
+    internal const string LedgerCreditsToken = "CLEAN_DELIVERY_LEDGER_CREDITS";
+
+    /// <summary>
+    /// FUP-154 (fraud-detection-architecture.md section 20): the clean-delivery credit of a ledger release whose
+    /// <c>release#farmer</c> row this sweep finished. The release call itself could not pay it (the gateway answered
+    /// retrying or unknown), so the hourly run did not credit, and its recovery clears the journal entry of an
+    /// escrow it still finds unreleased. The sweep wrote <c>releasedAt</c>, so the row is read again here (strongly
+    /// consistent) and credited through <see cref="CleanDeliveryCreditService.CreditReleasedAsync"/>: only a release
+    /// the auto-release decided (<c>releaseOrigin</c>), only a clean trade, keyed by the stored <c>releasedAt</c>,
+    /// so this step, a later sweep and the recovery write each party's row once between them. A credit that fails,
+    /// or that the run has no time left for, goes into the journal for the next hourly run. Moves no money and
+    /// never throws.
+    /// </summary>
+    private async Task CreditLedgerReleasesAsync(IReadOnlyList<string> escrowIds, ILambdaContext context)
+    {
+        if (CleanDeliveryCredits == null || escrowIds.Count == 0)
+        {
+            return;
+        }
+
+        int credited = 0, journaled = 0;
+        foreach (var escrowId in escrowIds)
+        {
+            if (CronRunBudget.IsLambdaTimeLow(context, LedgerCreditReserve))
+            {
+                journaled += await NoteCleanDeliveryPendingAsync(escrowId, context) ? 1 : 0;
+                continue;
+            }
+
+            try
+            {
+                var row = await _escrowRepo.GetByIdAsync(escrowId, consistentRead: true);
+                if (row == null)
+                {
+                    continue;
+                }
+
+                var outcome = await CleanDeliveryCredits.CreditReleasedAsync(
+                    row, async escrow => (await _escrowService.ResolveTruckerIdAsync(escrow)).TruckerId, DateTime.UtcNow);
+                // A release an admin or a verdict decided is the normal case here, not a line worth logging.
+                if (outcome.NotCleanReason == CleanDeliveryCreditService.NotCleanNotAutoRelease)
+                {
+                    continue;
+                }
+
+                var settled = CleanDeliveryCreditService.LogOutcome(
+                    escrowId, outcome, context.Logger.LogInformation, context.Logger.LogError);
+                credited += outcome.Credited.Count;
+                if (!settled)
+                {
+                    // A party's write failed: the recovery writes only what is missing, under the same key.
+                    journaled += await NoteCleanDeliveryPendingAsync(escrowId, context) ? 1 : 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                context.Logger.LogError(
+                    $"{CleanDeliveryCreditFailedToken} escrowId={MoneyAlarmLog.LogId(escrowId)} error={MoneyAlarmLog.LogId(ex.GetType().Name)}");
+                journaled += await NoteCleanDeliveryPendingAsync(escrowId, context) ? 1 : 0;
+            }
+        }
+
+        context.Logger.LogInformation(
+            $"{LedgerCreditsToken} releases={escrowIds.Count} creditsWritten={credited} journaled={journaled}");
+    }
 
     private const string ExpectedActions =
         "auto_release_and_refund, reconciliation, park_legacy_trucker_legs, ledger_sweep, backfill_payout_references, "

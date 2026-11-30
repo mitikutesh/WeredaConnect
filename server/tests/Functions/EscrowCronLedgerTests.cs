@@ -394,4 +394,230 @@ public class EscrowCronLedgerTests
         logs.Should().Contain("CLEAN_DELIVERY_CREDIT_RECOVERY pending=1 read=1 creditsWritten=3 cleared=1 kept=0");
         journal.Should().BeEmpty();
     }
+
+    // FUP-154: a ledger release whose farmer payout the ledger sweep finishes is credited by the sweep run itself.
+
+    /// <summary>
+    /// One table double for the journal item (escrow idempotency table) and the credit rows (fraud signals), with
+    /// the conditional put of a credit row that is already there failing as in DynamoDB.
+    /// </summary>
+    private (EscrowCronFunction Cron, SortedSet<string> Journal, List<PutItemRequest> Credits) CreditingCron(
+        IDeliveryRepository? deliveries = null, TimeSpan? creditReserve = null, string? failOnceFor = null,
+        bool failQueryOnce = false)
+    {
+        var db = Substitute.For<IAmazonDynamoDB>();
+        var journal = new SortedSet<string>(StringComparer.Ordinal);
+        var credits = new List<PutItemRequest>();
+        var written = new HashSet<string>(StringComparer.Ordinal);
+        db.UpdateItemAsync(Arg.Any<UpdateItemRequest>(), Arg.Any<CancellationToken>()).Returns(ci =>
+        {
+            var request = ci.Arg<UpdateItemRequest>();
+            var id = request.ExpressionAttributeValues[":ids"].SS.Single();
+            _ = request.UpdateExpression.StartsWith("ADD ", StringComparison.Ordinal) ? journal.Add(id) : journal.Remove(id);
+            return Task.FromResult(new UpdateItemResponse());
+        });
+        db.GetItemAsync(Arg.Any<GetItemRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            var item = new Dictionary<string, AttributeValue>();
+            if (journal.Count > 0)
+            {
+                item[CleanDeliveryCreditJournal.PendingAttribute] = new AttributeValue { SS = journal.ToList() };
+            }
+
+            return Task.FromResult(new GetItemResponse { Item = item });
+        });
+        db.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            if (failQueryOnce)
+            {
+                failQueryOnce = false;
+                return Task.FromException<QueryResponse>(new ProvisionedThroughputExceededException("throttled"));
+            }
+
+            return Task.FromResult(new QueryResponse { Items = new(), LastEvaluatedKey = new() });
+        });
+        db.PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>()).Returns(ci =>
+        {
+            var request = ci.Arg<PutItemRequest>();
+            if (request.Item["userId"].S == failOnceFor)
+            {
+                failOnceFor = null;
+                return Task.FromException<PutItemResponse>(new ProvisionedThroughputExceededException("throttled"));
+            }
+
+            if (!written.Add($"{request.Item["userId"].S}|{request.Item["signalKey"].S}"))
+            {
+                return Task.FromException<PutItemResponse>(new ConditionalCheckFailedException("exists"));
+            }
+
+            credits.Add(request);
+            return Task.FromResult(new PutItemResponse());
+        });
+        var cron = new EscrowCronFunction(_service, _ledger.EscrowRepo, _auditRepo, _gateway, deliveries)
+        {
+            CleanDeliveryCredits = new CleanDeliveryCreditService(db, "test-fraud-signals"),
+            CleanDeliveryJournal = new CleanDeliveryCreditJournal(db, "test-escrow-idempotency"),
+            LedgerCreditReserve = creditReserve ?? TimeSpan.FromSeconds(10)
+        };
+        return (cron, journal, credits);
+    }
+
+    private static TestLambdaContext Run() => new() { RemainingTime = TimeSpan.FromMinutes(4), Logger = new TestLambdaLogger() };
+
+    [Fact]
+    public async Task FUP154_AnAutoReleaseWhoseFarmerPayoutWasRefused_IsCreditedOnce_WhenTheLedgerSweepPaysItLater()
+    {
+        Seed("escrowed", e =>
+        {
+            e["deliveryId"] = "del-5";
+            e["deliveryConfirmedAt"] = DateTime.UtcNow.AddHours(-49).ToString("o");
+            e["disputeWindowEndsAt"] = DateTime.UtcNow.AddHours(-1).ToString("o");
+        });
+        _ledger.EscrowRepo.StubReleaseSweep(_ledger.Copy(EscrowId)!);
+        var deliveries = Substitute.For<IDeliveryRepository>();
+        deliveries.GetByIdAsync("del-5", true)
+            .Returns(new Dictionary<string, object> { ["deliveryId"] = "del-5", ["status"] = "delivered" });
+        var (cron, journal, credits) = CreditingCron(deliveries);
+
+        // The gateway refuses both payouts: the rows wait as failed (retrying), nothing is released.
+        _gateway.Script.Enqueue((false, "TELEBIRR_RELEASE_FAILED", null));
+        _gateway.Script.Enqueue((false, "TELEBIRR_RELEASE_FAILED", null));
+        await cron.FunctionHandler(Cron("auto_release_and_refund"), Run());
+        Status.Should().Be("escrowed");
+        journal.Should().Equal(EscrowId);
+
+        // The next hourly run finds the escrow still unreleased and lets its journal entry go (FUP-137).
+        _ledger.EscrowRepo.StubReleaseSweep();
+        await cron.FunctionHandler(Cron("auto_release_and_refund"), Run());
+        journal.Should().BeEmpty();
+        credits.Should().BeEmpty();
+
+        // The ledger sweep retries both rows after the recheck time and the gateway pays them.
+        _now += TimeSpan.FromMinutes(16);
+        var sweep = Run();
+        var (summary, logs) = Ran(await cron.FunctionHandler(Cron("ledger_sweep"), sweep), sweep);
+
+        summary["done"].Should().Be("2");
+        Status.Should().Be("completed");
+        var releasedAt = (string)_ledger.Escrow(EscrowId)["releasedAt"];
+        credits.Select(p => p.Item["userId"].S).Should().BeEquivalentTo("buyer-5", "farmer-5", "trucker-5");
+        credits.Should().OnlyContain(p => p.Item["signalKey"].S == $"{releasedAt}#CLEAN_DELIVERY#{EscrowId}");
+        logs.Should().Contain("CLEAN_DELIVERY_LEDGER_CREDITS releases=1 creditsWritten=3 journaled=0");
+        journal.Should().BeEmpty();
+
+        // Another sweep and another hourly run write nothing more.
+        await cron.FunctionHandler(Cron("ledger_sweep"), Run());
+        await cron.FunctionHandler(Cron("auto_release_and_refund"), Run());
+        credits.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task FUP154_ALedgerReleaseTheAutoReleaseDidNotDecide_EarnsNoCredit_WhenTheSweepPaysIt()
+    {
+        Seed("escrowed");
+        await _service.DecideLedgerAsync(_ledger.Copy(EscrowId)!, "escrowed",
+            s => EscrowLedgerBook.PlanRelease(s, true, true, "admin_release"), "admin-1", callNow: false,
+            extraFields: new Dictionary<string, object>
+            {
+                [CleanDeliveryCreditService.OriginField] = CleanDeliveryCreditService.OriginOther
+            });
+        var (cron, journal, credits) = CreditingCron();
+        var sweep = Run();
+
+        var (_, logs) = Ran(await cron.FunctionHandler(Cron("ledger_sweep"), sweep), sweep);
+
+        Status.Should().Be("completed");
+        credits.Should().BeEmpty();
+        journal.Should().BeEmpty();
+        logs.Should().Contain("CLEAN_DELIVERY_LEDGER_CREDITS releases=1 creditsWritten=0 journaled=0");
+        logs.Should().NotContain("CLEAN_DELIVERY_NOT_CREDITED");
+    }
+
+    [Fact]
+    public async Task FUP154_ASweepWithNoTimeLeftForTheCredit_LeavesItInTheJournal_AndTheNextHourlyRunCreditsIt()
+    {
+        Seed("escrowed");
+        await _service.DecideLedgerAsync(_ledger.Copy(EscrowId)!, "escrowed",
+            s => EscrowLedgerBook.PlanRelease(s, true, true, "delivery_confirmed"), "system", callNow: false,
+            extraFields: new Dictionary<string, object>
+            {
+                [CleanDeliveryCreditService.OriginField] = CleanDeliveryCreditService.OriginAutoRelease
+            });
+        var (cron, journal, credits) = CreditingCron(creditReserve: TimeSpan.FromHours(1));
+        var sweep = Run();
+
+        var (_, logs) = Ran(await cron.FunctionHandler(Cron("ledger_sweep"), sweep), sweep);
+
+        Status.Should().Be("completed");
+        credits.Should().BeEmpty();
+        journal.Should().Equal(EscrowId);
+        logs.Should().Contain("CLEAN_DELIVERY_LEDGER_CREDITS releases=1 creditsWritten=0 journaled=1");
+
+        var hourly = Run();
+        var (_, recovery) = Ran(await cron.FunctionHandler(Cron("auto_release_and_refund"), hourly), hourly);
+
+        credits.Select(p => p.Item["userId"].S).Should().BeEquivalentTo("buyer-5", "farmer-5", "trucker-5");
+        recovery.Should().Contain("CLEAN_DELIVERY_CREDIT_RECOVERY pending=1 read=1 creditsWritten=3 cleared=1 kept=0");
+        journal.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task FUP154_ACreditWriteThatFailsInTheSweep_GoesIntoTheJournal_AndTheNextHourlyRunWritesOnlyTheMissingRow()
+    {
+        Seed("escrowed");
+        await _service.DecideLedgerAsync(_ledger.Copy(EscrowId)!, "escrowed",
+            s => EscrowLedgerBook.PlanRelease(s, true, true, "delivery_confirmed"), "system", callNow: false,
+            extraFields: new Dictionary<string, object>
+            {
+                [CleanDeliveryCreditService.OriginField] = CleanDeliveryCreditService.OriginAutoRelease
+            });
+        var (cron, journal, credits) = CreditingCron(failOnceFor: "farmer-5");
+        var sweep = Run();
+
+        var (_, logs) = Ran(await cron.FunctionHandler(Cron("ledger_sweep"), sweep), sweep);
+
+        Status.Should().Be("completed");
+        credits.Select(p => p.Item["userId"].S).Should().BeEquivalentTo("buyer-5", "trucker-5");
+        logs.Should().Contain("CLEAN_DELIVERY_CREDIT_FAILED");
+        logs.Should().Contain("CLEAN_DELIVERY_LEDGER_CREDITS releases=1 creditsWritten=2 journaled=1");
+        journal.Should().Equal(EscrowId);
+
+        var hourly = Run();
+        var (_, recovery) = Ran(await cron.FunctionHandler(Cron("auto_release_and_refund"), hourly), hourly);
+
+        var releasedAt = (string)_ledger.Escrow(EscrowId)["releasedAt"];
+        credits.Select(p => p.Item["userId"].S).Should().BeEquivalentTo("buyer-5", "trucker-5", "farmer-5");
+        credits.Should().OnlyContain(p => p.Item["signalKey"].S == $"{releasedAt}#CLEAN_DELIVERY#{EscrowId}");
+        recovery.Should().Contain("CLEAN_DELIVERY_CREDIT_RECOVERY pending=1 read=1 creditsWritten=1 cleared=1 kept=0");
+        journal.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task FUP154_ACreditReadThatThrowsInTheSweep_GoesIntoTheJournal_AndTheNextHourlyRunCreditsEachParty()
+    {
+        Seed("escrowed");
+        await _service.DecideLedgerAsync(_ledger.Copy(EscrowId)!, "escrowed",
+            s => EscrowLedgerBook.PlanRelease(s, true, true, "delivery_confirmed"), "system", callNow: false,
+            extraFields: new Dictionary<string, object>
+            {
+                [CleanDeliveryCreditService.OriginField] = CleanDeliveryCreditService.OriginAutoRelease
+            });
+        var (cron, journal, credits) = CreditingCron(failQueryOnce: true);
+        var sweep = Run();
+
+        var (_, logs) = Ran(await cron.FunctionHandler(Cron("ledger_sweep"), sweep), sweep);
+
+        Status.Should().Be("completed");
+        credits.Should().BeEmpty();
+        logs.Should().Contain($"CLEAN_DELIVERY_CREDIT_FAILED escrowId={EscrowId}");
+        logs.Should().Contain("CLEAN_DELIVERY_LEDGER_CREDITS releases=1 creditsWritten=0 journaled=1");
+        journal.Should().Equal(EscrowId);
+
+        var hourly = Run();
+        var (_, recovery) = Ran(await cron.FunctionHandler(Cron("auto_release_and_refund"), hourly), hourly);
+
+        credits.Select(p => p.Item["userId"].S).Should().BeEquivalentTo("buyer-5", "farmer-5", "trucker-5");
+        recovery.Should().Contain("CLEAN_DELIVERY_CREDIT_RECOVERY pending=1 read=1 creditsWritten=3 cleared=1 kept=0");
+        journal.Should().BeEmpty();
+    }
 }
