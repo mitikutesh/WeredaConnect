@@ -70,7 +70,7 @@ class ReportListScreen extends StatelessWidget {
 // BLoC depends on Use Cases
 class ReportListBloc extends Bloc<ReportListEvent, ReportListState> {
   final GetReportsUseCase getReports;
-  
+
   ReportListBloc({required this.getReports});
 }
 ```
@@ -80,7 +80,7 @@ class ReportListBloc extends Bloc<ReportListEvent, ReportListState> {
 // Use Case depends on Repository Interface
 class GetReportsUseCase {
   final ReportRepository repository;
-  
+
   Future<List<Report>> call() async {
     return await repository.getReports();
   }
@@ -102,18 +102,18 @@ class ReportRepositoryImpl implements ReportRepository {
   final ReportRemoteDataSource remoteDataSource;
   final ConnectivityService connectivity;
   final SyncQueue syncQueue;
-  
+
   @override
   Future<Report> getReport(String id) async {
     // Try local first
     final local = await localDataSource.getReport(id);
     if (local != null) return local;
-    
+
     // Check connectivity
     if (!await connectivity.isOnline) {
       throw OfflineException();
     }
-    
+
     // Fetch from remote and cache
     final remote = await remoteDataSource.getReport(id);
     await localDataSource.saveReport(remote);
@@ -183,27 +183,27 @@ class ReportRepositoryImpl implements ReportRepository {
 public class CreateReportFunction
 {
     private readonly IReportService _reportService;
-    
+
     public CreateReportFunction(IReportService reportService)
     {
         _reportService = reportService;
     }
-    
+
     public async Task<APIGatewayProxyResponse> Handle(
         APIGatewayProxyRequest request)
     {
         var dto = JsonSerializer.Deserialize<CreateReportDto>(
-            request.Body, 
+            request.Body,
             AppJsonContext.Default.CreateReportDto
         );
-        
+
         var report = await _reportService.CreateReport(dto);
-        
+
         return new APIGatewayProxyResponse
         {
             StatusCode = 201,
             Body = JsonSerializer.Serialize(
-                report, 
+                report,
                 AppJsonContext.Default.Report
             )
         };
@@ -217,14 +217,14 @@ public class CreateReportFunction
 public class ReportService : IReportService
 {
     private readonly IReportRepository _repository;
-    
+
     public async Task<Report> CreateReport(CreateReportDto dto)
     {
         // Check idempotency
         var existing = await _repository
             .GetByIdempotencyKeyAsync(dto.IdempotencyKey);
         if (existing != null) return existing;
-        
+
         // Create new report
         var report = new Report
         {
@@ -233,7 +233,7 @@ public class ReportService : IReportService
             Version = 1,
             IdempotencyKey = dto.IdempotencyKey
         };
-        
+
         await _repository.SaveAsync(report);
         return report;
     }
@@ -326,11 +326,10 @@ Mobile App                    Sync Queue              Backend
 
 - **[System Architecture](./system-architecture.md)** - High-level overview
 - **[Data Flow](./data-flow.md)** - Data flow patterns
-- **[API Reference](../developer/api-reference.md)** - API endpoints
+- **[API Reference](../manual/api/index.md)** - API endpoints
 
 ---
 
 **Last Updated**: 2026-02-09  
 **Version**: 1.0.0  
 **Owner**: Architecture Team
-

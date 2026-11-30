@@ -1,0 +1,3693 @@
+paths:
+  /crops:
+    get:
+      tags:
+        - Crops
+      operationId: listCrops
+      summary: List crop listings (farmer own, buyer all)
+      description: |
+        Read-only list of crop listings. Listings are created, changed and deleted through
+        `POST /sync`, never here.
+
+        ROLE VISIBILITY (role from the `custom:role` claim of the ID token):
+        - Farmer: only their own listings. `farmerId` is forced to the caller's own id. A
+          `farmerId` naming another farmer is refused with 403 CROP_FORBIDDEN and writes a
+          `ROLE_FORBIDDEN` fraud signal on the caller (FUP-111, best effort, only when the
+          Lambda has `FRAUD_SIGNALS_TABLE`). Every status is returned unless `status` is given.
+        - Buyer: every farmer's listings. `status` defaults to `available` when absent.
+        - Trucker, a token without a role claim, or any other role: 403 CROP_FORBIDDEN.
+        - The handler also lets an admin browse all, but the route sits behind the app user
+          pool authorizer, so an admin pool token is refused by API Gateway (401) and never
+          reaches the handler.
+
+        Filters: `woreda`, `cropType`, `status`. The repository picks the index in this order:
+        `farmerId` (FarmerIdCreatedAtIndex), else `status` (StatusCreatedAtIndex), else
+        `cropType` (CropTypeCreatedAtIndex), else a table scan. The buyer path always has a
+        status, so it reads StatusCreatedAtIndex. Soft-deleted listings (a `deletedAt` stamp or
+        status `deleted`) are never returned to anyone.
+
+        Sort: newest `createdAt` first on every index path.
+
+        Paging: `limit` defaults to 20. A value above 50 is served as 50, not refused. The
+        page is filled with up to 5 repository reads and looks one row ahead (PageFill), so a
+        `nextToken` never leads to an empty last page. `nextToken` is present only when a
+        listing follows. `hasMore` is always serialized (false on the last page).
+
+        Reputation (flags, all off in dev, staging and prod in infra/lib/config/environments.ts):
+        - `REPUTATION_PENALTIES_ENABLED` (`reputationPenalties`): a buyer's list leaves out
+          listings whose farmer is restricted, and the page is refilled. Never applied to the
+          farmer's own list.
+        - `REPUTATION_PUBLIC_TAGS_ENABLED` (`reputationPublicTags`): the `owner*` fields are
+          returned. Off, they are absent.
+
+        Privacy: `farmerPhone` is returned only to the listing's own farmer (ESC-48), never to
+        a buyer. Photos carry only `thumbUrl` on the list (presigned GET, 6 hours). `photos` is
+        absent for a listing without photos or when photo storage is not configured.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - buyer
+      x-handler: server/src/Functions/CropFunction.cs
+      parameters:
+        - name: farmerId
+          in: query
+          required: false
+          description: A farmer may pass only their own id (any other id is 403). Buyers may filter by any farmer.
+          schema:
+            type: string
+        - name: woreda
+          in: query
+          required: false
+          description: Exact match on the listing's `woreda` (the farmer's registered district).
+          schema:
+            type: string
+        - name: cropType
+          in: query
+          required: false
+          description: Exact crop type key, for example `teff` or `maize`.
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          description: Exact listing status. Buyers get `available` when it is absent; a farmer gets every status.
+          schema:
+            type: string
+            enum:
+              - available
+              - reserved
+              - sold
+        - name: limit
+          in: query
+          required: false
+          description: Page size. Must be a whole number of at least 1. Values above 50 are served as 50.
+          schema:
+            type: integer
+            minimum: 1
+            default: 20
+        - name: nextToken
+          in: query
+          required: false
+          description: The `nextToken` of the previous page (HMAC-signed DynamoDB key).
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of listings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CropListResponse'
+        '400':
+          description: |
+            CROP_VALIDATION: `limit` is not a whole number of at least 1, or `nextToken` is
+            invalid or tampered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: |
+            Refused by the API Gateway JWT authorizer (no token, an invalid or expired token,
+            or an admin pool token). The body is API Gateway's own, not ErrorResponse.
+        '403':
+          description: |
+            CROP_FORBIDDEN: a farmer named another farmer's `farmerId` ("Farmers can only view
+            their own crop listings."), or the caller is not a farmer or buyer ("Only buyers and
+            administrators can browse crop listings.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: CROP_SERVER_ERROR. The listing read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /crops/{id}:
+    get:
+      tags:
+        - Crops
+      operationId: getCrop
+      summary: Get one crop listing
+      description: |
+        One listing by id.
+
+        Order of checks: the listing is read first. A missing listing, or one that is
+        soft-deleted (a `deletedAt` stamp or status `deleted`), is 404 CROP_NOT_FOUND for every
+        role. Only then is the role checked.
+
+        ROLE VISIBILITY:
+        - Farmer: only their own listing. Another farmer's listing is 403 CROP_FORBIDDEN (no
+          fraud signal on this route).
+        - Buyer: any listing.
+        - Trucker or any other role: 403 CROP_FORBIDDEN.
+
+        The detail returns each photo's `thumbUrl` (6 hours) and `fullUrl` (1 hour). Photo
+        URLs are signed only after the role gate. A signing failure drops `photos` and the
+        listing still answers. `farmerPhone` only to the owning farmer. The `owner*` fields
+        follow `REPUTATION_PUBLIC_TAGS_ENABLED` (off in every environment). A restricted farmer's
+        listing is still returned by id (the restriction filter applies only to the buyer list
+        and matching).
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - buyer
+      x-handler: server/src/Functions/CropFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The listing's `cropId`.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The listing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CropDetailResponse'
+        '400':
+          description: CROP_VALIDATION. The path id is missing or empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Refused by the API Gateway JWT authorizer. The body is API Gateway's own.
+        '403':
+          description: |
+            CROP_FORBIDDEN: a farmer asked for another farmer's listing, or the caller is not a
+            farmer or buyer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: |
+            CROP_NOT_FOUND: no listing with this id ("Crop listing not found."), or it is
+            soft-deleted ("Crop listing has been deleted.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: CROP_SERVER_ERROR. The read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /crops/{id}/photos:
+    post:
+      tags:
+        - Crops
+      operationId: requestCropPhotoUploads
+      summary: Get presigned PUT URLs for listing photos (farmer only)
+      description: |
+        Returns one presigned S3 PUT URL per photo (crop-listing-api 1.6.0). The phone uploads
+        the originals first, then creates or updates the listing through `/sync` with
+        `photoIds` (sync rule 9 requires 2 to 4 distinct photo ids per listing).
+
+        ROLE VISIBILITY: farmers only. A buyer, trucker or a token without a user id is 403
+        CROP_FORBIDDEN. The listing may not exist yet (photos go up before the create). When
+        it does exist it must be the caller's, else 403. The S3 key is always built from the
+        caller's own id (`{farmerId}/{cropId}/{photoId}` in the incoming bucket), so a farmer can
+        never write into another farmer's photos.
+
+        Order of checks: role, path id is a UUID, body parses and lists 1 to 4 photos, each
+        photo (distinct UUID `photoId`, allowed `contentType`, `sizeBytes` 1 to 10485760),
+        photo storage configured, then listing ownership. Only the first failing rule is
+        returned.
+
+        The upload must send `Content-Type` equal to `contentType` and `Content-Length` equal
+        to `sizeBytes`: both are signed, so S3 refuses any other upload. URLs expire after 900
+        seconds. Photo ids are returned lower-cased.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+      x-handler: server/src/Functions/CropFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The listing's `cropId`, a UUID in 8-4-4-4-12 form. The listing may not exist yet.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CropPhotoUploadRequest'
+            example:
+              photos:
+                - photoId: 3f1c2a4e-9b7d-4c1e-8f2a-6d5b4c3a2e10
+                  contentType: image/jpeg
+                  sizeBytes: 1843200
+                - photoId: 7a9e0b12-4d6c-4f3a-9e1b-2c8d7f6e5a41
+                  contentType: image/webp
+                  sizeBytes: 640512
+      responses:
+        '200':
+          description: One presigned PUT per photo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CropPhotoUploadResponse'
+        '400':
+          description: |
+            CROP_VALIDATION, with `field`:
+            - no field: the path id is not a UUID ("The listing id must be a UUID.").
+            - `photos`: the body does not parse, or lists fewer than 1 or more than 4 photos.
+            - `photoId`: a photo id is missing, not a UUID, or repeated.
+            - `contentType`: not `image/jpeg`, `image/png` or `image/webp`.
+            - `sizeBytes`: missing, below 1, or above 10485760 (10 MiB).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Refused by the API Gateway JWT authorizer. The body is API Gateway's own.
+        '403':
+          description: |
+            CROP_FORBIDDEN: the caller is not a farmer ("Only farmers can upload crop
+            photos."), or the listing exists and belongs to another farmer ("Farmers can only
+            add photos to their own crop listings.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: |
+            CROP_SERVER_ERROR: photo storage is not configured (`CROP_PHOTO_INCOMING_BUCKET`
+            unset, "Photo upload is not configured."), or reading the listing or signing failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /match:
+    get:
+      tags:
+        - Matching
+      operationId: matchCrops
+      summary: Rank crop listings against a buyer's criteria (buyer only)
+      description: |
+        Server-side matching of crop listings against a buying request, scored with the same
+        weighted formula as the on-device matcher (MatchScoring).
+
+        ROLE VISIBILITY: buyers only (matching reads every farmer's listings). A farmer,
+        trucker or a token without a role claim gets 403 MATCH_FORBIDDEN. When the token has a
+        role claim that is not buyer, the refusal also writes a `ROLE_FORBIDDEN` fraud signal on
+        the caller (FUP-111). A token without the role claim writes nothing.
+
+        Candidates:
+        1. Each candidate crop type (the requested type plus its accepted substitutes) is read
+           from CropTypeCreatedAtIndex, 100 rows per page, at most 20 pages per type. When
+           `maxPricePerKg` is above 0 the price ceiling `maxPricePerKg * 1.15` is applied in the
+           query. Truncation beyond 20 pages is logged.
+        2. Only status `available` is kept. Duplicates across types are dropped.
+        3. With `REPUTATION_PENALTIES_ENABLED` on (off in every environment), a restricted
+           farmer's listing is no candidate.
+        4. A listing is dropped when its price is above `maxPricePerKg * 1.15` (when given and
+           above 0) or its quantity is below half of `quantityNeeded` (when given and above 0).
+
+        Score weights: crop type 0.30 (substitute scores 0.6 of it), price 0.20, geo 0.18,
+        quantity 0.12, freshness 0.10, owner reliability 0.10. Geo uses haversine distance from
+        `latitude`/`longitude` to the listing's coordinates, else a woreda-string proxy.
+
+        Sort: score descending, ties by lower `pricePerKg`. `count` is the size of the
+        returned list; `totalMatches` is the number of eligible matches before the `limit` cut.
+        No paging token.
+      security:
+        - userJwt: []
+      x-roles:
+        - buyer
+      x-handler: server/src/Functions/MatchFunction.cs
+      parameters:
+        - name: cropType
+          in: query
+          required: true
+          description: The crop the buyer wants. Required and not blank.
+          schema:
+            type: string
+        - name: maxPricePerKg
+          in: query
+          required: false
+          description: Budget ceiling in ETB per kg. A near-miss band of 15 percent above it still matches with a lower price score.
+          schema:
+            type: number
+        - name: quantityNeeded
+          in: query
+          required: false
+          description: Quantity needed, compared with the listing's stored quantity. Listings below half of it are dropped.
+          schema:
+            type: number
+        - name: deliveryWoreda
+          in: query
+          required: false
+          description: Used for the woreda-string geo fallback when coordinates are missing.
+          schema:
+            type: string
+        - name: latitude
+          in: query
+          required: false
+          description: Buyer's delivery point latitude for haversine distance.
+          schema:
+            type: number
+        - name: longitude
+          in: query
+          required: false
+          description: Buyer's delivery point longitude for haversine distance.
+          schema:
+            type: number
+        - name: limit
+          in: query
+          required: false
+          description: Number of ranked matches returned, 1 to 100. Outside that range is a 400.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Ranked matches.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchListResponse'
+        '400':
+          description: |
+            MATCH_VALIDATION: `cropType` is missing ("cropType is required."), one of
+            `maxPricePerKg`, `quantityNeeded`, `latitude`, `longitude` is not a number, or
+            `limit` is not 1 to 100.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Refused by the API Gateway JWT authorizer. The body is API Gateway's own.
+        '403':
+          description: MATCH_FORBIDDEN. The caller is not a buyer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: MATCH_SERVER_ERROR. The candidate read or scoring failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /intents:
+    get:
+      tags:
+        - Matching
+      operationId: listOwnIntents
+      summary: List the buyer's own active buying requests
+      description: |
+        The caller's own buying requests (written through the `/sync` `buyer_intent` entity),
+        so a web reload or a new phone can show My Requests.
+
+        ROLE VISIBILITY: buyers only. The query is keyed by the JWT `sub`, never a parameter,
+        so a buyer reads only their own requests; any row whose `buyerId` differs is dropped as
+        a second check. A farmer or trucker gets 403 INTENT_FORBIDDEN.
+
+        Only `active` rows are returned (a row without a status counts as active). Rows that
+        lack an `intentId` or a `cropType` are left out instead of failing the list. Sort:
+        newest `createdAt` first. No paging and no query parameters.
+      security:
+        - userJwt: []
+      x-roles:
+        - buyer
+      x-handler: server/src/Functions/MatchFunction.Intents.cs
+      responses:
+        '200':
+          description: The buyer's active requests.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntentListResponse'
+        '401':
+          description: |
+            INTENT_UNAUTHORIZED when the handler finds no user id. API Gateway also answers 401
+            with its own body for a missing or invalid token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: INTENT_FORBIDDEN. The caller is not a buyer ("Only buyers have buying requests.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTENT_SERVER_ERROR. The read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: INTENT_UNAVAILABLE. `INTENTS_TABLE` is not set on this environment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /trips:
+    get:
+      tags:
+        - Trips
+      operationId: listTrips
+      summary: List trip listings (trucker own, buyer all)
+      description: |
+        Read-only list of trips. Trips are created and changed through `POST /sync`.
+
+        ROLE VISIBILITY:
+        - Trucker: only their own trips. `truckerId` is forced to the caller's own id. A
+          `truckerId` naming another trucker is 403 TRIP_FORBIDDEN and writes a `ROLE_FORBIDDEN`
+          fraud signal (FUP-111). The trucker's list reads TruckerIdCreatedAtIndex, newest
+          `createdAt` first, with an optional `status` filter (any status when absent).
+          `fromWoreda` and `toWoreda` are not applied on this path.
+        - Buyer: every trucker's trips from StatusDepartureDateIndex, soonest `departureDate`
+          first. `status` defaults to `open`. For `open`, trips whose Ethiopia day of departure
+          is over are left out (L-7).
+        - Farmer, a token without a role, or any other role: 403 TRIP_FORBIDDEN.
+
+        Cancelled or soft-deleted trips are never listed for any role; `status=cancelled`
+        returns an empty page without reading.
+
+        Filters applied in code during the page fill: `minCapacity` (compared with the trip's
+        total `capacity`), `maxPrice` (compared with `pricePerQuintal`), `departureDateFrom` and
+        `departureDateTo` (compared as ISO strings, inclusive).
+
+        Paging: `limit` 1 to 50 (outside is a 400), default 20. The page is filled through all
+        filters with up to 5 reads and one row of look-ahead, so `nextToken` never leads to an
+        empty last page (a long run of dropped trips can still end a page early with a token).
+        `total` is the number of trips on this page, not of all matches.
+
+        `orderLeadHours`: the lead before departure an order create needs. It is the order
+        response window in hours (SSM `response-window-hours`, default 24) when
+        `COMMITMENTS_ENABLED` is true on the trips Lambda (dev true; staging and prod false), else 0.
+
+        Reputation: with `REPUTATION_PENALTIES_ENABLED` a buyer's list leaves out a restricted
+        trucker's trips; `owner*` fields only with `REPUTATION_PUBLIC_TAGS_ENABLED`. Both off in
+        every environment. `truckerPhone` only to the owning trucker (ESC-48).
+      security:
+        - userJwt: []
+      x-roles:
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/TripFunction.cs
+      parameters:
+        - name: truckerId
+          in: query
+          required: false
+          description: A trucker may pass only their own id. A buyer filtering by trucker reads that trucker's trips by creation time.
+          schema:
+            type: string
+        - name: fromWoreda
+          in: query
+          required: false
+          description: Exact origin woreda. Applied only on the status (buyer) path.
+          schema:
+            type: string
+        - name: toWoreda
+          in: query
+          required: false
+          description: Exact destination woreda. Applied only on the status (buyer) path.
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          description: Trip status. Default `open` on the buyer path. `cancelled` always returns an empty page.
+          schema:
+            type: string
+            enum:
+              - open
+              - matched
+              - inTransit
+              - delivered
+              - cancelled
+        - name: minCapacity
+          in: query
+          required: false
+          description: Minimum total capacity in quintals. Non-negative number.
+          schema:
+            type: number
+            minimum: 0
+        - name: maxPrice
+          in: query
+          required: false
+          description: Maximum `pricePerQuintal`. Non-negative number.
+          schema:
+            type: number
+            minimum: 0
+        - name: departureDateFrom
+          in: query
+          required: false
+          description: Earliest `departureDate`, compared as an ISO string.
+          schema:
+            type: string
+        - name: departureDateTo
+          in: query
+          required: false
+          description: Latest `departureDate`, compared as an ISO string.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Page size, 1 to 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: nextToken
+          in: query
+          required: false
+          description: The `nextToken` of the previous page.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of trips.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripListResponse'
+        '400':
+          description: |
+            TRIP_VALIDATION: `limit` not 1 to 50, `nextToken` invalid or tampered, `minCapacity`
+            or `maxPrice` not a non-negative number.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Refused by the API Gateway JWT authorizer. The body is API Gateway's own.
+        '403':
+          description: |
+            TRIP_FORBIDDEN: a trucker named another trucker's `truckerId`, or the caller is not
+            a trucker or buyer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: TRIP_SERVER_ERROR. The read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /trips/{id}:
+    get:
+      tags:
+        - Trips
+      operationId: getTrip
+      summary: Get one trip listing
+      description: |
+        One trip by id. The trip is read first: a missing trip, a soft-deleted one or one with
+        status `cancelled` is 404 TRIP_NOT_FOUND for every role. Then the role is checked.
+
+        ROLE VISIBILITY:
+        - Trucker: only their own trip, else 403 TRIP_FORBIDDEN.
+        - Buyer: any trip.
+        - Farmer or any other role: 403 TRIP_FORBIDDEN.
+
+        A trip whose departure day is over is still returned by id. `truckerPhone` only to the
+        owning trucker. `owner*` fields only with `REPUTATION_PUBLIC_TAGS_ENABLED`.
+      security:
+        - userJwt: []
+      x-roles:
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/TripFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The trip's `tripId`.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The trip.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripDetailResponse'
+        '400':
+          description: TRIP_VALIDATION. The path id is missing or empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Refused by the API Gateway JWT authorizer. The body is API Gateway's own.
+        '403':
+          description: TRIP_FORBIDDEN. A trucker asked for another trucker's trip, or the caller is not a trucker or buyer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: |
+            TRIP_NOT_FOUND: no trip with this id ("Trip listing not found."), or it is
+            cancelled or soft-deleted ("Trip listing has been cancelled.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: TRIP_SERVER_ERROR. The read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /orders:
+    get:
+      tags:
+        - Orders
+      operationId: listOrders
+      summary: List the caller's own orders
+      description: |
+        Read-only list of orders. Orders are created and moved through `POST /sync`.
+
+        ROLE VISIBILITY: every caller sees only orders they are a party to.
+        - `buyerId`, `farmerId` or `truckerId` naming anyone other than the caller is 403
+          ORDER_FORBIDDEN and writes a `ROLE_FORBIDDEN` fraud signal (FUP-111).
+        - Without a party filter the list is scoped by the role claim (`role`, else
+          `custom:role`): farmer to `farmerId`, trucker to `truckerId`, buyer (and a token with
+          no or another role) to `buyerId`.
+
+        Index: the party's index (BuyerIdCreatedAtIndex, FarmerIdCreatedAtIndex or
+        TruckerIdCreatedAtIndex), newest `createdAt` first. `status` is applied as a DynamoDB
+        filter after the page limit, so a filtered page can be short or empty while
+        `nextToken` is still present (no page fill on this route). `listingId` is read but has
+        no effect, because a party id is always set and takes precedence.
+
+        Each order carries `contactOpen`. A party of an order whose contact is open also gets
+        the parties' phone numbers, read from the users table (ESC-48); the trucker's number
+        only once the trucker committed, and a trucker caller only then (ESC-15). A failed
+        phone read leaves the numbers out and never fails the list. `dropoffNote` and the
+        order's own drop-off point go only to the buyer, the farmer and the committed trucker.
+        `dropoffConfirmAt` is computed per read for a party while the drop-off waits for T9,
+        only when `DROPOFF_CLASSIFICATION_ENABLED` and `COMMITMENTS_ENABLED` are both true on
+        the orders Lambda (dropoff classification is false in every environment).
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/OrderFunction.cs
+      parameters:
+        - name: buyerId
+          in: query
+          required: false
+          description: Must equal the caller's own id when given.
+          schema:
+            type: string
+        - name: farmerId
+          in: query
+          required: false
+          description: Must equal the caller's own id when given.
+          schema:
+            type: string
+        - name: truckerId
+          in: query
+          required: false
+          description: Must equal the caller's own id when given.
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          description: Exact order status, applied as a filter on the party index.
+          schema:
+            $ref: '#/components/schemas/OrderStatus'
+        - name: listingId
+          in: query
+          required: false
+          description: Read by the handler but ignored, because a party filter is always set.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Rows DynamoDB evaluates per page, 1 to 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: nextToken
+          in: query
+          required: false
+          description: The `nextToken` of the previous page.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of the caller's orders.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderListResponse'
+        '400':
+          description: ORDER_VALIDATION. `limit` not 1 to 50, or `nextToken` invalid or tampered. Checked before authentication.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: |
+            UNAUTHORIZED when the handler finds no user id. API Gateway also answers 401 with
+            its own body for a missing or invalid token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: ORDER_FORBIDDEN. A party filter names another user ("You can only query your own orders.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: ORDER_SERVER_ERROR. The read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /orders/{id}:
+    get:
+      tags:
+        - Orders
+      operationId: getOrder
+      summary: Get one order (parties only)
+      description: |
+        One order by id. Only the order's buyer, farmer or trucker may read it; anyone else
+        gets 403 ORDER_FORBIDDEN. This refusal writes no fraud signal (a notification for
+        another account on a shared phone can lead here). The same phone, drop-off note and
+        `dropoffConfirmAt` rules as the list apply.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/OrderFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The order's `orderId`.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderDetailResponse'
+        '400':
+          description: ORDER_VALIDATION. The path id is missing or empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: UNAUTHORIZED when the handler finds no user id. API Gateway also answers 401 with its own body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: ORDER_FORBIDDEN. The caller is not a party ("You are not authorized to view this order.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: ORDER_NOT_FOUND. No order with this id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: ORDER_SERVER_ERROR. The read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /ratings:
+    get:
+      tags:
+        - Ratings
+      operationId: listRatings
+      summary: List ratings received by a farmer or trucker
+      description: |
+        Ratings received by `rateeId`, plus a summary. Ratings are created through `/sync`.
+
+        ROLE VISIBILITY (decided from the caller's claim before any read, so a refusal never
+        tells whether the id exists):
+        - Buyer: any ratee's ratings.
+        - Farmer or trucker: only their own (`rateeId` equal to the caller), else 403
+          RATING_FORBIDDEN.
+        - Any other role: 403 RATING_FORBIDDEN.
+
+        Ratee row: when the users and reputation-events tables are configured, the ratee's
+        users row is read. If it is missing, a buyer, or a deleting account, the list is read
+        without reputation (an unknown id reads empty). Otherwise `rateeRole` defaults to the
+        ratee's current role.
+
+        Paging: `limit` 1 to 50, default 20. Without a role filter one query is made and
+        `nextToken` is DynamoDB's key. With a role filter the page is filled (PageFill, up to 5
+        reads with look-ahead). Order: newest first.
+
+        Summary: from the users row's stored sum and count when the role asked for is the
+        current one and the row is stamped `ratingsAggregatedAt`; otherwise computed by
+        walking the ratings for that role. `summary.effectiveRating` and `reputation` are
+        returned only with `REPUTATION_PUBLIC_TAGS_ENABLED` on (off in every environment), for
+        the current role, and `effectiveRating` only when `count` is above 0.
+      security:
+        - userJwt: []
+      x-roles:
+        - buyer
+        - farmer
+        - trucker
+      x-handler: server/src/Functions/RatingFunction.cs
+      parameters:
+        - name: rateeId
+          in: query
+          required: true
+          description: The rated user. A farmer or trucker may pass only their own id.
+          schema:
+            type: string
+        - name: rateeRole
+          in: query
+          required: false
+          description: Restrict to ratings received in this role. Defaults to the ratee's current role when their row is read.
+          schema:
+            type: string
+            enum:
+              - farmer
+              - trucker
+        - name: limit
+          in: query
+          required: false
+          description: Page size, 1 to 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: nextToken
+          in: query
+          required: false
+          description: The `nextToken` of the previous page.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of ratings with the summary.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RatingListResponse'
+        '400':
+          description: |
+            RATING_VALIDATION: `rateeId` missing, `rateeRole` not `farmer` or `trucker`,
+            `limit` not 1 to 50, or `nextToken` invalid or tampered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: UNAUTHORIZED when the handler finds no user id. API Gateway also answers 401 with its own body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: RATING_FORBIDDEN. "You can only read your own ratings."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: RATING_SERVER_ERROR. The read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /ratings/{id}:
+    get:
+      tags:
+        - Ratings
+      operationId: getRating
+      summary: Get one rating
+      description: |
+        One rating by id (`{orderId}:{rateeId}`).
+
+        ROLE VISIBILITY:
+        - Farmer or trucker: only a rating they received. A rating of someone else and a
+          missing rating both answer 403 RATING_FORBIDDEN (no existence oracle).
+        - Buyer: any rating whose ratee role is farmer or trucker; a rating of another role is
+          403. A missing rating is 404 RATING_NOT_FOUND.
+        - Any other role: 403 before the read.
+      security:
+        - userJwt: []
+      x-roles:
+        - buyer
+        - farmer
+        - trucker
+      x-handler: server/src/Functions/RatingFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The rating id, `{orderId}:{rateeId}`.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The rating.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RatingDetailResponse'
+        '400':
+          description: RATING_VALIDATION. The path id is missing or empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: UNAUTHORIZED when the handler finds no user id. API Gateway also answers 401 with its own body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: RATING_FORBIDDEN. See the role rules above.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: RATING_NOT_FOUND. Only a buyer gets this for a missing rating.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: RATING_SERVER_ERROR. The read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /reputation/me:
+    get:
+      tags:
+        - Reputation
+      operationId: getOwnReputation
+      summary: The caller's own reputation (farmer, trucker)
+      description: |
+        The full own view of a farmer's or trucker's reputation: internal tier, active points,
+        thresholds, rating figures, 90-day counts, restriction, admin override and next point
+        expiry. Not flagged; `penaltiesEnabled` reports `REPUTATION_PENALTIES_ENABLED` (off in
+        every environment). The thresholds come from the reputation policy parameter only while
+        that flag is on; off, the defaults are shown (warning 3, low 6, restricted 10).
+
+        ROLE VISIBILITY: farmers and truckers only. A buyer is 403 REPUTATION_FORBIDDEN. The
+        role is checked on the claim and again on the stored users row.
+
+        With `CONDUCT_REWARDS_ENABLED` on (off in every environment), `verifiedPct` and
+        `verifiedOrders90d` are added from the caller's conduct stamps of the last 90 days. A
+        failed stamp read only leaves them out.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+      x-handler: server/src/Functions/ReputationFunction.cs
+      responses:
+        '200':
+          description: The own reputation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReputationResponse'
+        '401':
+          description: UNAUTHORIZED when the handler finds no user id. API Gateway also answers 401 with its own body (an admin pool token gets that).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: REPUTATION_FORBIDDEN. "Only farmers and truckers have a reputation."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: REPUTATION_NOT_FOUND. No users row, or the account is deleting ("No such farmer or trucker.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: REPUTATION_SERVER_ERROR. The read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /reputation/me/events:
+    get:
+      tags:
+        - Reputation
+      operationId: listOwnReputationEvents
+      summary: The caller's penalty history (farmer, trucker)
+      description: |
+        The caller's reputation events: every penalty code, the no-fault
+        `CANCELLED_TRANSPORT_FAILED`, and an `ORDER_COMPLETED` only when it earned a point back.
+        System rows are never listed.
+
+        ROLE VISIBILITY: farmers and truckers only; a buyer is 403. Events are read under the
+        caller's own id only. The buyer's id and base points are never shown.
+
+        Sort: newest `occurredAt` first, ties by event id descending. Paging: `limit` 1 to 100,
+        default 50. `nextToken` is present only when more events follow; it is bound to the
+        caller and refused for anyone else.
+
+        An active event whose points have expired reads `expired` before the daily job writes
+        it. `appeal.canAppeal` is true for a penalty with points, still active, recorded within
+        the appeal window (default 7 days), with no appeal text yet.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+      x-handler: server/src/Functions/ReputationFunction.cs
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Page size, a whole number 1 to 100 (digits only).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: nextToken
+          in: query
+          required: false
+          description: The `nextToken` of the previous page. Must belong to the caller.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of events.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReputationEventListResponse'
+        '400':
+          description: |
+            REPUTATION_VALIDATION: `limit` not a whole number 1 to 100 (field `limit`), or
+            `nextToken` invalid, tampered or of another user (field `nextToken`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: UNAUTHORIZED when the handler finds no user id. API Gateway also answers 401 with its own body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: REPUTATION_FORBIDDEN. The caller is not a farmer or trucker.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: REPUTATION_NOT_FOUND. No users row, or the account is deleting.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: REPUTATION_SERVER_ERROR. The read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /reputation/{userId}:
+    get:
+      tags:
+        - Reputation
+      operationId: getPublicReputation
+      summary: Public reputation summary of a farmer or trucker
+      description: |
+        The public summary buyers may see. `/reputation/me` is a separate static route and
+        wins over this one.
+
+        ROLE VISIBILITY (decided before any read):
+        - Buyer: any farmer's or trucker's summary.
+        - Farmer or trucker: only their own id, else 403 REPUTATION_FORBIDDEN.
+        - Nobody reads a buyer's reputation: a buyer target, a missing row and a deleting
+          account all read 404 REPUTATION_NOT_FOUND.
+
+        With `REPUTATION_PUBLIC_TAGS_ENABLED` off (every environment) only `ratingAverage`,
+        `ratingCount`, `userId`, `role` and `asOf` are returned. On, also the public `tier`
+        (`good` or `low`), `effectiveRating`, `reliabilityPct`, `completedOrders90d` and
+        `totalOrders90d`. Points, events, restriction dates and appeals are never public.
+        `verifiedPct` and `verifiedOrders90d` follow `CONDUCT_REWARDS_ENABLED` independently.
+      security:
+        - userJwt: []
+      x-roles:
+        - buyer
+        - farmer
+        - trucker
+      x-handler: server/src/Functions/ReputationFunction.cs
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          description: The farmer's or trucker's user id (URL-decoded once by the handler).
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The public summary.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReputationResponse'
+        '401':
+          description: UNAUTHORIZED when the handler finds no user id. API Gateway also answers 401 with its own body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: REPUTATION_FORBIDDEN. A farmer or trucker asked for another id ("You can only read your own reputation.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: REPUTATION_NOT_FOUND. No such farmer or trucker (also a buyer target or a deleting account).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: REPUTATION_SERVER_ERROR. The read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /reputation/appeals/photo-url:
+    post:
+      tags:
+        - Reputation
+      operationId: requestReputationAppealPhotoUrl
+      summary: Presigned PUT for an optional appeal photo
+      description: |
+        Returns a presigned S3 PUT for one appeal photo and the `photoRef` to send with the
+        appeal. The key is `uploads/appeals/{callerId}/{uuid}.{webp|jpg}` in the uploads bucket.
+        `Content-Type` and `Content-Length` are signed. The URL expires after 900 seconds.
+
+        Refusals in order: not a farmer or trucker (403 REPUTATION_FORBIDDEN),
+        `REPUTATION_PENALTIES_ENABLED` off (503 REPUTATION_UNAVAILABLE; off in every
+        environment, so this route answers 503 today), no users row (404), deleting account
+        (410 ACCOUNT_004), suspended account (403 AUTH_025), then body validation.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+      x-handler: server/src/Functions/ReputationFunction.cs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReputationAppealPhotoRequest'
+            example:
+              sizeBytes: 154320
+              contentType: image/webp
+      responses:
+        '200':
+          description: The presigned PUT.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReputationAppealPhotoResponse'
+        '400':
+          description: |
+            REPUTATION_VALIDATION: `sizeBytes` missing, below 1 or above 204800 (field
+            `sizeBytes`; also when the body does not parse), or `contentType` not `image/webp`
+            or `image/jpeg` (field `contentType`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: UNAUTHORIZED when the handler finds no user id. API Gateway also answers 401 with its own body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: |
+            REPUTATION_FORBIDDEN: the caller is not a farmer or trucker ("Only farmers and
+            truckers can appeal."). AUTH_025: the account is suspended ("Account suspended.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: REPUTATION_NOT_FOUND. The caller has no users row.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: |
+            ACCOUNT_004: the account is deleting or deleted ("This account has been deleted.").
+            The error object also carries `deletionState`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: REPUTATION_SERVER_ERROR. `UPLOADS_BUCKET` is not configured ("Photo upload is not configured."), or a read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: REPUTATION_UNAVAILABLE. `REPUTATION_PENALTIES_ENABLED` is off ("Appeals are not available yet.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /reputation/events/{eventId}/appeal:
+    post:
+      tags:
+        - Reputation
+      operationId: appealReputationEvent
+      summary: Ask an admin to excuse one penalty
+      description: |
+        Files an appeal on one of the caller's own events. The event is looked up under the
+        caller's own id, so nobody can appeal another user's event.
+
+        Order of checks:
+        1. The same write refusals as the photo URL route: role (403), flag (503), no users
+           row (404), deleting (410 ACCOUNT_004), suspended (403 AUTH_025).
+        2. `text` trimmed, 1 to 500 characters.
+        3. `photoRef`, when given, must be a key this account got from the photo URL route
+           (prefix `uploads/appeals/{callerId}/`, one file name of at most 64 letters, digits,
+           `-` or `.`, no `..`).
+        4. The event must exist and be an order event, else 404 REPUTATION_EVENT_NOT_FOUND.
+        5. If the event already has an appeal: the same text and photo answer 200 with
+           `alreadyAppealed: true` and write nothing; a different appeal is 409
+           REPUTATION_APPEAL_EXISTS.
+        6. The event must still be appealable (a penalty with points, active, within the
+           appeal window of 7 days by default), else 409 REPUTATION_APPEAL_CLOSED.
+        7. The photo must exist in S3, else 400.
+        8. The write is conditional. If the row changed meanwhile the decision is made again on
+           the stored row.
+
+        On success the appeal status becomes `pending` (or stays `review` when an admin review
+        was already open) and a `reputation_appealed` audit row is written (the event id, never
+        the text).
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+      x-handler: server/src/Functions/ReputationFunction.cs
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          description: The event id. A `#` inside it is sent URL-encoded as `%23`; the handler decodes it once.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReputationAppealRequest'
+            example:
+              text: The buyer changed the pickup date after I accepted. I have the messages.
+              photoRef: uploads/appeals/5b7e2f10-3c4d-4e8a-9a1b-0c2d3e4f5a6b/0d9c8b7a-6f5e-4d3c-2b1a-098765432100.webp
+      responses:
+        '200':
+          description: The appeal was stored, or the same appeal was already stored (`alreadyAppealed` true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReputationAppealResponse'
+        '400':
+          description: |
+            REPUTATION_VALIDATION: `text` empty or longer than 500 characters (field `text`;
+            also when the body does not parse), `photoRef` not an appeal photo of this account
+            (field `photoRef`), or the photo was not uploaded (field `photoRef`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: UNAUTHORIZED when the handler finds no user id. API Gateway also answers 401 with its own body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: REPUTATION_FORBIDDEN (not a farmer or trucker) or AUTH_025 (account suspended).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: |
+            REPUTATION_NOT_FOUND: the caller has no users row. REPUTATION_EVENT_NOT_FOUND: no
+            such event under the caller's id, or not an order event ("No such event.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            REPUTATION_APPEAL_EXISTS: the event already has a different appeal.
+            REPUTATION_APPEAL_CLOSED: the event can no longer be appealed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: ACCOUNT_004. The account is deleting or deleted; the error object also carries `deletionState`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: REPUTATION_SERVER_ERROR. A read or write failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: REPUTATION_UNAVAILABLE. `REPUTATION_PENALTIES_ENABLED` is off.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /messages:
+    get:
+      tags:
+        - Messages
+      operationId: listMessages
+      summary: A conversation thread, or a pull of the caller's messages
+      description: |
+        Two modes; one of `conversationId` or `since` is required. Messages are created through
+        `/sync` (message entity).
+
+        Thread (`conversationId` given; `since` is then ignored): one page of the thread,
+        newest first, `limit` 1 to 100 (default 30). Only messages the caller sent or received
+        are returned, so a guessed conversation id gives an empty page.
+
+        Pull (`since` present, even empty): every message to or from the caller with
+        `createdAt` after `since`, oldest first, no paging (`nextToken` is never set). An empty
+        `since` is a full pull. Accepted forms: `yyyy-MM-dd`, or a UTC timestamp
+        `yyyy-MM-ddTHH:mm:ss[.fraction]Z` (1 to 7 fraction digits) that is a real instant.
+
+        ROLE VISIBILITY: every role reads only their own messages. Phone numbers are never
+        returned. FUP-124: on order and delivery threads a trucker reads only while committed
+        to that order's transport (a trucker who declined, let the request expire, dropped out
+        or was never asked reads none of it). Buyers and farmers skip that check. In a thread,
+        a refused trucker gets an empty last page with no `nextToken`. A failed order or
+        delivery read is a 500 (the pull cursor never moves past a readable message).
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/MessageFunction.cs
+      parameters:
+        - name: conversationId
+          in: query
+          required: false
+          description: 'The thread key, `{contextType}:{contextId}:{userIdLow}:{userIdHigh}`.'
+          schema:
+            type: string
+        - name: since
+          in: query
+          required: false
+          description: Pull cursor. Empty for a full pull, a `yyyy-MM-dd` date, or a UTC `Z` timestamp.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Thread mode only. 1 to 100.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+        - name: nextToken
+          in: query
+          required: false
+          description: Thread mode only. The `nextToken` of the previous page.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Messages.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageListResponse'
+        '400':
+          description: |
+            MESSAGE_VALIDATION: neither `conversationId` nor `since` given, `since` not an
+            accepted form, `limit` not 1 to 100, or `nextToken` invalid or tampered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: UNAUTHORIZED when the handler finds no user id. API Gateway also answers 401 with its own body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: MESSAGE_SERVER_ERROR. A read failed (also an order or delivery read for the trucker rule, or `ORDERS_TABLE`/`DELIVERIES_TABLE` unset).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /messages/{id}:
+    get:
+      tags:
+        - Messages
+      operationId: getMessage
+      summary: Get one message (sender or recipient only)
+      description: |
+        One message by id. Only its sender or recipient may read it. A caller who is neither
+        gets 403 MESSAGE_FORBIDDEN and a `ROLE_FORBIDDEN` fraud signal (FUP-111). A trucker who
+        was a party but is no longer committed to the order (FUP-124) also gets 403, without a
+        fraud signal.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/MessageFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The `messageId`.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The message.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageDetailResponse'
+        '400':
+          description: MESSAGE_VALIDATION. The path id is missing or empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: UNAUTHORIZED when the handler finds no user id. API Gateway also answers 401 with its own body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: MESSAGE_FORBIDDEN. "You are not a participant in this conversation."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: MESSAGE_NOT_FOUND. No message with this id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: MESSAGE_SERVER_ERROR. A read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /notifications:
+    get:
+      tags:
+        - Notifications
+      operationId: listNotifications
+      summary: The caller's notification inbox
+      description: |
+        The caller's inbox rows, written by the order-notify stream Lambda from changes in the
+        orders, deliveries, escrows and reputation tables. Read-only.
+
+        ROLE VISIBILITY: the partition key is the caller's own id (JWT `sub`), so every role
+        reads only their own rows.
+
+        Paging: `limit` defaults to 20; a value outside 1 to 50 is clamped (only a non-number
+        is a 400). `nextToken` must be a key of the caller's own inbox for the same query.
+        Sort: newest first.
+
+        Incremental pull: send the `cursor` of an earlier response as `since`. Only rows written
+        after `since` minus 2 minutes come back, newest write first. Rows can arrive out of
+        event order, so the client drops ids it already has. Every response carries `cursor`,
+        the server time the read started.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/NotificationFunction.cs
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Page size. Clamped to 1 to 50. A non-number is a 400.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: since
+          in: query
+          required: false
+          description: The `cursor` of an earlier response (ISO UTC time, at most 64 characters).
+          schema:
+            type: string
+            maxLength: 64
+        - name: nextToken
+          in: query
+          required: false
+          description: The `nextToken` of the previous page of the same query.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of inbox rows.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationListResponse'
+        '400':
+          description: |
+            NOTIFICATION_VALIDATION: `limit` not a number, `since` too long or not a readable
+            time, or `nextToken` invalid, tampered, of another user or of another query.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: NOTIFICATION_UNAUTHORIZED when the handler finds no user id. API Gateway also answers 401 with its own body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: NOTIFICATION_SERVER_ERROR. The read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /deliveries:
+    get:
+      tags:
+        - Deliveries
+      operationId: listDeliveries
+      summary: List the caller's own deliveries
+      description: |
+        Read-only list of deliveries. Deliveries are created and moved through `/sync`.
+
+        ROLE VISIBILITY: every returned row is one where the caller is the farmer, trucker or
+        buyer (rows of others are dropped after the read).
+        - `farmerId` or `truckerId` naming another user is 403 DELIVERY_UNAUTHORIZED and writes
+          a `ROLE_FORBIDDEN` fraud signal (FUP-111).
+        - Default scope when no `farmerId`, `truckerId`, `mine`, `tripId` or `listingId` is
+          given: by `role` (query parameter wins, else the token's role claim). Farmer reads
+          FarmerIdCreatedAtIndex, trucker TruckerIdCreatedAtIndex, buyer the ParticipantIndex
+          (keyed on `buyerId`). A token with no role keeps the legacy status query (default
+          status `pending`), still filtered to the caller's rows.
+        - `mine=true` reads the ParticipantIndex for the caller as buyer, all statuses.
+        - `tripId` or `listingId` reads by that entity, then filters to the caller's rows.
+
+        Sort: newest `createdAt` first. `limit` 1 to 50, default 20. No page fill: since rows
+        are filtered after the read, a page can be short or empty with `hasMore` true. `total`
+        is the number of rows on this page after filtering.
+
+        The list hides phone numbers and returns `qrToken` as an empty string. Photo URLs are
+        never on the list.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/DeliveryFunction.cs
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Exact delivery status filter.
+          schema:
+            $ref: '#/components/schemas/DeliveryStatus'
+        - name: tripId
+          in: query
+          required: false
+          description: Deliveries of this trip (filtered to the caller's rows).
+          schema:
+            type: string
+        - name: listingId
+          in: query
+          required: false
+          description: Deliveries of this listing (filtered to the caller's rows).
+          schema:
+            type: string
+        - name: farmerId
+          in: query
+          required: false
+          description: Must equal the caller's own id when given.
+          schema:
+            type: string
+        - name: truckerId
+          in: query
+          required: false
+          description: Must equal the caller's own id when given.
+          schema:
+            type: string
+        - name: mine
+          in: query
+          required: false
+          description: '`true` (case-insensitive) reads the caller''s deliveries as buyer.'
+          schema:
+            type: string
+            enum:
+              - 'true'
+              - 'false'
+        - name: role
+          in: query
+          required: false
+          description: Overrides the token's role for the default scope only.
+          schema:
+            type: string
+            enum:
+              - farmer
+              - trucker
+              - buyer
+        - name: limit
+          in: query
+          required: false
+          description: Rows read per page, 1 to 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: nextToken
+          in: query
+          required: false
+          description: The `nextToken` of the previous page.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of the caller's deliveries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryListResponse'
+        '400':
+          description: DELIVERY_VALIDATION. `limit` not 1 to 50, or `nextToken` invalid or tampered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: DELIVERY_UNAUTHORIZED when the authorizer context is empty. API Gateway also answers 401 with its own body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: DELIVERY_UNAUTHORIZED. `farmerId` or `truckerId` names another user ("You can only query your own deliveries.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: DELIVERY_SERVER_ERROR. The read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /deliveries/{id}:
+    get:
+      tags:
+        - Deliveries
+      operationId: getDelivery
+      summary: Get one delivery (parties only)
+      description: |
+        One delivery by id. A missing or soft-deleted delivery is 404 first. Then only the
+        delivery's farmer, trucker or buyer may read it; anyone else is 403
+        DELIVERY_UNAUTHORIZED with a `ROLE_FORBIDDEN` fraud signal (FUP-111).
+
+        The detail returns `qrToken` and, for the parties, presigned GETs of the handoff photos
+        (`pickupPhotoUrl`, `dropoffPhotoUrl`, `arrivalPhotoUrl`, 15 minutes). A signing failure
+        leaves the URLs off. Phone numbers are never returned (ESC-48): the parties reach each
+        other from the order while its contact is open.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/DeliveryFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The `deliveryId`.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The delivery.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryDetailResponse'
+        '400':
+          description: DELIVERY_VALIDATION. The path id is missing or empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: DELIVERY_UNAUTHORIZED when the authorizer context is empty. API Gateway also answers 401 with its own body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: DELIVERY_UNAUTHORIZED. "You are not a participant in this delivery."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: |
+            DELIVERY_NOT_FOUND: no delivery with this id ("Delivery not found."), or it is
+            soft-deleted ("Delivery has been cancelled.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: DELIVERY_SERVER_ERROR. The read failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /deliveries/{id}/track:
+    get:
+      tags:
+        - Deliveries
+      operationId: getDeliveryTrack
+      summary: Where the truck is, for the delivery's three parties
+      description: |
+        The live trip view of one delivery (LT-06). Read-only.
+
+        ROLE VISIBILITY: the delivery's buyer, farmer and trucker only. Anyone else, an
+        unknown delivery and a soft-deleted one all get the same 404 DELIVERY_NOT_FOUND, so the
+        answer says nothing about which deliveries exist. No fraud signal.
+
+        Behaviour:
+        - Before pickup nothing of the truck is shown; the trip's check-ins are not read.
+        - On the road the trail and last fix are limited to the delivery's own window, from
+          pickup to delivery. Party points are rounded to 3 decimals, other stops to 2.
+        - `otherStops` are other orders' planned pickups and drop-offs on the same truck,
+          unnamed. Cancelled deliveries and stops done before this pickup are left out. Up to
+          10 pages of the trip's deliveries are read.
+        - `pickup`: the delivery's `gpsPickup`, else its listing's location.
+        - `dropoff`: the order's own drop-off point for a caller who may read it, else the
+          trip's destination. `dropoff.note` is the buyer's landmark note, only for the buyer,
+          the farmer and the committed trucker.
+        - Once ended, the planned points are not computed and `summary` is set.
+        - The order read is best effort: a failure gives no note and the trip's point.
+        - Nullable fields are always written, as `null` when empty.
+      security:
+        - userJwt: []
+      x-roles:
+        - farmer
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/DeliveryFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The `deliveryId`.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The track.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryTrackResponse'
+        '400':
+          description: DELIVERY_VALIDATION. The path id is missing or empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: DELIVERY_UNAUTHORIZED when the authorizer context is empty. API Gateway also answers 401 with its own body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: DELIVERY_NOT_FOUND. Unknown, soft-deleted, or the caller is not a party.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: |
+            TRACK_UNAVAILABLE: the track tables are not configured (`TRIP_LOCATIONS_TABLE`,
+            `TRIPS_TABLE` or `CROPS_TABLE` unset) or a read failed ("The live trip is
+            unavailable right now. Try again later.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /deliveries/{id}/photos:
+    post:
+      tags:
+        - Deliveries
+      operationId: requestDeliveryPhotoUpload
+      summary: Presigned PUT for one handoff photo (its taker only)
+      description: |
+        Returns a presigned S3 PUT for one handoff photo (FRD-12). The photo is attached later
+        by a `delivery_photo` sync operation, which checks the object again.
+
+        ROLE VISIBILITY: only the party who takes that photo. `pickup`: the delivery's trucker.
+        `dropoff`: the delivery's buyer. `arrival`: the trucker, and only when
+        `DROPOFF_CLASSIFICATION_ENABLED` and `COMMITMENTS_ENABLED` are both true on the
+        deliveries Lambda (dropoff classification is false in every environment, so `arrival`
+        is refused as an invalid type today). The farmer is always refused.
+
+        Order of checks: body `type` (pickup, dropoff, arrival when on), `sizeBytes` 1 to
+        204800, `contentType` (`image/webp` default, or `image/jpeg`), delivery exists (404),
+        caller is a party (403), delivery not cancelled or soft-deleted (409), caller is the
+        photo's taker (403), `arrival` only while the goods are on the road (`pickedUp` or
+        `inTransit`) or on an undecided T8 system dispute (409), the handoff has no photo yet
+        (409), storage configured (500). The delivery may still be `pending`.
+
+        Key: `uploads/photos/{deliveryId}/{type}-{epochMillis}.{webp|jpg}`. `Content-Type` and
+        `Content-Length` are signed. The URL expires after 900 seconds.
+      security:
+        - userJwt: []
+      x-roles:
+        - trucker
+        - buyer
+      x-handler: server/src/Functions/DeliveryFunction.cs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The `deliveryId`.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryPhotoUploadRequest'
+            example:
+              type: pickup
+              sizeBytes: 182400
+              contentType: image/webp
+      responses:
+        '200':
+          description: The presigned PUT.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryPhotoUploadResponse'
+        '400':
+          description: |
+            DELIVERY_VALIDATION: path id missing, `type` missing or not an allowed type (field
+            `type`), `contentType` not `image/webp` or `image/jpeg` (field `contentType`).
+            DELIVERY_PHOTO_TOO_LARGE: `sizeBytes` missing, below 1 or above 204800 (field
+            `sizeBytes`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: DELIVERY_UNAUTHORIZED when the authorizer context is empty. API Gateway also answers 401 with its own body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: |
+            DELIVERY_UNAUTHORIZED: not a party ("You are not a participant in this delivery."),
+            or not the photo's taker ("Only the trucker takes the pickup photo.", "Only the
+            trucker takes the arrival photo.", "Only the buyer takes the drop-off photo.").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: DELIVERY_NOT_FOUND. No delivery with this id (a phone keeps waiting on a 404, since the create may still be syncing).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            DELIVERY_PHOTO_REFUSED: the delivery was cancelled, or an `arrival` photo was asked
+            while the goods are not on the road. DELIVERY_PHOTO_EXISTS: this handoff already has
+            its photo (evidence is not replaced).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: DELIVERY_SERVER_ERROR. `UPLOADS_BUCKET` not configured, or the read or signing failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    CropPhoto:
+      type: object
+      description: One listing photo with presigned GET URLs. Clients cache by `photoId` and rendition, never by URL.
+      required:
+        - photoId
+      properties:
+        photoId:
+          type: string
+          format: uuid
+        thumbUrl:
+          type: string
+          description: Presigned GET of the 320 px WebP thumb, valid 6 hours.
+        fullUrl:
+          type: string
+          description: Presigned GET of the 1024 px WebP rendition, valid 1 hour. Only on `GET /crops/{id}`.
+
+    Crop:
+      type: object
+      description: A crop listing as `GET /crops` and `GET /crops/{id}` return it. Null properties are left out.
+      required:
+        - cropId
+        - farmerId
+        - cropType
+        - woreda
+        - quantityKg
+        - pricePerKg
+        - status
+        - createdAt
+        - updatedAt
+        - version
+      properties:
+        cropId:
+          type: string
+        farmerId:
+          type: string
+        farmerName:
+          type: string
+        farmerPhone:
+          type: string
+          description: Only to the listing's own farmer. Never to a buyer.
+        cropType:
+          type: string
+        woreda:
+          type: string
+          description: The farmer's registered district, used as a filter.
+        quantityKg:
+          type: number
+          description: The free stock in QUINTALS despite the name (the stored `quantity`).
+        pricePerKg:
+          type: number
+          description: ETB per kilogram.
+        status:
+          type: string
+          enum:
+            - available
+            - reserved
+            - sold
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+        version:
+          type: integer
+        description:
+          type: string
+        location:
+          type: string
+        locationName:
+          type: string
+          description: Farmer-entered place for this listing.
+        deletedAt:
+          type: string
+        ownerTier:
+          type: string
+          description: Public tier. Only with `REPUTATION_PUBLIC_TAGS_ENABLED`.
+          enum:
+            - good
+            - low
+        ownerEffectiveRating:
+          type: number
+        ownerRatingCount:
+          type: integer
+        ownerReliabilityPct:
+          type: integer
+        ownerReputationAt:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+        photos:
+          type: array
+          description: Display order, the first is the cover. Absent without photos or storage.
+          items:
+            $ref: '#/components/schemas/CropPhoto'
+
+    CropListResponse:
+      type: object
+      required:
+        - crops
+        - hasMore
+      properties:
+        crops:
+          type: array
+          items:
+            $ref: '#/components/schemas/Crop'
+        nextToken:
+          type: string
+          description: Present only when a listing follows this page.
+        hasMore:
+          type: boolean
+          description: True exactly when `nextToken` is present.
+
+    CropDetailResponse:
+      type: object
+      required:
+        - crop
+      properties:
+        crop:
+          $ref: '#/components/schemas/Crop'
+
+    CropPhotoUploadItem:
+      type: object
+      required:
+        - photoId
+        - contentType
+        - sizeBytes
+      properties:
+        photoId:
+          type: string
+          format: uuid
+          description: Made on the device. Distinct within the request.
+        contentType:
+          type: string
+          enum:
+            - image/jpeg
+            - image/png
+            - image/webp
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 10485760
+          description: Exact length of the bytes the device will PUT.
+
+    CropPhotoUploadRequest:
+      type: object
+      required:
+        - photos
+      properties:
+        photos:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/CropPhotoUploadItem'
+
+    CropPhotoUploadUrl:
+      type: object
+      required:
+        - photoId
+        - uploadUrl
+        - contentType
+        - sizeBytes
+      properties:
+        photoId:
+          type: string
+          description: Lower-cased.
+        uploadUrl:
+          type: string
+          description: Presigned S3 PUT. Send exactly this Content-Type and Content-Length.
+        contentType:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+
+    CropPhotoUploadResponse:
+      type: object
+      required:
+        - uploads
+        - expiresInSeconds
+      properties:
+        uploads:
+          type: array
+          items:
+            $ref: '#/components/schemas/CropPhotoUploadUrl'
+        expiresInSeconds:
+          type: integer
+          example: 900
+
+    MatchItem:
+      type: object
+      required:
+        - cropId
+        - farmerId
+        - cropType
+        - woreda
+        - quantityKg
+        - pricePerKg
+        - status
+        - createdAt
+        - score
+        - isSubstitute
+      properties:
+        cropId:
+          type: string
+        farmerId:
+          type: string
+        farmerName:
+          type: string
+        cropType:
+          type: string
+        woreda:
+          type: string
+        quantityKg:
+          type: number
+          description: The listing's stored quantity (quintals), as on Crop.
+        pricePerKg:
+          type: number
+        status:
+          type: string
+          enum:
+            - available
+        createdAt:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+        score:
+          type: number
+          description: Weighted relevance score, higher is better.
+        isSubstitute:
+          type: boolean
+          description: True when the listing's crop type is an accepted substitute, not the requested type.
+        ownerTier:
+          type: string
+          enum:
+            - good
+            - low
+        ownerEffectiveRating:
+          type: number
+        ownerRatingCount:
+          type: integer
+        ownerReliabilityPct:
+          type: integer
+        ownerReputationAt:
+          type: string
+
+    MatchListResponse:
+      type: object
+      required:
+        - matches
+        - count
+        - totalMatches
+      properties:
+        matches:
+          type: array
+          items:
+            $ref: '#/components/schemas/MatchItem'
+        count:
+          type: integer
+          description: Size of `matches`.
+        totalMatches:
+          type: integer
+          description: Eligible matches before the `limit` cut.
+
+    IntentItem:
+      type: object
+      required:
+        - intentId
+        - cropType
+        - quantityNeeded
+        - maxPricePerKg
+        - deliveryWoreda
+        - status
+        - createdAt
+        - version
+      properties:
+        intentId:
+          type: string
+        cropType:
+          type: string
+        quantityNeeded:
+          type: number
+          description: 0 when not stored.
+        maxPricePerKg:
+          type: number
+          description: 0 when not stored.
+        deliveryWoreda:
+          type: string
+        deliveryLatitude:
+          type: number
+        deliveryLongitude:
+          type: number
+        neededByDate:
+          type: string
+        status:
+          type: string
+          enum:
+            - active
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+        version:
+          type: integer
+          description: 1 when not stored.
+
+    IntentListResponse:
+      type: object
+      required:
+        - intents
+        - count
+      properties:
+        intents:
+          type: array
+          items:
+            $ref: '#/components/schemas/IntentItem'
+        count:
+          type: integer
+
+    Trip:
+      type: object
+      required:
+        - tripId
+        - truckerId
+        - truckerName
+        - fromWoreda
+        - toWoreda
+        - departureDate
+        - capacity
+        - pricePerQuintal
+        - status
+        - matchedListings
+        - createdAt
+        - updatedAt
+        - version
+      properties:
+        tripId:
+          type: string
+        truckerId:
+          type: string
+        truckerName:
+          type: string
+        truckerPhone:
+          type: string
+          description: Only to the trip's own trucker. Never to a buyer.
+        vehiclePlate:
+          type: string
+        vehicleDescription:
+          type: string
+        fromWoreda:
+          type: string
+        toWoreda:
+          type: string
+        departureDate:
+          type: string
+          description: ISO UTC with milliseconds.
+        capacity:
+          type: number
+          description: Total capacity in quintals.
+        bookedQuintals:
+          type: number
+          description: Absent when not stored.
+        remainingQuintals:
+          type: number
+          description: Absent when not stored.
+        pricePerQuintal:
+          type: number
+        status:
+          type: string
+          description: Cancelled trips are never returned.
+          enum:
+            - open
+            - matched
+            - inTransit
+            - delivered
+        matchedListings:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+        deletedAt:
+          type: string
+        version:
+          type: integer
+        ownerTier:
+          type: string
+          enum:
+            - good
+            - low
+        ownerEffectiveRating:
+          type: number
+        ownerRatingCount:
+          type: integer
+        ownerReliabilityPct:
+          type: integer
+        ownerReputationAt:
+          type: string
+
+    TripListResponse:
+      type: object
+      required:
+        - trips
+        - hasMore
+        - total
+        - orderLeadHours
+      properties:
+        trips:
+          type: array
+          items:
+            $ref: '#/components/schemas/Trip'
+        nextToken:
+          type: string
+          description: Present only when a trip follows this page.
+        hasMore:
+          type: boolean
+        total:
+          type: integer
+          description: Trips on this page.
+        orderLeadHours:
+          type: integer
+          description: Lead before departure an order create needs; 0 when commitments are off.
+
+    TripDetailResponse:
+      type: object
+      required:
+        - trip
+      properties:
+        trip:
+          $ref: '#/components/schemas/Trip'
+
+    OrderStatus:
+      type: string
+      description: Every order status in the server's transition map (SyncFunction.OrderTransitions).
+      enum:
+        - created
+        - pending_payment
+        - payment_submitted
+        - payment_failed
+        - funded
+        - accepted
+        - rejected
+        - awaiting_transport
+        - pickup_confirmed
+        - in_transit
+        - delivered
+        - disbursing
+        - settled
+        - disputed
+        - dispute_resolved
+        - cancelled
+
+    OrderCheckIn:
+      type: object
+      description: One arrival check-in the server received. No coordinates and no sender.
+      required:
+        - receivedAt
+        - distanceChecked
+        - late
+      properties:
+        receivedAt:
+          type: string
+        capturedAt:
+          type: string
+        distanceChecked:
+          type: boolean
+        late:
+          type: boolean
+
+    Order:
+      type: object
+      required:
+        - orderId
+        - listingId
+        - buyerId
+        - farmerId
+        - buyerName
+        - farmerName
+        - cropType
+        - quantity
+        - pricePerUnit
+        - cropCost
+        - commissionRate
+        - commissionAmount
+        - orderTotal
+        - status
+        - createdAt
+        - updatedAt
+        - version
+        - contactOpen
+      properties:
+        orderId:
+          type: string
+        listingId:
+          type: string
+        buyerId:
+          type: string
+        farmerId:
+          type: string
+        buyerName:
+          type: string
+        farmerName:
+          type: string
+        cropType:
+          type: string
+        quantity:
+          type: number
+        pricePerUnit:
+          type: number
+        cropCost:
+          type: number
+        tripId:
+          type: string
+        truckerId:
+          type: string
+        truckerName:
+          type: string
+        pickupPlace:
+          type: string
+        dropoffPlace:
+          type: string
+        dropoffNote:
+          type: string
+          description: Buyer's landmark, at most 80 characters. Only to the buyer, the farmer and the committed trucker.
+        deliveryLatitude:
+          type: number
+          description: The order's own drop-off point. Same readers as `dropoffNote`.
+        deliveryLongitude:
+          type: number
+        transportCost:
+          type: number
+        commissionRate:
+          type: number
+        commissionAmount:
+          type: number
+        orderTotal:
+          type: number
+        paymentMethod:
+          type: string
+        cbeTransactionId:
+          type: string
+        paymentVerifiedAt:
+          type: string
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+        version:
+          type: integer
+        respondedAt:
+          type: string
+        rejectionReason:
+          type: string
+        cancelledAt:
+          type: string
+        cancelReason:
+          type: string
+        pickupDeadlineAt:
+          type: string
+        adminQueueReason:
+          type: string
+        adminQueuedAt:
+          type: string
+        fulfillment:
+          type: string
+          enum:
+            - trucker
+            - self_pickup
+        pickupDate:
+          type: string
+        farmerResponse:
+          type: string
+          enum:
+            - pending
+            - accepted
+            - declined
+            - expired
+        farmerRespondedAt:
+          type: string
+        farmerDeadlineAt:
+          type: string
+        truckerResponse:
+          type: string
+          enum:
+            - not_asked
+            - pending
+            - accepted
+            - declined
+            - expired
+            - cancelled
+            - failed_capacity
+            - none
+        truckerAskedAt:
+          type: string
+        truckerRespondedAt:
+          type: string
+        truckerDeadlineAt:
+          type: string
+        buyerChoiceDeadlineAt:
+          type: string
+        transportFailure:
+          type: string
+          enum:
+            - trucker_declined
+            - trucker_expired
+            - trucker_cancelled
+            - trip_cancelled
+            - trip_full
+        declineReason:
+          type: string
+        cancelledBy:
+          type: string
+          enum:
+            - buyer
+            - farmer
+            - trucker
+            - system
+        faultParty:
+          type: string
+        pickupJudgement:
+          type: string
+          enum:
+            - pending
+            - scanned
+            - trucker_no_show
+            - farmer_no_show
+            - buyer_no_show
+            - both_present_no_scan
+            - unchecked_check_in
+        pickupJudgedAt:
+          type: string
+        checkIns:
+          type: object
+          description: 'Keyed by kind: `arrived_pickup`, `crops_ready`, `arrived_dropoff`.'
+          additionalProperties:
+            $ref: '#/components/schemas/OrderCheckIn'
+        dropoffJudgement:
+          type: string
+          enum:
+            - pending
+            - closed
+            - auto_confirmed
+            - silent_buyer
+            - delivery_overdue
+            - dropoff_out_of_range
+            - queued
+        dropoffJudgedAt:
+          type: string
+        dropoffDeadlineAt:
+          type: string
+        dropoffConfirmAt:
+          type: string
+          description: T9, computed per read for a party while the drop-off judgement is pending.
+        disputeReason:
+          type: string
+        contactOpen:
+          type: boolean
+          description: Whether the caller may reach the other parties on this order.
+        buyerPhone:
+          type: string
+        farmerPhone:
+          type: string
+        truckerPhone:
+          type: string
+
+    OrderListResponse:
+      type: object
+      required:
+        - orders
+      properties:
+        orders:
+          type: array
+          items:
+            $ref: '#/components/schemas/Order'
+        nextToken:
+          type: string
+          description: DynamoDB's continuation key. Absent when the index has no more rows.
+
+    OrderDetailResponse:
+      type: object
+      required:
+        - order
+      properties:
+        order:
+          $ref: '#/components/schemas/Order'
+
+    Rating:
+      type: object
+      required:
+        - ratingId
+        - orderId
+        - raterId
+        - rateeId
+        - rateeRole
+        - stars
+        - createdAt
+        - updatedAt
+        - version
+      properties:
+        ratingId:
+          type: string
+          description: '`{orderId}:{rateeId}`.'
+        orderId:
+          type: string
+        raterId:
+          type: string
+        rateeId:
+          type: string
+        rateeRole:
+          type: string
+          enum:
+            - farmer
+            - trucker
+        stars:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+        version:
+          type: integer
+
+    RatingSummary:
+      type: object
+      required:
+        - average
+        - count
+      properties:
+        average:
+          type: number
+          description: 0 when there are no ratings.
+        count:
+          type: integer
+        rateeRole:
+          type: string
+          description: Absent when the ratee's row was not read and no role filter was given.
+          enum:
+            - farmer
+            - trucker
+        effectiveRating:
+          type: number
+          description: Only with public tags on, for the current role, when count is above 0.
+
+    RatingListResponse:
+      type: object
+      required:
+        - ratings
+        - summary
+      properties:
+        ratings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Rating'
+        summary:
+          $ref: '#/components/schemas/RatingSummary'
+        reputation:
+          $ref: '#/components/schemas/Reputation'
+        nextToken:
+          type: string
+
+    RatingDetailResponse:
+      type: object
+      required:
+        - rating
+      properties:
+        rating:
+          $ref: '#/components/schemas/Rating'
+
+    ReputationThresholds:
+      type: object
+      required:
+        - warning
+        - low
+        - restricted
+      properties:
+        warning:
+          type: integer
+        low:
+          type: integer
+        restricted:
+          type: integer
+
+    ReputationRestriction:
+      type: object
+      required:
+        - cause
+      properties:
+        since:
+          type: string
+        until:
+          type: string
+          description: Absent while an admin review is open.
+        cause:
+          type: string
+          enum:
+            - points
+            - delivery_overdue
+            - admin
+
+    ReputationOverride:
+      type: object
+      required:
+        - tag
+      properties:
+        tag:
+          type: string
+          enum:
+            - low
+            - clear
+        until:
+          type: string
+        reason:
+          type: string
+
+    Reputation:
+      type: object
+      description: |
+        Own view (`/reputation/me`) fills every field with a value. The public summary
+        (`/reputation/{userId}` and `GET /ratings`) fills only `userId`, `role`, `ratingAverage`,
+        `ratingCount`, `asOf`, plus `tier` (public), `effectiveRating`, `reliabilityPct`,
+        `completedOrders90d`, `totalOrders90d` with public tags on, and the verified figure with
+        conduct rewards on. Absent values are left out.
+      required:
+        - userId
+        - role
+        - ratingCount
+        - asOf
+      properties:
+        userId:
+          type: string
+        role:
+          type: string
+          description: The stored role (farmer or trucker).
+        tier:
+          type: string
+          description: Own view the internal tier (good, warning, low, restricted). Public summary good or low.
+          enum:
+            - good
+            - warning
+            - low
+            - restricted
+        activePoints:
+          type: integer
+        thresholds:
+          $ref: '#/components/schemas/ReputationThresholds'
+        ratingAverage:
+          type: number
+          description: Raw average at one decimal; absent with no ratings.
+        ratingCount:
+          type: integer
+          format: int64
+        ratingDeduction:
+          type: number
+        effectiveRating:
+          type: number
+        reliabilityPct:
+          type: integer
+        completedOrders90d:
+          type: integer
+        faultCancels90d:
+          type: integer
+        noShows90d:
+          type: integer
+        totalOrders90d:
+          type: integer
+          description: Public summary only. Completed plus fault cancels plus no-shows in 90 days.
+        verifiedPct:
+          type: integer
+          description: Only with conduct rewards on; absent below 3 counted orders.
+        verifiedOrders90d:
+          type: integer
+        restriction:
+          $ref: '#/components/schemas/ReputationRestriction'
+        override:
+          $ref: '#/components/schemas/ReputationOverride'
+        nextPointExpiryAt:
+          type: string
+        penaltiesEnabled:
+          type: boolean
+          description: Own view only.
+        asOf:
+          type: string
+
+    ReputationResponse:
+      type: object
+      required:
+        - reputation
+      properties:
+        reputation:
+          $ref: '#/components/schemas/Reputation'
+
+    ReputationEventAppeal:
+      type: object
+      required:
+        - status
+        - canAppeal
+      properties:
+        status:
+          type: string
+          enum:
+            - none
+            - pending
+            - review
+            - excused
+            - upheld
+        canAppeal:
+          type: boolean
+        deadlineAt:
+          type: string
+          description: Only while `canAppeal` is true.
+        decidedAt:
+          type: string
+        note:
+          type: string
+
+    ReputationEvent:
+      type: object
+      required:
+        - eventId
+        - code
+        - points
+        - earnedBack
+        - remainingPoints
+        - status
+        - appeal
+      properties:
+        eventId:
+          type: string
+        code:
+          type: string
+          enum:
+            - DECLINED_REQUEST
+            - RESPONSE_EXPIRED
+            - CANCELLED_AFTER_ACCEPT
+            - LATE_CANCEL
+            - TRIP_CANCELLED_WITH_BOOKINGS
+            - NO_SHOW
+            - DELIVERY_OVERDUE
+            - CANCELLED_TRANSPORT_FAILED
+            - ORDER_COMPLETED
+        points:
+          type: integer
+        zeroReason:
+          type: string
+          description: Only on a penalty with 0 points.
+          enum:
+            - suspended
+            - restricted
+            - short_window
+            - pair_cap
+            - daily_cap
+            - request_cap
+            - not_reachable
+            - timeout_penalties_off
+            - no_fault
+        earnedBack:
+          type: integer
+        remainingPoints:
+          type: integer
+          description: Points minus earned back while active, else 0.
+        status:
+          type: string
+          enum:
+            - active
+            - expired
+            - excused
+            - ended
+            - lifted
+            - replaced
+        occurredAt:
+          type: string
+        recordedAt:
+          type: string
+        pointsExpireAt:
+          type: string
+        orderId:
+          type: string
+          description: Absent on TRIP_CANCELLED_WITH_BOOKINGS.
+        tripId:
+          type: string
+          description: Only on TRIP_CANCELLED_WITH_BOOKINGS.
+        earnBackEventId:
+          type: string
+        appeal:
+          $ref: '#/components/schemas/ReputationEventAppeal'
+
+    ReputationEventListResponse:
+      type: object
+      required:
+        - events
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReputationEvent'
+        nextToken:
+          type: string
+
+    ReputationAppealPhotoRequest:
+      type: object
+      required:
+        - sizeBytes
+      properties:
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 204800
+        contentType:
+          type: string
+          default: image/webp
+          enum:
+            - image/webp
+            - image/jpeg
+
+    ReputationAppealPhotoResponse:
+      type: object
+      required:
+        - uploadUrl
+        - photoRef
+        - expiresInSeconds
+      properties:
+        uploadUrl:
+          type: string
+        photoRef:
+          type: string
+          description: Send this as `photoRef` with the appeal.
+        expiresInSeconds:
+          type: integer
+          example: 900
+
+    ReputationAppealRequest:
+      type: object
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Trimmed before the length check.
+        photoRef:
+          type: string
+          description: Optional. A key from `POST /reputation/appeals/photo-url` for this account.
+
+    ReputationAppealState:
+      type: object
+      required:
+        - status
+        - hasPhoto
+      properties:
+        status:
+          type: string
+          enum:
+            - none
+            - pending
+            - review
+            - excused
+            - upheld
+        appealedAt:
+          type: string
+        hasPhoto:
+          type: boolean
+
+    ReputationAppealResponse:
+      type: object
+      required:
+        - appeal
+        - event
+        - alreadyAppealed
+      properties:
+        appeal:
+          $ref: '#/components/schemas/ReputationAppealState'
+        event:
+          $ref: '#/components/schemas/ReputationEvent'
+        alreadyAppealed:
+          type: boolean
+
+    Message:
+      type: object
+      required:
+        - messageId
+        - conversationId
+        - contextType
+        - contextId
+        - senderId
+        - recipientId
+        - body
+        - createdAt
+        - version
+      properties:
+        messageId:
+          type: string
+        conversationId:
+          type: string
+          description: '`{contextType}:{contextId}:{userIdLow}:{userIdHigh}`.'
+        contextType:
+          type: string
+          enum:
+            - crop
+            - order
+            - trip
+            - delivery
+        contextId:
+          type: string
+        senderId:
+          type: string
+        recipientId:
+          type: string
+        senderName:
+          type: string
+        recipientName:
+          type: string
+        body:
+          type: string
+        createdAt:
+          type: string
+        version:
+          type: integer
+
+    MessageListResponse:
+      type: object
+      required:
+        - messages
+      properties:
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+        nextToken:
+          type: string
+          description: Thread mode only.
+
+    MessageDetailResponse:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          $ref: '#/components/schemas/Message'
+
+    Notification:
+      type: object
+      required:
+        - notificationId
+        - type
+        - entity
+        - entityId
+        - params
+        - createdAt
+      properties:
+        notificationId:
+          type: string
+          description: The row's sort key, stable.
+        type:
+          type: string
+          enum:
+            - payment_confirmed
+            - order_request
+            - farmer_accepted
+            - transport_request
+            - order_confirmed
+            - order_rejected
+            - transport_failed
+            - transport_failed_keep_crops
+            - request_expired
+            - request_on_hold
+            - order_cancelled
+            - order_expired_unpaid
+            - payment_failed
+            - order_commission_changed
+            - request_reminder
+            - pickup_overdue
+            - pickup_missed
+            - delivery_scheduled
+            - buyer_collecting
+            - picked_up
+            - handoff_recorded
+            - in_transit
+            - truck_nearby
+            - pickup_reminder
+            - trucker_arrived
+            - buyer_arrived
+            - crops_ready
+            - delivery_arrived
+            - delivery_confirm_reminder
+            - rating_reminder
+            - delivered
+            - delivered_payout_pending
+            - order_settled
+            - refund_sent
+            - payout_sent
+            - payout_blocked
+            - payout_processing
+            - dispute_opened
+            - dispute_received
+            - dispute_resolved
+            - under_review
+            - penalty_recorded
+            - tier_changed
+            - appeal_decided
+        entity:
+          type: string
+          enum:
+            - order
+            - delivery
+            - escrow
+            - reputation
+        entityId:
+          type: string
+        orderId:
+          type: string
+        params:
+          type: object
+          description: Plain-text parameters for the client text (names, kg, ETB, ISO deadline, reason code). Never a phone number.
+          additionalProperties:
+            type: string
+        createdAt:
+          type: string
+
+    NotificationListResponse:
+      type: object
+      required:
+        - notifications
+        - cursor
+      properties:
+        notifications:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        nextToken:
+          type: string
+        cursor:
+          type: string
+          description: Server time the read started. Send it back as `since`.
+
+    DeliveryStatus:
+      type: string
+      enum:
+        - pending
+        - pickedUp
+        - inTransit
+        - delivered
+        - disputed
+        - cancelled
+
+    DeliveryLatLng:
+      type: object
+      required:
+        - latitude
+        - longitude
+      properties:
+        latitude:
+          type: number
+        longitude:
+          type: number
+
+    Delivery:
+      type: object
+      required:
+        - deliveryId
+        - tripId
+        - listingId
+        - farmerId
+        - farmerName
+        - truckerId
+        - truckerName
+        - buyerId
+        - buyerName
+        - qrToken
+        - status
+        - createdAt
+        - updatedAt
+        - version
+      properties:
+        deliveryId:
+          type: string
+        tripId:
+          type: string
+        orderId:
+          type: string
+        listingId:
+          type: string
+        farmerId:
+          type: string
+        farmerName:
+          type: string
+        truckerId:
+          type: string
+        truckerName:
+          type: string
+        buyerId:
+          type: string
+        buyerName:
+          type: string
+        qrToken:
+          type: string
+          description: Empty string on the list; the stored value on the detail.
+        status:
+          $ref: '#/components/schemas/DeliveryStatus'
+        deliveryType:
+          type: string
+          description: Absent for a trucker delivery.
+          enum:
+            - self_pickup
+        cropType:
+          type: string
+        quantity:
+          type: number
+        pickupPlace:
+          type: string
+        pickupPlannedAt:
+          type: string
+        gpsPickup:
+          $ref: '#/components/schemas/DeliveryLatLng'
+        gpsDropoff:
+          $ref: '#/components/schemas/DeliveryLatLng'
+        pickupPhotoRef:
+          type: string
+        dropoffPhotoRef:
+          type: string
+        arrivalPhotoRef:
+          type: string
+        pickupPhotoUrl:
+          type: string
+          description: Detail only, for the parties. Presigned GET, 15 minutes.
+        dropoffPhotoUrl:
+          type: string
+        arrivalPhotoUrl:
+          type: string
+        arrivalPhotoLateAt:
+          type: string
+        dropoffPhotoLateAt:
+          type: string
+        autoConfirmedAt:
+          type: string
+        pickedUpAt:
+          type: string
+        confirmedAt:
+          type: string
+        disputeReason:
+          type: string
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+        deletedAt:
+          type: string
+        version:
+          type: integer
+
+    DeliveryListResponse:
+      type: object
+      required:
+        - deliveries
+        - hasMore
+        - total
+      properties:
+        deliveries:
+          type: array
+          items:
+            $ref: '#/components/schemas/Delivery'
+        nextToken:
+          type: string
+        hasMore:
+          type: boolean
+        total:
+          type: integer
+          description: Rows on this page after the participant filter.
+
+    DeliveryDetailResponse:
+      type: object
+      required:
+        - delivery
+      properties:
+        delivery:
+          $ref: '#/components/schemas/Delivery'
+
+    DeliveryPhotoUploadRequest:
+      type: object
+      required:
+        - type
+        - sizeBytes
+      properties:
+        type:
+          type: string
+          description: '`arrival` only with dropoff classification and commitments on (off everywhere today). Case-insensitive.'
+          enum:
+            - pickup
+            - dropoff
+            - arrival
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 204800
+        contentType:
+          type: string
+          default: image/webp
+          enum:
+            - image/webp
+            - image/jpeg
+
+    DeliveryPhotoUploadResponse:
+      type: object
+      required:
+        - uploadUrl
+        - photoRef
+        - issuedAt
+        - expiresInSeconds
+      properties:
+        uploadUrl:
+          type: string
+        photoRef:
+          type: string
+          description: The S3 key; send it as the photo ref on the `delivery_photo` sync operation.
+        issuedAt:
+          type: string
+        expiresInSeconds:
+          type: integer
+          example: 900
+
+    DeliveryTrackLastFix:
+      type: object
+      required:
+        - latitude
+        - longitude
+        - capturedAt
+        - receivedAt
+        - accuracyM
+      properties:
+        latitude:
+          type: number
+        longitude:
+          type: number
+        capturedAt:
+          type: string
+        receivedAt:
+          type: string
+        accuracyM:
+          type: number
+          nullable: true
+
+    DeliveryTrackTrailPoint:
+      type: object
+      required:
+        - latitude
+        - longitude
+        - capturedAt
+        - receivedAt
+        - source
+      properties:
+        latitude:
+          type: number
+        longitude:
+          type: number
+        capturedAt:
+          type: string
+        receivedAt:
+          type: string
+        source:
+          type: string
+          nullable: true
+          enum:
+            - hourly
+            - scan
+            - near_stop
+            - manual
+            - arrived
+            - start
+            - null
+
+    DeliveryTrackPause:
+      type: object
+      required:
+        - from
+        - until
+      properties:
+        from:
+          type: string
+        until:
+          type: string
+
+    DeliveryTrackPickup:
+      type: object
+      required:
+        - latitude
+        - longitude
+        - at
+      properties:
+        latitude:
+          type: number
+          nullable: true
+        longitude:
+          type: number
+          nullable: true
+        at:
+          type: string
+          nullable: true
+
+    DeliveryTrackDropoff:
+      type: object
+      required:
+        - latitude
+        - longitude
+        - note
+      properties:
+        latitude:
+          type: number
+          nullable: true
+        longitude:
+          type: number
+          nullable: true
+        note:
+          type: string
+          nullable: true
+
+    DeliveryTrackStop:
+      type: object
+      required:
+        - kind
+        - latitude
+        - longitude
+        - done
+      properties:
+        kind:
+          type: string
+          enum:
+            - pickup
+            - dropoff
+        latitude:
+          type: number
+        longitude:
+          type: number
+        done:
+          type: boolean
+
+    DeliveryTrackEta:
+      type: object
+      description: The arrival window, on 5 minute marks.
+      required:
+        - from
+        - to
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+
+    DeliveryTrackSummary:
+      type: object
+      required:
+        - distanceKm
+        - durationMin
+        - fixes
+      properties:
+        distanceKm:
+          type: number
+        durationMin:
+          type: integer
+        fixes:
+          type: integer
+
+    DeliveryTrackResponse:
+      type: object
+      required:
+        - deliveryId
+        - sharing
+        - pausedUntil
+        - asOf
+        - lastFix
+        - trail
+        - pauses
+        - pickup
+        - dropoff
+        - otherStops
+        - eta
+        - remainingKm
+        - summary
+      properties:
+        deliveryId:
+          type: string
+        sharing:
+          type: string
+          enum:
+            - not_started
+            - live
+            - paused
+            - declined
+            - ended
+        pausedUntil:
+          type: string
+          nullable: true
+          description: Only while `paused`.
+        asOf:
+          type: string
+        lastFix:
+          type: object
+          allOf:
+            - $ref: '#/components/schemas/DeliveryTrackLastFix'
+          nullable: true
+        trail:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeliveryTrackTrailPoint'
+        pauses:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeliveryTrackPause'
+        pickup:
+          $ref: '#/components/schemas/DeliveryTrackPickup'
+        dropoff:
+          $ref: '#/components/schemas/DeliveryTrackDropoff'
+        otherStops:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeliveryTrackStop'
+        eta:
+          type: object
+          allOf:
+            - $ref: '#/components/schemas/DeliveryTrackEta'
+          nullable: true
+        remainingKm:
+          type: number
+          nullable: true
+        summary:
+          type: object
+          allOf:
+            - $ref: '#/components/schemas/DeliveryTrackSummary'
+          nullable: true
+          description: Only when `ended`; carries no coordinates.
