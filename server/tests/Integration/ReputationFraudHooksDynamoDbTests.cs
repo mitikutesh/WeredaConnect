@@ -431,4 +431,56 @@ public sealed class ReputationFraudHooksDynamoDbTests
 
         (await PartitionOf(buyer)).Should().BeEmpty();
     }
+
+    // ===== the repeat restriction (FUP-200) =====
+
+    [LocalDynamoDbFact]
+    public async Task FUP200_ASecondPointsRestrictionWithin12Months_WritesOneReviewRowOfWeightZero_AndTheScoreStaysAtZero()
+    {
+        var trucker = Id("trucker-repeat");
+        await SeedUserAsync(trucker, "trucker");
+        // The earlier points restriction, 200 days ago, ended, as the record wrote it then.
+        var earlierSince = DateTime.UtcNow.AddDays(-200);
+        await Ddb.PutItemAsync(_db.ReputationEvents, ReputationEventRepository.ToItem(new ReputationEvent
+        {
+            UserId = trucker,
+            EventId = ReputationSlots.Restriction + ReputationPolicy.Iso(earlierSince),
+            Code = ReputationCodes.Restriction,
+            Cause = ReputationCauses.Points,
+            Since = earlierSince,
+            Until = earlierSince.AddDays(14),
+            Status = ReputationStatuses.Ended,
+            OccurredAt = earlierSince,
+            RecordedAt = earlierSince,
+            PurgeAt = new DateTimeOffset(earlierSince.AddDays(400)).ToUnixTimeSeconds()
+        }));
+
+        // Four cancels after accepting, 3 points each: the fourth starts the second points restriction.
+        for (var i = 1; i <= 4; i++)
+        {
+            var cancel = Candidate(trucker, "trucker", ReputationCodes.CancelledAfterAccept, ReputationSlots.Cancel, Id($"order-rep{i}"), Id("buyer-rep"));
+            (await Reputation().RecordAsync(cancel, timeoutPenaltiesOn: false, _logger)).Should().Be(ReputationRecordResult.Recorded);
+        }
+
+        var (events, _) = await new ReputationEventRepository(Ddb, _db.ReputationEvents, _db.Users).QueryEventsAsync(trucker, 100);
+        var restriction = events.Single(e => e.Code == ReputationCodes.Restriction && e.Status == ReputationStatuses.Active);
+        var row = (await SignalsOf(trucker)).Should().ContainSingle().Subject;
+        row["signalType"].S.Should().Be(FraudDetectionService.ReputationRepeatRestrictionSignal);
+        row["weight"].N.Should().Be("0");
+        row["severity"].S.Should().Be("low");
+        row["status"].S.Should().Be("pending", "the row is on the Fraud Review index");
+        row["entityType"].S.Should().Be(ReputationFraudHooks.RestrictionEntityType);
+        row["entityId"].S.Should().Be(restriction.EventId);
+        row["description"].S.Should().Contain($"began on {ReputationPolicy.Day(earlierSince)} (ended)");
+        row.Should().NotContainKey(FraudDetectionService.SourceUserIdAttribute);
+        (await Fraud().GetUserRiskScoreAsync(trucker)).Score.Should().Be(0);
+
+        // The existence check the hook makes first finds the row on the real table: a hook run again writes none.
+        (await Fraud().HasSignalAsync(trucker, FraudDetectionService.ReputationRepeatRestrictionSignal, restriction.EventId)).Should().BeTrue();
+        var earlier = events.Single(e => e.Code == ReputationCodes.Restriction && e.Status == ReputationStatuses.Ended);
+        await ReputationFraudHooks.AfterRecordedAsync(
+            Fraud(), null, ReputationPolicySettings.Defaults, events.Single(e => e.EventId == ReputationSlots.Cancel + Id("order-rep4")),
+            new RepeatRestriction(restriction, earlier), DateTime.UtcNow, _logger);
+        (await SignalsOf(trucker)).Should().ContainSingle();
+    }
 }

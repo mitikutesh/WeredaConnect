@@ -442,6 +442,39 @@ public class AdminFraudReviewQueueTests
     }
 
     [Fact]
+    public async Task FUP200_ARepeatRestriction_IsInToReview_WithTheRestrictionAsTheEntity_AndAddsNothingToTheScore()
+    {
+        // R18: a second points restriction within repeatWindowDays writes REPUTATION_REPEAT_RESTRICTION (weight 0,
+        // hard) on the party, the new RESTRICTION# row as the entity. The queue shows it like any pending signal:
+        // under the user, the raw type, the restriction in the entity column, no transaction timeline (it names no
+        // order), and the score of the user's other rows unchanged.
+        var now = DateTime.UtcNow;
+        var repeat = SignalRow("trucker-7", FraudDetectionService.ReputationRepeatRestrictionSignal, now.AddHours(-1),
+            entityType: ReputationFraudHooks.RestrictionEntityType, entityId: "RESTRICTION#2026-11-30T08:00:00.000Z");
+        var noShow = SignalRow("trucker-7", "NO_SHOW", now.AddHours(-30), entityType: "order", entityId: "ord-4");
+        IndexPages(FraudIndex, Page(null, repeat, noShow));
+        _scoreRows["trucker-7"] = new List<Dictionary<string, AttributeValue>> { repeat, noShow };
+
+        var response = await GetAsync("/admin/fraud-signals");
+
+        response.StatusCode.Should().Be(200, response.Body);
+        var signals = Json(response).GetProperty("signals").EnumerateArray().ToList();
+        signals.Should().HaveCount(2);
+        var row = signals[0];
+        row.GetProperty("signalType").GetString().Should().Be("REPUTATION_REPEAT_RESTRICTION");
+        row.GetProperty("userId").GetString().Should().Be("trucker-7");
+        row.GetProperty("status").GetString().Should().Be("pending");
+        row.GetProperty("entityType").GetString().Should().Be("reputation_restriction");
+        row.GetProperty("entityId").GetString().Should().Be("RESTRICTION#2026-11-30T08:00:00.000Z");
+        row.TryGetProperty("orderId", out _).Should().BeFalse();
+        row.TryGetProperty("sourceUserId", out _).Should().BeFalse();
+        var user = Json(response).GetProperty("users").EnumerateArray().Single();
+        user.GetProperty("userId").GetString().Should().Be("trucker-7");
+        user.GetProperty("riskScore").GetInt32().Should().Be(15, "the repeat row weighs 0; only the NO_SHOW counts");
+        user.GetProperty("riskTier").GetString().Should().Be("low");
+    }
+
+    [Fact]
     public async Task List_AScoreThatCannotBeRead_IsShownUnavailable_NotLow_AndThePageStillAnswers()
     {
         IndexPages(FraudIndex, Page(null, SignalRow("farmer-1", "GPS_ANOMALY", DateTime.UtcNow.AddHours(-1))));

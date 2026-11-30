@@ -538,6 +538,47 @@ public class ReputationServiceTests
     }
 
     [Fact]
+    public async Task FUP200_ASpentPenalty_StartsNoRestriction_SoNoRepeatSignal_TheNextPenaltyDoes()
+    {
+        // R18 rides on the restriction start, which GCR-10's credit spend decides first: a penalty whose point a
+        // held credit earned back starts no restriction, so an earlier points restriction makes no repeat of it.
+        var earlierSince = _clock.Now.AddDays(-200);
+        _repo.Put(new ReputationEvent
+        {
+            UserId = "farmer-1",
+            EventId = ReputationSlots.Restriction + ReputationPolicy.Iso(earlierSince),
+            Code = ReputationCodes.Restriction,
+            Cause = ReputationCauses.Points,
+            Since = earlierSince,
+            Until = earlierSince.AddDays(14),
+            Status = ReputationStatuses.Ended,
+            OccurredAt = earlierSince,
+            RecordedAt = earlierSince
+        });
+        var service = Rewards();
+        await Record(Banking("o1", T0.AddDays(-2)), service);
+        for (var i = 1; i <= 3; i++)
+        {
+            await Record(Candidate(ReputationCodes.CancelledAfterAccept, $"CANCEL#c{i}", T0.AddHours(i)), service);
+        }
+
+        await Record(Candidate(ReputationCodes.DeclinedRequest, "REQUEST#o2", T0.AddHours(4), buyer: "buyer-2"), service);
+
+        _repo.Row("farmer-1", "REQUEST#o2").CreditEventId.Should().Be("COMPLETED#o1");
+        _repo.RowsOf("farmer-1").Count(r => r.Code == ReputationCodes.Restriction).Should().Be(1, "only the earlier one");
+        await _fraud.DidNotReceive().RecordFraudSignalAsync(
+            Arg.Any<string>(), FraudDetectionService.ReputationRepeatRestrictionSignal, Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string?>());
+
+        // No credit is left: the next penalty crosses restrictAt, starts the second points restriction and writes the row.
+        await Record(Candidate(ReputationCodes.CancelledAfterAccept, "CANCEL#c4", T0.AddHours(5)), service);
+
+        var started = _repo.RowsOf("farmer-1").Single(r => r.Code == ReputationCodes.Restriction && r.Status == ReputationStatuses.Active);
+        await _fraud.Received(1).RecordFraudSignalAsync(
+            "farmer-1", FraudDetectionService.ReputationRepeatRestrictionSignal, started.EventId, "reputation_restriction",
+            Arg.Is<string?>(d => d != null && d.StartsWith("The farmer was restricted for reputation points again")));
+    }
+
+    [Fact]
     public async Task AnExpiredCredit_IsNotSpent()
     {
         var service = Rewards();

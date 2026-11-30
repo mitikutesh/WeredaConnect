@@ -404,6 +404,8 @@ describe('FUP-201: the ESC-33 lines nothing counted', () => {
   const HOOK_LINES = [
     'REPUTATION_FRAUD_HOOK_FAILED hook=reliability code=NO_SHOW [InvalidOperationException]',
     'REPUTATION_FRAUD_HOOK_FAILED hook=buyer_decline code=DECLINED_REQUEST [ProvisionedThroughputExceededException]',
+    // FUP-200: the repeat restriction review row.
+    'REPUTATION_FRAUD_HOOK_FAILED hook=repeat_restriction code=LATE_CANCEL [ProvisionedThroughputExceededException]',
   ];
   const REASONS = ['AlreadyRecorded', 'TargetUnread', 'SourceCapped', 'TargetCapped', 'HourLimited'];
   const skippedLine = (reason: string) => `FRAUD_ATTRIBUTED_SIGNAL_SKIPPED signalType=GPS_ANOMALY reason=${reason}`;
@@ -445,6 +447,7 @@ describe('FUP-201: the ESC-33 lines nothing counted', () => {
     const description = alarmNamed(template, 'wereda-connect-dev-reputation-fraud-hook-failed').Properties.AlarmDescription ?? '';
     expect(description).toContain('hook=reliability');
     expect(description).toContain('hook=buyer_decline');
+    expect(description).toContain('hook=repeat_restriction');
     expect(description.length).toBeLessThanOrEqual(1024);
     expect(onAlarmStatus(template, 'ReputationFraudHookFailed')).toBe(true);
   });
@@ -488,6 +491,7 @@ describe('FUP-201: the ESC-33 lines nothing counted', () => {
     expect(hooks).toContain('FailedToken = "REPUTATION_FRAUD_HOOK_FAILED"');
     expect(hooks).toContain('$"{FailedToken} hook=reliability code={recorded.Code} [{ex.GetType().Name}]"');
     expect(hooks).toContain('$"{FailedToken} hook=buyer_decline code={recorded.Code} [{ex.GetType().Name}]"');
+    expect(hooks).toContain('$"{FailedToken} hook=repeat_restriction code={recorded.Code} [{ex.GetType().Name}]"');
 
     const fraud = serverSource('Services/FraudDetectionService.cs');
     expect(fraud).toContain('AttributedSignalSkippedToken = "FRAUD_ATTRIBUTED_SIGNAL_SKIPPED"');

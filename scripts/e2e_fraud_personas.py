@@ -118,6 +118,8 @@ WEIGHTS = {
     "HANDOFF_FIELD_DROPPED": 5,
     # FUP-48: review only.
     "TRANSPORT_CANCEL_REPEAT": 0,
+    # FUP-200 (R18): a second points restriction within repeatWindowDays, review only (fraud spec 15.3).
+    "REPUTATION_REPEAT_RESTRICTION": 0,
 }
 DEFAULT_WEIGHT = 10
 PATTERN_TYPES = {"AMOUNT_ANOMALY", "NEW_ACCOUNT_LARGE_AMOUNT", "KYC_THRESHOLD_STRUCTURING",

@@ -266,7 +266,7 @@ describe("FraudReviewPage signals", () => {
     const hard = [
       "FRAUD_DUPLICATE_LISTING", "FRAUD_VELOCITY_EXCEEDED", "IDOR_CREATE_CONFLICT", "ROLE_FORBIDDEN",
       "IMMUTABLE_FIELD_CHANGE", "KYC_THRESHOLD_STRUCTURING", "SELF_TRADE", "CONTACT_THEN_TRANSPORT_CANCEL",
-      "NO_SHOW", "DELIVERY_OVERDUE",
+      "NO_SHOW", "DELIVERY_OVERDUE", "REPUTATION_REPEAT_RESTRICTION",
     ];
     setSignals([...soft, ...hard].map((type) => signal({ signalId: type, signalType: type })));
     renderPage();

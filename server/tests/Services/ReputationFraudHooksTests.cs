@@ -375,6 +375,167 @@ public class ReputationFraudHooksTests
         await _orders.Received(2).QueryOrdersAsync("buyer-1", null, null, null, null, 50, Arg.Any<Dictionary<string, AttributeValue>?>());
     }
 
+    // ===== repeat restriction (FUP-200, R18) =====
+
+    private const string Repeat = FraudDetectionService.ReputationRepeatRestrictionSignal;
+
+    /// <summary>An earlier restriction of the trucker that began <paramref name="daysAgo"/> days before now and lasted 14 days.</summary>
+    private DateTime EarlierRestriction(int daysAgo, string cause = ReputationCauses.Points, string status = ReputationStatuses.Ended)
+    {
+        var since = _clock.Now.AddDays(-daysAgo);
+        _repo.Put(new ReputationEvent
+        {
+            UserId = "trucker-1",
+            EventId = ReputationSlots.Restriction + ReputationPolicy.Iso(since),
+            Code = ReputationCodes.Restriction,
+            Cause = cause,
+            Since = since,
+            Until = since.AddDays(14),
+            Status = status,
+            OccurredAt = since,
+            RecordedAt = since
+        });
+        return since;
+    }
+
+    /// <summary>Four cancels after accepting (3 points each): the fourth takes the trucker to 12 and starts a points restriction.</summary>
+    private async Task CrossTen(ReputationService? service = null)
+    {
+        for (var i = 1; i <= 4; i++)
+        {
+            (await Record(Candidate(ReputationCodes.CancelledAfterAccept, $"CANCEL#o{i}") with { OccurredAt = T0.AddHours(i - 1) }, service))
+                .Should().Be(ReputationRecordResult.Recorded);
+        }
+    }
+
+    private ReputationEvent NewPointsRestriction() => _repo.RowsOf("trucker-1")
+        .Single(r => r.Code == ReputationCodes.Restriction && r.Cause == ReputationCauses.Points && r.Since == _clock.Now);
+
+    private int RepeatWrites() => _fraud.ReceivedCalls().Count(c =>
+        c.GetMethodInfo().Name == nameof(IFraudDetectionService.RecordFraudSignalAsync) && (string?)c.GetArguments()[1] == Repeat);
+
+    [Theory]
+    [InlineData(ReputationStatuses.Ended, "ended")]
+    [InlineData(ReputationStatuses.Lifted, "lifted")]
+    // Past its end, not yet rewritten by the daily job: shown as ended.
+    [InlineData(ReputationStatuses.Active, "ended")]
+    public async Task FUP200_ASecondPointsRestrictionWithin12Months_WritesOneRepeatSignal_OnTheParty(string status, string shown)
+    {
+        var earlier = EarlierRestriction(200, status: status);
+
+        await CrossTen();
+
+        var restriction = NewPointsRestriction();
+        await _fraud.Received(1).RecordFraudSignalAsync("trucker-1", Repeat, restriction.EventId, "reputation_restriction",
+            Arg.Is<string>(d => d.StartsWith("The trucker was restricted for reputation points again on " + ReputationPolicy.Day(_clock.Now))
+                                && d.Contains($"began on {ReputationPolicy.Day(earlier)} ({shown})")
+                                && d.Contains("365 day repeat window")));
+        RepeatWrites().Should().Be(1);
+        // Only the repeat row: the cancels themselves write no fraud signal.
+        _fraud.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IFraudDetectionService.RecordFraudSignalAsync)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task FUP200_AFirstPointsRestriction_WritesNoRepeatSignal_AndReadsNothing()
+    {
+        await CrossTen();
+
+        NewPointsRestriction().Should().NotBeNull();
+        RepeatWrites().Should().Be(0);
+        await _fraud.DidNotReceiveWithAnyArgs().HasSignalAsync(default!, default!, default!);
+    }
+
+    [Theory]
+    [InlineData(364, 365, true)]
+    [InlineData(365, 365, true)]
+    [InlineData(366, 365, false)]
+    [InlineData(25, 30, true)]
+    [InlineData(60, 30, false)]
+    public async Task FUP200_TheEarlierRestrictionMustLieWithinRepeatWindowDays(int daysAgo, int windowDays, bool repeats)
+    {
+        EarlierRestriction(daysAgo);
+
+        await CrossTen(Service(ReputationPolicySettings.Defaults with { RepeatWindowDays = windowDays }));
+
+        RepeatWrites().Should().Be(repeats ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData(ReputationCauses.DeliveryOverdue)]
+    [InlineData(ReputationCauses.Admin)]
+    public async Task FUP200_AnEarlierRestrictionOfAnotherCause_IsNoRepeat(string cause)
+    {
+        EarlierRestriction(100, cause);
+
+        await CrossTen();
+
+        NewPointsRestriction().Should().NotBeNull();
+        RepeatWrites().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task FUP200_ADeliveryOverdueRestriction_IsNoRepeat_EvenAfterAPointsOne()
+    {
+        EarlierRestriction(100);
+
+        await Record(Candidate(ReputationCodes.DeliveryOverdue, "OVERDUE#o1"));
+
+        _repo.RowsOf("trucker-1").Should().Contain(r => r.Code == ReputationCodes.Restriction && r.Cause == ReputationCauses.DeliveryOverdue);
+        RepeatWrites().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task FUP200_ARetriedHook_WritesOneRowForTheRestriction()
+    {
+        // The hook runs once per recorded event; anything that runs it again for the same restriction finds the row.
+        var restriction = new ReputationEvent
+        {
+            UserId = "trucker-1",
+            EventId = "RESTRICTION#2026-11-12T09:05:00.000Z",
+            Code = ReputationCodes.Restriction,
+            Cause = ReputationCauses.Points,
+            Since = _clock.Now
+        };
+        var earlier = restriction with { EventId = "RESTRICTION#2026-05-01T09:05:00.000Z", Since = _clock.Now.AddDays(-195), Status = ReputationStatuses.Ended };
+        var recorded = new ReputationEvent { UserId = "trucker-1", EventId = "CANCEL#o4", Code = ReputationCodes.CancelledAfterAccept, Party = "trucker", OrderId = "o4", Points = 3 };
+        _fraud.HasSignalAsync("trucker-1", Repeat, restriction.EventId).Returns(false, true);
+
+        for (var run = 0; run < 2; run++)
+        {
+            await ReputationFraudHooks.AfterRecordedAsync(
+                _fraud, null, ReputationPolicySettings.Defaults, recorded, new RepeatRestriction(restriction, earlier), _clock.Now, _logger);
+        }
+
+        await _fraud.Received(2).HasSignalAsync("trucker-1", Repeat, restriction.EventId);
+        await _fraud.Received(1).RecordFraudSignalAsync("trucker-1", Repeat, restriction.EventId, "reputation_restriction", Arg.Any<string?>());
+    }
+
+    [Fact]
+    public async Task FUP200_ARepeatWriteThatFails_NeverFailsTheEvent()
+    {
+        EarlierRestriction(200);
+        _fraud.RecordFraudSignalAsync("trucker-1", Repeat, Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string?>())
+            .ThrowsAsync(new InvalidOperationException("put failed"));
+
+        await CrossTen();
+
+        NewPointsRestriction().Status.Should().Be(ReputationStatuses.Active);
+        _repo.Users["trucker-1"].Map!.Aggregate.Tier.Should().Be(ReputationTiers.Restricted);
+        _logger.Buffer.ToString().Should().Contain(
+            $"REPUTATION_FRAUD_HOOK_FAILED hook=repeat_restriction code={ReputationCodes.CancelledAfterAccept} [InvalidOperationException]");
+    }
+
+    [Fact]
+    public async Task FUP200_WithoutAFraudService_TheRestrictionStandsAndNothingIsWritten()
+    {
+        EarlierRestriction(200);
+
+        await CrossTen(Service(withFraud: false));
+
+        NewPointsRestriction().Should().NotBeNull();
+        _fraud.ReceivedCalls().Should().BeEmpty();
+    }
+
     // ===== the pure rule =====
 
     [Theory]
@@ -428,6 +589,31 @@ public class ReputationFraudHooksTests
         FraudDetectionService.SignalSeverity(weight).Should().Be(severity);
         FraudDetectionService.CountsOncePerEntity(type).Should().BeTrue();
         RiskScoreSettings.Default.CapOf(type).Should().Be(50);
+    }
+
+    [Fact]
+    public void FUP200_TheRepeatRestriction_WeighsZero_IsHard_AndLeavesTheScoreUnchanged()
+    {
+        // In the weight table at 0: the default weight of an unknown type (10) must not apply.
+        FraudDetectionService.SignalWeight(Repeat).Should().Be(0);
+        FraudDetectionService.IsSoftSignal(Repeat).Should().BeFalse("a whitelist would silence the user's soft signals; approve or reject instead");
+        FraudDetectionService.SignalSeverity(0).Should().Be("low");
+
+        var alone = ScoreOf(false, (1, Repeat, "RESTRICTION#a"), (30, Repeat, "RESTRICTION#b"));
+        alone.Score.Should().Be(0);
+        alone.Tier.Should().Be(RiskTier.Low);
+        ScoreOf(false, (1, "NO_SHOW", "o1"), (2, Repeat, "RESTRICTION#a")).Score
+            .Should().Be(ScoreOf(false, (1, "NO_SHOW", "o1")).Score).And.Be(15);
+
+        // A row read without its weight attribute falls back to the table, so it weighs 0 too.
+        var calculator = new RiskScoreCalculator(RiskScoreSettings.Default, DateTime.UtcNow);
+        calculator.Add(new Dictionary<string, AttributeValue>
+        {
+            ["signalKey"] = new() { S = DateTime.UtcNow.AddHours(-1).ToString("yyyy-MM-dd'T'HH':00:00.0000000Z'", CultureInfo.InvariantCulture) + "#" + Repeat },
+            ["signalType"] = new() { S = Repeat },
+            ["entityId"] = new() { S = "RESTRICTION#a" }
+        });
+        calculator.Result(truncated: false).Score.Should().Be(0);
     }
 
     [Fact]

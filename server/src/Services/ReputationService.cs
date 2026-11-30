@@ -123,7 +123,7 @@ public sealed partial class ReputationService
                     }
 
                     // ESC-33: the fraud hooks of the event just committed, best effort.
-                    await ReputationFraudHooks.AfterRecordedAsync(_fraud, BuyerPatterns, _settings, plan.Event, now, logger);
+                    await ReputationFraudHooks.AfterRecordedAsync(_fraud, BuyerPatterns, _settings, plan.Event, plan.Repeat, now, logger);
                     return ReputationRecordResult.Recorded;
                 case ReputationCommitOutcome.EventExists:
                     return ReputationRecordResult.Replay;
@@ -178,6 +178,7 @@ public sealed partial class ReputationService
         // 5.4: a DELIVERY_OVERDUE opens a review with a restriction that has no end; any other
         // penalty that crosses restrictAt with no restriction active starts a 14 day one.
         ReputationEvent? restriction = null;
+        RepeatRestriction? repeat = null;
         if (score.Code == ReputationCodes.DeliveryOverdue)
         {
             restriction = RestrictionRow(candidate.UserId, ReputationCauses.DeliveryOverdue, now, until: null);
@@ -188,6 +189,11 @@ public sealed partial class ReputationService
                      score.Code, newEvent.Points - newEvent.EarnedBack, after.ActivePoints, rows, now, s))
         {
             restriction = RestrictionRow(candidate.UserId, ReputationCauses.Points, now, now.AddDays(s.RestrictionDays));
+            // R18 (FUP-200): an earlier points restriction in the window makes this one a repeat.
+            if (ReputationPolicy.EarlierPointsRestriction(rows, now, s) is { } earlier)
+            {
+                repeat = new RepeatRestriction(restriction, earlier);
+            }
         }
 
         if (restriction != null)
@@ -225,7 +231,7 @@ public sealed partial class ReputationService
             HealAt = PublicFieldsChanged(user, after) ? now : null
         };
 
-        return new RecordPlan(newEvent, write);
+        return new RecordPlan(newEvent, write, repeat);
     }
 
     // ===== refresh after a rating create (6.4) =====
@@ -733,8 +739,11 @@ public sealed partial class ReputationService
     private static Task DefaultBackoff(int attempt)
         => Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(20, 60) * attempt));
 
-    /// <summary>One candidate's planned write, for the tests.</summary>
-    internal sealed record RecordPlan(ReputationEvent Event, ReputationWrite Write);
+    /// <summary>
+    /// One candidate's planned write, for the tests. <paramref name="Repeat"/> (FUP-200): the points restriction
+    /// the write starts and the earlier one in the window, when it is a repeat.
+    /// </summary>
+    internal sealed record RecordPlan(ReputationEvent Event, ReputationWrite Write, RepeatRestriction? Repeat = null);
 
     /// <summary>One due row's change in the daily step: a transition or a delete.</summary>
     private sealed record DueChange(ReputationRowTransition? Transition, string? Delete);

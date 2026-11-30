@@ -19,18 +19,49 @@ namespace WeredaConnect.Server.Services;
 ///   attribution guard of <see cref="IFraudDetectionService.RecordAttributedSignalAsync"/>;
 /// - a decline or an expiry (<c>DECLINED_REQUEST</c>, <c>RESPONSE_EXPIRED</c>, with or without points):
 ///   the buyer decline pattern on the order's buyer, which feeds the FRD-09 pattern set. It needs the
-///   declines of at least two different farmers or truckers.
+///   declines of at least two different farmers or truckers;
+/// - FUP-200 (R18): an event that starts a <c>points</c> restriction while an earlier one lies within
+///   <c>repeatWindowDays</c>: <c>REPUTATION_REPEAT_RESTRICTION</c> (weight 0, review only) on the party, the
+///   new restriction as the entity, so the account reaches the Fraud Review queue.
 /// </summary>
 internal static class ReputationFraudHooks
 {
     /// <summary>Log line of a hook that failed (the exception type only; the event is not affected).</summary>
     public const string FailedToken = "REPUTATION_FRAUD_HOOK_FAILED";
 
+    /// <summary>FUP-200: the <c>entityType</c> of a repeat restriction row (its entity is the new <c>RESTRICTION#</c> row).</summary>
+    public const string RestrictionEntityType = "reputation_restriction";
+
     public static async Task AfterRecordedAsync(
         IFraudDetectionService? fraud, TransactionPatternService? buyerPatterns, ReputationPolicySettings settings,
-        ReputationEvent recorded, DateTime nowUtc, ILambdaLogger logger)
+        ReputationEvent recorded, RepeatRestriction? repeat, DateTime nowUtc, ILambdaLogger logger)
     {
-        if (fraud == null || string.IsNullOrEmpty(recorded.OrderId))
+        if (fraud == null)
+        {
+            return;
+        }
+
+        if (repeat != null)
+        {
+            try
+            {
+                // Keyed by the new restriction: a hook that ran before for it (a retry, a replay tool) writes no
+                // second row, whatever the hour. The row weighs 0, so the risk score does not move.
+                if (!await fraud.HasSignalAsync(
+                        recorded.UserId, FraudDetectionService.ReputationRepeatRestrictionSignal, repeat.Restriction.EventId))
+                {
+                    await fraud.RecordFraudSignalAsync(
+                        recorded.UserId, FraudDetectionService.ReputationRepeatRestrictionSignal, repeat.Restriction.EventId,
+                        RestrictionEntityType, RepeatDescription(recorded, repeat, settings));
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning($"{FailedToken} hook=repeat_restriction code={recorded.Code} [{ex.GetType().Name}]");
+            }
+        }
+
+        if (string.IsNullOrEmpty(recorded.OrderId))
         {
             return;
         }
@@ -107,4 +138,24 @@ internal static class ReputationFraudHooks
             ? $"The {party} was judged a no-show at the pickup of this order ({recorded.Points} reputation points)."
             : $"The {party} did not deliver this order by its deadline ({recorded.Points} reputation points).";
     }
+
+    /// <summary>FUP-200: what Fraud Review shows for a repeat restriction: the role, the two starts, no person and no phone.</summary>
+    private static string RepeatDescription(ReputationEvent recorded, RepeatRestriction repeat, ReputationPolicySettings settings)
+    {
+        var party = string.IsNullOrEmpty(recorded.Party) ? "party" : recorded.Party;
+        var earlier = repeat.Earlier;
+        var earlierDay = earlier.Since is { } since ? ReputationPolicy.Day(since) : "an unknown day";
+        var newDay = repeat.Restriction.Since is { } start ? ReputationPolicy.Day(start) : "today";
+        // A new points restriction starts only when none is active, so an earlier row still marked active is one
+        // past its end that the daily job has not rewritten yet.
+        var earlierStatus = earlier.Status == ReputationStatuses.Active ? ReputationStatuses.Ended : earlier.Status;
+        return $"The {party} was restricted for reputation points again on {newDay}. An earlier points restriction began on "
+               + $"{earlierDay} ({earlierStatus}), within the {settings.RepeatWindowDays} day repeat window.";
+    }
 }
+
+/// <summary>
+/// FUP-200 (R18): a <c>points</c> restriction a recorded event starts (<see cref="Restriction"/>) and the latest
+/// earlier one within <c>repeatWindowDays</c> (<see cref="Earlier"/>).
+/// </summary>
+internal sealed record RepeatRestriction(ReputationEvent Restriction, ReputationEvent Earlier);
