@@ -51,6 +51,7 @@ namespace WeredaConnect.Server.Functions;
 /// - POST /admin/users/{id}/reputation → tag, untag, restrict or lift (admin group only, ESC-32)
 /// - POST /admin/users/{id}/reputation/events/{eventId}/decision → excuse or uphold one event (admin group only, ESC-32)
 /// - GET  /admin/reputation/appeals    → the appeals queue (admin group only, ESC-32)
+/// - GET  /admin/manual/{slug}         → the administrator manual: chapter list (index) or one chapter (admin group only)
 /// </summary>
 public partial class AdminFunction
 {
@@ -238,6 +239,7 @@ public partial class AdminFunction
                 ("POST", ["admin", "users", _, "reputation"]) => await HandleReputationActionAsync(segments[2], request, context),
                 ("POST", ["admin", "users", _, "reputation", "events", _, "decision"]) => await HandleReputationDecisionAsync(segments[2], segments[5], request, context),
                 ("GET", ["admin", "reputation", "appeals"]) => await HandleListReputationAppealsAsync(request, context),
+                ("GET", ["admin", "manual", _]) => HandleManualChapter(segments[2], request),
                 _ => LambdaResponse.Error(404, "ADMIN_002", "Admin endpoint not found.")
             };
         }

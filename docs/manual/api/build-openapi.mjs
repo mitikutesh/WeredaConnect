@@ -47,7 +47,7 @@ const TAGS = [
   ["Admin Reputation", "Admin console: reputation, appeals, tags and restrictions."],
   ["Admin Analytics", "Admin console: revenue and transaction analytics."],
   ["Admin Audit", "Admin console: audit log and transaction monitor."],
-  ["Admin System", "Admin console: system health and compliance."],
+  ["Admin System", "Admin console: system health, compliance and the administrator manual."],
 ];
 
 const spec = {

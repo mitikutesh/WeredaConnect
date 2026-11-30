@@ -3495,6 +3495,8 @@ export class ApiStack extends cdk.Stack {
       // group checked in the Lambda).
       "/admin/users/{id}/reputation",
       "/admin/reputation/appeals",
+      // The administrator manual for the console's Manual page, compiled into the Lambda (no table; admin group checked there).
+      "/admin/manual/{slug}",
     ];
 
     for (const path of adminGetPaths) {

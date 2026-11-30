@@ -30,6 +30,7 @@ const protectedRoutes = [
   "/audit-log",
   "/system-health",
   "/compliance",
+  "/manual",
 ];
 
 test.describe("Admin Navigation - Unauthenticated", () => {

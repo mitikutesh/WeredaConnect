@@ -75,6 +75,7 @@ Each contract file follows this structure:
 | In-App Messaging (context-scoped chat) | `messaging.md` | 1.6.1 | Mobile, Backend, Admin |
 | Data Models | `data-models.md` | 1.26.0 | Mobile, Backend |
 | Listing Reports (`listing_report` sync entity, admin queue) | `listing-report-api.md` | 1.0.0 | Mobile, Web, Backend, Admin, Infrastructure |
+| Admin Manual (`GET /admin/manual/{slug}`, the administrator manual in the admin console) | `admin-manual-api.md` | 1.0.0 | Admin, Backend, Infrastructure, Docs |
 
 ---
 

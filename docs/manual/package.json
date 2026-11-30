@@ -6,6 +6,7 @@
   "description": "WeredaConnect manual: administrator manual, user manual, OpenAPI reference and the HTML site.",
   "scripts": {
     "build:api": "node api/build-openapi.mjs",
+    "build:admin-manual": "node scripts/gen-admin-manual.mjs",
     "lint:api": "redocly lint api/openapi.yaml",
     "build:user-manual": "node scripts/copy-user-manual.mjs",
     "docs:prepare": "npm run build:api && node scripts/prepare-site.mjs",

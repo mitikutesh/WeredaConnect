@@ -25,6 +25,7 @@ import { AnalyticsPage } from "@/pages/AnalyticsPage";
 import { AuditLogPage } from "@/pages/AuditLogPage";
 import { SystemHealthPage } from "@/pages/SystemHealthPage";
 import { CompliancePage } from "@/pages/CompliancePage";
+import { ManualPage } from "@/pages/ManualPage";
 import type { ReactNode } from "react";
 
 const queryClient = new QueryClient({
@@ -90,6 +91,8 @@ function AppRoutes() {
         <Route path="audit-log" element={<AuditLogPage />} />
         <Route path="system-health" element={<SystemHealthPage />} />
         <Route path="compliance" element={<CompliancePage />} />
+        <Route path="manual" element={<ManualPage />} />
+        <Route path="manual/:slug" element={<ManualPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

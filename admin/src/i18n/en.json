@@ -24,7 +24,8 @@
     "openMenu": "Open menu",
     "closeMenu": "Close menu",
     "stuckOrders": "Stuck Orders",
-    "reputationAppeals": "Reputation Appeals"
+    "reputationAppeals": "Reputation Appeals",
+    "manual": "Manual"
   },
   "auth": {
     "login": "Login",
@@ -1119,7 +1120,8 @@
     "PICKUP_REOPEN_TRIP_UNAVAILABLE": "The trip cannot take the order back (full, departed, cancelled or gone). Reload to see it as it is now.",
     "COMMISSION_CHANGE_INVALID": "Check the form: the rate must be 0 to 20 percent with at most 2 decimals, and the reason 10 to 500 characters.",
     "COMMISSION_CHANGE_NOT_ALLOWED": "This order cannot get another commission now: it is no longer unpaid, a payment is on its way, or it has this rate already. Reload to see the order as it is now.",
-    "COMMISSION_CHANGE_CHANGED": "The order changed since the page was loaded, so nothing was changed. Reload and check before you try again."
+    "COMMISSION_CHANGE_CHANGED": "The order changed since the page was loaded, so nothing was changed. Reload and check before you try again.",
+    "ADMIN_022": "There is no such chapter in the manual."
   },
   "language": {
     "english": "English",
@@ -1372,5 +1374,14 @@
     "acceptAppeal": "Accept and excuse",
     "upholdPenalty": "Uphold the penalty",
     "loadMoreAppeals": "Load more"
+  },
+  "manual": {
+    "title": "Administrator manual",
+    "chapters": "Chapters",
+    "englishOnly": "The manual is written in English.",
+    "loadFailed": "The manual could not be loaded. Reload the page.",
+    "chapterLoadFailed": "This chapter could not be loaded. Reload the page.",
+    "notFound": "There is no such chapter in the manual.",
+    "backToContents": "Back to the contents"
   }
 }

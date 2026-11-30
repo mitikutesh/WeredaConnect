@@ -458,3 +458,15 @@ describe("commission change strings exist in every locale", () => {
     });
   }
 });
+
+/* The Manual page: its nav label, every page text and the unknown-chapter refusal in every locale.
+ * The manual itself is English and comes from the admin API, never from these files. */
+describe("manual strings exist in every locale", () => {
+  const keys = [...Object.keys(en.manual).map((k) => `manual.${k}`), "nav.manual", "errors.ADMIN_022"];
+
+  for (const locale of locales) {
+    it(`${locale} has every key`, () => {
+      expect(keys.filter((key) => t(key, locale) === key)).toEqual([]);
+    });
+  }
+});
