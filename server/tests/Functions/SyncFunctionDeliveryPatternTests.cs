@@ -289,7 +289,7 @@ public partial class SyncFunctionTests
     }
 
     /// <summary>The delivery's order, stamped at pickup (ESC-36), with trucker-001's drop-off check-in at <paramref name="checkIn"/>.</summary>
-    private void GivenBoundOrder(TrackPoint? checkIn)
+    private void GivenBoundOrder(TrackPoint? checkIn, bool mocked = false)
     {
         var order = new Dictionary<string, object>
         {
@@ -300,7 +300,8 @@ public partial class SyncFunctionTests
         if (checkIn != null)
         {
             order[DropoffJudgement.CheckInField] = PickupJudgement.Entry(
-                new ParsedCheckIn(BoundOrderId, PickupJudgement.Kind.ArrivedDropoff, null, checkIn.Latitude, checkIn.Longitude, 20),
+                new ParsedCheckIn(
+                    BoundOrderId, PickupJudgement.Kind.ArrivedDropoff, null, checkIn.Latitude, checkIn.Longitude, 20, mocked),
                 "trucker-001", DateTime.UtcNow.AddMinutes(-2), 0.8, late: false);
         }
 
@@ -337,6 +338,35 @@ public partial class SyncFunctionTests
         GivenBoundOrder(checkIn: new TrackPoint(7.685, 36.84));
 
         var body = await ConfirmOrderDeliveryAsync(function, FastRowTo(GpsAddis));
+
+        Assert.Contains("\"status\":\"success\"", body);
+        await NoDeliveryTimeRowAsync();
+    }
+
+    [Fact]
+    public async Task FUP611_DropoffClassificationOn_AMockedCheckInNearTheFarm_DoesNotClear_TheTripsDestinationBounds()
+    {
+        // The phone flagged the check-in's fix as a mock location: it is not where the truck was, so a
+        // location-faking app cannot clear the row with a fix set next to the farm.
+        var function = DropoffDeliveryPatternFunction();
+        GivenGpsTrip(GpsAddis);
+        GivenBoundOrder(checkIn: new TrackPoint(7.685, 36.84), mocked: true);
+
+        var body = await ConfirmOrderDeliveryAsync(function, FastRowTo(StretchedPastAddis));
+
+        Assert.Contains("\"status\":\"success\"", body);
+        await _patternFraud.Received(1).RecordFraudSignalAsync("trucker-001", "IMPOSSIBLE_DELIVERY_TIME", "del-001", "delivery",
+            Arg.Is<string>(d => d.Contains("the trip's destination 258.9 km apart")));
+    }
+
+    [Fact]
+    public async Task FUP611_DropoffClassificationOn_AMockedCheckIn_WithoutATripDestination_IsNotJudged()
+    {
+        var function = DropoffDeliveryPatternFunction();
+        GivenGpsTrip(destination: null);
+        GivenBoundOrder(checkIn: GpsAddis, mocked: true);
+
+        var body = await ConfirmOrderDeliveryAsync(function, FastRowTo(StretchedPastAddis));
 
         Assert.Contains("\"status\":\"success\"", body);
         await NoDeliveryTimeRowAsync();

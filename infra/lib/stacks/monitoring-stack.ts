@@ -2771,8 +2771,9 @@ export class MonitoringStack extends cdk.Stack {
         `(FRAUD_SIGNAL_RECORDED lines) were above the anomaly band and at least ${signalVolumeFloor}. Each ` +
         'row is one user, one type, one hour. Find the type in the dashboard graph Fraud Signals by Type ' +
         '(metric FraudSignalsByType, dimension SignalType). One type from many users after a release ' +
-        '(ROLE_FORBIDDEN, IMMUTABLE_FIELD_CHANGE, STALE_VERSION_BURST, QR_HANDOFF_FAILURE): suspect a client ' +
-        'bug and roll it back. New accounts, one relationship type, or IDOR_CREATE_CONFLICT probes: open ' +
+        '(ROLE_FORBIDDEN, IMMUTABLE_FIELD_CHANGE, STALE_VERSION_BURST, QR_HANDOFF_FAILURE, ' +
+        'HANDOFF_FIELD_DROPPED): suspect a client bug and roll it back. New accounts, one relationship ' +
+        'type, or IDOR_CREATE_CONFLICT probes: open ' +
         'Fraud Review and look for a ring. This alarm only tells: the per-user risk tiers act on their ' +
         'own. A run of scripts/e2e_fraud_personas.py or scripts/fraud_alarms_synthetic.sh fires it ' +
         'too. Fraud spec section 23.1 (FRD-16).',
