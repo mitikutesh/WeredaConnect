@@ -478,6 +478,14 @@ public partial class AdminFunction
             var result = await service.ApplyAdminActionAsync(userId, body.Action, reason, until, adminId, context.Logger);
             if (!result.Succeeded)
             {
+                if (result.Outcome == ReputationAdminOutcome.NotRestricted && result.ChangedAt != null)
+                {
+                    // FUP-591: a lift has no replay, so the next lift, refused, writes the last lift's audit row when
+                    // the lift's own request failed to (same key, so still exactly one row). The answer stays 409.
+                    await AuditReputationReplayAsync(request, context, userId, adminId, "reputation_lifted", result,
+                        $"reason={result.ChangedReason};{result.Detail}");
+                }
+
                 return ReputationRefusal(result.Outcome, service.Settings, body.Action);
             }
 
@@ -617,7 +625,8 @@ public partial class AdminFunction
     /// at the same key, so there is still exactly one; when the row is there it writes nothing. The
     /// row says what the replay knows: the admin who made the change (the stored <c>decidedBy</c> or
     /// <c>by</c>), the stored note or reason, the state as the replay read it (no before state), and
-    /// <c>replayedBy</c>, the admin whose request wrote it. Best effort, like the first write.
+    /// <c>replayedBy</c>, the admin whose request wrote it. Best effort, like the first write. FUP-591: a
+    /// <c>lift</c> refused with <c>409 REPUTATION_NOT_RESTRICTED</c> does the same for the last lift, from its rows.
     /// </summary>
     private async Task AuditReputationReplayAsync(
         APIGatewayProxyRequest request, ILambdaContext context, string userId, string adminId, string action,

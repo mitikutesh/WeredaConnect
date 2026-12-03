@@ -171,6 +171,9 @@ public sealed record ReputationRowUpdate
     public string? LiftedAt { get; init; }
     public string? LiftedBy { get; init; }
 
+    /// <summary>FUP-591: the reason of an admin <c>lift</c> (an excuse's lift sets none).</summary>
+    public string? LiftReason { get; init; }
+
     /// <summary>Remove <c>dueDay</c> and <c>dueAt</c>: the row will not change state again.</summary>
     public bool LeaveDueIndex { get; init; }
 
@@ -186,6 +189,7 @@ public sealed record ReputationRowUpdate
             DecisionNote = DecisionNote ?? row.DecisionNote,
             LiftedAt = LiftedAt ?? row.LiftedAt,
             LiftedBy = LiftedBy ?? row.LiftedBy,
+            LiftReason = LiftReason ?? row.LiftReason,
             Version = row.Version + 1
         };
         if (CloseAppeal)

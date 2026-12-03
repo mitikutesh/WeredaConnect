@@ -751,6 +751,14 @@ public partial class AdminFunction
             updateRequest.ExpressionAttributeValues[":verdictAmounts"] = DynamoDbHelper.ToAttributeValue(split.ToMap());
             updateRequest.ConditionExpression += " AND " + EscrowRepository.LedgerCropHeldCondition;
             EscrowRepository.AddLedgerCropHeldNames(updateRequest.ExpressionAttributeNames, updateRequest.ExpressionAttributeValues);
+
+            // FUP-271: the split's reason is stored with it, so a replay can write the verdict's audit row with it.
+            if (splitReason != null)
+            {
+                updateRequest.UpdateExpression += ", #verdictReason = :verdictReason";
+                updateRequest.ExpressionAttributeNames["#verdictReason"] = LedgerEscrowFields.VerdictReason;
+                updateRequest.ExpressionAttributeValues[":verdictReason"] = new AttributeValue { S = splitReason };
+            }
         }
 
         // SIM-29: the verdict changes the status, so it adds to the version like every escrow status write.
@@ -806,32 +814,7 @@ public partial class AdminFunction
         // Every escrow state change gets an escrow-audit entry (escrow-protocol.md
         // audit-trail rule). The settlement itself is audited by EscrowService when
         // the cron releases or refunds.
-        if (!string.IsNullOrEmpty(_escrowAuditTable))
-        {
-            try
-            {
-                await new EscrowAuditRepository(_dynamoDb, _escrowAuditTable).AppendAsync(new Dictionary<string, object>
-                {
-                    { "auditId", $"audit-{Guid.NewGuid():N}" },
-                    { "escrowId", escrowId },
-                    { "action", "admin_dispute_resolved" },
-                    { "fromState", "disputed" },
-                    { "toState", "dispute_resolved" },
-                    { "actor", adminUserId },
-                    { "timestamp", now },
-                    { "metadata", split == null
-                        ? body.Resolution
-                        : $"{body.Resolution};farmerAmount={UnappliedPayments.FormatAmount(split.FarmerAmount)};"
-                          + $"truckerAmount={UnappliedPayments.FormatAmount(split.TruckerAmount)};buyerRefund={UnappliedPayments.FormatAmount(split.BuyerRefund)}"
-                          // FUP-174: the split's reason, last because it is free text.
-                          + (splitReason == null ? "" : $";reason={splitReason}") }
-                });
-            }
-            catch (Exception ex)
-            {
-                context.Logger.LogWarning($"Escrow audit write failed for dispute resolution: [{ex.GetType().Name}]");
-            }
-        }
+        await EnsureVerdictAuditAsync(escrowId, body.Resolution, split, splitReason, adminUserId, now, context);
 
         var disputeOrderId = item.TryGetValue("orderId", out var doid) && doid.S != null ? doid.S : escrowId;
         await TransactionAuditWriter.EmitAsync(
@@ -941,12 +924,76 @@ public partial class AdminFunction
     }
 
     /// <summary>
+    /// FUP-271 (escrow-protocol.md 2.36.0): the verdict's escrow-audit row <c>admin_dispute_resolved</c>, put once at
+    /// the verdict's own key: <c>timestamp</c> is <paramref name="resolvedAt"/> (the escrow's <c>disputeResolvedAt</c>,
+    /// the key the row has always had) and <c>auditId</c> is named after it, conditional on no row with that key. So
+    /// the verdict request and every replay of it write the same row, a row lost by the first write is written by a
+    /// replay, and a row already there (also one written before 2.36.0 with a random <c>auditId</c>) is left alone.
+    /// Metadata: the verdict, and for a split its amounts and then its reason (FUP-174), last because it is free text.
+    /// Best effort: a failure is logged and the verdict stands.
+    /// </summary>
+    private async Task EnsureVerdictAuditAsync(
+        string escrowId, string resolution, VerdictAmounts? split, string? splitReason, string resolvedBy, string resolvedAt,
+        ILambdaContext context)
+    {
+        if (string.IsNullOrEmpty(_escrowAuditTable))
+        {
+            return;
+        }
+
+        try
+        {
+            await new EscrowAuditRepository(_dynamoDb, _escrowAuditTable).AppendIfAbsentAsync(new Dictionary<string, object>
+            {
+                { "auditId", EscrowAuditRepository.DeterministicAuditId("admin_dispute_resolved", resolvedAt) },
+                { "escrowId", escrowId },
+                { "action", "admin_dispute_resolved" },
+                { "fromState", "disputed" },
+                { "toState", "dispute_resolved" },
+                { "actor", resolvedBy },
+                { "timestamp", resolvedAt },
+                { "metadata", split == null
+                    ? resolution
+                    : $"{resolution};farmerAmount={UnappliedPayments.FormatAmount(split.FarmerAmount)};"
+                      + $"truckerAmount={UnappliedPayments.FormatAmount(split.TruckerAmount)};buyerRefund={UnappliedPayments.FormatAmount(split.BuyerRefund)}"
+                      + (string.IsNullOrEmpty(splitReason) ? "" : $";reason={splitReason}") }
+            });
+        }
+        catch (Exception ex)
+        {
+            context.Logger.LogWarning(
+                $"Escrow audit write failed for dispute resolution: [{ex.GetType().Name}] escrowId={MoneyAlarmLog.LogId(escrowId)}");
+        }
+    }
+
+    /// <summary>
+    /// FUP-271: a replay of a recorded verdict that is not refused re-ensures the verdict's escrow-audit row from what
+    /// the escrow stored: the verdict, its time and who decided, and for a split its amounts and its reason
+    /// (<c>verdictReason</c>, stored since 2.36.0; a split recorded before then gets its row back without the reason).
+    /// </summary>
+    private Task RepairVerdictAuditAsync(
+        Dictionary<string, AttributeValue> latest, string resolution, string adminUserId, ILambdaContext context)
+    {
+        string? Field(string name) => latest.TryGetValue(name, out var value) && !string.IsNullOrEmpty(value.S) ? value.S : null;
+
+        if (Field("escrowId") is not { } escrowId || Field("disputeResolvedAt") is not { } resolvedAt)
+        {
+            return Task.CompletedTask;
+        }
+
+        var split = resolution == DisputeVerdicts.PartialRefund ? VerdictAmounts.From(DynamoDbHelper.FromItem(latest)) : null;
+        return EnsureVerdictAuditAsync(escrowId, resolution, split, split == null ? null : Field(LedgerEscrowFields.VerdictReason),
+            Field("disputeResolvedBy") ?? adminUserId, resolvedAt, context);
+    }
+
+    /// <summary>
     /// The same verdict again. ESC-03: nothing new is recorded and the legs are mirrored again.
     /// FUP-16: on a verdict not settled yet whose legs cannot follow it, the disposition in the request
     /// (or the one already recorded) is applied: a new choice is recorded on the escrow first
     /// (conditional on no settlement in flight), and one already recorded is re-applied, which finishes a
     /// run that stopped half way. Without any disposition such a verdict (recorded before 1.21.0) answers
-    /// <c>422 ADMIN_015</c> so the admin chooses one.
+    /// <c>422 ADMIN_015</c> so the admin chooses one. Past the refusals, the verdict's escrow-audit row (FUP-271) and
+    /// its outcome label (FRD-18) are put again at their keys, so what a lost write left out heals.
     /// </summary>
     private async Task<APIGatewayProxyResponse> ReplayVerdictAsync(
         Dictionary<string, AttributeValue> latest, string resolution, string? disposition, string? dispositionReason,
@@ -992,13 +1039,16 @@ public partial class AdminFunction
                     dispositionAt = now;
                 }
 
-                // FRD-18: past the refusals, which change nothing, the label a lost write left out heals.
+                // FRD-18 and FUP-271: past the refusals, which change nothing, the label and the verdict's audit row a
+                // lost write left out heal.
+                await RepairVerdictAuditAsync(latest, resolution, adminUserId, context);
                 await RepairDisputeLabelAsync(latest, resolution, chosen, reason, request, context);
                 return await ApplyDispositionAsync(mirror, latest, direction, chosen!, reason, plan.Legs, dispositionAt,
                     recordedAt, latestStatus, adminUserId, request, context);
             }
         }
 
+        await RepairVerdictAuditAsync(latest, resolution, adminUserId, context);
         await RepairDisputeLabelAsync(latest, resolution, recordedDisposition,
             latest.TryGetValue(DisputeDispositionFields.Reason, out var storedReason) ? storedReason.S : null, request, context);
         await MirrorVerdictAsync(latest, direction, recordedAt, adminUserId, context);

@@ -4598,8 +4598,8 @@ Sources: `server/src/Functions/AdminFunction.DisputeEvidence.cs` (HandleDisputeE
 What happens when the verdict is accepted (immediately, in the admin request):
 
 1. If the escrow is `disputed`, the server first plans the order and the delivery (strongly consistent reads). If they cannot be read: `503 ESCROW_012`, nothing recorded. If they cannot follow the verdict as they are, the verdict is recorded only together with a disposition that fits; without one the answer is `422 ADMIN_015` and the console opens the "Choose what happens" card.
-2. One conditional write: status `dispute_resolved`, `disputeResolution`, `disputeResolvedBy`, `disputeResolvedAt`, the disposition (if any), the split amounts (if any), version plus one. The condition: status is `disputed`, no Manual Payouts entry, no settlement lock (and for a split, the crop leg still held).
-3. Audit: escrow-audit `admin_dispute_resolved` (metadata: the resolution, or the split amounts and reason), transaction-audit `admin_dispute_resolved`, the log line `ADMIN RESOLVE_DISPUTE`, and an outcome label for the fraud model.
+2. One conditional write: status `dispute_resolved`, `disputeResolution`, `disputeResolvedBy`, `disputeResolvedAt`, the disposition (if any), the split amounts and the split's reason (`verdictReason`, if a split), version plus one. The condition: status is `disputed`, no Manual Payouts entry, no settlement lock (and for a split, the crop leg still held).
+3. Audit: escrow-audit `admin_dispute_resolved` (metadata: the resolution, or the split amounts and reason), transaction-audit `admin_dispute_resolved`, the log line `ADMIN RESOLVE_DISPUTE`, and an outcome label for the fraud model. The escrow-audit row is written once, at the verdict's time. If that write fails, the verdict stands (the admin log shows `Escrow audit write failed for dispute resolution`) and the same verdict sent again writes the row, with the split's reason.
 4. The order and delivery follow the verdict now (section 3.6). A leg that fails is repaired again before settlement.
 5. The answer says the hourly sweep settles it: "Verdict recorded. The settlement sweep releases the funds to the farmer within the hour." / "...refunds the buyer within the hour." / "...pays the split to each party within the hour."
 
@@ -4687,7 +4687,7 @@ No. The verdict write is conditional on the escrow being `disputed`. After that:
 
 | You send | Answer |
 |---|---|
-| The same verdict again | A replay: nothing new is recorded, the order and delivery are mirrored again (repairs a failed leg), "Verdict already recorded." |
+| The same verdict again | A replay: nothing new is recorded, the order and delivery are mirrored again (repairs a failed leg), the verdict's audit row and outcome label are written if the first request lost them, "Verdict already recorded." |
 | The same split with the same amounts | A replay |
 | A split with other amounts | `409 ADMIN_010` "A different split is already recorded for this escrow." |
 | Another verdict | `409 ADMIN_010` "A different verdict is already recorded for this escrow." |
@@ -5533,7 +5533,7 @@ When a `DELIVERY_OVERDUE` is recorded, the event row is put into admin review (`
 |---|---|---|
 | (none) | `active` | Event recording, or admin restrict |
 | `active` | `ended` | Its `until` passed. Reads treat it as ended at once; the daily job writes the status |
-| `active` | `lifted` | Admin lift, or an excuse (records `liftedAt`, `liftedBy`) |
+| `active` | `lifted` | Admin lift, or an excuse (records `liftedAt`, `liftedBy`; an admin lift also `liftReason`) |
 | `active` (no end) | `active` (with end) | Admin uphold of the overdue review |
 
 ### 4.3 What a restricted farmer or trucker cannot do
@@ -5674,7 +5674,7 @@ Actions, `POST /admin/users/{userId}/reputation` with `action`, `reason` (3 to 5
 | `restrict` | `until` in the future, at most 365 days ahead. Refused while any restriction is in force (409 `REPUTATION_ALREADY_RESTRICTED`: lift it first) | Restriction of cause `admin`. Does not count toward the repeat rule |
 | `lift` | At least one restriction in force (else 409 `REPUTATION_NOT_RESTRICTED`) | Lifts every restriction in force, whatever the cause. Points stay, so the tier follows the points |
 
-The same tag, untag or restrict with the same end and reason answers `alreadyApplied: true` and writes nothing. Only farmers and truckers can be acted on (400 otherwise). Audit actions: `reputation_tagged`, `reputation_untagged`, `reputation_restricted`, `reputation_lifted`.
+The same tag, untag or restrict with the same end and reason answers `alreadyApplied: true` and writes nothing. Only farmers and truckers can be acted on (400 otherwise). Audit actions: `reputation_tagged`, `reputation_untagged`, `reputation_restricted`, `reputation_lifted`. Each change has exactly one audit row, at the change's own time: if its write failed, sending the same tag, untag or restrict again writes it, and so does a second lift (still 409 `REPUTATION_NOT_RESTRICTED`) for the last lift. A lift keeps its reason on the rows it lifted (`liftReason`), so that row carries it.
 
 While `reputationPenalties` is off, every write answers `503 REPUTATION_UNAVAILABLE` ("Reputation penalties are switched off in this environment, so reputation cannot be changed.") and the panel shows the buttons disabled with that notice.
 

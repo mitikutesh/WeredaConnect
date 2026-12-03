@@ -249,10 +249,12 @@ public sealed partial class ReputationService
     /// <paramref name="until"/> (at most <c>tagMaxDays</c> ahead) and mark every earlier override
     /// <c>replaced</c>. <c>restrict</c> writes a <c>RESTRICTION#</c> row with cause <c>admin</c> (at
     /// most <c>adminRestrictMaxDays</c> ahead) and is refused while any restriction is in force
-    /// (lift it first). <c>lift</c> ends every restriction in force, whatever its cause.
+    /// (lift it first). <c>lift</c> ends every restriction in force, whatever its cause, and stores its
+    /// reason on each row it lifted (<c>liftReason</c>, FUP-591).
     ///
     /// The same tag, untag or restrict again (same end, same reason) is
-    /// <see cref="ReputationAdminOutcome.AlreadyApplied"/> and writes nothing.
+    /// <see cref="ReputationAdminOutcome.AlreadyApplied"/> and writes nothing. A lift with nothing in force is
+    /// <see cref="ReputationAdminOutcome.NotRestricted"/>, which names the last lift (FUP-591) and writes nothing.
     /// </summary>
     public async Task<ReputationAdminResult> ApplyAdminActionAsync(
         string userId, string action, string reason, DateTime? until, string adminId, ILambdaLogger logger)
@@ -360,13 +362,22 @@ public sealed partial class ReputationService
                         var inForce = InForceRestrictions(rows, now);
                         if (inForce.Count == 0)
                         {
-                            return ReputationAdminResult.Refused(ReputationAdminOutcome.NotRestricted);
+                            // FUP-591: a lift has no replay (nothing is left to lift), so the refusal names the last
+                            // lift, and the caller writes its audit row when the lift's own request failed to.
+                            return LastLift(rows) is { } last
+                                ? ReputationAdminResult.Refused(ReputationAdminOutcome.NotRestricted) with
+                                {
+                                    After = before,
+                                    ChangedAt = last.At,
+                                    ChangedBy = last.By,
+                                    ChangedReason = last.Reason,
+                                    Detail = last.Detail
+                                }
+                                : ReputationAdminResult.Refused(ReputationAdminOutcome.NotRestricted);
                         }
 
-                        updates.AddRange(inForce.Select(r => Lift(r, nowIso, adminId)));
-                        // What was lifted: each restriction, its cause and the end it had.
-                        details.AddRange(inForce.Select(r =>
-                            $"lifted={r.EventId};cause={r.Cause};was={(r.Until is { } was ? ReputationPolicy.Iso(was) : "review")}"));
+                        updates.AddRange(inForce.Select(r => Lift(r, nowIso, adminId, reason)));
+                        details.AddRange(inForce.Select(LiftDetail));
                         break;
                     }
 
@@ -497,15 +508,46 @@ public sealed partial class ReputationService
 
     private static string? Join(List<string> details) => details.Count == 0 ? null : string.Join(";", details);
 
-    private static ReputationRowUpdate Lift(ReputationEvent restriction, string nowIso, string adminId) => new()
+    /// <summary>
+    /// Lift one restriction at <paramref name="nowIso"/>. FUP-591: an admin <c>lift</c> stores its reason on the row
+    /// (<paramref name="liftReason"/>), which also tells its rows from the ones an excuse lifted (no reason).
+    /// </summary>
+    private static ReputationRowUpdate Lift(ReputationEvent restriction, string nowIso, string adminId, string? liftReason = null) => new()
     {
         EventId = restriction.EventId,
         FromStatus = ReputationStatuses.Active,
         ToStatus = ReputationStatuses.Lifted,
         LiftedAt = nowIso,
         LiftedBy = adminId,
+        LiftReason = liftReason,
         LeaveDueIndex = true
     };
+
+    /// <summary>What a <c>lift</c> lifted, for its audit row: the restriction, its cause and the end it had.</summary>
+    private static string LiftDetail(ReputationEvent restriction)
+        => $"lifted={restriction.EventId};cause={restriction.Cause};was={(restriction.Until is { } was ? ReputationPolicy.Iso(was) : "review")}";
+
+    /// <summary>
+    /// FUP-591: the last admin <c>lift</c> among <paramref name="rows"/>: its time (the <c>liftedAt</c> its rows share,
+    /// the key of its audit row), its admin, its reason and the detail of what it lifted, as the lift's own audit row
+    /// wrote them. Only rows with <c>liftReason</c> count: an excuse's lift has none (its audit row is the decision's,
+    /// at the same key), and neither has a lift made before reputation-api.md 1.16.0. Null when there is none.
+    /// </summary>
+    private static (string At, string? By, string Reason, string Detail)? LastLift(IReadOnlyList<ReputationEvent> rows)
+    {
+        var lifted = rows
+            .Where(r => r.Code == ReputationCodes.Restriction && r.Status == ReputationStatuses.Lifted
+                        && !string.IsNullOrEmpty(r.LiftedAt) && !string.IsNullOrEmpty(r.LiftReason))
+            .ToList();
+        if (lifted.Count == 0)
+        {
+            return null;
+        }
+
+        var at = lifted.Select(r => r.LiftedAt!).Max(StringComparer.Ordinal)!;
+        var last = lifted.Where(r => r.LiftedAt == at).ToList();
+        return (at, last[0].LiftedBy, last[0].LiftReason!, string.Join(";", last.Select(LiftDetail)));
+    }
 
     private static List<ReputationEvent> ApplyUpdates(IReadOnlyList<ReputationEvent> rows, List<ReputationRowUpdate> updates)
     {
@@ -579,12 +621,20 @@ public sealed record ReputationAdminResult(
     /// an applied change; on a replay the time read back from the stored change (the event's <c>decidedAt</c>, the
     /// override's or the restriction's <c>recordedAt</c>, which is also the time in its row id). The key of the
     /// change's one audit row, so a replay can write the row the first request failed to write, and never a second.
-    /// Null on a refusal, or a replay of a row that has no such time.
+    /// Null on a refusal, or a replay of a row that has no such time. FUP-591: a <c>lift</c> refused as
+    /// <see cref="ReputationAdminOutcome.NotRestricted"/> names the last lift here (its rows' <c>liftedAt</c>), with
+    /// <see cref="ChangedBy"/>, <see cref="ChangedReason"/>, <see cref="Detail"/> and the state read as <c>After</c>.
     /// </summary>
     public string? ChangedAt { get; init; }
 
-    /// <summary>FUP-199, on a replay: the admin who made the stored change (<c>decidedBy</c>, or the system row's <c>by</c>).</summary>
+    /// <summary>
+    /// FUP-199, on a replay: the admin who made the stored change (<c>decidedBy</c>, or the system row's <c>by</c>).
+    /// FUP-591, on the refused lift: the last lift's <c>liftedBy</c>.
+    /// </summary>
     public string? ChangedBy { get; init; }
+
+    /// <summary>FUP-591, on the refused lift: the last lift's reason as stored (<c>liftReason</c>).</summary>
+    public string? ChangedReason { get; init; }
 
     public static ReputationAdminResult Refused(ReputationAdminOutcome outcome) => new(outcome, null, null, null, null);
 

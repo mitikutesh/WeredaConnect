@@ -324,6 +324,55 @@ public class AdminFunctionSplitVerdictTests
                                         && p.Item["metadata"].S
                                         == $"partial_refund;farmerAmount=9000;truckerAmount=1500;buyerRefund=6000;reason={Reason}"),
             Arg.Any<CancellationToken>());
+        // FUP-271: the reason is stored with the split, and the row is put once at the verdict's own time.
+        var verdict = (UpdateItemRequest)_dynamoDb.ReceivedCalls()
+            .Single(c => c.GetMethodInfo().Name == nameof(IAmazonDynamoDB.UpdateItemAsync)).GetArguments()[0]!;
+        verdict.UpdateExpression.Should().Contain(", #verdictReason = :verdictReason");
+        verdict.ExpressionAttributeNames["#verdictReason"].Should().Be("verdictReason");
+        verdict.ExpressionAttributeValues[":verdictReason"].S.Should().Be(Reason);
+        var resolvedAt = verdict.ExpressionAttributeValues[":resolvedAt"].S;
+        await _dynamoDb.Received(1).PutItemAsync(
+            Arg.Is<PutItemRequest>(p => p.TableName == "escrow-audit-test"
+                                        && p.ConditionExpression == "attribute_not_exists(escrowId)"
+                                        && p.Item["timestamp"].S == resolvedAt
+                                        && p.Item["auditId"].S == EscrowAuditRepository.DeterministicAuditId("admin_dispute_resolved", resolvedAt)),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task TheRecordedSplitAgain_PutsTheVerdictsAuditRowAgain_WithTheStoredReason_AtTheVerdictsKey()
+    {
+        // FUP-271: the split's audit row was lost after the verdict; the replay writes it from what the escrow stored.
+        var recorded = DecidedSplit();
+        recorded["verdictReason"] = S(Reason);
+        recorded["disputeResolvedBy"] = S("admin-7");
+        EscrowReads(recorded, recorded);
+        _dynamoDb.UpdateItemAsync(Arg.Any<UpdateItemRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new ConditionalCheckFailedException("already resolved"));
+        var function = new AdminFunction(_dynamoDb, "users-test", ordersTable: "", escrowsTable: "escrows-test",
+            deliveriesTable: "", escrowAuditTable: "escrow-audit-test");
+
+        var response = await function.FunctionHandler(Resolve(new
+        {
+            resolution = "partial_refund", action = "split", farmerAmount = 9000m, truckerAmount = 1500m, buyerRefund = 6000m
+        }), _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        response.Body.Should().Contain("Verdict already recorded.");
+        await _dynamoDb.Received(1).PutItemAsync(
+            Arg.Is<PutItemRequest>(p => p.TableName == "escrow-audit-test"
+                                        && p.ConditionExpression == "attribute_not_exists(escrowId)"
+                                        && p.Item["escrowId"].S == "escrow-9"
+                                        && p.Item["action"].S == "admin_dispute_resolved"
+                                        && p.Item["timestamp"].S == "2026-09-21T10:00:00.0000000Z"
+                                        && p.Item["auditId"].S
+                                        == EscrowAuditRepository.DeterministicAuditId("admin_dispute_resolved", "2026-09-21T10:00:00.0000000Z")
+                                        && p.Item["actor"].S == "admin-7"
+                                        && p.Item["fromState"].S == "disputed"
+                                        && p.Item["toState"].S == "dispute_resolved"
+                                        && p.Item["metadata"].S
+                                        == $"partial_refund;farmerAmount=9000;truckerAmount=1500;buyerRefund=6000;reason={Reason}"),
+            Arg.Any<CancellationToken>());
     }
 
     [Theory]

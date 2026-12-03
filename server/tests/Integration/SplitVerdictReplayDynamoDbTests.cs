@@ -193,8 +193,12 @@ public sealed class SplitVerdictReplayDynamoDbTests
         (after.FarmerPayout, after.TruckerPayout, after.RefundedTotal, after.ReleasedTotal)
             .Should().Be((decided.FarmerPayout, decided.TruckerPayout, decided.RefundedTotal, decided.ReleasedTotal));
         VerdictAmounts.From(escrow).Should().Be(new VerdictAmounts(9000m, 1500m, 6000m));
-        var actions = (await new EscrowAuditRepository(Ddb, _db.EscrowAudit).GetAuditTrailAsync(escrowId, consistentRead: true))
-            .Select(r => (string)r["action"]).ToList();
-        actions.Should().Contain("dispute_resolved_settled_early").And.NotContain("admin_dispute_resolved");
+        var trail = await new EscrowAuditRepository(Ddb, _db.EscrowAudit).GetAuditTrailAsync(escrowId, consistentRead: true);
+        trail.Select(r => (string)r["action"]).Should().Contain("dispute_resolved_settled_early");
+        // FUP-271: the seeded verdict has no audit row (as if its write was lost). The replay that got past the
+        // refusals wrote it at the verdict's time, without a reason: this split predates its stored verdictReason.
+        var verdictRow = trail.Where(r => (string)r["action"] == "admin_dispute_resolved").Should().ContainSingle().Subject;
+        verdictRow["timestamp"].Should().Be(ResolvedAt);
+        verdictRow["metadata"].Should().Be("partial_refund;farmerAmount=9000;truckerAmount=1500;buyerRefund=6000");
     }
 }
