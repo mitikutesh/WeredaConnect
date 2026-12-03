@@ -163,6 +163,23 @@ class OfflineAuthCache {
     );
   }
 
+  /// FUP-608: the role of a newer ID token (an admin role change) on the
+  /// cached user (platform pair with the Isar implementation). No-op when the
+  /// cached user is not [userId].
+  Future<void> updateRole({
+    required String userId,
+    required String phoneNumber,
+    required UserRole role,
+  }) async {
+    final existing = await _readUserJson(phoneNumber);
+    if (existing == null || existing['userId'] != userId) return;
+    existing['role'] = role.name;
+    await _storage.write(
+      key: _userKey(phoneNumber),
+      value: jsonEncode(existing),
+    );
+  }
+
   Future<Map<String, dynamic>?> _readUserJson(String phoneNumber) async {
     final raw = await _storage.read(key: _userKey(phoneNumber));
     if (raw == null || raw.isEmpty) return null;

@@ -7,6 +7,7 @@ import 'package:wereda_connect/core/models/user.dart';
 
 /// SIM-56: the web cache (platform pair of the Isar cache) takes a profile
 /// edit and gives a company buyer's company name back to the edit screen.
+/// FUP-608: it takes a new role too.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -98,5 +99,38 @@ void main() {
     );
 
     expect((await cache.getCachedUser(phone))!.displayName, 'Almaz');
+  });
+
+  // FUP-608: a newer ID token's role (an admin role change) on the cached
+  // user, for the next restore.
+  test('updateRole changes the role only', () async {
+    final cache = OfflineAuthCache();
+    await cacheLogin(cache);
+
+    await cache.updateRole(
+      userId: 'buyer-1',
+      phoneNumber: phone,
+      role: UserRole.farmer,
+    );
+
+    final user = (await cache.getCachedUser(phone))!;
+    expect(user.role, UserRole.farmer);
+    expect(user.name, 'Almaz');
+    expect(user.woreda, 'Adama');
+    expect(user.faydaVerified, isTrue);
+    expect(await cache.getCachedTokens(phone), isNotNull);
+  });
+
+  test("updateRole leaves another account's cached copy alone", () async {
+    final cache = OfflineAuthCache();
+    await cacheLogin(cache);
+
+    await cache.updateRole(
+      userId: 'buyer-2',
+      phoneNumber: phone,
+      role: UserRole.trucker,
+    );
+
+    expect((await cache.getCachedUser(phone))!.role, UserRole.buyer);
   });
 }

@@ -35,6 +35,9 @@ public class ReputationFunctionTests
     /// <summary>GCR-04: the conduct stamps in the same table, wired as the Lambda wires them.</summary>
     private readonly FakeConductStamps _stamps = new();
 
+    /// <summary>FUP-208: the ratee index walk of a row without <c>ratingsAggregatedAt</c>.</summary>
+    private readonly IRatingRepository _ratings = Substitute.For<IRatingRepository>();
+
     public ReputationFunctionTests()
     {
         _repo.AddUser("farmer-1");
@@ -52,7 +55,7 @@ public class ReputationFunctionTests
         => new(_repo, ReputationPolicySettings.Defaults, Substitute.For<IFraudDetectionService>(), _clock, _ => Task.CompletedTask);
 
     private ReputationFunction Function(bool penalties = true, bool publicTags = true, bool conduct = false)
-        => new(_repo, Service(), _audit, _s3, "uploads-bucket", _stamps)
+        => new(_repo, Service(), _audit, _s3, "uploads-bucket", _stamps, _ratings)
         {
             PenaltiesEnabled = penalties,
             PublicTags = publicTags,
@@ -110,6 +113,75 @@ public class ReputationFunctionTests
         r.GetProperty("asOf").GetString().Should().Be(ReputationPolicy.Iso(T0));
         r.TryGetProperty("restriction", out _).Should().BeFalse();
         r.TryGetProperty("reliabilityPct", out _).Should().BeFalse("below 3 orders");
+    }
+
+    // ===== FUP-208: a row without ratingsAggregatedAt =====
+
+    [Theory]
+    [InlineData("farmer-1", "farmer")]
+    [InlineData("trucker-1", "trucker")]
+    public async Task Me_AnUnstampedRow_TakesTheRatingFromTheWalkOfItsRole(string userId, string role)
+    {
+        _repo.Users[userId].RatingsAggregatedAt = null;
+        _repo.Users[userId].RatingSum = 5; // what the creates added since the deploy: not exact, never shown
+        _repo.Users[userId].RatingCount = 1;
+        _ratings.GetSummaryAsync(userId, role).Returns((4.5, 4));
+
+        var r = (await Ok(Get("/reputation/me", userId, role))).GetProperty("reputation");
+
+        r.GetProperty("ratingAverage").GetDecimal().Should().Be(4.5m);
+        r.GetProperty("ratingCount").GetInt32().Should().Be(4);
+        r.TryGetProperty("effectiveRating", out _).Should().BeFalse("no deduction without an exact stored sum");
+        r.TryGetProperty("ratingDeduction", out _).Should().BeFalse();
+        await _ratings.Received(1).GetSummaryAsync(userId, role);
+    }
+
+    [Fact]
+    public async Task Me_AStampedRow_NeverWalks()
+    {
+        _repo.Users["farmer-1"].RatingSum = 9;
+        _repo.Users["farmer-1"].RatingCount = 2;
+
+        var r = (await Ok(Get("/reputation/me", "farmer-1", "farmer"))).GetProperty("reputation");
+
+        r.GetProperty("ratingCount").GetInt32().Should().Be(2);
+        await _ratings.DidNotReceive().GetSummaryAsync(Arg.Any<string>(), Arg.Any<string?>());
+    }
+
+    [Fact]
+    public async Task Me_AnUnstampedRowWithNoRatings_StaysWithoutARating()
+    {
+        _repo.Users["farmer-1"].RatingsAggregatedAt = null;
+
+        var r = (await Ok(Get("/reputation/me", "farmer-1", "farmer"))).GetProperty("reputation");
+
+        r.GetProperty("ratingCount").GetInt32().Should().Be(0);
+        r.TryGetProperty("ratingAverage", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Me_AWalkThatFails_AnswersWithoutARating_AndLogs()
+    {
+        _repo.Users["farmer-1"].RatingsAggregatedAt = null;
+        _ratings.GetSummaryAsync(Arg.Any<string>(), Arg.Any<string?>()).ThrowsAsync(new InvalidOperationException("throttled"));
+
+        var r = (await Ok(Get("/reputation/me", "farmer-1", "farmer"))).GetProperty("reputation");
+
+        r.GetProperty("ratingCount").GetInt32().Should().Be(0);
+        ((TestLambdaLogger)_ctx.Logger).Buffer.ToString().Should().Contain(ReputationFunction.RatingWalkFailedToken);
+    }
+
+    [Fact]
+    public async Task Public_AnUnstampedTrucker_ShowsBuyersTheWalkedRating()
+    {
+        _repo.Users["trucker-1"].RatingsAggregatedAt = null;
+        _ratings.GetSummaryAsync("trucker-1", "trucker").Returns((4.0, 3));
+
+        var r = (await Ok(Get("/reputation/trucker-1", "buyer-1", "buyer"))).GetProperty("reputation");
+
+        r.GetProperty("ratingAverage").GetDecimal().Should().Be(4.0m);
+        r.GetProperty("ratingCount").GetInt32().Should().Be(3);
+        r.TryGetProperty("effectiveRating", out _).Should().BeFalse();
     }
 
     [Fact]

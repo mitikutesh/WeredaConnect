@@ -1,7 +1,7 @@
 # Rating API
 
 ## Version
-1.7.0
+1.8.0
 
 ## Parties
 Mobile, Web, Backend, Infrastructure, Admin
@@ -187,10 +187,47 @@ compute the summary, and browse called it once per farmer card (spec R3). Since
      conditional transaction once more before failing as in step 2.
    The reads (`GET /ratings`, `GET /reputation/*`) stay read-only: a ratee with
    no new rating keeps the walk until the action runs.
-5. **Role change.** An admin `change_role` rebuilds the aggregate for the new
-   role (sum of the ratee's ratings with that `rateeRole`, `SET` conditioned on
-   the `ratingCount` it read) and flips `inAggregate` accordingly (ESC-32, still
-   PLANNED).
+5. **Role change** (BUILT in 1.8.0, FUP-196). An admin `change_role` writes the
+   new role together with the aggregate of that role, so the stored rating shows
+   only the ratings received in the new role:
+   - one strongly consistent read of the users row (`role`, `ratingCount`) and a
+     walk of the ratee index (every page; `ratingId`, `stars`, `rateeRole`,
+     `inAggregate`, `aggregateExclusion`). The new aggregate is the sum and count
+     of the stars of the ratings whose `rateeRole` is the new role; a rating with
+     `aggregateExclusion` never counts, and a row without valid stars is skipped.
+   - each rating whose `inAggregate` differs from that gets `SET inAggregate`,
+     conditioned on the flag it read (`= :was`, or `attribute_not_exists`).
+   - the first `TransactWriteItems` holds the users row and up to 99 of those
+     flips: `SET role, updatedAt, ratingSum, ratingCount, ratingsAggregatedAt`,
+     conditioned on `attribute_exists(userId)`, the role it read and the
+     `ratingCount` it read (or their absence). Nothing is written before it.
+   - a cancelled transaction (a rating created meanwhile, a concurrent heal or
+     backfill) starts again from a fresh read after a jittered wait (250 ms
+     times the attempt plus up to 250 ms, as the ratee index lags), up to 3
+     attempts; the admin gets `500 ADMIN_500` after that, with nothing of the
+     last attempt written. So a change that gives up leaves a row without
+     `ratingsAggregatedAt` exactly as it was, flags included, for the backfill.
+   - more than 99 flips: the rest go after the users row, in flip-only
+     transactions of 99. The row already holds the new role's exact aggregate
+     and its stamp, so no heal or backfill counts those ratings again. A lost
+     race reads the flags again (after the same wait) and writes the ones still
+     differing, up to 3 attempts; after that, or on any other error, the role
+     change stands (`200`), the flags left keep their old value and the server
+     logs `RATING_ROLE_FLAGS_LEFT`. The next change of the user sets them.
+   - A row without `ratingsAggregatedAt` is stamped by the change. A change to
+     `buyer` writes `ratingSum: 0`, `ratingCount: 0` (buyers are never rated)
+     and flips every rating out.
+   - Limits. The ratee index is eventually consistent: a rating created in the
+     second before the change can be missed by the walk. Its flag then keeps
+     the value its create gave it, and in the rare case that it rates the new
+     role (an order from an earlier stint in that role) its stars are left out
+     of the new count. The next change of this user recounts every rating.
+     Flip-only transactions that committed before a failed last one leave flags
+     of the new role on some ratings while the row keeps the old role's exact
+     sum; the next change recomputes every flag from `rateeRole`. The listings and trips of the old
+     role keep the owner copies written before the change (`reputation-api.md`
+     section 7); the change writes no `HEAL` row. The reputation reads compute
+     the effective rating from the rebuilt aggregate at read time.
 
 Built in ESC-28 (1.3.0): `RatingRepository.CreateAsync` (the transaction, the
 `inAggregate: false` fallback, `inAggregate` never taken from a payload nor
@@ -199,6 +236,9 @@ returned), `UserRepository.CreateUserAsync` (the registration stamp),
 Built in FUP-162 (1.5.0): the users Scan and `scanFrom` of
 `RatingAggregateBackfill`, and `RatingAggregateHeal`, called from
 `SyncFunction` after the create.
+Built in FUP-196 (1.8.0): `RatingRoleRebuild`, called by `AdminFunction` for
+`change_role` (the admin Lambda gains `RATINGS_TABLE`, Query on
+`RateeIdCreatedAtIndex` and UpdateItem on the ratings table).
 
 The wire shape of the create is unchanged; the mobile and web clients change
 nothing for it.
@@ -215,8 +255,8 @@ A rating create whose rater and ratee are linked accounts is stored outside the 
   and the server-only `aggregateExclusion: linked_accounts`. The ratee's `ratingSum`, `ratingCount` and
   `HEAL` row are not touched.
 - The backfill (step 4) and the create's heal read only ratings without `inAggregate`, so they never add
-  it; the 1.1.0 summary walk skips a row with `aggregateExclusion`. A future role rebuild (step 5) must
-  skip it too.
+  it; the 1.1.0 summary walk skips a row with `aggregateExclusion`. The role rebuild (step 5, 1.8.0)
+  skips it too, and keeps it `inAggregate: false`.
 - The answer is the `success` every rating gets, with the same `serverData`; neither field is returned.
   The row stays readable (`GET /ratings` lists it to buyers and the ratee) and visible to admins.
 - A family or cooperative phone loses only the effect of its members rating each other.
@@ -298,9 +338,10 @@ As built (1.4.0, `Functions/RatingFunction.cs`):
 7. **The stored aggregate is exact** (1.2.0): once a user carries
    `ratingsAggregatedAt`, `ratingSum` and `ratingCount` on their users row equal
    the sum and count of the stars of their ratings with `inAggregate: true`, which
-   are exactly their ratings whose `rateeRole` is their current role. Only the
-   rating create transaction (and its heal of an unstamped ratee, 1.5.0), the
-   backfill and the role-change rebuild write them.
+   are exactly their ratings whose `rateeRole` is their current role (kept out
+   on purpose, `aggregateExclusion`, excepted). Only the rating create
+   transaction (and its heal of an unstamped ratee, 1.5.0), the backfill and
+   the role-change rebuild (1.8.0) write them.
 8. **Farmers and truckers never read another user's ratings** (1.2.0); buyers
    read only farmers' and truckers'.
 
@@ -309,13 +350,14 @@ As built (1.4.0, `Functions/RatingFunction.cs`):
   `attribute_not_exists(ratingId)` on create truly enforces one-per-(order,ratee).
 - GSI `RateeIdCreatedAtIndex`: PK `rateeId`, SK `createdAt`, projection ALL —
   powers `GET /ratings?rateeId=` and the aggregate summary.
-- `inAggregate` (BOOL, 1.2.0): written by the create transaction and the
-  backfill; `true` when the stars are in the ratee's stored aggregate. Never
-  returned to clients.
+- `inAggregate` (BOOL, 1.2.0): written by the create transaction, the
+  backfill, the heal and (1.8.0) the role rebuild; `true` when the stars are in
+  the ratee's stored aggregate. Never returned to clients.
 - `aggregateExclusion` (STRING, 1.7.0): `linked_accounts` on a rating kept out of
   the aggregate on purpose (with `inAggregate: false`). Never returned to clients.
 
 ## Changelog
+- **1.8.0** (2026-12-03): BUILT (FUP-196): "Stored aggregate" step 5. An admin `change_role` writes the new role with the aggregate of the ratings received in that role (linked-account ratings excluded) and flips `inAggregate` to match, in conditional transactions that start again from a fresh read after a short jittered wait when a create, heal or backfill races them (3 attempts). The users row goes in the first transaction with up to 99 flips and more flips follow it (a flip that keeps losing is logged as `RATING_ROLE_FLAGS_LEFT`, the change stands). A row without `ratingsAggregatedAt` is stamped by it. The admin Lambda gains `RATINGS_TABLE` and the two grants (the ratings UpdateItem limited to `ratingId` and `inAggregate` by `dynamodb:Attributes`). Create and read wire shapes unchanged.
 - **1.7.0** (2026-11-19): BUILT (persona simulation BUG-3, fraud spec 3.44.0 Rule 7): a rating between linked accounts (one identity, or one install in `knownDevices`) is stored with `inAggregate: false` and `aggregateExclusion: linked_accounts`, never added to the ratee's sum and count by the create, the backfill or the heal, and skipped by the summary walk. The answer is unchanged (`success`). Wire shapes unchanged.
 - **1.6.0** (2026-11-19): BUILT (persona simulation BUG-1): a rating create for a `delivered` order whose escrow is `disputed` or `dispute_resolved` is refused with `RATING_FORBIDDEN: This order is in dispute and cannot be rated.`; an escrow that cannot be read refuses for now without a code (retried). Create and read wire shapes unchanged.
 - **1.5.0** (2026-11-12): BUILT (FUP-162): the farmers and truckers without `ratingsAggregatedAt` (no `woreda`, so the ESC-28 backfill skipped them) get stamped. `reputation_backfill_ratings` Scans the users table once after the index walk (manual action only; time budget; `scanCursor` in the answer, `scanFrom` in the request to resume; new `unindexed` count), and a successful `/sync` rating create stamps an unstamped ratee's full aggregate (bounded, best effort, before the reputation refresh). Both count each rating once through the per-rating `inAggregate` condition. A create cancelled by `TransactionConflict` on the ratee's row is sent once more. Create and read wire shapes unchanged; the reads stay read-only.

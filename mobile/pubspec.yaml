@@ -42,7 +42,7 @@ dependencies:
   async: ^2.13.1
 
   # Routing (web-friendly)
-  go_router: ^18.1.4
+  go_router: ^18.1.5
 
   # Localization
   intl: any # version provided by flutter_localizations
@@ -50,7 +50,7 @@ dependencies:
   # UI & UX
   flutter_svg: ^2.5.1
   cached_network_image: ^4.0.7
-  shimmer: ^3.0.0
+  shimmer: ^4.0.0
 
   # In-app Help: parses the bundled user manual (assets/help/en/); the
   # app draws it with its own widgets (features/help). Pure Dart.

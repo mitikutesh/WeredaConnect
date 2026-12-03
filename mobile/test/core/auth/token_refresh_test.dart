@@ -82,6 +82,35 @@ void main() {
     expect(cachedWrites.single.$2.idToken, 'new-id');
   });
 
+  // FUP-608: the AuthBloc takes the new ID token's role from this signal.
+  test('a kept refresh raises tokensRefreshed with the stored tokens',
+      () async {
+    adapter.onPost(
+      '/auth/refresh',
+      (server) => server.reply(200, {
+        'tokens': {
+          'accessToken': 'new-access',
+          'idToken': 'new-id',
+          'refreshToken': 'new-refresh',
+          'expiresIn': 900,
+        },
+      }),
+      data: {'refreshToken': 'old-refresh'},
+    );
+    storedRefresh = 'old-refresh';
+    final raised = <AuthTokens>[];
+    final sub = signals.onTokensRefreshed.listen(raised.add);
+    addTearDown(sub.cancel);
+
+    await callback('old-refresh');
+    await Future<void>.delayed(Duration.zero);
+
+    expect(raised, hasLength(1));
+    expect(raised.single.idToken, 'new-id');
+    expect(raised.single.accessToken, 'new-access');
+    expect(raised.single.refreshToken, 'new-refresh');
+  });
+
   test('a rejected refresh token (401) returns null and signals logout',
       () async {
     adapter.onPost(
@@ -177,11 +206,17 @@ void main() {
       // The logout moves the session count on; the slot may still hold the
       // token for a moment.
       replyTokens(whileOut: signals.sessionChanged);
+      final raised = <AuthTokens>[];
+      final sub = signals.onTokensRefreshed.listen(raised.add);
+      addTearDown(sub.cancel);
 
       final bearer = await callback('r1');
+      await Future<void>.delayed(Duration.zero);
 
       expect(bearer, 'late-id', reason: 'the old request can still finish');
       expectNothingWritten();
+      // FUP-608: no role of the ended session reaches the next one.
+      expect(raised, isEmpty);
     });
 
     test('another tab signed someone in: the slot changed, nothing written',

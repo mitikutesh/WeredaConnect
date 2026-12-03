@@ -92,6 +92,26 @@ String? jwtSubject(String token) {
   }
 }
 
+/// The role in the `custom:role` claim of the ID token [idToken] (FUP-608),
+/// or null when the token cannot be decoded or names no known role. Only the
+/// ID token carries the claim, and the server's role gates read it from that
+/// bearer, so after an admin role change a newer ID token's role is the one
+/// the server enforces, whatever the cached profile still says.
+UserRole? jwtRole(String idToken) {
+  final parts = idToken.split('.');
+  if (parts.length != 3) return null;
+  try {
+    final payload = jsonDecode(
+      utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+    );
+    final claim =
+        payload is Map<String, dynamic> ? payload['custom:role'] : null;
+    return claim is String ? resolveServerRole(claim) : null;
+  } on Object {
+    return null;
+  }
+}
+
 /// Decode a response body that may arrive as a raw JSON String (web).
 Map<String, dynamic> _asMap(Object? data) =>
     requireJsonMap(data, what: 'auth response');
@@ -500,7 +520,16 @@ class AuthService {
     // caching. An unrecognized/missing role must fail the login loudly, not
     // be swallowed by the best-effort cache block below, which previously let
     // the BLoC silently default the role to farmer.
-    final role = resolveServerRole(user['role'] as String?);
+    // FUP-608: the ID token's `custom:role` first, as on refresh, restore
+    // and step-up. The server's role gates read that claim, so when an admin
+    // role change reached the users row but not Cognito, the app shows the
+    // role the server enforces. The response's role covers a token without
+    // the claim.
+    final rowRole = resolveServerRole(user['role'] as String?);
+    final role = jwtRole(tokens.idToken) ?? rowRole;
+    if (rowRole != null && role != rowRole) {
+      debugPrint('[AuthService] the ID token role differs from the profile');
+    }
     if (role == null) {
       return AuthResult.failure(
         AuthErrorCode.internalServerError,
@@ -616,7 +645,9 @@ class AuthService {
       return AuthResult.success(
         tokens,
         userId: user.userId,
-        role: user.role,
+        // FUP-608: the cached ID token's role (it may be newer than the
+        // profile after an admin role change); the profile's when unreadable.
+        role: jwtRole(tokens.idToken) ?? user.role,
         userName: user.name,
         woreda: user.woreda,
         isOfflineAuth: true,

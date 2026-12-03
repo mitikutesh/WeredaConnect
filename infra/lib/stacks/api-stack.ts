@@ -2151,12 +2151,22 @@ export class ApiStack extends cdk.Stack {
         // GCR-04 (reputation-api.md 1.10.0 section 1.9): on, the two reads add verifiedPct and verifiedOrders90d
         // from the party's HANDOFF# stamps (the Query grant below covers it); off, no stamp is read.
         CONDUCT_REWARDS_ENABLED: conductRewards,
+        // FUP-208 (reputation-api.md 1.15.0): a farmer or trucker whose row has no ratingsAggregatedAt gets the
+        // rating average and count from a walk of their ratings (the index Query grant below).
+        RATINGS_TABLE: props.ratingsTable.tableName,
       },
       timeout: cdk.Duration.seconds(10),
       memorySize: 256,
       reservedConcurrentExecutions: 5,
     });
     props.usersTable.grant(reputationFn.function, "dynamodb:GetItem");
+    // FUP-208: the ratee index only (read only); nothing on the ratings table itself.
+    reputationFn.function.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:Query"],
+        resources: [`${props.ratingsTable.tableArn}/index/RateeIdCreatedAtIndex`],
+      }),
+    );
     props.reputationEventsTable.grant(
       reputationFn.function,
       "dynamodb:Query",
@@ -3327,11 +3337,35 @@ export class ApiStack extends cdk.Stack {
         // first move after a pickup does in sync (both flags, as there; the trip is read for its destination).
         DROPOFF_CLASSIFICATION_ENABLED: dropoffClassification,
         COMMITMENTS_ENABLED: commitmentsEnabled,
+        // FUP-196 (rating-api.md 1.8.0 "Stored aggregate" step 5): change_role rebuilds the user's stored
+        // rating for the new role (the ratings grants below).
+        RATINGS_TABLE: props.ratingsTable.tableName,
       },
       timeout: cdk.Duration.seconds(30),
       memorySize: 512,
       reservedConcurrentExecutions: 10,
     });
+    // FUP-196: the rebuild reads the user's ratings on the ratee index (Query) and sets their inAggregate
+    // flag (a conditional UpdateItem in the transaction with the users row). No GetItem, put or delete.
+    // The UpdateItem may name only the key (ratingId) and inAggregate, so the admin function can never
+    // rewrite a rating's stars, comment or parties.
+    adminFn.function.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:Query"],
+        resources: [`${props.ratingsTable.tableArn}/index/RateeIdCreatedAtIndex`],
+      }),
+    );
+    adminFn.function.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:UpdateItem"],
+        resources: [props.ratingsTable.tableArn],
+        conditions: {
+          "ForAllValues:StringEquals": {
+            "dynamodb:Attributes": ["ratingId", "inAggregate"],
+          },
+        },
+      }),
+    );
     // ESC-29: the heal marker is one UpdateItem on the user's reputation events.
     // ESC-32: the admin reputation routes read a user's partition (Query, strongly consistent) and
     // write a decision, a lift or a replaced tag (UpdateItem) and a restriction, tag or tier row
