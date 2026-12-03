@@ -205,14 +205,16 @@ public static class DropoffJudgement
 
     /// <summary>
     /// FUP-604: the stored drop-off check-in and attempt as the admin transaction and dispute views read them
-    /// (<see cref="PickupReopen.CheckInEvidenceOf"/>: the fix, the sender, <c>mocked</c>), or null when neither is
-    /// stored. Admin routes only.
+    /// (<see cref="PickupReopen.CheckInEvidenceOf"/>: the fix, the sender, <c>mocked</c>). For an order stamped
+    /// judgeable (<see cref="IsStamped"/>) it is always there, empty when nothing is stored, so the admin reads "No
+    /// check-in" on a T8 <c>delivery_overdue</c> dispute; null for an order never stamped with nothing stored. Admin
+    /// routes only.
     /// </summary>
     public static AdminDropoffEvidenceDto? EvidenceOf(IReadOnlyDictionary<string, object> order)
     {
         var checkIn = PickupReopen.CheckInEvidenceOf(CheckInOf(order));
         var attempt = PickupReopen.CheckInEvidenceOf(AttemptOf(order));
-        return checkIn == null && attempt == null
+        return checkIn == null && attempt == null && !IsStamped(order)
             ? null
             : new AdminDropoffEvidenceDto { CheckIn = checkIn, Attempt = attempt };
     }

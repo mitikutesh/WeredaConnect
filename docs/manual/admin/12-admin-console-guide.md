@@ -632,7 +632,7 @@ Endpoint: `GET /admin/users/{id}`.
 
 The page does not show Fayda status, the rating aggregate outside the reputation card, or the user's listings.
 
-The button sends `GET /admin/users/{id}?profileHistoryBefore={time}` with the time of the oldest edit shown. A value that is not an ISO 8601 time is refused `400 ADMIN_005`.
+The button sends `GET /admin/users/{id}?profileHistoryBefore={time}` with the time of the oldest edit shown. Only that round-trip form (`2026-11-13T09:00:00.0000000Z`, or with an offset) is taken; any other value is refused `400 ADMIN_005`. If the server ignores the time (one deployed before this change answers the first page again), the console shows "Older edits could not be loaded." instead of listing the same edits twice.
 
 Sources: admin/src/pages/UserDetailPage.tsx, admin/src/lib/profileHistory.ts, admin/src/hooks/useQuery.ts (useOlderProfileHistory), server/src/Functions/AdminFunction.cs (HandleGetUserAsync, ProfileHistoryAsync), server/src/Helpers/ProfileEditAudit.cs (HistoryPageSize, BeforeParam, TryBefore)
 
@@ -723,7 +723,7 @@ Endpoint: `GET /admin/transactions/{orderId}`. The server joins the order, its e
 | Ledger | As on the escrow page |
 | Delivery | Status, pickup and drop-off GPS and times, pickup, drop-off and arrival photos (15-minute links), "Cancel delivery" |
 | Pickup judgement | Section 13.4 |
-| Drop-off check-in | Section 13.4. Only when the trucker checked in at the drop-off or an attempt was kept (`dropoffClassification`, off everywhere today) |
+| Drop-off check-in | Section 13.4. Only for an order the drop-off judgement covers (stamped at pickup with `dropoffClassification` on, off everywhere today) |
 | Handoff conduct | Each party's conduct stamp: steps taken out of steps offered, whether the order counts and why not. Written when the order settles. Rules: chapter 08. |
 | Timeline | Order, delivery and escrow events in time order with actor, from and to state, GPS, Telebirr reference, IP address and detail. Admin reasons appear here as the detail. |
 
@@ -761,7 +761,7 @@ Cancel delivery (shown when the delivery is `pickedUp` or `inTransit`):
 
 Pickup judgement card: the judgement (Waiting for the pickup deadline, Picked up, The trucker did not show up, The farmer did not show up, The buyer did not come to collect, Both checked in nothing scanned, The arrival could not be measured), judged at, deadline, farm point, and each arrival check-in with its GPS fix, distance to the farm point (measured within 5 km), lateness, and the last re-open. A check-in whose fix the phone flagged as a mock location says "The phone flagged this fix as a mock location: kept, counted as not measured", so "The arrival could not be measured" shows its reason on the card (the same flag is the sender's `GPS_MOCKED` row in Fraud Review).
 
-Drop-off check-in card (transaction page, and the dispute's Timeline tab): the trucker's "Arrival at the drop-off" check-in ("No check-in" when there is none) and, when one was kept, the "Attempt more than 5 km from every drop-off point", each with the same lines as a pickup check-in, the distance to the nearest drop-off point, and the mock location line. A mocked drop-off check-in is never counted as measured, so the system does not confirm the delivery for a silent buyer and opens a `silent_buyer` dispute instead: the card tells you why.
+Drop-off check-in card (transaction page, and the dispute's Timeline tab): the trucker's "Arrival at the drop-off" check-in ("No check-in" when there is none, as on a `delivery_overdue` dispute) and, when one was kept, the "Attempt more than 5 km from every drop-off point", each with the same lines as a pickup check-in, the distance to the nearest drop-off point, and the mock location line. A mocked drop-off check-in is never counted as measured, so the system does not confirm the delivery for a silent buyer and opens a `silent_buyer` dispute instead: the card tells you why.
 
 Re-open (after you reconciled what happened with the parties, for example a scan that reached the server late):
 

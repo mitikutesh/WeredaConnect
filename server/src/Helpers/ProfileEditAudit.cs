@@ -23,20 +23,27 @@ internal static class ProfileEditAudit
     /// <summary>FUP-420: the query parameter of an older page, the <c>editedAt</c> of the oldest edit shown.</summary>
     public const string BeforeParam = "profileHistoryBefore";
 
-    /// <summary>The longest <see cref="BeforeParam"/> taken (an ISO 8601 time with an offset has 33 characters).</summary>
-    private const int MaxBeforeLength = 40;
+    /// <summary>
+    /// The ISO 8601 round-trip forms <see cref="BeforeParam"/> takes: the one the rows are keyed with
+    /// (<c>DateTime.UtcNow.ToString("o")</c>, 28 characters) and the same with an offset (33 characters).
+    /// </summary>
+    private static readonly string[] BeforeFormats =
+    [
+        "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fffffff'Z'",
+        "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fffffffzzz"
+    ];
 
     /// <summary>
-    /// FUP-420: <paramref name="raw"/> as the sort key an older page is read before. An ISO 8601 time, written back in
-    /// the form the rows are keyed with (round trip, UTC), so the edit it names is not listed again. False for
-    /// anything else: empty, longer than 40 characters, or not a time.
+    /// FUP-420: <paramref name="raw"/> as the sort key an older page is read before. Only the round-trip form
+    /// (<see cref="BeforeFormats"/>, strict, so nothing longer than 33 characters), written back as the rows are keyed
+    /// (UTC), so the edit it names is not listed again. False for anything else: empty, another date or time form, or
+    /// not a time.
     /// </summary>
     public static bool TryBefore(string? raw, out string before)
     {
         before = "";
-        if (string.IsNullOrWhiteSpace(raw)
-            || raw.Length > MaxBeforeLength
-            || !DateTime.TryParse(raw, CultureInfo.InvariantCulture,
+        if (string.IsNullOrEmpty(raw)
+            || !DateTime.TryParseExact(raw, BeforeFormats, CultureInfo.InvariantCulture,
                 DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var at))
         {
             return false;

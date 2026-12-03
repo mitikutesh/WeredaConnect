@@ -583,7 +583,10 @@ public sealed record AdminTransactionDetailResponse
     /// <summary>FUP-287: the pickup judgement with its check-ins as evidence; absent for an order never stamped judgeable.</summary>
     public AdminPickupEvidenceDto? PickupEvidence { get; init; }
 
-    /// <summary>FUP-604: the trucker's drop-off check-in and attempt as stored; absent when neither is.</summary>
+    /// <summary>
+    /// FUP-604: the trucker's drop-off check-in and attempt as stored; empty for an order stamped for the drop-off
+    /// judgement with neither stored, absent for an order neither stamped nor storing one.
+    /// </summary>
     public AdminDropoffEvidenceDto? DropoffEvidence { get; init; }
 
     /// <summary>
@@ -884,8 +887,9 @@ public sealed record AdminDisputeEvidenceResponse
     public required List<AdminHandoffEvidenceDto> Handoffs { get; init; }
 
     /// <summary>
-    /// FUP-604 (escrow-protocol.md 2.35.0): the order's drop-off check-in and attempt as stored, as on the transaction
-    /// view; absent without an order or when neither is stored.
+    /// FUP-604 (escrow-protocol.md 2.37.0): the order's drop-off check-in and attempt as stored, as on the transaction
+    /// view; empty for a stamped order with neither stored, absent without an order or for one neither stamped nor
+    /// storing one.
     /// </summary>
     public AdminDropoffEvidenceDto? DropoffEvidence { get; init; }
 

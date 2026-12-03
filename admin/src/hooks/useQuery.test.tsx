@@ -217,4 +217,21 @@ describe("Older profile history hook", () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true));
   });
+
+  it("takes a server that ignored the cursor as a failed read, never the same edits again", async () => {
+    // A server deployed before user-entity.md 2.5.0 answers the first page again, with more still true.
+    const firstPage = {
+      user: {},
+      profileHistory: [edit("2026-11-20T09:00:00.0000000Z"), edit("2026-11-13T09:00:00.0000000Z")],
+      profileHistoryMore: true,
+    };
+    api.get.mockResolvedValue(firstPage);
+    const { result } = renderHook(() => useOlderProfileHistory("user-1", "2026-11-13T09:00:00.0000000Z", true), {
+      wrapper: wrapper(),
+    });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
+    expect(result.current.hasNextPage).toBe(false);
+  });
 });

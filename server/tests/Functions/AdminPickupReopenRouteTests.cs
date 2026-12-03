@@ -707,4 +707,19 @@ public class AdminPickupReopenRouteTests
         doc.RootElement.GetProperty("order").TryGetProperty(DropoffJudgement.AttemptField, out _).Should().BeFalse();
         doc.RootElement.GetProperty("order").TryGetProperty(DropoffJudgement.CheckInField, out _).Should().BeFalse();
     }
+
+    [Fact]
+    public async Task FUP604_AStampedOrderWithoutADropoffCheckIn_HasEmptyDropoffEvidence()
+    {
+        // The T8 delivery_overdue case: judged by the drop-off judgement, nothing stored. The card says "No check-in".
+        _order[DropoffJudgement.Field] = S(DropoffJudgement.Outcome.Pending);
+
+        var response = await Function().FunctionHandler(Get(), _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        using var doc = JsonDocument.Parse(response.Body);
+        var dropoff = doc.RootElement.GetProperty("dropoffEvidence");
+        dropoff.ValueKind.Should().Be(JsonValueKind.Object);
+        dropoff.EnumerateObject().Should().BeEmpty();
+    }
 }

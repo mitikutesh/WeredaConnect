@@ -98,7 +98,7 @@ export interface DisputeEvidence {
   delivery?: Row;
   timeline: TimelineEvent[];
   handoffs: Handoff[];
-  /** FUP-604: the drop-off check-in and attempt as stored; absent when neither is */
+  /** FUP-604: the drop-off check-in and attempt as stored; {} for a stamped order with neither ("No check-in") */
   dropoffEvidence?: DropoffEvidence;
   /** only with include=messages */
   messages?: EvidenceMessage[];

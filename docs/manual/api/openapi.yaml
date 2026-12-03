@@ -584,8 +584,8 @@ paths:
         URLs valid 15 minutes; no phone numbers and no QR token on this route), the stitched timeline (order,
         delivery and escrow-audit legs plus transaction-audit rows), and the handoffs (pickup, drop-off or
         self-pickup: when, who, QR or typed code, GPS fix and status, distance in km to the planned point).
-        The order's stored drop-off check-in and out-of-range attempt as `dropoffEvidence`, absent when neither
-        is stored. A missing order, delivery or audit leg is left out, never an error. Key reads and bounded
+        The order's stored drop-off check-in and out-of-range attempt as `dropoffEvidence`: `{}` for an order
+        stamped for the drop-off judgement with neither stored, absent for an order neither stamped nor storing one. A missing order, delivery or audit leg is left out, never an error. Key reads and bounded
         Queries only.
 
         With `include=messages` the order's and the delivery's message threads are read too (one thread per pair
@@ -1228,10 +1228,10 @@ paths:
         - name: profileHistoryBefore
           in: query
           required: false
-          description: "An older page of the profile history: only edits saved before this ISO 8601 time (at most 40 characters), normally the `editedAt` of the oldest edit shown."
+          description: "An older page of the profile history: only edits saved before this time, normally the `editedAt` of the oldest edit shown. Only the ISO 8601 round-trip form, parsed strictly: seven fraction digits, then `Z` or an offset such as `+03:00`."
           schema:
             type: string
-            maxLength: 40
+            maxLength: 33
             example: 2026-11-13T09:00:00.0000000Z
       responses:
         "200":
@@ -1241,7 +1241,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminUserDetail"
         "400":
-          description: "`ADMIN_005` (`field: profileHistoryBefore`): the cursor is not an ISO 8601 time. Nothing is read."
+          description: "`ADMIN_005` (`field: profileHistoryBefore`): the cursor is not in the ISO 8601 round-trip form. Nothing is read."
           content:
             application/json:
               schema:
@@ -1614,8 +1614,8 @@ paths:
         transaction-audit rows, order and delivery timestamps (only for a leg with no audit rows) and the
         escrow-audit trail; `pickupEvidence` (the pickup judgement, check-ins with distance, sender and whether the
         fix was mocked, the re-open exits available now, the last re-open), null for an order never stamped
-        judgeable; `dropoffEvidence` (the stored drop-off check-in and out-of-range attempt), absent when neither is
-        stored; and `conduct`
+        judgeable; `dropoffEvidence` (the stored drop-off check-in and out-of-range attempt; `{}` for an order stamped for the
+        drop-off judgement with neither stored, absent for an order neither stamped nor storing one); and `conduct`
         (the conduct stamp of each party, absent when no reputation table is configured; `readFailed: true` when a
         party's stamp could not be read). Read only.
       security:
@@ -9619,7 +9619,7 @@ components:
           description: The phone flagged the fix as a mock location; counted as not measured.
     AdminDropoffEvidence:
       type: object
-      description: The stored drop-off check-in and out-of-range attempt; each left out when not stored.
+      description: The stored drop-off check-in and out-of-range attempt; each left out when not stored, so an order stamped for the drop-off judgement with neither stored is `{}` ("No check-in").
       properties:
         checkIn:
           $ref: "#/components/schemas/AdminCheckInEvidence"

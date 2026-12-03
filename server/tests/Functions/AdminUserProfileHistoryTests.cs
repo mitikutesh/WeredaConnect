@@ -199,9 +199,9 @@ public class AdminUserProfileHistoryTests
     }
 
     [Theory]
-    [InlineData("2026-11-13T12:00:00+03:00", "2026-11-13T09:00:00.0000000Z")]
-    [InlineData("2026-11-13T09:00:00Z", "2026-11-13T09:00:00.0000000Z")]
     [InlineData("2026-11-13T09:00:00.1234567Z", "2026-11-13T09:00:00.1234567Z")]
+    [InlineData("2026-11-13T12:00:00.0000000+03:00", "2026-11-13T09:00:00.0000000Z")]
+    [InlineData("2026-11-13T06:30:00.0000000-02:30", "2026-11-13T09:00:00.0000000Z")]
     public async Task TheBeforeTime_IsKeyedAsTheRowsAre_InUtcRoundTripForm(string sent, string keyed)
     {
         await GetAsync("farmer-1", query: Before(sent));
@@ -209,13 +209,35 @@ public class AdminUserProfileHistoryTests
         Queries.Should().ContainSingle().Subject.ExpressionAttributeValues[":before"].S.Should().Be(keyed);
     }
 
+    [Fact]
+    public async Task TheEditedAtOfAnEdit_IsTakenBackAsItsCursor()
+    {
+        // The admin sends the oldest editedAt it was shown; the row keys are DateTime.UtcNow.ToString("o").
+        var editedAt = new DateTime(2026, 11, 13, 9, 0, 0, DateTimeKind.Utc).AddTicks(1234567).ToString("o");
+
+        await GetAsync("farmer-1", query: Before(editedAt));
+
+        Queries.Should().ContainSingle().Subject.ExpressionAttributeValues[":before"].S.Should().Be(editedAt);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
     [InlineData("yesterday")]
-    [InlineData("2026-13-45T00:00:00Z")]
+    [InlineData("2026-13-45T00:00:00.0000000Z")]
+    // Other date and time forms a lenient parser would take: refused, only the round-trip form is.
+    [InlineData("12/03/2026")]
+    [InlineData("10:00")]
+    [InlineData("2026-11-13")]
+    [InlineData("2026-11-13T09:00:00Z")]
+    [InlineData("2026-11-13T09:00:00.000Z")]
+    [InlineData("2026-11-13T09:00:00.0000000")]
+    [InlineData(" 2026-11-13T09:00:00.0000000Z")]
+    [InlineData("2026-11-13T09:00:00.0000000Z ")]
+    // Longer than the 33 characters of the longest form: a valid time with anything after it.
     [InlineData("2026-11-13T09:00:00.0000000Z-and-some-more-text")]
-    public async Task ABeforeThatIsNotATime_Is400_AndReadsNothing(string sent)
+    [InlineData("2026-11-13T09:00:00.0000000+03:00:00")]
+    public async Task ABeforeThatIsNotTheRoundTripForm_Is400_AndReadsNothing(string sent)
     {
         var response = await GetAsync("farmer-1", query: Before(sent));
 

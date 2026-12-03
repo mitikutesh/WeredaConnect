@@ -524,6 +524,17 @@ describe("TransactionDetailPage pickup judgement (FUP-287)", () => {
     expect(attempt.textContent).toContain("mock location");
   });
 
+  /* A T8 delivery_overdue order: the drop-off judgement covers it and nothing is stored, so the server sends {}. */
+  it("says No check-in for an order the drop-off judgement covers with nothing stored", () => {
+    mocks.detail.data = { ...detail(undefined, "disputed"), dropoffEvidence: {} };
+
+    renderPage();
+
+    expect(screen.getByRole("heading", { name: "Drop-off check-in" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Arrival at the drop-off (trucker)" }).textContent).toContain("No check-in");
+    expect(screen.queryByRole("region", { name: "Attempt more than 5 km from every drop-off point (trucker)" })).toBeNull();
+  });
+
   it.each([
     ["am", "ማውረጃው ላይ የመገኘት ማረጋገጫ", "ማውረጃው ላይ መድረስ (አሽከርካሪ)"],
     ["om", "Mirkaneessa argamuu bakka buufannaa", "Bakka buufannaa ga'uu (konkolaachisaa)"],

@@ -2294,7 +2294,7 @@ public partial class AdminFunction
             if (!ProfileEditAudit.TryBefore(rawBefore, out var parsed))
             {
                 return LambdaResponse.Error(400, "ADMIN_005",
-                    $"{ProfileEditAudit.BeforeParam} must be an ISO 8601 time.", ProfileEditAudit.BeforeParam);
+                    $"{ProfileEditAudit.BeforeParam} must be an ISO 8601 round-trip time, the editedAt of an edit.", ProfileEditAudit.BeforeParam);
             }
 
             before = parsed;

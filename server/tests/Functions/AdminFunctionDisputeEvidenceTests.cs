@@ -293,11 +293,18 @@ public sealed class AdminFunctionDisputeEvidenceTests
     }
 
     [Fact]
-    public async Task FUP604_TheDropoffCheckIn_IsEvidence_WithItsMockedFlag_AndAbsentWithoutOne()
+    public async Task FUP604_TheDropoffCheckIn_IsEvidence_WithItsMockedFlag_EmptyWhenStampedWithoutOne()
     {
+        // An order the drop-off judgement never covered: no drop-off evidence.
         (await EvidenceAsync()).TryGetProperty("dropoffEvidence", out _).Should().BeFalse();
 
-        _order![DropoffJudgement.CheckInField] = new AttributeValue
+        // A T8 delivery_overdue dispute: stamped, nothing stored. The evidence is there and empty ("No check-in").
+        _order![DropoffJudgement.Field] = S(DropoffJudgement.Outcome.Pending);
+        var overdue = (await EvidenceAsync()).GetProperty("dropoffEvidence");
+        overdue.ValueKind.Should().Be(JsonValueKind.Object);
+        overdue.EnumerateObject().Should().BeEmpty();
+
+        _order[DropoffJudgement.CheckInField] = new AttributeValue
         {
             M = new Dictionary<string, AttributeValue>
             {

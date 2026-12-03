@@ -69,7 +69,8 @@ export function TransactionDetailPage() {
   const timeline = (resp.timeline as Row[]) || [];
   // FUP-287: the pickup judgement with its check-ins, admin only; absent for an order never judged by check-ins.
   const pickupEvidence = resp.pickupEvidence as PickupEvidence | undefined;
-  // FUP-604: the trucker's drop-off check-in and attempt as stored, admin only; absent when neither is.
+  // FUP-604: the trucker's drop-off check-in and attempt as stored, admin only; {} for an order the drop-off
+  // judgement covers with neither stored ("No check-in"), absent for an order it never covered.
   const dropoffEvidence = resp.dropoffEvidence as DropoffEvidence | undefined;
   // GCR-07: each party's conduct stamp; absent when the server has no reputation table configured.
   const conduct = resp.conduct as TransactionConduct | undefined;

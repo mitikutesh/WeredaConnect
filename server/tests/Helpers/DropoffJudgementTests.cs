@@ -399,12 +399,19 @@ public class DropoffJudgementTests
     // ===== FUP-604: the admin's evidence =====
 
     [Fact]
-    public void TheAdminEvidence_CarriesTheCheckInAndTheAttempt_WithMocked_AndNothingWithoutEither()
+    public void TheAdminEvidence_CarriesTheCheckInAndTheAttempt_WithMocked_EmptyWhenStampedWithoutEither()
     {
-        DropoffJudgement.EvidenceOf(Order()).Should().BeNull();
+        // A stamped order with nothing stored (the T8 delivery_overdue case): empty evidence, read as "No check-in".
+        var empty = DropoffJudgement.EvidenceOf(Order())!;
+        empty.CheckIn.Should().BeNull();
+        empty.Attempt.Should().BeNull();
         // An entry without a receipt time is no check-in.
-        DropoffJudgement.EvidenceOf(Order(checkIn: new Dictionary<string, object> { { PickupJudgement.EntryBy, "trucker-1" } }))
-            .Should().BeNull();
+        DropoffJudgement.EvidenceOf(Order(checkIn: new Dictionary<string, object> { { PickupJudgement.EntryBy, "trucker-1" } }))!
+            .CheckIn.Should().BeNull();
+        // An order never stamped judgeable, with nothing stored: no evidence at all.
+        var unstamped = Order();
+        unstamped.Remove(DropoffJudgement.Field);
+        DropoffJudgement.EvidenceOf(unstamped).Should().BeNull();
 
         var mocked = CheckIn(T8.AddHours(-2), measured: false);
         mocked[PickupJudgement.EntryMocked] = true;

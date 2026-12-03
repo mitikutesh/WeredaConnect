@@ -195,7 +195,7 @@ The evidence comes from `GET /admin/disputes/{escrowId}/evidence`:
 | `order`, `delivery` | The order and delivery. No phone number and no QR token are shown. Handoff photo links expire after 15 minutes; reload for new ones. |
 | `timeline` | The stitched timeline of the order, the delivery and the escrow audit trail |
 | `handoffs` | Pickup and drop-off (or self-pickup): QR scanned or code typed, by whom, when it was done on the phone, GPS fix status, accuracy, and the distance to the listing or the trip's destination |
-| `dropoffEvidence` | The trucker's stored drop-off check-in and out-of-range attempt: the fix, the sender, the distance to the nearest drop-off point, and whether it was measured, late, out of range or flagged as a mock location. Absent when neither is stored. Shown on the Timeline tab as "Drop-off check-in" |
+| `dropoffEvidence` | The trucker's stored drop-off check-in and out-of-range attempt: the fix, the sender, the distance to the nearest drop-off point, and whether it was measured, late, out of range or flagged as a mock location. `{}` for an order the drop-off judgement covers with neither stored (a `delivery_overdue` dispute), shown as "No check-in"; absent for an order it never covered. Shown on the Timeline tab as "Drop-off check-in" |
 | `messages` | Only with `?include=messages`: the message threads of the order and the delivery, between every pair of parties, at most 100 newest messages per thread (`messagesTruncated` says when a thread has more) |
 
 Rules of the messages read:
