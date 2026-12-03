@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -6,6 +8,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:wereda_connect/core/auth/models/auth_result.dart';
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
 import 'package:wereda_connect/core/models/order.dart';
@@ -13,7 +16,9 @@ import 'package:wereda_connect/core/security/security_events.dart';
 import 'package:wereda_connect/core/sync/connectivity_monitor.dart';
 import 'package:wereda_connect/core/sync/sync_executor.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
+import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
+import 'package:wereda_connect/features/auth/widgets/step_up_dialog.dart';
 import 'package:wereda_connect/features/buyer/presentation/bloc/buyer_intent_bloc.dart';
 import 'package:wereda_connect/features/buyer/presentation/bloc/buyer_intent_state.dart';
 import 'package:wereda_connect/features/conflict_resolution/presentation/bloc/conflict_bloc.dart';
@@ -72,6 +77,28 @@ class _CountedBody extends StatelessWidget {
     builds.value++;
     return child;
   }
+}
+
+/// Records each mount of a tab body.
+class _MountedBody extends StatefulWidget {
+  final RoleTab tab;
+  final List<RoleTab> mounts;
+
+  const _MountedBody({required this.tab, required this.mounts});
+
+  @override
+  State<_MountedBody> createState() => _MountedBodyState();
+}
+
+class _MountedBodyState extends State<_MountedBody> {
+  @override
+  void initState() {
+    super.initState();
+    widget.mounts.add(widget.tab);
+  }
+
+  @override
+  Widget build(BuildContext context) => Text('body ${widget.tab.name}');
 }
 
 const _tokens = AuthTokens(
@@ -601,4 +628,209 @@ void main() {
       semantics.dispose();
     });
   });
+
+  // FUP-608: an admin role change reaches the app through a token refresh.
+  // The old role's pushed screens close, the new role's first tab opens, and
+  // every tab body mounts afresh, so nothing of the old role loads again.
+  group('a role change of the signed-in session', () {
+    late StreamController<AuthState> auth;
+    late List<RoleTab> mounts;
+
+    setUp(() {
+      auth = StreamController<AuthState>.broadcast();
+      mounts = [];
+      when(() => authBloc.stream).thenAnswer((_) => auth.stream);
+    });
+
+    tearDown(() => auth.close());
+
+    Future<void> emit(WidgetTester tester, AuthAuthenticated state) async {
+      when(() => authBloc.state).thenReturn(state);
+      auth.add(state);
+      await tester.pumpAndSettle();
+    }
+
+    AuthAuthenticated session(UserRole role, {String idToken = 'i'}) =>
+        AuthAuthenticated(
+          userId: 'u-1',
+          tokens: AuthTokens(
+            accessToken: 'a',
+            refreshToken: 'r',
+            idToken: idToken,
+          ),
+          role: role,
+        );
+
+    Future<void> pumpShell(WidgetTester tester, UserRole role) async {
+      useSize(tester, const Size(390, 844));
+      await tester.pumpWidget(
+        buildApp(
+          role,
+          tabBody: (tab) => _MountedBody(tab: tab, mounts: mounts),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pushScreen(WidgetTester tester) async {
+      tester.state<NavigatorState>(find.byType(Navigator)).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: Text('old role screen')),
+            ),
+          );
+      await tester.pumpAndSettle();
+      expect(find.text('old role screen'), findsOneWidget);
+    }
+
+    List<String> barLabels(WidgetTester tester) => [
+          for (final item
+              in tester.widgetList<RoleNavItem>(find.byType(RoleNavItem)))
+            item.label,
+        ];
+
+    for (final (from, to) in const [
+      (UserRole.farmer, UserRole.trucker),
+      (UserRole.farmer, UserRole.buyer),
+      (UserRole.trucker, UserRole.farmer),
+      (UserRole.trucker, UserRole.buyer),
+      (UserRole.buyer, UserRole.farmer),
+      (UserRole.buyer, UserRole.trucker),
+    ]) {
+      testWidgets(
+          '${from.name} to ${to.name}: pushed screens close, the new '
+          "role's first tab opens", (tester) async {
+        await pumpShell(tester, from);
+        final second = tabsForRole(from)[1];
+        await tester.tap(tabItem(tabLabels[second]!));
+        await tester.pumpAndSettle();
+        expect(find.text('body ${second.name}'), findsOneWidget);
+        await pushScreen(tester);
+
+        await emit(tester, session(to));
+
+        expect(find.text('old role screen'), findsNothing);
+        expect(barLabels(tester), [
+          for (final tab in tabsForRole(to)) tabLabels[tab],
+        ]);
+        expect(
+          tester.widget<RoleNavItem>(find.byType(RoleNavItem).first).selected,
+          isTrue,
+        );
+        expect(find.text('body ${tabsForRole(to).first.name}'), findsOneWidget);
+        expect(mounts.last, tabsForRole(to).first);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets(
+        'farmer to trucker on Home: the Home body mounts afresh for the '
+        'new role', (tester) async {
+      await pumpShell(tester, UserRole.farmer);
+      expect(mounts, [RoleTab.home]);
+
+      await emit(tester, session(UserRole.trucker));
+
+      expect(mounts, [RoleTab.home, RoleTab.home]);
+      expect(find.text('body home'), findsOneWidget);
+    });
+
+    testWidgets('a refresh with the same role changes nothing', (tester) async {
+      await pumpShell(tester, UserRole.trucker);
+      await tester.tap(tabItem('My Trips'));
+      await tester.pumpAndSettle();
+      await pushScreen(tester);
+      final mounted = mounts.length;
+
+      await emit(tester, session(UserRole.trucker, idToken: 'refreshed'));
+
+      expect(find.text('old role screen'), findsOneWidget);
+      // The shell under the pushed screen is offstage.
+      final items = find.byType(RoleNavItem, skipOffstage: false);
+      expect(tester.widget<RoleNavItem>(items.at(1)).selected, isTrue);
+      expect(mounts, hasLength(mounted));
+    });
+
+    // A password step-up within the ID token's life after a change_role
+    // gets a token of the new role. The shell closes the step-up dialog
+    // while it waits for the bloc; the dialog must then not pop the shell.
+    group('a step-up that brings another role', () {
+      setUpAll(() => registerFallbackValue(_FakeAuthEvent()));
+
+      for (final (from, to) in const [
+        (UserRole.farmer, UserRole.trucker),
+        (UserRole.farmer, UserRole.buyer),
+        (UserRole.trucker, UserRole.farmer),
+        (UserRole.trucker, UserRole.buyer),
+        (UserRole.buyer, UserRole.farmer),
+        (UserRole.buyer, UserRole.trucker),
+      ]) {
+        testWidgets('${from.name} to ${to.name}: the shell survives',
+            (tester) async {
+          AuthAuthenticated signedIn(UserRole role, AuthTokens tokens) =>
+              AuthAuthenticated(
+                userId: 'u-1',
+                tokens: tokens,
+                role: role,
+                phoneNumber: '+251911234567',
+              );
+          const fresh =
+              AuthTokens(accessToken: 'a2', refreshToken: 'r2', idToken: 'i2');
+          bool? outcome;
+          when(() => authBloc.add(any())).thenAnswer((invocation) {
+            final event = invocation.positionalArguments.first;
+            if (event is AuthStepUpSucceeded) {
+              final next = signedIn(to, event.tokens);
+              when(() => authBloc.state).thenReturn(next);
+              scheduleMicrotask(() => auth.add(next));
+            }
+          });
+          useSize(tester, const Size(390, 844));
+          await tester.pumpWidget(
+            buildApp(
+              from,
+              tabBody: (tab) => tab != tabsForRole(from).first
+                  ? null
+                  : Builder(
+                      builder: (context) => TextButton(
+                        onPressed: () async => outcome = await showStepUpDialog(
+                          context,
+                          securityEvents: SecurityEvents.forTesting(),
+                          authenticate: (_, __) async =>
+                              AuthResult.success(fresh, userId: 'u-1'),
+                        ),
+                        child: const Text('pay'),
+                      ),
+                    ),
+            ),
+          );
+          when(() => authBloc.state).thenReturn(signedIn(from, _tokens));
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.text('pay'));
+          // The focused password field's cursor blinks for ever.
+          for (var i = 0; i < 5; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          await tester.enterText(
+            find.byKey(const Key('step_up_password_field')),
+            'Secret123',
+          );
+          await tester.pump();
+          await tester.tap(find.byKey(const Key('step_up_confirm_button')));
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          expect(find.byKey(const Key('step_up_password_field')), findsNothing);
+          expect(find.byType(MainNavigation), findsOneWidget);
+          expect(barLabels(tester), [
+            for (final tab in tabsForRole(to)) tabLabels[tab],
+          ]);
+          // Closed by the shell, not confirmed: the old role's caller is gone.
+          expect(outcome, isFalse);
+        });
+      }
+    });
+  });
 }
+
+class _FakeAuthEvent extends Fake implements AuthEvent {}

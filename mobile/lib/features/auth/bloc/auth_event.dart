@@ -232,6 +232,19 @@ class AuthStepUpSucceeded extends AuthEvent {
   List<Object?> get props => [tokens];
 }
 
+/// FUP-608: the interceptor refreshed the session's tokens (raised through
+/// SessionSignals.tokensRefreshed). The signed-in session takes the role of
+/// the new ID token, so an admin role change reaches the app without a
+/// sign-out. The refresh callback already wrote the tokens to storage.
+class AuthTokensRefreshed extends AuthEvent {
+  final AuthTokens tokens;
+
+  const AuthTokensRefreshed({required this.tokens});
+
+  @override
+  List<Object?> get props => [tokens];
+}
+
 /// SIM-56: [userId]'s name or woreda changed (a profile edit, or a fresher
 /// server copy): the signed-in session shows the new ones. The caller
 /// already wrote them to the offline cache.

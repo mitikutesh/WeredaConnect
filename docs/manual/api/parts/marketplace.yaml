@@ -1048,6 +1048,11 @@ paths:
         With `CONDUCT_REWARDS_ENABLED` on (off in every environment), `verifiedPct` and
         `verifiedOrders90d` are added from the caller's conduct stamps of the last 90 days. A
         failed stamp read only leaves them out.
+
+        A users row without `ratingsAggregatedAt` (FUP-208, reputation-api 1.15.0): `ratingAverage`
+        and `ratingCount` come from the walk of the caller's ratings of the current role, as
+        `GET /ratings` computes them; `ratingDeduction` and `effectiveRating` are left out. A failed
+        walk answers without a rating (logged `REPUTATION_RATING_WALK_FAILED`).
       security:
         - userJwt: []
       x-roles:
@@ -1190,6 +1195,8 @@ paths:
         (`good` or `low`), `effectiveRating`, `reliabilityPct`, `completedOrders90d` and
         `totalOrders90d`. Points, events, restriction dates and appeals are never public.
         `verifiedPct` and `verifiedOrders90d` follow `CONDUCT_REWARDS_ENABLED` independently.
+        A target row without `ratingsAggregatedAt` gets the walked `ratingAverage` and
+        `ratingCount` of `GET /ratings` and no `effectiveRating` (FUP-208).
       security:
         - userJwt: []
       x-roles:

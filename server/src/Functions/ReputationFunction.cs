@@ -25,6 +25,8 @@ namespace WeredaConnect.Server.Functions;
 /// admin routes, ESC-32). The reads are not flagged; the two POSTs need <c>reputationPenalties</c>.
 /// GCR-04: with <c>conductRewards</c> on, the two reputation reads also carry the verified figure from the caller's
 /// or the target's conduct stamps (one more Query); off, no stamp is read and no answer changes.
+/// FUP-208: for a farmer or trucker whose row has no <c>ratingsAggregatedAt</c> the two reads take the rating
+/// average and count from a walk of the ratee index, as <c>GET /ratings</c> does.
 /// </summary>
 public class ReputationFunction
 {
@@ -51,12 +53,18 @@ public class ReputationFunction
     /// <summary>GCR-04: more counted stamps than <see cref="ConductScoring.VerifiedReadCap"/>; the figure is from the first ones read.</summary>
     public const string ConductReadTruncatedToken = "CONDUCT_READ_TRUNCATED";
 
+    /// <summary>FUP-208: the walk of an unstamped row's ratings failed; the answer goes out without a rating.</summary>
+    public const string RatingWalkFailedToken = "REPUTATION_RATING_WALK_FAILED";
+
     private readonly IReputationEventRepository _repo;
     private readonly ReputationService _service;
     private readonly ITransactionAuditRepository? _audit;
     private readonly IAmazonS3? _s3;
     private readonly string? _uploadsBucket;
     private readonly IConductStampRepository? _stamps;
+
+    /// <summary>FUP-208: the ratee index walk for a row without <c>ratingsAggregatedAt</c>; null leaves such rows without a rating.</summary>
+    private readonly IRatingRepository? _ratings;
 
     /// <summary><c>reputationPenalties</c>: the appeal endpoints work; the own view reports it. Off by default.</summary>
     internal bool PenaltiesEnabled { get; init; } = ReputationFlags.PenaltiesEnabled;
@@ -96,6 +104,9 @@ public class ReputationFunction
         _service = new ReputationService(_repo, settings);
         _audit = string.IsNullOrEmpty(auditTable) ? null : new TransactionAuditRepository(dynamoDb, auditTable);
         _s3 = string.IsNullOrEmpty(_uploadsBucket) ? null : new AmazonS3Client();
+        // FUP-208: a Query of the ratee index only, for the rows without ratingsAggregatedAt.
+        var ratingsTable = Environment.GetEnvironmentVariable("RATINGS_TABLE");
+        _ratings = string.IsNullOrEmpty(ratingsTable) ? null : new RatingRepository(dynamoDb, ratingsTable);
     }
 
     /// <summary>Constructor for testing with mocked dependencies.</summary>
@@ -105,7 +116,8 @@ public class ReputationFunction
         ITransactionAuditRepository? audit = null,
         IAmazonS3? s3 = null,
         string? uploadsBucket = null,
-        IConductStampRepository? stamps = null)
+        IConductStampRepository? stamps = null,
+        IRatingRepository? ratings = null)
     {
         _repo = repo ?? throw new ArgumentNullException(nameof(repo));
         _service = service ?? throw new ArgumentNullException(nameof(service));
@@ -113,6 +125,7 @@ public class ReputationFunction
         _s3 = s3;
         _uploadsBucket = uploadsBucket;
         _stamps = stamps;
+        _ratings = ratings;
     }
 
     public async Task<APIGatewayProxyResponse> FunctionHandler(APIGatewayProxyRequest request, ILambdaContext context)
@@ -168,6 +181,7 @@ public class ReputationFunction
             return Forbidden("Only farmers and truckers have a reputation.");
         }
 
+        read = await WithWalkedRatingsAsync(read, context);
         var conduct = await VerifiedAsync(callerId, read.AsOf, context);
         return LambdaResponse.Ok(
             new GetReputationResponse { Reputation = ReputationReadModels.Own(read, _service.Settings, PenaltiesEnabled, conduct) },
@@ -193,10 +207,38 @@ public class ReputationFunction
             return NotFound();
         }
 
+        read = await WithWalkedRatingsAsync(read, context);
         var conduct = await VerifiedAsync(targetId, read.AsOf, context);
         return LambdaResponse.Ok(
             new GetReputationResponse { Reputation = ReputationReadModels.Public(read, PublicTags, conduct) },
             AppJsonContext.Default.GetReputationResponse);
+    }
+
+    /// <summary>
+    /// FUP-208 (reputation-api.md 1.15.0, section 2 "As built"): a row without <c>ratingsAggregatedAt</c> holds no
+    /// exact sum yet, so its rating average and count come from the walk of the ratings received in the current
+    /// role (ratings kept out of the aggregate on purpose skipped), as <c>GET /ratings</c> answers them. The
+    /// effective rating and the deduction stay out until the row is stamped. Best effort: a walk that fails is
+    /// logged (<see cref="RatingWalkFailedToken"/>) and the answer keeps no rating, as before.
+    /// </summary>
+    private async Task<ReputationRead> WithWalkedRatingsAsync(ReputationRead read, ILambdaContext context)
+    {
+        if (_ratings == null || !string.IsNullOrEmpty(read.User.RatingsAggregatedAt))
+        {
+            return read;
+        }
+
+        try
+        {
+            var (average, count) = await _ratings.GetSummaryAsync(read.User.UserId, read.User.Role.ToLowerInvariant());
+            // The walk answers the mean of whole stars, so average x count is their sum.
+            return count == 0 ? read : read with { Ratings = ((long)Math.Round(average * count), count) };
+        }
+        catch (Exception ex)
+        {
+            context.Logger.LogWarning($"{RatingWalkFailedToken} user={MoneyAlarmLog.LogId(read.User.UserId)} [{ex.GetType().Name}]");
+            return read;
+        }
     }
 
     /// <summary>

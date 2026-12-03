@@ -1,7 +1,7 @@
 # Reputation Architecture
 
 ## Version
-1.14.0 | 2026-11-30 (FUP-200)
+1.15.0 | 2026-12-03 (FUP-196, FUP-208)
 
 ## Status
 PARTLY BUILT. ESC-28 (the core write side) is built and ships dark: sections 3 (the table and
@@ -776,6 +776,11 @@ Ratings created between step 1 and the backfill were added by their own transact
 them right after its create (at most 99 ratings to add, else left to this action), with the same
 conditions, so the create, that heal and this action never count a rating twice.
 
+Since FUP-208 (`reputation-api.md` 1.15.0) the reads of `GET /reputation/me` and
+`GET /reputation/{userId}` give a row that is still unstamped the walked average and count of
+`GET /ratings` (a Query of `RateeIdCreatedAtIndex`; the reputation Lambda gained that grant and
+`RATINGS_TABLE`), without the effective rating; they still never stamp it.
+
 Running it (dev shown; the handler reads the action from the request body):
 
 ```bash
@@ -1025,7 +1030,7 @@ reversible before ESC-28 ships.
 | R16 | Admin decision path | `POST /admin/users/{userId}/reputation/events/{eventId}/decision` (the spec's path had no user id) |
 | R17 | Admin limits | tag and untag up to 90 days; restrict up to 365 days; reason required; admin restrictions do not count toward the repeat rule |
 | R18 | Repeat restriction | a weight 0 fraud signal into the Fraud Review queue (reject = suspend) |
-| R19 | Admin role change | points follow the person; the rating aggregate is rebuilt for the new role |
+| R19 | Admin role change | points follow the person; the rating aggregate is rebuilt for the new role (built in FUP-196: `rating-api.md` 1.8.0 "Stored aggregate" step 5, `Services/RatingRoleRebuild.cs`) |
 | R20 | Suspension | write endpoints refuse a suspended caller with `403 AUTH_025` (not flagged); a suspended owner counts as restricted for buyers |
 | R21 | Event retention | 400 days (TTL `purgeAt`), completions 100 days, `HEAL` markers 7 days (the daily job deletes them after use; the TTL only cleans up markers a stopped job left behind) |
 | R22 | Reputation pushes | from the reputation-events stream through `OrderNotifyStreamFunction`, via `TIER_CHANGED` rows |
@@ -1220,8 +1225,13 @@ How the build reads points the design left open:
     `AppealStatusIndex`, and put and update items; no Scan, no delete, no `DueIndex`. On crops and
     trips it gained `UpdateItem` for the copies. On the uploads bucket it reads `uploads/appeals/*`
     for the 10 minute photo URLs.
-11. **Not built here**: the rating rebuild after an admin role change (section 18, R19; TASK
-    FUP-196) and a notification to the party when an appeal is decided (TASK FUP-195).
+11. **Built later**: the rating rebuild after an admin role change (section 18, R19) in FUP-196
+    (`rating-api.md` 1.8.0 step 5): the role write and the new role's `ratingSum`, `ratingCount`
+    and `ratingsAggregatedAt` in one transaction with up to 99 of the ratings' `inAggregate` flips
+    (more follow it), conditioned on the role and count read, 3 attempts with a jittered wait; the
+    admin Lambda gained `RATINGS_TABLE`, Query on `RateeIdCreatedAtIndex` and UpdateItem on the
+    ratings table limited to `ratingId` and `inAggregate`. The notification to the party
+    when an appeal is decided came in FUP-195.
 
 ---
 
@@ -1229,6 +1239,7 @@ How the build reads points the design left open:
 
 | Version | Date | Change |
 |---|---|---|
+| 1.15.0 | 2026-12-03 | FUP-196: R19 built (the admin `change_role` rebuilds the rating aggregate for the new role in the role write, `rating-api.md` 1.8.0 step 5); section 22 point 11 updated. FUP-208: the reputation reads give an unstamped row the walked rating (section 12.2 note, `reputation-api.md` 1.15.0) |
 | 1.14.0 | 2026-11-30 | FUP-200: 13.1 repeat restriction built (R18): a second `points` restriction within `repeatWindowDays` writes one `REPUTATION_REPEAT_RESTRICTION` row (weight 0, hard, the new restriction as the entity) on the party, read from the events the record holds; Fraud Review shows it like any pending signal (approve, or reject to suspend), decided with ESC-32 (`reputation-api.md` 1.14.0, `fraud-detection-architecture.md` 3.53.0) |
 | 1.13.0 | 2026-11-29 | GCR-10 built (behind `conductRewards`): 3.2 adds `creditBanked` and `creditEventId` to penalty and completion rows; 5.8 adds banked credit (bank on a fully earned, counted stamp with no active points; banks count as earners for rules 2 and 3; 2 held, 90 days; a 1 point penalty other than `NO_SHOW` and `DELIVERY_OVERDUE` spends the oldest with `earnedBack: 1`, so no active point and no restriction; an excuse gives it back); R9 updated |
 | 1.12.0 | 2026-11-27 | FUP-195: section 9, the `appeal_decided` notice of an admin's decision: the decision write stamps `decidedVersion`, a second source filter passes the `MODIFY` of a decided row with no open appeal, and the rules keep only the decision's own record (`decidedVersion` equal to `version`). |

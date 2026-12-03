@@ -50,7 +50,9 @@ Dio buildRefreshDio(Dio apiDio, {List<Interceptor> interceptors = const []}) {
 /// refreshes the offline cache through [OfflineAuthCache.updateTokens], which
 /// also restarts the 48h offline session clock. The old copies wrote the
 /// cached tokens by hand and skipped that timestamp, so an actively used
-/// session still expired 48h after the original login.
+/// session still expired 48h after the original login. Then it raises
+/// [SessionSignals.tokensRefreshed] so the AuthBloc takes the new ID token's
+/// role (FUP-608).
 ///
 /// When the server rejects the refresh token (400/401) it returns null (the
 /// interceptor then clears the tokens) and raises
@@ -139,6 +141,10 @@ Future<String?> Function(String refreshToken) buildRefreshTokenCallback({
           debugPrint('[TokenRefresh] offline cache update failed: $e');
         }
       }
+
+      // FUP-608: the AuthBloc takes the role of the new ID token (after an
+      // admin role change the app shows the new role's screens).
+      if (sameGeneration()) sessionSignals.tokensRefreshed(tokens);
 
       // The ID token becomes the new bearer for retried requests.
       return tokens.idToken;

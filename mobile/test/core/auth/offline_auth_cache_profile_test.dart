@@ -22,8 +22,9 @@ class _FakePathProvider extends Fake
 
 const _phone = '+251911234567';
 
-/// SIM-56: a profile edit lands on the phone's copy of the signed-in user
-/// (platform pair: offline_auth_cache_web_profile_test.dart).
+/// SIM-56: a profile edit lands on the phone's copy of the signed-in user,
+/// and FUP-608: so does a new role (platform pair:
+/// offline_auth_cache_web_profile_test.dart).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -105,5 +106,43 @@ void main() {
     );
 
     expect(await cache.getCachedUser('+251911000009'), isNull);
+  });
+
+  // FUP-608: a newer ID token's role (an admin role change) on the cached
+  // user, for the next offline restore.
+  test('updateRole changes the role only', () async {
+    final cache = OfflineAuthCache();
+    await cache.saveUserToIsar(
+      userId: 'farmer-1',
+      phoneNumber: '+251911000001',
+      name: 'Abebe',
+      role: UserRole.farmer,
+      woreda: 'Jimma',
+      faydaVerified: true,
+    );
+
+    await cache.updateRole(
+      userId: 'farmer-1',
+      phoneNumber: '+251911000001',
+      role: UserRole.trucker,
+    );
+
+    final user = (await cache.getCachedUser('+251911000001'))!;
+    expect(user.role, UserRole.trucker);
+    expect(user.name, 'Abebe');
+    expect(user.woreda, 'Jimma');
+    expect(user.faydaVerified, isTrue);
+  });
+
+  test('updateRole for a user not cached here writes nothing', () async {
+    final cache = OfflineAuthCache();
+
+    await cache.updateRole(
+      userId: 'nobody',
+      phoneNumber: '+251911000008',
+      role: UserRole.buyer,
+    );
+
+    expect(await cache.getCachedUser('+251911000008'), isNull);
   });
 }
