@@ -496,7 +496,9 @@ that delivery write, and before the order follows it, the cron takes the same st
 same reads, rules, conditioned write, bounds and `TRIP_COMPLETE_FAILED` line (one shared server helper),
 so a trip whose last delivery the system closed no longer stays `inTransit` until its trucker marks it.
 The step counts the delivery's order as carried whatever its order row says, so a lost or failed order
-write does not hold the trip. It runs only with `COMMITMENTS_ENABLED` on, as the judgement does; a
+write does not hold the trip. The next run that finishes the system's lost order write takes the step again,
+so a run that ended between the delivery write and the step is finished too (the conditioned write makes a
+repeat change nothing); a party's confirm or dispute that came first took the step in `/sync`. It runs only with `COMMITMENTS_ENABLED` on, as the judgement does; a
 self-pickup never touches a trip. No client change: the trucker's phone learns the trip's new status as
 for any server move (2.8.0, the trucker's own-trip pull). A delivery closed elsewhere outside `/sync` (an
 admin's dispute disposition, an order cancel that cancels its pending delivery) does not move the trip yet.

@@ -821,6 +821,64 @@ public class OrderCronDropoffJudgementTests
         await TripNotMarked();
     }
 
+    // A run that ended after the system's delivery write and before the trip step: the next run, which finishes
+    // the lost order write, takes the trip step again.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FUP337_TheNextRunAfterTheSystemsLostOrderWrite_FinishesTheTrip(bool confirmed)
+    {
+        Serve(confirmed ? SilentBuyerOrder() : Order(TimeSpan.FromMinutes(-90)));
+        var settled = Delivery(confirmed ? "delivered" : "disputed");
+        if (confirmed)
+        {
+            settled["confirmedAt"] = Iso(_now.AddMinutes(-20));
+            settled[DropoffJudgement.AutoConfirmedAtField] = Iso(_now.AddMinutes(-20));
+        }
+        else
+        {
+            settled["disputedBy"] = DropoffJudgement.SystemActor;
+            settled["disputeReason"] = DropoffJudgement.OverdueReason;
+        }
+
+        _deliveries.GetByIdAsync(DeliveryId, true).Returns(settled);
+        TripIs("inTransit");
+        DeliveriesOnTrip((DeliveryId, confirmed ? "delivered" : "disputed", OrderId));
+        OrdersOnTrip((OrderId, "in_transit"));
+
+        await RunAsync();
+
+        await TripMarkedDelivered();
+        await _orders.Received(1).UpdateAsync(OrderId, Arg.Is<Dictionary<string, object>>(f =>
+            (string)f["status"] == (confirmed ? "delivered" : "disputed")), 9);
+    }
+
+    // A party's confirm or dispute ran the trip step in sync: the cron only follows it.
+    [Theory]
+    [InlineData("delivered")]
+    [InlineData("disputed")]
+    public async Task FUP337_APartysConfirmOrDisputeFirst_TheCronDoesNotTakeTheTripStep(string status)
+    {
+        Serve(Order(TimeSpan.FromMinutes(-30)));
+        var settled = Delivery(status);
+        if (status == "delivered")
+        {
+            settled["confirmedAt"] = Iso(_now.AddHours(-2));
+        }
+        else
+        {
+            settled["disputedBy"] = "buyer-1";
+            settled["disputeReason"] = "Half the sacks are missing.";
+        }
+
+        _deliveries.GetByIdAsync(DeliveryId, true).Returns(settled);
+        TripIs("inTransit");
+
+        await RunAsync();
+
+        await _trips.DidNotReceiveWithAnyArgs().GetRawItemAsync(default!);
+    }
+
     [Theory]
     [InlineData("delivered")]
     [InlineData("matched")]

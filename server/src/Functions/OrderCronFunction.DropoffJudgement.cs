@@ -174,21 +174,29 @@ public partial class OrderCronFunction
     /// The delivery left the road before the judgement. The system's own dispute whose order write was lost
     /// is finished; a delivery confirmed by its buyer (or by an earlier run whose order write was lost) is
     /// followed by the order with the escrow stamped as a confirm stamps it; anything else (a party's
-    /// dispute) only ends the judgement.
+    /// dispute) only ends the judgement. FUP-337: after the system's own confirm or dispute the trip step runs
+    /// again, so a run that ended between the delivery write and that step is finished too (the trip write is
+    /// conditioned on its version and <c>inTransit</c>, so a repeat changes nothing). A party's confirm or
+    /// dispute ran the step in sync.
     /// </summary>
     private async Task<DeadlineOutcome> FollowSettledDeliveryAsync(
         Dictionary<string, object> order, string orderId, Dictionary<string, object> delivery, CommitmentRun run)
     {
         if (DropoffJudgement.SystemDisputeReasonOf(delivery) is { } reason)
         {
+            await CompleteTripAsync(delivery, "disputed", run);
             return await DisputeOrderAsync(order, orderId, GetString(delivery, "deliveryId"), reason, run);
         }
 
         if (GetString(delivery, "status") == "delivered")
         {
-            var outcome = GetString(delivery, DropoffJudgement.AutoConfirmedAtField).Length > 0
-                ? DropoffJudgement.Outcome.AutoConfirmed
-                : DropoffJudgement.Outcome.Closed;
+            var autoConfirmed = GetString(delivery, DropoffJudgement.AutoConfirmedAtField).Length > 0;
+            if (autoConfirmed)
+            {
+                await CompleteTripAsync(delivery, "delivered", run);
+            }
+
+            var outcome = autoConfirmed ? DropoffJudgement.Outcome.AutoConfirmed : DropoffJudgement.Outcome.Closed;
             return await FollowConfirmedDeliveryAsync(order, orderId, delivery, outcome, run);
         }
 

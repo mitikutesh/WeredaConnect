@@ -336,7 +336,7 @@ Run by the order cron's `commitment_deadlines` action, every 15 minutes, only wi
 | Money can be neither frozen nor confirmed | Nothing moves; the order enters the admin queue and is stamped `queued` |
 | A party confirmed or disputed first | The judgement is closed (`closed`) |
 
-After the system's confirm or dispute of the trip's last delivery on the road, the trip becomes `delivered` as after a party's (section 2, trip completion). It runs right after the delivery write, so a lost order write does not keep the trip `inTransit`.
+After the system's confirm or dispute of the trip's last delivery on the road, the trip becomes `delivered` as after a party's (section 2, trip completion). It runs right after the delivery write, so a lost order write does not keep the trip `inTransit`, and again on the next run that finishes such a lost order write.
 
 The buyer is told when the trucker checks in (`delivery_arrived`) and again 6 hours (`reminder-lead-hours`) before T9 (`delivery_confirm_reminder`). The hours are read from the order timings parameter (`ORDER_TIMINGS_PARAM_PATH`); `delivery-overdue-hours` and `silent-buyer-hours` are never below 24 hours.
 

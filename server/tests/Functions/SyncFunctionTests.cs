@@ -44,15 +44,18 @@ public partial class SyncFunctionTests
 
         // Default: delivery creates reference a live order with matching participants
         // (no trucker: the self-pickup tests rely on that; SetupTruckOrder adds one). FUP-581: the
-        // create reads it strongly consistent.
-        _mockOrderRepo.GetByIdAsync(Arg.Any<string>(), true).Returns(new Dictionary<string, object>
+        // create reads it strongly consistent; the eventual reads of other paths (abuse flags, the
+        // dispute step-up, the pickup alarm) see the same order.
+        var defaultOrder = new Dictionary<string, object>
         {
             { "orderId", TestOrderId },
             { "buyerId", TestBuyerId },
             { "farmerId", TestFarmerId },
             { "status", "accepted" },
             { "version", "1" }
-        });
+        };
+        _mockOrderRepo.GetByIdAsync(Arg.Any<string>()).Returns(defaultOrder);
+        _mockOrderRepo.GetByIdAsync(Arg.Any<string>(), true).Returns(defaultOrder);
 
         // Default: the order's single delivery slot is free (SIM-09), so a create writes the
         // slot claim and the delivery row together (ESC-08).
@@ -7019,6 +7022,46 @@ public partial class SyncFunctionTests
         // The order follows its delivery to delivered, then the dispute.
         Assert.Equal(new[] { "delivered", "disputed" }, orderStatuses);
         // The frozen escrow is not stamped as confirmed and not written at all.
+        await DidNotWriteTheEscrow(rig.EscrowRepo);
+    }
+
+    // FUP-191: the order escrow, disputed, still names the cancelled delivery this one replaced (the re-link
+    // failed), so the DeliveryIndex finds no escrow for the confirmed one. The order key finds it, and the
+    // confirmed delivery and its order follow the frozen money to disputed, as for a linked escrow.
+    [Fact]
+    public async Task DeliveryConfirmed_UnderADisputedEscrowStillLinkedToTheCancelledDeliveryItReplaced_TakesBothToDisputed()
+    {
+        var (rig, orderStatuses) = DisputedInTransitRig();
+        var escrow = await rig.EscrowRepo.GetByIdAsync(OrderEscrowId, true);
+        escrow!["deliveryId"] = "del-old";
+        rig.EscrowRepo.GetByDeliveryIdAsync("del-001").Returns((Dictionary<string, object>?)null);
+        (await _mockOrderRepo.GetByIdAsync("order-001", true))!["activeDeliveryId"] = "del-001";
+        rig.EscrowRepo.ClearReceivedCalls();
+        _mockDynamoDb.QueryAsync(Arg.Is<QueryRequest>(r => r.TableName == "test-deliveries-table"
+                && r.ExpressionAttributeValues != null
+                && r.ExpressionAttributeValues.ContainsKey(":id")
+                && r.ExpressionAttributeValues[":id"].S == "del-old"))
+            .Returns(new QueryResponse
+            {
+                Items = new List<Dictionary<string, AttributeValue>>
+                {
+                    new()
+                    {
+                        { "deliveryId", new AttributeValue { S = "del-old" } },
+                        { "orderId", new AttributeValue { S = "order-001" } },
+                        { "status", new AttributeValue { S = "cancelled" } }
+                    }
+                }
+            });
+
+        var response = await ConfirmInTransitDeliveryAsync(rig.Function);
+
+        var result = JsonDocument.Parse(response.Body).RootElement.GetProperty("results")[0];
+        Assert.Equal("success", result.GetProperty("status").GetString());
+        Assert.Equal("disputed", result.GetProperty("serverData").GetProperty("status").GetString());
+        await rig.EscrowRepo.Received(1).GetByIdAsync(OrderEscrowId, true);
+        await rig.DeliveryRepo.Received(1).TryMarkDisputedAsync("del-001", "buyer", "not_delivered");
+        Assert.Equal(new[] { "delivered", "disputed" }, orderStatuses);
         await DidNotWriteTheEscrow(rig.EscrowRepo);
     }
 
