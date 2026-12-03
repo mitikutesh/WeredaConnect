@@ -241,7 +241,7 @@ Use this when you ordered without a truck.
 6. On your phone, open the delivery and tap **Scan farmer's QR to collect**. Point the camera at the farmer's QR code.
 7. Confirm with your fingerprint or phone PIN, then tap **Confirm Delivery**.
 
-Your phone must be at the farm for this to work: the app checks that your location is within 5 km of the farm. Without a location the confirmation is refused, and the farmer is not paid yet. Tap **Try location again** if the app cannot read your location.
+Your phone must be at the farm for this to work: the app checks that your location is within 5 km of the listing's pickup point. Farther away the confirmation is refused: **Pickup not confirmed: the scan was more than 5 km from the listing's pickup point, and the farmer is not paid yet. Scan the farmer's QR code again at the farm. If you are at the farm already, contact support.** Without a location the confirmation is refused too, and the farmer is not paid yet. Tap **Try location again** if the app cannot read your location.
 
 One scan finishes a self-pickup order. There is no truck and no live trip.
 

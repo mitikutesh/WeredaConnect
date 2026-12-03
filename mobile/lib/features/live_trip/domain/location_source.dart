@@ -43,9 +43,10 @@ abstract interface class LocationSource {
   Future<CheckInFix?> currentFix({bool askPermission = false});
 
   /// Why there is no fix now (FUP-447): location switched off, the
-  /// permission refused (this time, or for good), else no signal. Never
-  /// asks for the permission. Never throws: an unknown answer reads as
-  /// [GpsUnavailableCause.noSignal].
+  /// permission refused (this time, or for good: on Android only the last
+  /// [currentFix] request can tell, so ask right after it), else no signal.
+  /// Never asks for the permission. Never throws: an unknown answer reads
+  /// as [GpsUnavailableCause.noSignal].
   Future<GpsUnavailableCause> unavailableCause();
 
   /// Open this app's page in the phone's settings, where a location

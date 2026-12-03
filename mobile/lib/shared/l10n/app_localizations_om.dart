@@ -6796,7 +6796,7 @@ class AppLocalizationsOm extends AppLocalizations {
 
   @override
   String get deliveryErrorGpsPickupFar =>
-      'Fudhachuun hin olkaa\'amne: bakki kee maasii irraa km 5 ol fagaatee ture. Meeshaa qabattee osoo hin deemin maasii irratti koodii QR qonnaan bulaa irra deebi\'ii iskaanii godhi.';
+      'Fudhachuun hin olkaa\'amne: iskaaniin bakka fe\'umsaa tarree irratti galmaa\'e irraa km 5 ol fagaatee ture. Meeshaa qabattee osoo hin deemin maasii irratti koodii QR qonnaan bulaa irra deebi\'ii iskaanii godhi. Amma maasii irra yoo jirta, deeggarsa qunnami.';
 
   @override
   String get deliveryErrorGpsSelfPickupNoFix =>
@@ -6808,7 +6808,7 @@ class AppLocalizationsOm extends AppLocalizations {
 
   @override
   String get deliveryErrorGpsSelfPickupFar =>
-      'Fudhachuun hin mirkanoofne: bakki kee maasii irraa km 5 ol fagaatee ture, qonnaan bulaanis hanga ammaatti hin kaffalamne. Maasii irratti koodii QR qonnaan bulaa irra deebi\'ii iskaanii godhi.';
+      'Fudhachuun hin mirkanoofne: iskaaniin bakka fe\'umsaa tarree irratti galmaa\'e irraa km 5 ol fagaatee ture, qonnaan bulaanis hanga ammaatti hin kaffalamne. Maasii irratti koodii QR qonnaan bulaa irra deebi\'ii iskaanii godhi. Amma maasii irra yoo jirta, deeggarsa qunnami.';
 
   @override
   String get deliveryErrorGpsDropoffFar =>

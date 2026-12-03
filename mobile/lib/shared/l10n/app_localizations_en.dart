@@ -6728,7 +6728,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deliveryErrorGpsPickupFar =>
-      'Pickup not saved: your location was more than 5 km from the farm. Scan the farmer\'s QR code again at the farm before you leave with the goods.';
+      'Pickup not saved: the scan was more than 5 km from the listing\'s pickup point. Scan the farmer\'s QR code again at the farm before you leave with the goods. If you are at the farm already, contact support.';
 
   @override
   String get deliveryErrorGpsSelfPickupNoFix =>
@@ -6740,7 +6740,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deliveryErrorGpsSelfPickupFar =>
-      'Pickup not confirmed: your location was more than 5 km from the farm, and the farmer is not paid yet. Scan the farmer\'s QR code again at the farm.';
+      'Pickup not confirmed: the scan was more than 5 km from the listing\'s pickup point, and the farmer is not paid yet. Scan the farmer\'s QR code again at the farm. If you are at the farm already, contact support.';
 
   @override
   String get deliveryErrorGpsDropoffFar =>

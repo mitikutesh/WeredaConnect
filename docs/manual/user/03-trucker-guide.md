@@ -199,7 +199,7 @@ After 5 wrong typed codes, typed codes are locked for this delivery: **Too many 
 
 ### Rules for the pickup
 
-- Scan at the farm, before you leave with the goods. A scan more than 5 km from the farm is refused: **Pickup not saved: your location was more than 5 km from the farm. Scan the farmer's QR code again at the farm before you leave with the goods.**
+- Scan at the farm, before you leave with the goods. A scan more than 5 km from the listing's pickup point is refused: **Pickup not saved: the scan was more than 5 km from the listing's pickup point. Scan the farmer's QR code again at the farm before you leave with the goods. If you are at the farm already, contact support.** The farmer sets that point on the listing. If you are at the farm and the scan is still refused, the point may be wrong.
 - Keep location (GPS) switched on. Do not use apps that fake the location. A faked location is noticed and reported to the WeredaConnect team.
 - One photo for each handover. The first photo is kept and cannot be replaced.
 - After the pickup nobody can cancel the order or the delivery. From here the only way to handle a problem is a report after delivery, decided by the WeredaConnect team.

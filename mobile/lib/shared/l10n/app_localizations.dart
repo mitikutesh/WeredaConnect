@@ -11339,10 +11339,10 @@ abstract class AppLocalizations {
   /// **'The delivery deadline has passed, so check-ins are closed. Your check-in was not saved.'**
   String get errorDropoffCheckInClosed;
 
-  /// FUP-439 (sync-protocol.md 1.62.0, delivery-verification-api.md 2.15.0). am and om machine drafted, native review owed. Trucker: the server refused the pickup for good (DELIVERY_GPS_PROXIMITY pickup_far, more than 5 km from the listing's point); the local pickup was undone, so the goods still count as waiting at the farm
+  /// FUP-439 (sync-protocol.md 1.62.0, delivery-verification-api.md 2.15.0). am and om machine drafted, native review owed. Trucker: the server refused the pickup for good (DELIVERY_GPS_PROXIMITY pickup_far, more than 5 km from the listing's point); the local pickup was undone, so the goods still count as waiting at the farm. FUP-667 (in FUP-447): says the scan was far from the listing's pickup point, not that the user was far from the farm (the point is the farmer's own listing pin, which may be wrong), and gives support as the way out because the refusal is permanent and a wrong pin fails every rescan. am and om redrafted, native review owed (FUP-666).
   ///
   /// In en, this message translates to:
-  /// **'Pickup not saved: your location was more than 5 km from the farm. Scan the farmer\'s QR code again at the farm before you leave with the goods.'**
+  /// **'Pickup not saved: the scan was more than 5 km from the listing\'s pickup point. Scan the farmer\'s QR code again at the farm before you leave with the goods. If you are at the farm already, contact support.'**
   String get deliveryErrorGpsPickupFar;
 
   /// FUP-439 (sync-protocol.md 1.62.0, delivery-verification-api.md 2.15.0). am and om machine drafted, native review owed. Self-pickup buyer: the server refused the confirm for good (DELIVERY_GPS_PROXIMITY self_pickup_no_fix, no GPS fix); the local confirm was undone and the payment stays held
@@ -11357,10 +11357,10 @@ abstract class AppLocalizations {
   /// **'Pickup not confirmed: this listing has no farm location to check yours against, and the farmer is not paid yet. Contact support.'**
   String get deliveryErrorGpsSelfPickupNoFarmPoint;
 
-  /// FUP-439 (sync-protocol.md 1.62.0, delivery-verification-api.md 2.15.0). am and om machine drafted, native review owed. Self-pickup buyer: the server refused the confirm for good (DELIVERY_GPS_PROXIMITY self_pickup_far, more than 5 km from the listing's point); the local confirm was undone and the payment stays held
+  /// FUP-439 (sync-protocol.md 1.62.0, delivery-verification-api.md 2.15.0). am and om machine drafted, native review owed. Self-pickup buyer: the server refused the confirm for good (DELIVERY_GPS_PROXIMITY self_pickup_far, more than 5 km from the listing's point); the local confirm was undone and the payment stays held. FUP-667 (in FUP-447): says the scan was far from the listing's pickup point, not that the user was far from the farm (the point is the farmer's own listing pin, which may be wrong), and gives support as the way out because the refusal is permanent and a wrong pin fails every rescan. am and om redrafted, native review owed (FUP-666).
   ///
   /// In en, this message translates to:
-  /// **'Pickup not confirmed: your location was more than 5 km from the farm, and the farmer is not paid yet. Scan the farmer\'s QR code again at the farm.'**
+  /// **'Pickup not confirmed: the scan was more than 5 km from the listing\'s pickup point, and the farmer is not paid yet. Scan the farmer\'s QR code again at the farm. If you are at the farm already, contact support.'**
   String get deliveryErrorGpsSelfPickupFar;
 
   /// FUP-439 (sync-protocol.md 1.62.0, delivery-verification-api.md 2.15.0). am and om machine drafted, native review owed. Buyer at a trucker's drop-off: the server refused the confirm for good (DELIVERY_GPS_PROXIMITY dropoff_far, more than 5 km from both the trip's destination and the order's drop-off point); the local confirm was undone. Support is the way out when both stored points are wrong (a wrong pin, FUP-204), since every scan at the right place is refused then

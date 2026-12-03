@@ -162,7 +162,9 @@ void main() {
     });
 
     for (final (permission, cause) in [
+      // Web: a blocked site reads deniedForever on the check itself.
       (LocationPermission.deniedForever, GpsUnavailableCause.deniedForever),
+      // Not asked yet: refused this time, the next action asks.
       (LocationPermission.denied, GpsUnavailableCause.permissionDenied),
       (LocationPermission.whileInUse, GpsUnavailableCause.noSignal),
       (LocationPermission.unableToDetermine, GpsUnavailableCause.noSignal),
@@ -174,6 +176,69 @@ void main() {
         expect(platform.requests, 0);
       });
     }
+
+    // Android (geolocator_android): checkPermission answers denied for any
+    // permission not granted, also one denied for good; only the request
+    // answers deniedForever, and the check stays denied after it.
+    test('Android: denied for good, as the driver\'s request answered',
+        () async {
+      platform
+        ..state = LocationPermission.denied
+        ..answer = LocationPermission.deniedForever;
+
+      expect(await source.currentFix(askPermission: true), isNull);
+      expect(platform.state, LocationPermission.denied);
+
+      expect(
+        await source.unavailableCause(),
+        GpsUnavailableCause.deniedForever,
+      );
+      expect(platform.requests, 1, reason: 'the cause asks nothing more');
+    });
+
+    test('Android: refused this time, as the request answered', () async {
+      platform
+        ..state = LocationPermission.denied
+        ..answer = LocationPermission.denied;
+
+      expect(await source.currentFix(askPermission: true), isNull);
+
+      expect(
+        await source.unavailableCause(),
+        GpsUnavailableCause.permissionDenied,
+      );
+      expect(platform.requests, 1);
+    });
+
+    test('Android: a later answer replaces the earlier one', () async {
+      platform
+        ..state = LocationPermission.denied
+        ..answer = LocationPermission.deniedForever;
+      await source.currentFix(askPermission: true);
+      // Reset in the phone's settings, then refused once more.
+      platform.answer = LocationPermission.denied;
+      await source.currentFix(askPermission: true);
+
+      expect(
+        await source.unavailableCause(),
+        GpsUnavailableCause.permissionDenied,
+      );
+    });
+
+    test('Android: a grant after a refusal for good reads as no signal',
+        () async {
+      platform
+        ..state = LocationPermission.denied
+        ..answer = LocationPermission.deniedForever;
+      await source.currentFix(askPermission: true);
+      // Allowed in the app settings: the check says so, no request runs.
+      platform.state = LocationPermission.whileInUse;
+
+      expect(
+        await source.unavailableCause(),
+        GpsUnavailableCause.noSignal,
+      );
+    });
 
     test('the app settings open; a platform without them says false', () async {
       expect(await source.openAppSettings(), isTrue);

@@ -269,7 +269,7 @@ class CheckInEngine implements ScanCheckInSink {
   /// the foreground service. Refused ([CheckInResult.notSharing]) when the
   /// trip already ended.
   Future<CheckInResult> start(String tripId) =>
-      _serial(() => _startTrip(tripId));
+      _serial(() => _startTrip(tripId, explain: true));
 
   /// The driver chose "Not now, scans only" for [tripId]: record `declined`.
   /// No cadence and no foreground service; QR scans still record a fix.
@@ -504,8 +504,12 @@ class CheckInEngine implements ScanCheckInSink {
     return completer.future;
   }
 
-  /// [start] inside the serial queue.
-  Future<CheckInResult> _startTrip(String tripId) async {
+  /// [start] inside the serial queue. [explain]: the driver is shown the
+  /// result (FUP-447), not after a scan under "Always share".
+  Future<CheckInResult> _startTrip(
+    String tripId, {
+    bool explain = false,
+  }) async {
     final userId = _userId;
     if (userId == null || tripId.isEmpty) return CheckInResult.notSharing;
     if (_state.trips[tripId]?.ended ?? false) {
@@ -532,6 +536,7 @@ class CheckInEngine implements ScanCheckInSink {
       tripId,
       CheckInSource.start,
       askPermission: true,
+      explain: explain,
     );
     await _ensureBackground(force: true);
     _schedule();
@@ -659,18 +664,26 @@ class CheckInEngine implements ScanCheckInSink {
     }
     final progress = await _readProgress(tripId);
     if (progress != null) _dropoffs = progress.undeliveredDropoffs;
-    final result = await _takeFix(tripId, source, askPermission: true);
+    final result = await _takeFix(
+      tripId,
+      source,
+      askPermission: true,
+      explain: true,
+    );
     _schedule();
     await _publish();
     return result;
   }
 
   /// Take one fix for [tripId] (medium accuracy, 60 second limit) and
-  /// record it. [askPermission] for the driver's own actions only.
+  /// record it. [askPermission] for the driver's own actions only;
+  /// [explain] reads why a missing fix is missing, for an action whose
+  /// result the driver is shown (FUP-447; a scan's is not).
   Future<CheckInResult> _takeFix(
     String tripId,
     String source, {
     bool askPermission = false,
+    bool explain = false,
   }) async {
     final userId = _userId;
     if (userId == null) return CheckInResult.notSharing;
@@ -687,9 +700,7 @@ class CheckInEngine implements ScanCheckInSink {
       // Skip to the next slot: never retried in a loop.
       if (isActive) _lastAttemptAt = _now();
       // The driver's own action says why the platform gave none (FUP-447).
-      return fix == null && askPermission
-          ? await _whyNoFix()
-          : CheckInResult.noFix;
+      return fix == null && explain ? await _whyNoFix() : CheckInResult.noFix;
     }
 
     var captured = fix.capturedAt.toUtc();

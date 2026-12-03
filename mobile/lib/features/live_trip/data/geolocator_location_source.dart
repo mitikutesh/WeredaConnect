@@ -59,6 +59,11 @@ class GeolocatorLocationSource implements LocationSource {
 
   StreamSubscription<Position>? _subscription;
 
+  /// The answer of the last permission request (FUP-447). Android's
+  /// `checkPermission` never says deniedForever: any permission not granted
+  /// reads denied, and only a request tells that it was denied for good.
+  LocationPermission? _lastRequestAnswer;
+
   @override
   bool get isBackgroundRunning => _subscription != null;
 
@@ -91,8 +96,13 @@ class GeolocatorLocationSource implements LocationSource {
       }
       return switch (
           await Geolocator.checkPermission().timeout(_causeCheckLimit)) {
+        // A blocked site on web.
         LocationPermission.deniedForever => GpsUnavailableCause.deniedForever,
-        LocationPermission.denied => GpsUnavailableCause.permissionDenied,
+        // Android: denied for good only as the last request answered.
+        LocationPermission.denied =>
+          _lastRequestAnswer == LocationPermission.deniedForever
+              ? GpsUnavailableCause.deniedForever
+              : GpsUnavailableCause.permissionDenied,
         _ => GpsUnavailableCause.noSignal,
       };
     } on Object catch (e) {
@@ -159,6 +169,7 @@ class GeolocatorLocationSource implements LocationSource {
           isWeb: _isWeb,
           limit: _fixTimeout,
         );
+        _lastRequestAnswer = permission;
       }
       return permission == LocationPermission.whileInUse ||
           permission == LocationPermission.always;

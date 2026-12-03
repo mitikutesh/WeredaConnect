@@ -802,6 +802,38 @@ void main() {
     expect(find.text(l10n.liveTripSharingStarted), findsOneWidget);
   });
 
+  // FUP-447: Share trip location without a fix says why, not "started".
+  for (final (cause, text) in [
+    (GpsUnavailableCause.deniedForever, lookup('en').tripModeLocationBlocked),
+    (GpsUnavailableCause.noSignal, lookup('en').tripModeNoFix),
+  ]) {
+    testWidgets('scans only: Share trip location without a fix ($cause)',
+        (tester) async {
+      rig = await EngineRig.signedIn();
+      await rig.engine.decline(tripId);
+      rig.location
+        ..cause = cause
+        ..answers.add(null);
+      await pump(tester);
+      final l10n = lookup('en');
+
+      await tester.tap(find.byKey(const Key('trip_mode_share')));
+      await tester.pumpAndSettle();
+
+      expect(rig.engine.sharingFor(tripId)?.answer, SharingAnswer.shared);
+      expect(find.text(text), findsOneWidget);
+      expect(find.text(l10n.liveTripSharingStarted), findsNothing);
+      final settings = find.byKey(const Key('trip_mode_location_settings'));
+      if (cause == GpsUnavailableCause.deniedForever) {
+        await tester.tap(settings);
+        await tester.pump();
+        expect(rig.location.settingsOpened, 1);
+      } else {
+        expect(settings, findsNothing);
+      }
+    });
+  }
+
   testWidgets('ended: sharing stopped, no actions', (tester) async {
     rig = await EngineRig.signedIn();
     await rig.engine.start(tripId);

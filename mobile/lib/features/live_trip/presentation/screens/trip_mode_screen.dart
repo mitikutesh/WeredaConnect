@@ -315,17 +315,18 @@ class _TripModeScreenState extends State<TripModeScreen> {
       ..showSnackBar(SnackBar(content: Text(text), action: action));
   }
 
-  /// Why a check-in has no fix, with Open settings on the phone for a
-  /// location blocked for good (FUP-447).
+  /// [recorded] for a fix, else why there is none, with Open settings on
+  /// the phone for a location blocked for good (FUP-447).
   void _snackResult(
     CheckInEngine engine,
     CheckInResult result,
-    AppLocalizations l10n,
-  ) {
+    AppLocalizations l10n, {
+    required String recorded,
+  }) {
     final message = checkInResultMessage(
       l10n,
       result,
-      recorded: l10n.tripModeCheckInSaved,
+      recorded: recorded,
       isWeb: kIsWeb,
     );
     _snack(
@@ -354,7 +355,14 @@ class _TripModeScreenState extends State<TripModeScreen> {
   Future<void> _checkIn({required bool arrived}) => _run((engine) async {
         final l10n = AppLocalizations.of(context)!;
         final result = await (arrived ? engine.arrived() : engine.checkInNow());
-        if (mounted) _snackResult(engine, result, l10n);
+        if (mounted) {
+          _snackResult(
+            engine,
+            result,
+            l10n,
+            recorded: l10n.tripModeCheckInSaved,
+          );
+        }
       });
 
   Future<void> _pause() async {
@@ -377,10 +385,11 @@ class _TripModeScreenState extends State<TripModeScreen> {
         final l10n = AppLocalizations.of(context)!;
         final result = await engine.start(tripId);
         if (!mounted) return;
-        _snack(
-          result == CheckInResult.notSharing
-              ? l10n.tripModeNotSharing
-              : l10n.liveTripSharingStarted,
+        _snackResult(
+          engine,
+          result,
+          l10n,
+          recorded: l10n.liveTripSharingStarted,
         );
       });
 

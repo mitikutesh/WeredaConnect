@@ -6566,7 +6566,7 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get deliveryErrorGpsPickupFar =>
-      'ማንሳቱ አልተቀመጠም፤ ቦታዎ ከእርሻው ከ5 ኪ.ሜ በላይ ርቆ ነበር። እቃውን ይዘው ከመሄድዎ በፊት እርሻው ላይ የገበሬውን QR ኮድ እንደገና ይቃኙ።';
+      'ማንሳቱ አልተቀመጠም፤ ቅኝቱ በዝርዝሩ ላይ ካለው የመጫኛ ቦታ ከ5 ኪ.ሜ በላይ ርቆ ነበር። እቃውን ይዘው ከመሄድዎ በፊት እርሻው ላይ የገበሬውን QR ኮድ እንደገና ይቃኙ። አሁን እርሻው ላይ ከሆኑ ድጋፍ ሰጪን ያግኙ።';
 
   @override
   String get deliveryErrorGpsSelfPickupNoFix =>
@@ -6578,7 +6578,7 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get deliveryErrorGpsSelfPickupFar =>
-      'ማንሳቱ አልተረጋገጠም፤ ቦታዎ ከእርሻው ከ5 ኪ.ሜ በላይ ርቆ ነበር፣ ገበሬውም ገና አልተከፈለውም። እርሻው ላይ የገበሬውን QR ኮድ እንደገና ይቃኙ።';
+      'ማንሳቱ አልተረጋገጠም፤ ቅኝቱ በዝርዝሩ ላይ ካለው የመጫኛ ቦታ ከ5 ኪ.ሜ በላይ ርቆ ነበር፣ ገበሬውም ገና አልተከፈለውም። እርሻው ላይ የገበሬውን QR ኮድ እንደገና ይቃኙ። አሁን እርሻው ላይ ከሆኑ ድጋፍ ሰጪን ያግኙ።';
 
   @override
   String get deliveryErrorGpsDropoffFar =>

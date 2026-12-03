@@ -260,6 +260,17 @@ void main() {
       expect(location.causeChecks, 0);
     });
 
+    test('a scan without a fix asks nothing more (nobody is told)', () async {
+      location.cause = GpsUnavailableCause.deniedForever;
+      location.answers.add(null);
+
+      await engine.onScan(trip);
+
+      expect(location.asked.last, isTrue, reason: 'the scan still asks');
+      expect(pings.fixes, hasLength(1));
+      expect(location.causeChecks, 0);
+    });
+
     test('Open settings goes to the platform', () async {
       expect(await engine.openLocationSettings(), isTrue);
       expect(location.settingsOpened, 1);
@@ -853,6 +864,18 @@ void main() {
       expect(pings.fixes.single.source, CheckInSource.start);
       expect(location.running, isTrue);
       expect(engine.status.mode, SharingMode.live);
+    });
+
+    test('"always share" at a scan without a fix reads no cause', () async {
+      await engine.setSharingDefault(SharingDefault.share);
+      location
+        ..cause = GpsUnavailableCause.deniedForever
+        ..answers.add(null);
+
+      await engine.onScan(trip);
+
+      expect(engine.sharingFor(trip)?.answer, SharingAnswer.shared);
+      expect(location.causeChecks, 0);
     });
 
     test('"never share" records declined, then the scan fix', () async {
