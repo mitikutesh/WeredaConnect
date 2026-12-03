@@ -1,7 +1,7 @@
 # Escrow Protocol Contract (Telebirr Integration)
 
 ## Version
-2.33.0
+2.34.0
 
 ## Parties
 - **Mobile** (client) -- initiates payment intents, displays escrow status, submits disputes
@@ -3548,7 +3548,9 @@ condition-check items, which this transaction does not use.
 
 ### Not in 1.20.0 (known limits)
 - `ESCROW_036` catches a refund reference reused within one order only; the same portal reference
-  recorded on two orders is not detected (there is no index on it).
+  recorded on two orders is not detected (there is no index on it). Since 2.34.0 (FUP-216) the refund writes
+  the `payout-ref#` item of 2.12.0, so a reference already recorded on another order's refund or on a payout
+  leg is refused `409 ESCROW_047`.
 - The list is a table Scan; at volume a full pass takes many calls. A sparse index written by the
   webhook is the scale path (a webhook change and a backfill).
 - No check of the references against Telebirr (no API).
@@ -5150,7 +5152,8 @@ table, index, route resource or env var.
   hand as in 1.8.0.
 - Only admin-recorded references are unique: a gateway reference (a leg seeded `paid` by the gateway, a ledger
   row done by the gateway) and the FUP-02 unapplied refund (`POST /admin/payments/{orderId}/refund-manual`)
-  write no reference item (FUP-216).
+  write no reference item (FUP-216). Since 2.34.0 the unapplied refund writes one; gateway references stay
+  out, for the reasons given there.
 - A reference item expires 400 days after its record; the same reference can be recorded again after that.
 - No correction of a reference recorded by mistake (FUP-218). If an admin records leg A with the portal id of
   the payment made for leg B, B can never be recorded (`ESCROW_047` names A). Until FUP-218, the admin
@@ -5344,6 +5347,8 @@ conflicts=<n> failed=<n> skipped=<n> scanDone=<true|false> marker=<status|none> 
 ### Not in 2.14.0 (known limits)
 
 - The backfill is built, not run: it needs AWS credentials, once per environment (dev, staging, prod).
+  Since 2.34.0 it also reads the unapplied refunds, checks that each leg still carries its reference
+  (FUP-311), and its marker key is `migration:fup-216:backfill_payout_references`.
 - A reference recorded on two legs before 2.12.0 stays on both rows; the backfill only names them. Its
   correction is the engineer's procedure of 2.12.0 until FUP-218. Since 2.18.0 an admin corrects the wrong leg
   from the escrow page; the item stays with the leg that holds it.
@@ -5603,7 +5608,10 @@ table, index or env var.
 - The FUP-215 backfill's put checks only that the key is free, not that the leg still carries the reference: a
   correction that lands while a backfill run is between its read of the leg and its put can leave an item naming
   the corrected leg under its old reference, which then refuses the real leg's record. Correct legs after the
-  backfill run, not during it (FUP-311).
+  backfill run, not during it (FUP-311). Since 2.34.0 the backfill's put goes in a transaction with a
+  ConditionCheck that the leg still carries the reference it read, which closes this order of events; the
+  reverse order (the correction reads no old item, the backfill commits it, then the correction commits) is
+  left to a window of milliseconds (FUP-638).
 - As for the record (1.8.0), the server cannot check a reference against Telebirr: the admin reads the portal.
 - A crosswise mistake (leg A recorded with B's reference and B with A's) cannot be corrected one leg at a time:
   each correction is refused `ESCROW_047` by the other leg's item. Correct one leg to a placeholder the portal
@@ -5611,7 +5619,8 @@ table, index or env var.
   reference, then the first leg to its real reference (FUP-313).
 - A stale item that names this leg under the new reference while the leg carries another one (the FUP-311
   backfill race) makes the correction retry and answer `409 ESCROW_036`; delete the backfill marker, rerun the
-  backfill after the run in progress, or ask an engineer (FUP-311).
+  backfill after the run in progress, or ask an engineer (FUP-311). Since 2.34.0 such an item comes only from a
+  run of the 2.14.0 backfill or from the reverse order above (FUP-313, FUP-638).
 - The transaction-audit row is written after the transaction; if the Lambda stops between the two, a replay
   answers `alreadyCorrected` and does not write it. The escrow-audit row is part of the transaction, so the
   correction is always on the escrow's trail.
@@ -6699,10 +6708,165 @@ it nowhere):
 
 ---
 
+## Additions in 2.34.0 (one portal reference, one payment or one leg: the unapplied refund and the backfill; FUP-216, FUP-270, FUP-311)
+
+Server and admin console. No mobile or web change, no new endpoint, field, status or amount.
+
+Before 2.34.0 the reference item of 2.12.0 (`payout-ref#{REFERENCE}` in escrow-idempotency) was written by the
+record of a payout leg only. The FUP-02 manual refund of an unapplied payment (1.20.0, `POST
+/admin/payments/{orderId}/refund-manual`) wrote none, so an admin could record the portal transaction of a
+refund as a farmer's or trucker's payout, or the reverse, or as the refund of a payment on another order, and
+neither record was refused. The rule is now: **one Telebirr portal transaction records one payment or one leg**,
+refused in both directions.
+
+### The unapplied refund writes the reference item (FUP-216, FUP-270)
+
+The refund's transaction (1.20.0: the escrow-audit row `order_payment_refunded_manual` and the claim row
+`refund-claim#{orderId}#{payment}`, each `attribute_not_exists`) gains a third item, the put of 2.12.0, with the
+same condition `attribute_not_exists(idempotencyKey)`:
+
+| Attribute | Value |
+|---|---|
+| `idempotencyKey` | `payout-ref#{REFERENCE}`: the `telebirrRef` trimmed (as the 1.20.0 validation) and upper case |
+| `kind` | `payout_ref` |
+| `escrowId` | the order's escrow key, `escrow-order-{orderId}` (the key of the audit rows, whether or not the order has an escrow) |
+| `ref` | `unapplied-refund#{paymentOrderId}`, the payment refunded (for a payment the webhook could not name, the payment order id the admin entered). No 1.x leg name or ledger ref starts with `unapplied-refund#` |
+| `externalRef` | the `telebirrRef` as entered (trimmed) |
+| `recordedBy`, `recordedAt` | the admin and the audit row's `timestamp` |
+| `expiresAt` | `recordedAt` + 400 days |
+
+Nothing is written unless all three items are. The checks before the transaction are unchanged (`404
+ESCROW_042`, the replay, `409 ESCROW_036` for a reference reused within the order, `ESCROW_044`, `ESCROW_043`,
+`ESCROW_045`). When the transaction is cancelled the trail is read again strongly consistent, as in 1.20.0:
+
+- the payment's refund is there (another admin recorded it first): the 1.20.0 replay answer (`alreadyRecorded`
+  with the same `telebirrRef`, else `409 ESCROW_036`), whatever item failed;
+- else, the reference item's condition failed: `409 ESCROW_047`, field `telebirrRef`, with the place that holds
+  the reference in the fixed form below;
+- else: `409 ESCROW_036` "Another admin is recording the refund of this payment right now", as in 1.20.0.
+
+A refusal writes nothing and, as the route's other refusals, no audit row. A replay never touches the item.
+
+**The `ESCROW_047` message names the holder in one of two fixed forms**, read from the item strongly
+consistent (the admin console parses them):
+
+- a payout leg: `This reference is already recorded on escrow {escrowId}, leg {ref}.` (2.12.0, unchanged);
+- an unapplied refund: `This reference is already recorded on the manual refund of payment {paymentOrderId} of
+  order {orderId}.`;
+- an item that cannot be read (gone, or the read failed, logged `ESCROW_PAYOUT_REFERENCE_READ_FAILED`): `This
+  reference is already recorded on another payout leg.`
+
+The record of a 1.x leg or a ledger row (2.12.0) and the correction of 2.18.0 answer the second form when the
+reference is held by a refund. The correction deletes an old item only while it names the corrected leg
+(2.18.0), so a refund's item is never removed.
+
+**Gateway references stay out.** A leg seeded `paid` by the gateway and a ledger row done by the gateway write no
+item, and the backfill skips them, because:
+
+- the id is Telebirr's own, unique per transaction, and never typed by an admin, so the typing mistake the item
+  guards against cannot happen on it;
+- a portal transaction and a gateway transaction are different Telebirr transactions, so an admin who records a
+  gateway id by hand has copied the wrong id, which the person reading the portal catches, not a key;
+- every settlement writer (release, refund, sweeps, webhook) would need the put in its transaction and the grant,
+  and a refused put cannot undo money the gateway already moved.
+
+**Admin console.** The queues map both forms of `ESCROW_047` in en, am and om: the manual payout queue and the
+reference correction name the order's refund (`payouts.duplicateRefRefund`); the unapplied payments page names
+the leg (with the link to correct it on the escrow page, as the payout queue) or the other refund. An older
+console shows its generic `ESCROW_047` text for the refund form ("already recorded on another payout").
+
+### The backfill reads the refunds and checks the leg first (FUP-216, FUP-311)
+
+The escrow-cron action `backfill_payout_references` of 2.14.0 changes in three ways.
+
+**The refunds.** After the escrows Scan reached the end of the table, the action reads escrow-audit with one
+filtered `Scan` (`action = order_payment_refunded_manual`; projection of the keys, `telebirrRef`, `actor` and
+`metadata`) in pages of 1000 rows evaluated, and puts each row's item as the refund writes it since 2.34.0
+(`escrowId` the row's, `ref` `unapplied-refund#{paymentOrderId}` from its metadata, `recordedBy` its `actor`,
+`recordedAt` its `timestamp`), with the plain conditional put of 2.14.0: an audit row is append-only and never
+corrected. A key held by the same place is `present`; one held by another place is never overwritten and logs
+the `PAYOUT_REF_BACKFILL_CONFLICT` line of 2.14.0 with both places (a refund reads
+`escrow-order-<orderId>/unapplied-refund:<paymentOrderId>`; the line now ends "one portal reference recorded
+twice; a person checks the portal", since one of the two can be a refund). A leg or refund recorded since its
+rule exists (2.12.0 for a leg, 2.34.0 for a refund) already holds its item and keeps it. Among the older records
+the legs are read first, so such a leg holds the item over an older refund recorded with the same reference. A refund row without a reference, an admin or its payment
+logs `PAYOUT_REF_BACKFILL_SKIPPED escrowId=<id> ref=unapplied-refund reason=incomplete_refund_row` and gets no
+item (bad data only). Cost: the Scan reads every escrow-audit row once (eventually consistent), plus one
+conditional put per refund.
+
+**The leg still carries the reference (FUP-311).** The item of a 1.x leg or a ledger row is now put in a
+`TransactWriteItems` with a `ConditionCheck`:
+
+| Leg | ConditionCheck |
+|---|---|
+| a 1.x leg | the escrow row (`escrowId`, `createdAt`): `manual{Leg}Ref` equals the value the Scan read |
+| a ledger row | the ledger row (`escrowId`, `ref`): `status = done` and `telebirrRef` equals the value the Query read |
+
+A correction (2.18.0) that lands between the read and the put fails the check: nothing is written, the leg counts
+as `changed`, and the run logs `PAYOUT_REF_BACKFILL_CHANGED escrowId=<id> ref=<leg>: the leg no longer carries the
+reference it was read with (corrected during the run); nothing written` (a warning, not alarmed; no reference in
+the line). The correction wrote the item of its new reference itself, so a `changed` leg does not hold the marker.
+A check that fails while the key is also taken counts as `changed`, not as a conflict. A `TransactionConflict`
+(another write on the row or the key at that moment) is a failure (`step=put`, marker `retry`): the next run tries
+again. The ConditionCheck writes nothing to the row: no version, no attribute. For the moment of the check, a
+concurrent write on the same escrow or ledger row (a sweep's marker, a record) can be refused the same way; that
+writer repeats on its own next run or retry.
+
+This closes the order "the backfill reads the leg, a correction commits, the backfill puts". The reverse order is
+not closed: a correction that reads no item under the old reference (a leg recorded before 2.12.0 and not yet
+backfilled) deletes nothing, so if the backfill's transaction commits between that read and the correction's own
+commit (milliseconds), the item naming the corrected leg under its old reference stays. Closing it takes a
+ConditionCheck on the old key in the correction's transaction (`NOT (escrowId = :escrow AND ref = :ref)`), which
+needs `dynamodb:ConditionCheckItem` for the admin Lambda on escrow-idempotency, an IAM change left to FUP-638.
+Until then, correct legs after the backfill run, as 2.18.0 says.
+
+**Bounds, cursor and marker.** The time bound of 2.14.0 covers both Scans. A run that stopped in the refunds
+answers `scanCursor` `refunds|{escrowId}|{timestamp}` (or `refunds|` when it stopped before the first refund
+row), and `scanFrom` with that value resumes there without reading the escrows again; the escrows cursor of 2.14.0
+is unchanged. `scanDone` means both tables were read to the end. The marker key is now
+`migration:fup-216:backfill_payout_references`: an environment where the 2.14.0 run already wrote `done` under
+`migration:fup-215:...` reads again, with the refunds and the checks (every put is conditional, so the legs it
+already wrote are `present`). The old marker is ignored and expires on its own.
+
+**Answer.** The 2.14.0 fields plus `refunds` (refund rows read) and `changed`. The summary line adds
+`refunds=<n> changed=<n>` after `skipped=<n>`. `PAYOUT_REF_BACKFILL_FAILED` gains `step=refunds` (a page of the
+escrow-audit Scan that threw).
+
+### Infrastructure
+
+escrow-cron gains `dynamodb:ConditionCheckItem` on the ledger table (the check above; it writes nothing to a row).
+Its `grantReadWriteData` on the escrows table already includes it, and it already reads escrow-audit and writes
+escrow-idempotency. The admin Lambda already has `PutItem` and `GetItem` on escrow-idempotency (2.12.0), so the
+refund needs no grant. No new table, index, route, env var or alarm.
+
+### Older servers and consoles
+
+- A console older than 2.34.0 on a 2.34.0 server: the refund page and the payout queue show their generic
+  `ESCROW_047` text for a reference held by a refund. Nothing else changes for it.
+- A server rolled back to 2.33.0: refunds write no item again, the items already written still refuse a payout leg
+  recorded with their reference until they expire, and the 2.14.0 backfill reads its own old marker.
+- Mobile and web: no change.
+
+### Not in 2.34.0 (known limits)
+
+- No correction of a refund's reference: a refund recorded with the wrong portal id keeps its item for 400 days and
+  refuses the real leg or refund (`ESCROW_047` names the order). An engineer corrects it under review, as the
+  2.12.0 procedure did for legs (FUP-636).
+- Gateway references write no item (above).
+- A portal reference recorded on a leg and on a refund before 2.34.0 stays on both; the backfill names them in the
+  conflict line, and a person checks the portal.
+- The backfill is built, not run: once per environment, after the grant is deployed (`.ai/deployment.md` 3d).
+- The reverse order of the FUP-311 race (above) is left to a window of milliseconds: correct legs after the
+  backfill run (FUP-638).
+- A crosswise correction (two legs swapped) and a clear refusal for a stale item are FUP-313, not built.
+
+---
+
 ## Changelog
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.34.0 | 2026-12-03 | One portal reference, one payment or one leg (FUP-216, FUP-270, FUP-311, "Additions in 2.34.0"): the FUP-02 unapplied refund writes the `payout-ref#` item of 2.12.0 in its transaction (`escrowId` `escrow-order-{orderId}`, `ref` `unapplied-refund#{paymentOrderId}`), so a reference held by a payout leg or another refund is refused `409 ESCROW_047` and a leg's record, or its correction, with a refund's reference is refused too; the `ESCROW_047` message names a refund in a second fixed form; gateway references stay out (reasons given). The `backfill_payout_references` action also reads the escrow-audit refund rows (cursor `refunds|...`, `refunds` in the answer), puts each leg's item in a transaction with a ConditionCheck that the leg still carries its reference (`changed`, `PAYOUT_REF_BACKFILL_CHANGED`), and its marker key is `migration:fup-216:backfill_payout_references`. escrow-cron gains `dynamodb:ConditionCheckItem` on the ledger table. Admin console: both forms mapped in en, am and om |
 | 2.33.0 | 2026-11-27 | Held escrows in the party views (FUP-79, client only, "Additions in 2.33.0"): the order list follows `nextToken` on `GET /escrow/history?status=held` up to 4 pages of 50 (the server applies `limit` before the filter, so a held escrow older than the party's 50 newest was missed); mobile then re-reads by id each cached `held` row the pages did not list, so a hold an admin ended no longer reads "Under Review" offline; the delivery detail dispute needs no change (a hold happens only after the dispute window). Failed queued payments (FUP-182, mobile): the payment history lists the signed-in buyer's failed intents for 24 hours from the failure with their localized reason and a "Failed" label; the intent read is filtered by `buyerId`, so another user's waiting or failed intents are never listed on a shared phone; a failed intent is cleaned up 24 hours after its failure. No server, endpoint or field change |
 | 2.32.0 | 2026-11-27 | The rest of the party answers an old app reads (FUP-108, finishing 1.31.0): the dispute refusals of `POST /escrow/dispute` and the `/sync` delivery dispute name no status for `held` ("under review") and `dispute_resolved` ("already decided"), for every app; the `409 ACCOUNT_002` escrow blockers carry the 1.31.0 value to an old app (`account-deletion.md` 1.8.0); an old app's `GET /escrow/history?status=escrowed` also lists held rows and `status=disputed` also lists `dispute_resolved` rows, read unfiltered at the same limit and filtered in the Lambda (same pages). Codes, audit and stored rows unchanged. |
 | 2.31.0 | 2026-11-27 | Status-filtered admin lists on existing indexes (FUP-80, the 1.21.0 Admin section): `GET /admin/disputes` and `GET /admin/escrows?status=..` are a Query of that status partition of `StatusExpiresIndex`, oldest `expiresAt` first, one page of `limit` rows whose `nextToken` is the last row's index key; a token of another status or of the table (one handed out before this version) is `400 ADMIN_005`. `GET /admin/transactions?status=..` reads that partition of the orders' `StatusCreatedAtIndex` instead of a Scan. No new index, no infra change, no party read changes. The admin app shows the escrow detail status and the from and to states of the timeline, the escrow audit trail and the audit log by their labels, and the audit log search matches the labels too. |

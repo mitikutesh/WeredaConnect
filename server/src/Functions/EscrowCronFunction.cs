@@ -18,7 +18,8 @@ namespace WeredaConnect.Server.Functions;
 ///     trucker legs of escrows completed before ESC-04 without them
 ///   - ledger_sweep (every 15 minutes, ESC-20): call, check or retry the open rows of the escrow ledger
 ///   - backfill_payout_references (no schedule; run by hand once per environment, FUP-215): write the
-///     FUP-05 reference item of every manual payout recorded before escrow-protocol 2.12.0
+///     FUP-05 reference item of every manual payout recorded before escrow-protocol 2.12.0, and of every
+///     FUP-02 unapplied refund recorded before 2.34.0 (FUP-216)
 ///   - order_payment_reconcile (every 15 minutes on a live deployment, FUP-37): ask Telebirr's
 ///     queryOrder about the checkouts of orders about to fail and about stuck checkouts
 ///     (<see cref="OrderPaymentReconciler"/>)
@@ -442,8 +443,10 @@ public class EscrowCronFunction
         CleanDeliveryJournal = CleanDeliveryCredits == null
             ? null
             : new CleanDeliveryCreditJournal(dynamoDb, idempotencyTable);
-        // FUP-215: the reference items live in escrow-idempotency, next to the FUP-05 record's own.
-        PayoutReferences = new PayoutReferenceBackfill(dynamoDb, escrowsTable, idempotencyTable, _escrowService.LedgerRepo);
+        // FUP-215: the reference items live in escrow-idempotency, next to the FUP-05 record's own. FUP-216: the refund
+        // rows are read from escrow-audit; FUP-311: the ledger rows are checked in their table.
+        PayoutReferences = new PayoutReferenceBackfill(dynamoDb, escrowsTable, idempotencyTable, auditTable,
+            _escrowService.LedgerRepo, Environment.GetEnvironmentVariable(EscrowLedgerConfig.TableVariable));
         // FUP-37: the checkout slots, their mappings and the webhook inbox live in escrow-idempotency.
         PaymentReconciler = _orderRepo == null
             ? null
@@ -3019,10 +3022,11 @@ public class EscrowCronFunction
 
     /// <summary>
     /// FUP-215 (<c>backfill_payout_references</c>, run by hand, never scheduled): the reference items of the
-    /// manual payouts recorded before escrow-protocol 2.12.0 (<see cref="PayoutReferenceBackfill"/>). Takes the
-    /// optional <c>scanFrom</c> (the <c>scanCursor</c> of an earlier run that stopped on time). Always answers 200
-    /// with the counts and an <c>outcome</c> (<c>ok</c> once the whole table was read with no failure); a failure
-    /// of its own never logs a settlement-failure line, since it moves no money.
+    /// manual payouts recorded before escrow-protocol 2.12.0 and of the unapplied refunds recorded before 2.34.0
+    /// (<see cref="PayoutReferenceBackfill"/>). Takes the optional <c>scanFrom</c> (the <c>scanCursor</c> of an
+    /// earlier run that stopped on time). Always answers 200 with the counts and an <c>outcome</c> (<c>ok</c> once
+    /// both tables were read with no failure); a failure of its own never logs a settlement-failure line, since it
+    /// moves no money.
     /// </summary>
     private async Task<APIGatewayProxyResponse> HandleBackfillPayoutReferencesAsync(
         Dictionary<string, string>? payload, ILambdaContext context)
@@ -3035,7 +3039,7 @@ public class EscrowCronFunction
         string? scanFrom = null;
         if (payload != null && payload.TryGetValue("scanFrom", out var from) && !string.IsNullOrEmpty(from))
         {
-            if (PayoutReferenceBackfill.KeyOf(from) == null)
+            if (!PayoutReferenceBackfill.IsCursor(from))
             {
                 return LambdaResponse.Error(400, "ESCROW_CRON_VALIDATION",
                     "Invalid 'scanFrom': pass the scanCursor of an earlier run.");
@@ -3063,11 +3067,13 @@ public class EscrowCronFunction
             { "escrows", counts.Escrows.ToString(CultureInfo.InvariantCulture) },
             { "legs", counts.Legs.ToString(CultureInfo.InvariantCulture) },
             { "ledgerRows", counts.LedgerRows.ToString(CultureInfo.InvariantCulture) },
+            { "refunds", counts.Refunds.ToString(CultureInfo.InvariantCulture) },
             { "written", counts.Written.ToString(CultureInfo.InvariantCulture) },
             { "present", counts.Present.ToString(CultureInfo.InvariantCulture) },
             { "conflicts", counts.Conflicts.ToString(CultureInfo.InvariantCulture) },
             { "failed", counts.Failed.ToString(CultureInfo.InvariantCulture) },
             { "skippedLegs", counts.Skipped.ToString(CultureInfo.InvariantCulture) },
+            { "changed", counts.Changed.ToString(CultureInfo.InvariantCulture) },
             { "scanDone", counts.ScanDone ? "true" : "false" },
             { "marker", counts.Marker ?? "none" },
             { "skipped", counts.SkippedRun ? "true" : "false" },

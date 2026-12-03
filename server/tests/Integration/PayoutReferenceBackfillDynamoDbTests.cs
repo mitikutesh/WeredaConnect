@@ -4,6 +4,7 @@ using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
 using Amazon.Lambda.APIGatewayEvents;
 using Amazon.Lambda.TestUtilities;
+using Amazon.Runtime;
 using FluentAssertions;
 using NSubstitute;
 using WeredaConnect.Server.Data;
@@ -27,8 +28,10 @@ public sealed class PayoutReferenceBackfillDynamoDbCollection : ICollectionFixtu
 /// the conditional put and the strongly consistent read of a taken key as DynamoDB evaluates them. A legacy record
 /// gets the record path's own item and a new record of its reference is then refused (<c>ESCROW_047</c>); gateway legs
 /// get none; a key already held by the same leg is left as it is; a reference on two legs keeps its first holder and is
-/// logged; the marker bounds the action; a run out of time resumes from its cursor. Each test reads only its own rows:
-/// the others share the table.
+/// logged; the marker bounds the action; a run out of time resumes from its cursor. FUP-216: an unapplied payment's
+/// manual refund recorded before 2.34.0 gets its item too. FUP-311: a correction that lands between the backfill's read
+/// of a leg and its put leaves no item under the leg's old reference. Each test reads only its own rows: the others
+/// share the table.
 /// </summary>
 [Collection(PayoutReferenceBackfillDynamoDbCollection.Name)]
 [Trait("Category", "Integration")]
@@ -171,16 +174,92 @@ public sealed class PayoutReferenceBackfillDynamoDbTests
         PayoutReferenceTable = _db.Idempotency
     };
 
-    private EscrowCronFunction Cron(int pageSize = 100, Func<CronRunBudget>? budget = null)
+    private EscrowCronFunction Cron(int pageSize = 100, Func<CronRunBudget>? budget = null, IAmazonDynamoDB? client = null)
     {
         var gateway = Substitute.For<ITelebirrGateway>();
         var service = new EscrowService(Escrows, Audit, new EscrowIdempotencyRepository(Ddb, _db.Idempotency), gateway);
         return new EscrowCronFunction(service, Escrows, Audit, gateway,
             idempotencyRepo: new EscrowIdempotencyRepository(Ddb, _db.Idempotency))
         {
-            PayoutReferences = new PayoutReferenceBackfill(Ddb, _db.Escrows, _db.Idempotency, Ledger) { PageSize = pageSize },
+            PayoutReferences = new PayoutReferenceBackfill(
+                client ?? Ddb, _db.Escrows, _db.Idempotency, _db.EscrowAudit, Ledger, _db.EscrowLedger)
+            {
+                PageSize = pageSize,
+                AuditPageSize = pageSize
+            },
             BudgetFactory = budget ?? CronRunBudget.StartNew
         };
+    }
+
+    /// <summary>The FUP-218 correction, as the admin Lambda wires it.</summary>
+    private EscrowService CorrectionService() => new(
+        Escrows, Audit, new EscrowIdempotencyRepository(Ddb, _db.Idempotency), Substitute.For<ITelebirrGateway>())
+    {
+        AlarmLog = _ => { },
+        LedgerRepo = Ledger,
+        ManualPayoutClaims = new ManualPayoutClaimRepository(Ddb, _db.Escrows, _db.EscrowLedger, _db.Idempotency),
+        PayoutReferenceTable = _db.Idempotency,
+        PayoutReferenceCorrections = new PayoutReferenceCorrectionRepository(Ddb, _db.Escrows, _db.EscrowLedger, _db.Idempotency, _db.EscrowAudit)
+    };
+
+    /// <summary>A FUP-02 refund row recorded before 2.34.0: the escrow-audit row and its claim, no reference item.</summary>
+    private async Task<(string OrderId, string PaymentOrderId)> SeedLegacyRefundAsync(string label, string telebirrRef, string recordedAt)
+    {
+        var orderId = $"ord-f216{label}-{Guid.NewGuid():N}"[..32];
+        var paymentOrderId = NewRef("TBP");
+        await Ddb.PutItemAsync(new PutItemRequest
+        {
+            TableName = _db.EscrowAudit,
+            Item = new Dictionary<string, AttributeValue>
+            {
+                ["escrowId"] = new() { S = $"escrow-order-{orderId}" },
+                ["timestamp"] = new() { S = recordedAt },
+                ["auditId"] = new() { S = $"audit-{Guid.NewGuid():N}" },
+                ["action"] = new() { S = UnappliedPayments.RefundedManual },
+                ["fromState"] = new() { S = "" },
+                ["toState"] = new() { S = "" },
+                ["actor"] = new() { S = AdminA },
+                ["telebirrRef"] = new() { S = telebirrRef },
+                ["metadata"] = new() { S = UnappliedPayments.RefundMetadata(paymentOrderId, 1_500m, null) },
+                ["reason"] = new() { S = "Buyer paid a cancelled order; refunded" }
+            }
+        });
+        return (orderId, paymentOrderId);
+    }
+
+    /// <summary>
+    /// FUP-311: the real client, except that just before the backfill's transaction for <c>Target</c> it lets a
+    /// correction of that leg land, as one that commits between the Scan's read of the leg and the put.
+    /// </summary>
+    private sealed class CorrectsDuringTheRun : AmazonDynamoDBClient
+    {
+        public CorrectsDuringTheRun()
+            : base(new BasicAWSCredentials("test", "test"), new AmazonDynamoDBConfig
+            {
+                ServiceURL = LocalDynamoDbEnvironment.Endpoint,
+                AuthenticationRegion = Environment.GetEnvironmentVariable("AWS_DEFAULT_REGION") ?? "us-east-1"
+            })
+        {
+        }
+
+        public string? Target { get; init; }
+
+        public Func<Task>? Correction { get; init; }
+
+        public int Landed { get; private set; }
+
+        public override async Task<TransactWriteItemsResponse> TransactWriteItemsAsync(
+            TransactWriteItemsRequest request, CancellationToken cancellationToken = default)
+        {
+            if (Landed == 0 && Correction != null
+                && request.TransactItems.FirstOrDefault()?.ConditionCheck?.Key["escrowId"].S == Target)
+            {
+                Landed++;
+                await Correction();
+            }
+
+            return await base.TransactWriteItemsAsync(request, cancellationToken);
+        }
     }
 
     private static async Task<(Dictionary<string, string> Body, string Logs)> RunAsync(EscrowCronFunction cron, string? scanFrom = null)
@@ -324,6 +403,98 @@ public sealed class PayoutReferenceBackfillDynamoDbTests
         var (_, rerunLogs) = await RunAsync(Cron());
         Values(await ReferenceItemAsync(reference)).Should().Equal(Values(holder));
         rerunLogs.Should().Contain($"heldBy={heldBy}/{heldLeg}").And.Contain($"alsoOn={other}/{otherLeg}");
+    }
+
+    [LocalDynamoDbFact]
+    public async Task LegacyUnappliedRefunds_GetTheRecordsOwnItem_AndAPayoutLegRecordOfOneIsRefused()
+    {
+        var reference = NewRef("TBU");
+        var recordedAt = Iso(DateTime.UtcNow.AddDays(-15));
+        var (orderId, paymentOrderId) = await SeedLegacyRefundAsync("u", reference, recordedAt);
+        await DeleteMarkerAsync();
+
+        var (body, _) = await RunAsync(Cron());
+
+        body["outcome"].Should().Be("ok");
+        int.Parse(body["refunds"], CultureInfo.InvariantCulture).Should().BeGreaterThanOrEqualTo(1);
+        var item = (await ReferenceItemAsync(reference))!;
+        item[PayoutReferenceFields.EscrowId].S.Should().Be($"escrow-order-{orderId}");
+        item[PayoutReferenceFields.Ref].S.Should().Be($"unapplied-refund#{paymentOrderId}");
+        item[PayoutReferenceFields.RecordedBy].S.Should().Be(AdminA);
+        item[PayoutReferenceFields.RecordedAt].S.Should().Be(recordedAt);
+        item["expiresAt"].N.Should().Be(TtlOf(recordedAt).ToString(CultureInfo.InvariantCulture));
+
+        var queued = await SeedQueuedRefundAsync("uq");
+        var refused = await RecordService().CompleteManualPayoutAsync(queued, "buyer", reference, AdminB, adminGroupVerified: true);
+        refused.Error!.Code.Should().Be("ESCROW_047");
+        refused.Error.Message.Should().Be(
+            $"This reference is already recorded on the manual refund of payment {paymentOrderId} of order {orderId}.");
+    }
+
+    [LocalDynamoDbFact]
+    public async Task ACorrectionDuringTheRun_LeavesNoItemUnderTheOldReference_AndTheRealLegThenRecords()
+    {
+        // Leg A was recorded before 2.12.0 with the portal id of leg B's refund. While the backfill runs, an admin
+        // corrects A: the correction lands after the Scan read A and before the backfill's put.
+        var paymentOfB = NewRef("TBB");
+        var paymentOfA = NewRef("TBA");
+        var legA = await SeedLegacyRecordAsync("c", "completed", ManualPayoutFields.OpRelease,
+            ("farmer", paymentOfB, AdminA, Iso(DateTime.UtcNow.AddDays(-12))));
+        var legB = await SeedQueuedRefundAsync("cb");
+        await DeleteMarkerAsync();
+        var client = new CorrectsDuringTheRun
+        {
+            Target = legA,
+            Correction = async () =>
+            {
+                var corrected = await CorrectionService().CorrectPayoutReferenceAsync(legA, "farmer", paymentOfB, paymentOfA,
+                    "Recorded with the portal id of the other refund.", AdminB, adminGroupVerified: true);
+                corrected.IsSuccess.Should().BeTrue(corrected.Error?.Message);
+            }
+        };
+
+        var (body, logs) = await RunAsync(Cron(client: client));
+
+        client.Landed.Should().Be(1);
+        int.Parse(body["changed"], CultureInfo.InvariantCulture).Should().BeGreaterThanOrEqualTo(1);
+        body["outcome"].Should().Be("ok", "a changed leg needs no rerun: the correction wrote its own item");
+        logs.Should().Contain($"PAYOUT_REF_BACKFILL_CHANGED escrowId={legA} ref=farmer");
+        (await ReferenceItemAsync(paymentOfB)).Should().BeNull("no item may name A under its old reference");
+        var moved = (await ReferenceItemAsync(paymentOfA))!;
+        moved[PayoutReferenceFields.EscrowId].S.Should().Be(legA);
+        moved[PayoutReferenceFields.RecordedBy].S.Should().Be(AdminB);
+
+        // B's own record with its portal id lands (before FUP-311 it was refused with ESCROW_047 naming A).
+        var recorded = await RecordService().CompleteManualPayoutAsync(legB, "buyer", paymentOfB, AdminA, adminGroupVerified: true);
+        recorded.IsSuccess.Should().BeTrue(recorded.Error?.Message);
+        (await ReferenceItemAsync(paymentOfB))![PayoutReferenceFields.EscrowId].S.Should().Be(legB);
+    }
+
+    [LocalDynamoDbFact]
+    public async Task ALedgerRowCorrectedDuringTheRun_LeavesNoItemUnderTheOldReference()
+    {
+        var wrong = NewRef("TBW");
+        var right = NewRef("TBR");
+        var ledger = await SeedLedgerAsync("lc", (LedgerRefs.ReleaseFarmer, LedgerFields.StatusDone, AdminA, wrong));
+        await DeleteMarkerAsync();
+        var client = new CorrectsDuringTheRun
+        {
+            Target = ledger,
+            Correction = async () =>
+            {
+                var corrected = await CorrectionService().CorrectPayoutReferenceAsync(ledger, Uri.EscapeDataString(LedgerRefs.ReleaseFarmer),
+                    wrong, right, "Recorded with the portal id of another payout.", AdminB, adminGroupVerified: true);
+                corrected.IsSuccess.Should().BeTrue(corrected.Error?.Message);
+            }
+        };
+
+        var (body, logs) = await RunAsync(Cron(client: client));
+
+        client.Landed.Should().Be(1);
+        body["outcome"].Should().Be("ok");
+        logs.Should().Contain($"PAYOUT_REF_BACKFILL_CHANGED escrowId={ledger} ref=release:farmer");
+        (await ReferenceItemAsync(wrong)).Should().BeNull();
+        (await ReferenceItemAsync(right))![PayoutReferenceFields.Ref].S.Should().Be(LedgerRefs.ReleaseFarmer);
     }
 
     [LocalDynamoDbFact]

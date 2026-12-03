@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/Badge";
 import { useLocale } from "@/hooks/useLocale";
 import { useManualPayouts, useCompleteManualPayout, useManualPayoutClaim } from "@/hooks/useQuery";
 import { formatETB, formatDateTime } from "@/lib/i18n";
-import { referenceUsedOn } from "@/lib/payoutRef";
+import { referenceRefundedOn, referenceUsedOn } from "@/lib/payoutRef";
 import { partyName } from "@/lib/user";
 
 /* Manual payout queue (ESC-02). The live Telebirr gateway has no payout API, so a
@@ -155,6 +155,9 @@ export function ManualPayoutsPage() {
     // FUP-05: a reference already recorded elsewhere names the escrow and leg it is on.
     const usedOn = code === "ESCROW_047" ? referenceUsedOn(message) : null;
     if (usedOn) return fill(t("payouts.duplicateRef"), usedOn);
+    // FUP-216: or on the manual refund of an unapplied payment.
+    const refundedOn = code === "ESCROW_047" ? referenceRefundedOn(message) : null;
+    if (refundedOn) return fill(t("payouts.duplicateRefRefund"), refundedOn);
     return code ? label(`errors.${code}`, t("errors.actionFailed")) : t("errors.actionFailed");
   }
 

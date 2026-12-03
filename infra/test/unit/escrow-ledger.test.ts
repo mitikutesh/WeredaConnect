@@ -134,9 +134,11 @@ describe.each([false, true])('ESC-20: the Lambdas and the ledger (live=%s)', (li
 
   test('escrow and escrow-cron read, put and update ledger rows; nothing deletes, batch-writes or scans them', () => {
     for (const name of ['escrow', 'escrow-cron']) {
+      // FUP-311: escrow-cron also condition-checks a row (the payout reference backfill), writing nothing to it.
+      const extra = name === 'escrow-cron' ? ['dynamodb:ConditionCheckItem'] : [];
       expect([name, ledgerActions(api, fn(name))]).toEqual([
         name,
-        ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:UpdateItem'],
+        [...extra, 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:UpdateItem'],
       ]);
     }
   });
@@ -208,7 +210,8 @@ describe('ESC-20: the ledger flag per environment', () => {
         Variables: Match.objectLike({ ESCROW_LEDGER_ENABLED: 'false', ESCROW_LEDGER_TABLE: Match.anyValue() }),
       },
     });
-    expect(ledgerActions(api, fn('escrow-cron')).length).toBe(4);
+    // The four read and write actions, plus FUP-311's ConditionCheckItem (the payout reference backfill).
+    expect(ledgerActions(api, fn('escrow-cron')).length).toBe(5);
   });
 });
 

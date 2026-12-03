@@ -7,6 +7,7 @@ import { useLocale } from "@/hooks/useLocale";
 import { useUnappliedPayments, useRecordManualRefund } from "@/hooks/useQuery";
 import { formatETB, formatDateTime } from "@/lib/i18n";
 import { orderStatusLabel, orderStatusVariant } from "@/lib/transaction";
+import { referenceRefundedOn, referenceUsedOn } from "@/lib/payoutRef";
 
 /* Unapplied payments (FUP-02). Telebirr captured these payments but the webhook could not
  * apply them to their order (a cancelled or missing order, a second payment, a payment it
@@ -62,6 +63,8 @@ export function UnappliedPaymentsPage() {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // FUP-216: the payout leg that already holds a refused reference, where a wrong record is corrected.
+  const [usedOn, setUsedOn] = useState<{ escrowId: string; ref: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const pages = (data?.pages ?? []) as { payments?: UnappliedPayment[] }[];
@@ -128,6 +131,7 @@ export function UnappliedPaymentsPage() {
     if (!isComplete(form)) return;
     setSubmitting(row.key);
     setErrorMsg(null);
+    setUsedOn(null);
     setNotice(null);
     record.mutate(
       {
@@ -161,12 +165,20 @@ export function UnappliedPaymentsPage() {
           setConfirming(null);
         },
         onError: (err: unknown) => {
-          const code = (err as { code?: string }).code;
+          const { code, message } = err as { code?: string; message?: string };
+          // FUP-216: one portal transaction records one refund or one payout leg; the server names where it is.
+          const legHolder = code === "ESCROW_047" ? referenceUsedOn(message) : null;
+          const refundHolder = code === "ESCROW_047" ? referenceRefundedOn(message) : null;
+          setUsedOn(legHolder);
           // A page-specific text first (ESCROW_036 is about this order here, not an escrow).
           setErrorMsg(
-            code
-              ? label(`unapplied.error_${code}`, label(`errors.${code}`, t("errors.actionFailed")))
-              : t("errors.actionFailed"),
+            legHolder
+              ? fill(t("payouts.duplicateRef"), legHolder)
+              : refundHolder
+                ? fill(t("payouts.duplicateRefRefund"), refundHolder)
+                : code
+                  ? label(`unapplied.error_${code}`, label(`errors.${code}`, t("errors.actionFailed")))
+                  : t("errors.actionFailed"),
           );
           setConfirming(null);
         },
@@ -355,6 +367,11 @@ export function UnappliedPaymentsPage() {
           className="mb-4 rounded-[10px] border border-danger/30 bg-danger-tint px-4 py-2 text-sm text-danger"
         >
           {errorMsg}
+          {usedOn && (
+            <Link to={`/escrows/${encodeURIComponent(usedOn.escrowId)}`} className="mt-1 block font-medium underline">
+              {fill(t("payouts.openToCorrect"), { escrowId: usedOn.escrowId })}
+            </Link>
+          )}
         </div>
       )}
       {isError && (

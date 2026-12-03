@@ -22,6 +22,15 @@ export function referenceUsedOn(message: string | undefined): { escrowId: string
   return match ? { escrowId: match[1], ref: match[2] } : null;
 }
 
+/* FUP-216: a reference already recorded on the manual refund of an unapplied payment is named
+ * "... on the manual refund of payment <paymentOrderId> of order <orderId>." */
+const REFUNDED_ON = /on the manual refund of payment (\S+) of order (\S+?)\.$/;
+
+export function referenceRefundedOn(message: string | undefined): { payment: string; orderId: string } | null {
+  const match = REFUNDED_ON.exec(message ?? "");
+  return match ? { payment: match[1], orderId: match[2] } : null;
+}
+
 /** FUP-218: a reason for a reference correction, 10 to 500 characters once trimmed. */
 export function isValidCorrectionReason(value: string): boolean {
   const length = value.trim().length;

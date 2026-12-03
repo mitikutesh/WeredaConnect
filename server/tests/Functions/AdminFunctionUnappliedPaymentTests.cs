@@ -154,8 +154,8 @@ public class AdminFunctionUnappliedPaymentTests
         => _db.QueryAsync(Arg.Is<QueryRequest>(q => q.TableName == AuditTable), Arg.Any<CancellationToken>())
             .Returns(new QueryResponse { Items = before.ToList() }, new QueryResponse { Items = after.ToList() });
 
-    /// <summary>The refund transaction is cancelled with these per-item reason codes (row, claim).</summary>
-    private void TransactionCancelled(string rowCode, string claimCode)
+    /// <summary>The refund transaction is cancelled with these per-item reason codes (row, claim, reference item).</summary>
+    private void TransactionCancelled(string rowCode, string claimCode, string referenceCode = "None")
         => _db.TransactWriteItemsAsync(Arg.Any<TransactWriteItemsRequest>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<TransactWriteItemsResponse>(new TransactionCanceledException("cancelled")
             {
@@ -163,12 +163,33 @@ public class AdminFunctionUnappliedPaymentTests
                 {
                     new() { Code = rowCode },
                     new() { Code = claimCode },
+                    new() { Code = referenceCode },
                 },
             }));
 
     private static Put AuditPut(TransactWriteItemsRequest t) => t.TransactItems[0].Put;
 
     private static Put ClaimPut(TransactWriteItemsRequest t) => t.TransactItems[1].Put;
+
+    private static Put ReferencePut(TransactWriteItemsRequest t) => t.TransactItems[2].Put;
+
+    /// <summary>FUP-216: the <c>payout-ref#</c> item of <paramref name="telebirrRef"/> names this place.</summary>
+    private void ReferenceHeldBy(string telebirrRef, string escrowId, string reference)
+        => _db.GetItemAsync(
+                Arg.Is<GetItemRequest>(g => g.TableName == IdempotencyTable
+                                            && g.Key["idempotencyKey"].S == "payout-ref#" + telebirrRef.ToUpperInvariant()),
+                Arg.Any<CancellationToken>())
+            .Returns(new GetItemResponse
+            {
+                Item = new Dictionary<string, AttributeValue>
+                {
+                    ["idempotencyKey"] = S("payout-ref#" + telebirrRef.ToUpperInvariant()),
+                    ["kind"] = S("payout_ref"),
+                    ["escrowId"] = S(escrowId),
+                    ["ref"] = S(reference),
+                    ["recordedBy"] = S("admin-0"),
+                },
+            });
 
     /// <summary>The claim row expires like the table's checkout rows: epoch seconds, 400 days out.</summary>
     private static bool ExpiresInAbout400Days(AttributeValue expiresAt)
@@ -389,9 +410,9 @@ public class AdminFunctionUnappliedPaymentTests
         body.Amount.Should().Be(1500m);
         body.RecordedBy.Should().Be("admin-1");
 
-        // The reserved row and its claim commit together, each only if absent.
+        // The reserved row, its claim and (FUP-216) the reference item commit together, each only if absent.
         await _db.Received(1).TransactWriteItemsAsync(
-            Arg.Is<TransactWriteItemsRequest>(t => t.TransactItems.Count == 2
+            Arg.Is<TransactWriteItemsRequest>(t => t.TransactItems.Count == 3
                 && AuditPut(t).TableName == AuditTable
                 && AuditPut(t).Item["escrowId"].S == "escrow-order-ord-1"
                 && AuditPut(t).Item["action"].S == "order_payment_refunded_manual"
@@ -406,7 +427,19 @@ public class AdminFunctionUnappliedPaymentTests
                 && ClaimPut(t).Item["telebirrRef"].S == "TB-REFUND-9"
                 && ClaimPut(t).Item["claimedBy"].S == "admin-1"
                 && ExpiresInAbout400Days(ClaimPut(t).Item["expiresAt"])
-                && ClaimPut(t).ConditionExpression == "attribute_not_exists(idempotencyKey)"),
+                && ClaimPut(t).ConditionExpression == "attribute_not_exists(idempotencyKey)"
+                // The record's own item of escrow-protocol 2.12.0: one portal reference, one leg or one refund.
+                && ReferencePut(t).TableName == IdempotencyTable
+                && ReferencePut(t).Item["idempotencyKey"].S == "payout-ref#TB-REFUND-9"
+                && ReferencePut(t).Item["kind"].S == "payout_ref"
+                && ReferencePut(t).Item["escrowId"].S == "escrow-order-ord-1"
+                && ReferencePut(t).Item["ref"].S == "unapplied-refund#TB-PAY-1"
+                && ReferencePut(t).Item["externalRef"].S == "TB-REFUND-9"
+                && ReferencePut(t).Item["recordedBy"].S == "admin-1"
+                && ReferencePut(t).Item["recordedAt"].S == body.RecordedAt
+                && ExpiresInAbout400Days(ReferencePut(t).Item["expiresAt"])
+                && ReferencePut(t).ConditionExpression == "attribute_not_exists(#key)"
+                && ReferencePut(t).ExpressionAttributeNames["#key"] == "idempotencyKey"),
             Arg.Any<CancellationToken>());
         await _db.Received(1).PutItemAsync(
             Arg.Is<PutItemRequest>(p => p.TableName == TxAuditTable
@@ -626,8 +659,86 @@ public class AdminFunctionUnappliedPaymentTests
         await _db.Received(1).TransactWriteItemsAsync(
             Arg.Is<TransactWriteItemsRequest>(t =>
                 AuditPut(t).Item["metadata"].S == $"paymentOrderId=TB-PAY-PORTAL;amount=1500;merchOrderId={Merch}"
-                && ClaimPut(t).Item["idempotencyKey"].S == $"refund-claim#ord-1#merch:{Merch}"),
+                && ClaimPut(t).Item["idempotencyKey"].S == $"refund-claim#ord-1#merch:{Merch}"
+                // FUP-216: the item names the payment as the row's metadata does (the id the admin found in the portal).
+                && ReferencePut(t).Item["ref"].S == "unapplied-refund#TB-PAY-PORTAL"),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Refund_ReferenceRecordedOnAPayoutLeg_Returns409Escrow047_NamingTheLeg_NoTxAudit()
+    {
+        TrailReturns(Unmatched());
+        OrderReturns(Order("cancelled"));
+        TransactionCancelled("None", "None", "ConditionalCheckFailed");
+        ReferenceHeldBy("TB-REFUND-9", "escrow-order-ord-7", "farmer");
+
+        var response = await Function().FunctionHandler(
+            Request("POST", "/admin/payments/ord-1/refund-manual", RefundBody()), _context);
+
+        response.StatusCode.Should().Be(409);
+        var error = JsonDocument.Parse(response.Body).RootElement.GetProperty("error");
+        error.GetProperty("code").GetString().Should().Be("ESCROW_047");
+        error.GetProperty("message").GetString().Should()
+            .Be("This reference is already recorded on escrow escrow-order-ord-7, leg farmer.");
+        error.GetProperty("field").GetString().Should().Be("telebirrRef");
+        // Nothing committed: no admin audit row, and the trail is read again in case the same payment won.
+        await _db.DidNotReceive().PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>());
+        await _db.Received(2).QueryAsync(
+            Arg.Is<QueryRequest>(q => q.TableName == AuditTable && q.ConsistentRead == true), Arg.Any<CancellationToken>());
+        await _db.Received(1).GetItemAsync(
+            Arg.Is<GetItemRequest>(g => g.TableName == IdempotencyTable && g.ConsistentRead == true), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Refund_ReferenceRecordedOnAnotherOrdersRefund_Returns409Escrow047_NamingThePaymentAndOrder()
+    {
+        TrailReturns(Unmatched());
+        OrderReturns(Order("cancelled"));
+        TransactionCancelled("None", "None", "ConditionalCheckFailed");
+        ReferenceHeldBy("TB-REFUND-9", "escrow-order-ord-2", "unapplied-refund#TB-PAY-7");
+
+        var response = await Function().FunctionHandler(
+            Request("POST", "/admin/payments/ord-1/refund-manual", RefundBody()), _context);
+
+        response.StatusCode.Should().Be(409);
+        var error = JsonDocument.Parse(response.Body).RootElement.GetProperty("error");
+        error.GetProperty("code").GetString().Should().Be("ESCROW_047");
+        error.GetProperty("message").GetString().Should()
+            .Be("This reference is already recorded on the manual refund of payment TB-PAY-7 of order ord-2.");
+        await _db.DidNotReceive().PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Refund_ReferenceTakenButTheSamePaymentWonMeanwhile_AnswersTheReplay()
+    {
+        // Another admin recorded this payment with this reference between the read and the write.
+        TrailReturnsThen(new[] { Unmatched() }, new[] { Unmatched(), RefundRow(telebirrRef: "TB-REFUND-9") });
+        OrderReturns(Order("cancelled"));
+        TransactionCancelled("None", "None", "ConditionalCheckFailed");
+
+        var response = await Function().FunctionHandler(
+            Request("POST", "/admin/payments/ord-1/refund-manual", RefundBody()), _context);
+
+        response.StatusCode.Should().Be(200);
+        JsonSerializer.Deserialize(response.Body, AppJsonContext.Default.RecordManualRefundResponse)!
+            .AlreadyRecorded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Refund_ReferenceTakenAndItsHolderUnreadable_Returns409Escrow047_WithoutThePlace()
+    {
+        TrailReturns(Unmatched());
+        OrderReturns(Order("cancelled"));
+        TransactionCancelled("None", "None", "ConditionalCheckFailed");
+        _db.GetItemAsync(Arg.Is<GetItemRequest>(g => g.TableName == IdempotencyTable), Arg.Any<CancellationToken>())
+            .Returns<GetItemResponse>(_ => throw new ProvisionedThroughputExceededException("slow down"));
+
+        var response = await Function().FunctionHandler(
+            Request("POST", "/admin/payments/ord-1/refund-manual", RefundBody()), _context);
+
+        response.StatusCode.Should().Be(409);
+        response.Body.Should().Contain("ESCROW_047").And.Contain("already recorded on another payout leg");
     }
 
     [Fact]

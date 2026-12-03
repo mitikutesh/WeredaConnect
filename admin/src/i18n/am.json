@@ -337,7 +337,8 @@
     "claimedByOther": "ሌላ አስተዳዳሪ እየከፈለው ነው",
     "claimedByOtherHint": "በ{admin} እስከ {time} ተይዟል። በፖርታሉ አይክፈሉት።",
     "duplicateRef": "ይህ የቴሌብር ግብይት መለያ አስቀድሞ በእስክሮው {escrowId}፣ ክፍል {ref} ላይ ተመዝግቧል። መለያውን በፖርታሉ ያረጋግጡ፤ አንድ ክፍያ ሁለት ጊዜ መመዝገብ አይቻልም።",
-    "openToCorrect": "በዚያ የተመዘገበውን መለያ ለማስተካከል እስክሮው {escrowId}ን ይክፈቱ።"
+    "openToCorrect": "በዚያ የተመዘገበውን መለያ ለማስተካከል እስክሮው {escrowId}ን ይክፈቱ።",
+    "duplicateRefRefund": "ይህ የቴሌብር ግብይት መለያ አስቀድሞ በትዕዛዝ {orderId} ያልተተገበረ ክፍያ {payment} በእጅ ተመላሽ ላይ ተመዝግቧል። መለያውን በፖርታሉ ያረጋግጡ፤ አንድ ክፍያ ሁለት ጊዜ መመዝገብ አይቻልም።"
   },
   "correctRef": {
     "action": "ማጣቀሻውን አስተካክል",
