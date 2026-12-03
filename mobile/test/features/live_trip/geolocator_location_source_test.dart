@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
+import 'package:wereda_connect/features/delivery_verification/data/services/gps_capture_service.dart';
 import 'package:wereda_connect/features/live_trip/data/geolocator_location_source.dart';
 import 'package:wereda_connect/features/live_trip/domain/location_source.dart';
 
@@ -33,8 +34,21 @@ class _FakeGeolocator extends GeolocatorPlatform
   LocationSettings? fixSettings;
   int requests = 0;
 
+  /// Location switched on in the phone (the web plugin always says so).
+  bool servicesOn = true;
+
+  /// What opening the app settings answers; null throws, as on web.
+  bool? settingsOpen = true;
+
   @override
-  Future<bool> isLocationServiceEnabled() async => true;
+  Future<bool> isLocationServiceEnabled() async => servicesOn;
+
+  @override
+  Future<bool> openAppSettings() async {
+    final open = settingsOpen;
+    if (open == null) throw UnsupportedError('openAppSettings');
+    return open;
+  }
 
   @override
   Future<LocationPermission> checkPermission() async => state;
@@ -138,6 +152,34 @@ void main() {
     await source.stopBackground();
     expect(source.isBackgroundRunning, isFalse);
     expect(platform.cancelled, isTrue);
+  });
+
+  /// FUP-447: why a driver's check-in has no fix, read without asking.
+  group('unavailableCause', () {
+    test('location switched off', () async {
+      platform.servicesOn = false;
+      expect(await source.unavailableCause(), GpsUnavailableCause.locationOff);
+    });
+
+    for (final (permission, cause) in [
+      (LocationPermission.deniedForever, GpsUnavailableCause.deniedForever),
+      (LocationPermission.denied, GpsUnavailableCause.permissionDenied),
+      (LocationPermission.whileInUse, GpsUnavailableCause.noSignal),
+      (LocationPermission.unableToDetermine, GpsUnavailableCause.noSignal),
+    ]) {
+      test('$permission reads as $cause, never asking', () async {
+        platform.state = permission;
+
+        expect(await source.unavailableCause(), cause);
+        expect(platform.requests, 0);
+      });
+    }
+
+    test('the app settings open; a platform without them says false', () async {
+      expect(await source.openAppSettings(), isTrue);
+      platform.settingsOpen = null;
+      expect(await source.openAppSettings(), isFalse);
+    });
   });
 
   /// FUP-441: on web the plugin's own limits do not hold, and the web

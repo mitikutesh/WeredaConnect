@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:wereda_connect/core/models/delivery.dart';
+import 'package:wereda_connect/features/delivery_verification/data/services/gps_capture_service.dart';
 import 'package:wereda_connect/features/live_trip/domain/base_location_ping_repository.dart';
 import 'package:wereda_connect/features/live_trip/domain/check_in_engine.dart';
 import 'package:wereda_connect/features/live_trip/domain/check_in_rules.dart';
@@ -82,6 +83,17 @@ void main() {
         engine.status.nextCheckInAt,
         clock.now.add(const Duration(minutes: 60)),
       );
+      expect(engine.sharingFor(trip)?.answer, SharingAnswer.shared);
+    });
+
+    test('a start without a fix says why and still shares (FUP-447)', () async {
+      location
+        ..cause = GpsUnavailableCause.deniedForever
+        ..answers.add(null);
+
+      expect(await engine.start(trip), CheckInResult.locationBlocked);
+
+      expect(pings.fixes, isEmpty);
       expect(engine.sharingFor(trip)?.answer, SharingAnswer.shared);
     });
 
@@ -214,6 +226,43 @@ void main() {
       location.answers.add(location.fixHere(accuracyM: 6000));
       expect(await engine.checkInNow(), CheckInResult.noFix);
       expect(pings.fixes, hasLength(1));
+      // A fix that came is not a location problem: nothing more to ask.
+      expect(location.causeChecks, 0);
+    });
+
+    // FUP-447 (SPK-01 1.5): the driver is told why there is no fix, so a
+    // permission denied for good is not told to switch location on.
+    for (final (cause, result) in [
+      (GpsUnavailableCause.locationOff, CheckInResult.locationOff),
+      (GpsUnavailableCause.permissionDenied, CheckInResult.locationNotAllowed),
+      (GpsUnavailableCause.deniedForever, CheckInResult.locationBlocked),
+      (GpsUnavailableCause.noSignal, CheckInResult.noFix),
+    ]) {
+      test('no fix for the driver ($cause): $result', () async {
+        location.cause = cause;
+        location.answers.addAll([null, null]);
+
+        expect(await engine.checkInNow(), result);
+        expect(await engine.arrived(), result);
+
+        expect(pings.fixes, hasLength(1), reason: 'only the start fix');
+        expect(location.causeChecks, 2);
+      });
+    }
+
+    test('a cadence slot without a fix asks nothing more', () async {
+      location.cause = GpsUnavailableCause.deniedForever;
+      location.answers.add(null);
+
+      await at(const Duration(minutes: 60));
+
+      expect(pings.fixes, hasLength(1));
+      expect(location.causeChecks, 0);
+    });
+
+    test('Open settings goes to the platform', () async {
+      expect(await engine.openLocationSettings(), isTrue);
+      expect(location.settingsOpened, 1);
     });
 
     test('a mock location is flagged and the accuracy kept', () async {

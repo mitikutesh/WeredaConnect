@@ -603,6 +603,10 @@
   "@cropLocationCoordinatesRequired": {
     "description": "Shown when saving a crop listing with no GPS fix and no place picked from the location list"
   },
+  "cropLocationOff": "የቦታ አገልግሎት ጠፍቷል። ያብሩት እና እንደገና ይሞክሩ፣ ወይም ወረዳዎን ከዝርዝሩ ይምረጡ።",
+  "cropLocationNotAllowed": "የቦታ ፈቃድ አልተሰጠም። እንደገና ይሞክሩ እና ይፍቀዱ፣ ወይም ወረዳዎን ከዝርዝሩ ይምረጡ።",
+  "cropLocationBlocked": "ለዚህ መተግበሪያ የቦታ ፈቃድ ተከልክሏል። በመተግበሪያው ቅንብሮች ውስጥ ይፍቀዱ፣ ወይም ወረዳዎን ከዝርዝሩ ይምረጡ።",
+  "cropLocationBlockedWeb": "ለዚህ ድረ ገጽ የቦታ ፈቃድ ተከልክሏል። በአሳሹ የድረ ገጽ ቅንብሮች ውስጥ ይፍቀዱ፣ ወይም ወረዳዎን ከዝርዝሩ ይምረጡ።",
   "cropTypeRequired": "እባክዎ የሰብል ዓይነት ይምረጡ",
   "@cropTypeRequired": {
     "description": "Validation error for missing crop type"
@@ -2961,6 +2965,10 @@
   "tripModePayNote": "ከእያንዳንዱ ማውረድ 48 ሰዓት በኋላ ይከፈላል",
   "tripModeCheckInSaved": "ሪፖርቱ ተቀምጧል።",
   "tripModeNoFix": "አሁን ቦታ ማግኘት አልተቻለም። የቦታ አገልግሎት መብራቱን አረጋግጠው እንደገና ይሞክሩ።",
+  "tripModeLocationOff": "የቦታ አገልግሎት ጠፍቷል። ያብሩት፣ ከዚያ እንደገና ይሞክሩ።",
+  "tripModeLocationNotAllowed": "የቦታ ፈቃድ አልተሰጠም። እንደገና ይሞክሩ እና ይፍቀዱ።",
+  "tripModeLocationBlocked": "ለዚህ መተግበሪያ የቦታ ፈቃድ ተከልክሏል። በመተግበሪያው ቅንብሮች ውስጥ ይፍቀዱ፣ ከዚያ እንደገና ይሞክሩ።",
+  "tripModeLocationBlockedWeb": "ለዚህ ድረ ገጽ የቦታ ፈቃድ ተከልክሏል። በአሳሹ የድረ ገጽ ቅንብሮች ውስጥ ይፍቀዱ፣ ከዚያ እንደገና ይሞክሩ።",
   "tripModeNotSharing": "ይህ ጉዞ ቦታውን አያጋራም።",
   "tripBookingsLoadFailed": "የዚህን ጉዞ ቦታ ማስያዣዎች መጫን አልተቻለም።",
   "tripModeLoadFailed": "የዚህን ጉዞ ማቆሚያዎች መጫን አልተቻለም።",
@@ -3346,10 +3354,11 @@
   "qrTypeCodeIncomplete": "9ኙንም አሃዞች ይተይቡ።",
   "deliveryQrReadCheckedOnline": "QR ኮዱ ተነቧል። ስልክዎ ከኢንተርኔት ሲገናኝ ይረጋገጣል።",
   "deliveryCodeTypedCheckedOnline": "ኮዱ ተተይቧል። ስልክዎ ከኢንተርኔት ሲገናኝ ይረጋገጣል።",
-  "qrTypedCodeNeedsGps": "የተተየበ ኮድ አካባቢዎን ይፈልጋል። የቦታ አገልግሎትን ያብሩ፣ ከዚያ \"ቦታን እንደገና ሞክር\" የሚለውን ይንኩ።",
+  "qrTypedCodeNeedsGps": "የተተየበ ኮድ አካባቢዎን ይፈልጋል።",
   "qrRetryLocation": "ቦታን እንደገና ሞክር",
   "qrSelfPickupNeedsGps": "እርሻው ላይ ማንሳቱን ለማረጋገጥ አካባቢዎ ያስፈልጋል።",
   "qrLocationNoSignal": "እስካሁን የቦታ ምልክት አልተገኘም። የቦታ አገልግሎት መብራቱን አረጋግጠው ወደ ክፍት ቦታ ይውጡ፣ ከዚያ \"ቦታን እንደገና ሞክር\" የሚለውን ይንኩ።",
+  "qrLocationOptionalMissing": "ቦታ አልተጨመረም። ያለ ቦታም ማረጋገጥ ይችላሉ።",
   "qrPickupSavedCheckOnline": "ማንሳቱ ተቀምጧል። ስልክዎ ከኢንተርኔት ሲገናኝ ኮዱ ይረጋገጣል።",
   "qrDeliverySavedCheckOnline": "ርክክቡ ተቀምጧል። ስልክዎ ከኢንተርኔት ሲገናኝ ኮዱ ይረጋገጣል።",
   "qrCameraDeniedTitle": "ካሜራው አልተፈቀደም",
@@ -3576,7 +3585,7 @@
   "errorCheckInNotOpen": "ለዚህ ትዕዛዝ ማረጋገጫ አልተከፈተም፤ ስለዚህ ማረጋገጫዎ አልተቀመጠም።",
   "errorCheckInNotParty": "ምርቱ ዝግጁ መሆኑን የሚናገረው የትዕዛዙ ገበሬ ብቻ ነው፤ መድረሱን የሚናገረው ደግሞ ሹፌሩ (ወይም ራሱ የሚወስደው ገዢ) ብቻ ነው። ማረጋገጫዎ አልተቀመጠም።",
   "errorCheckInTooEarly": "ገና ነው፤ ማረጋገጫ የሚከፈተው ከማንሳቻው ቀን 24 ሰዓት በፊት ነው። ማረጋገጫዎ አልተቀመጠም፤ ያኔ እንደገና ያረጋግጡ።",
-  "errorCheckInTooFar": "ከእርሻው ከ5 ኪ.ሜ በላይ ርቀዋል። ማረጋገጫዎ አልተቀመጠም፤ ሲደርሱ እንደገና ያረጋግጡ።",
+  "errorCheckInTooFar": "ማረጋገጫዎ በዝርዝሩ ላይ ካለው የመጫኛ ቦታ ከ5 ኪ.ሜ በላይ ርቆ ስለነበር አልተቀመጠም። ወደዚያ ቦታ ሲቀርቡ እንደገና ያረጋግጡ።",
   "errorCheckInTooLate": "ማረጋገጫዎ እኛ ጋር የደረሰው ከማንሳቻው የመጨረሻ ጊዜ በኋላ ስለሆነ አይቆጠርም። ለግምገማ ተቀምጧል።",
   "errorCheckInValidation": "ማረጋገጫዎ አልተቀመጠም። እንደገና ይሞክሩ፤ ደጋግሞ ከሆነ መተግበሪያውን ያዘምኑ።",
   "errorCheckInClosed": "የማንሳቻው የመጨረሻ ጊዜ ስላለፈ ማረጋገጫ ተዘግቷል። ማረጋገጫዎ አልተቀመጠም።",

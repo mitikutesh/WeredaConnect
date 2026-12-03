@@ -43,8 +43,8 @@ import 'package:wereda_connect/shared/widgets/fw_detail_header.dart';
 /// fix is taken (at most [gpsWaitCap]), so a quick tap cannot skip it; a
 /// phone that gets no fix still confirms a scanned QR without one, except
 /// at a self-pickup (FUP-138): the server refuses that confirm without a
-/// fix, so Confirm stays off, the screen says why there is none and offers
-/// Try location again ([QrLocationNeededView]).
+/// fix, so Confirm stays off. Every leg without a fix says why there is
+/// none and offers Try location again ([QrLocationNeededView], FUP-447).
 ///
 /// A trucker's confirmed pickup makes the trucker's own drop-off code, kept
 /// on the phone ([DropoffHandoffStore]) and registered with the server
@@ -882,46 +882,19 @@ class _QrScanScreenState extends State<QrScanScreen> {
         ],
       );
     }
-    if (_isSelfPickup) {
-      return QrLocationNeededView(
-        cause: gps?.unavailableCause ?? GpsUnavailableCause.noSignal,
-        onRetry: _captureGps,
-        onOpenSettings: kIsWeb ? null : _openLocationSettings,
-      );
-    }
-    final unavailable = Row(
-      children: [
-        const Icon(
-          Icons.warning_amber,
-          size: 18,
-          color: AppTheme.orangeInk,
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            _typed ? l10n.qrTypedCodeNeedsGps : l10n.deliveryGpsUnavailable,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.orangeInk,
-            ),
-          ),
-        ),
-      ],
-    );
-    if (!_typed) return unavailable;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        unavailable,
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          key: const Key('qr_retry_gps'),
-          onPressed: _captureGps,
-          icon: const Icon(Icons.my_location, size: 18),
-          label: Text(l10n.qrRetryLocation),
-        ),
-      ],
+    // FUP-447: every leg says why there is no fix and offers the retry, the
+    // self-pickup and a typed code because Confirm waits for one, a scanned
+    // trucker pickup or drop-off because a fix is still worth adding.
+    return QrLocationNeededView(
+      headline: _isSelfPickup
+          ? l10n.qrSelfPickupNeedsGps
+          : _typed
+              ? l10n.qrTypedCodeNeedsGps
+              : l10n.qrLocationOptionalMissing,
+      cause: gps?.unavailableCause ?? GpsUnavailableCause.noSignal,
+      atDropoff: !_isPickup && !_isSelfPickup,
+      onRetry: _captureGps,
+      onOpenSettings: kIsWeb ? null : _openLocationSettings,
     );
   }
 
@@ -1200,21 +1173,31 @@ class _HandoffCodeFormatter extends TextInputFormatter {
   }
 }
 
-/// A self-pickup without a usable fix (FUP-138): Confirm stays off, so this
-/// says that the pickup needs the buyer's location, why there is none and
-/// what to do, with Try location again. A permission denied for good gets
+/// A handoff without a usable fix: the [headline] (a self-pickup needs the
+/// buyer's location, FUP-138; a typed code needs it; a scanned trucker
+/// pickup or drop-off confirms without it, FUP-447), why there is none and
+/// what to do, with Try location again. The reasons are the check-in cards'
+/// texts, at the farm or [atDropoff]. A permission denied for good gets
 /// Open settings on the phone; on web the text names the browser's site
 /// settings instead.
 class QrLocationNeededView extends StatelessWidget {
   const QrLocationNeededView({
+    required this.headline,
     required this.cause,
     required this.onRetry,
+    this.atDropoff = false,
     this.onOpenSettings,
     super.key,
   });
 
+  /// What this leg does without a fix, in the viewer's language.
+  final String headline;
   final GpsUnavailableCause cause;
   final VoidCallback onRetry;
+
+  /// The buyer at a trucker's drop-off: the reasons say to try again at the
+  /// drop-off, not at the farm.
+  final bool atDropoff;
 
   /// Opens the app's page in the phone's settings; null on web.
   final VoidCallback? onOpenSettings;
@@ -1222,12 +1205,18 @@ class QrLocationNeededView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final web = onOpenSettings == null;
     final reason = switch (cause) {
-      GpsUnavailableCause.locationOff => l10n.checkInNeedsLocation,
+      GpsUnavailableCause.locationOff => atDropoff
+          ? l10n.dropoffCheckInNeedsLocation
+          : l10n.checkInNeedsLocation,
       GpsUnavailableCause.permissionDenied => l10n.deliveryGpsPermissionDenied,
-      GpsUnavailableCause.deniedForever => onOpenSettings == null
-          ? l10n.checkInLocationBlockedWeb
-          : l10n.checkInLocationBlocked,
+      GpsUnavailableCause.deniedForever => switch ((atDropoff, web)) {
+          (false, false) => l10n.checkInLocationBlocked,
+          (false, true) => l10n.checkInLocationBlockedWeb,
+          (true, false) => l10n.dropoffCheckInLocationBlocked,
+          (true, true) => l10n.dropoffCheckInLocationBlockedWeb,
+        },
       GpsUnavailableCause.noSignal => l10n.qrLocationNoSignal,
     };
     final showSettings =
@@ -1248,7 +1237,7 @@ class QrLocationNeededView extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                l10n.qrSelfPickupNeedsGps,
+                headline,
                 style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,

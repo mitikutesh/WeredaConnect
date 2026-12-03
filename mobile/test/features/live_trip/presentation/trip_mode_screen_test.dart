@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:wereda_connect/core/models/delivery.dart';
+import 'package:wereda_connect/features/delivery_verification/data/services/gps_capture_service.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/trip.dart';
 import 'package:wereda_connect/features/live_trip/domain/check_in_engine.dart';
@@ -497,6 +498,56 @@ void main() {
 
       expect(rig.pings.fixes, hasLength(1));
       expect(find.text(l10n.tripModeNoFix), findsOneWidget);
+    });
+
+    // FUP-447 (SPK-01 1.5): the snackbar names why there is no fix; only a
+    // permission denied for good offers the app settings.
+    for (final (cause, text) in [
+      (GpsUnavailableCause.locationOff, lookup('en').tripModeLocationOff),
+      (
+        GpsUnavailableCause.permissionDenied,
+        lookup('en').tripModeLocationNotAllowed,
+      ),
+      (GpsUnavailableCause.deniedForever, lookup('en').tripModeLocationBlocked),
+      (GpsUnavailableCause.noSignal, lookup('en').tripModeNoFix),
+    ]) {
+      testWidgets('no fix ($cause) says why', (tester) async {
+        rig = await EngineRig.signedIn();
+        await rig.engine.start(tripId);
+        rig.location
+          ..cause = cause
+          ..answers.add(null);
+        await pump(tester);
+
+        await tester.tap(find.byKey(const Key('trip_mode_check_in')));
+        await tester.pumpAndSettle();
+
+        expect(find.text(text), findsOneWidget);
+        expect(
+          find.byKey(const Key('trip_mode_location_settings')),
+          cause == GpsUnavailableCause.deniedForever
+              ? findsOneWidget
+              : findsNothing,
+        );
+      });
+    }
+
+    testWidgets('blocked for good: Open settings opens the app settings',
+        (tester) async {
+      rig = await EngineRig.signedIn();
+      await rig.engine.start(tripId);
+      rig.location
+        ..cause = GpsUnavailableCause.deniedForever
+        ..answers.add(null);
+      await pump(tester);
+
+      await tester.tap(find.byKey(const Key('trip_mode_arrived')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('trip_mode_location_settings')));
+      await tester.pump();
+
+      expect(rig.location.settingsOpened, 1);
+      expect(rig.pings.fixes, hasLength(1), reason: 'only the start fix');
     });
 
     testWidgets("I've arrived records an arrived fix", (tester) async {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
@@ -308,18 +309,36 @@ class _TripModeScreenState extends State<TripModeScreen> {
     if (mounted) _reload();
   }
 
-  void _snack(String text) {
+  void _snack(String text, {SnackBarAction? action}) {
     ScaffoldMessenger.maybeOf(context)
       ?..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
+      ..showSnackBar(SnackBar(content: Text(text), action: action));
   }
 
-  String _resultText(CheckInResult result, AppLocalizations l10n) =>
-      switch (result) {
-        CheckInResult.recorded => l10n.tripModeCheckInSaved,
-        CheckInResult.noFix => l10n.tripModeNoFix,
-        CheckInResult.notSharing => l10n.tripModeNotSharing,
-      };
+  /// Why a check-in has no fix, with Open settings on the phone for a
+  /// location blocked for good (FUP-447).
+  void _snackResult(
+    CheckInEngine engine,
+    CheckInResult result,
+    AppLocalizations l10n,
+  ) {
+    final message = checkInResultMessage(
+      l10n,
+      result,
+      recorded: l10n.tripModeCheckInSaved,
+      isWeb: kIsWeb,
+    );
+    _snack(
+      message.text,
+      action: message.offerSettings
+          ? SnackBarAction(
+              key: const Key('trip_mode_location_settings'),
+              label: l10n.checkInOpenSettings,
+              onPressed: () => engine.openLocationSettings().ignore(),
+            )
+          : null,
+    );
+  }
 
   Future<void> _run(Future<void> Function(CheckInEngine engine) action) async {
     final engine = _engine;
@@ -335,7 +354,7 @@ class _TripModeScreenState extends State<TripModeScreen> {
   Future<void> _checkIn({required bool arrived}) => _run((engine) async {
         final l10n = AppLocalizations.of(context)!;
         final result = await (arrived ? engine.arrived() : engine.checkInNow());
-        if (mounted) _snack(_resultText(result, l10n));
+        if (mounted) _snackResult(engine, result, l10n);
       });
 
   Future<void> _pause() async {

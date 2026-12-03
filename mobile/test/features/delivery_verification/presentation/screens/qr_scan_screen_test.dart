@@ -825,7 +825,8 @@ void main() {
       await scanValidCode(tester, VerificationType.pickup);
 
       expect(confirmEnabled(tester), isTrue);
-      expect(find.text(l10n.deliveryGpsUnavailable), findsOneWidget);
+      expect(find.text(l10n.qrLocationOptionalMissing), findsOneWidget);
+      expect(find.text(l10n.qrLocationNoSignal), findsOneWidget);
     });
 
     testWidgets('a capture that never ends stops the wait at the cap',
@@ -839,7 +840,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(confirmEnabled(tester), isTrue);
-      expect(find.text(l10n.deliveryGpsUnavailable), findsOneWidget);
+      expect(find.text(l10n.qrLocationNoSignal), findsOneWidget);
     });
   });
 
@@ -1027,6 +1028,7 @@ void main() {
               locale: const Locale('en'),
               home: Scaffold(
                 body: QrLocationNeededView(
+                  headline: l10n.qrSelfPickupNeedsGps,
                   cause: cause,
                   onRetry: () => taps?.add('retry'),
                 ),
@@ -1069,8 +1071,9 @@ void main() {
     });
   });
 
-  // Only the self-pickup changed: a scanned trucker pickup or drop-off still
-  // confirms without a fix (GPS is optional evidence there).
+  // A scanned trucker pickup or drop-off still confirms without a fix (GPS
+  // is optional evidence there, FUP-138), and says why there is none with
+  // the retry (FUP-447).
   group('the other legs keep GPS optional (FUP-138)', () {
     testWidgets('a buyer at a trucker\'s drop-off confirms without a fix',
         (tester) async {
@@ -1081,8 +1084,9 @@ void main() {
       );
       await scanValidCode(tester, VerificationType.delivery);
 
-      expect(find.byKey(const Key('qr_location_needed')), findsNothing);
-      expect(find.text(l10n.deliveryGpsUnavailable), findsOneWidget);
+      expect(find.text(l10n.qrLocationOptionalMissing), findsOneWidget);
+      expect(find.text(l10n.dropoffCheckInLocationBlocked), findsOneWidget);
+      expect(find.text(l10n.deliveryGpsUnavailable), findsNothing);
       await tapConfirm(tester, l10n.deliveryConfirmDelivery);
 
       final sent = verify(() => bloc.add(captureAny())).captured.single
@@ -1101,7 +1105,7 @@ void main() {
       );
       await scanValidCode(tester, VerificationType.pickup);
 
-      expect(find.byKey(const Key('qr_location_needed')), findsNothing);
+      expect(find.text(l10n.checkInNeedsLocation), findsOneWidget);
       await tapConfirm(tester, l10n.deliveryConfirmPickup);
 
       final sent =
@@ -1109,6 +1113,151 @@ void main() {
       expect(sent.gpsPickup, isNull);
       expect(sent.gpsCapture?.gpsStatus, 'services_off');
     });
+  });
+
+  // SPK-01 1.5: the trucker's pickup and the buyer's drop-off, scanned or
+  // typed, name the cause and offer the right action, with the check-in
+  // cards' texts (at the farm or at the drop-off).
+  group('every leg says why there is no fix (FUP-447)', () {
+    const reasonKey = Key('qr_location_reason');
+    const retryKey = Key('qr_retry_gps');
+    const settingsKey = Key('qr_location_settings');
+
+    void noFix(String reason) => when(() => gps.captureCurrentPosition())
+        .thenAnswer((_) async => GpsCaptureResult.unavailable(reason));
+
+    Future<void> reach(
+      WidgetTester tester,
+      VerificationType type, {
+      required bool typed,
+    }) async {
+      if (!typed) return scanValidCode(tester, type);
+      await pumpScreen(tester, type);
+      await tester.tap(find.byKey(const Key('qr_type_code')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('qr_code_field')), typedCode);
+      await tester.tap(find.byKey(const Key('qr_code_check')));
+      await tester.pumpAndSettle();
+    }
+
+    bool confirmEnabled(WidgetTester tester) =>
+        tester
+            .widget<FilledButton>(find.byKey(const Key('qr_confirm')))
+            .onPressed !=
+        null;
+
+    final farm = {
+      GpsCaptureResult.locationOffReason: l10n.checkInNeedsLocation,
+      GpsCaptureResult.permissionDeniedReason: l10n.deliveryGpsPermissionDenied,
+      GpsCaptureResult.permanentlyDeniedReason: l10n.checkInLocationBlocked,
+      GpsCaptureResult.noSignalReason: l10n.qrLocationNoSignal,
+    };
+    final dropoff = {
+      GpsCaptureResult.locationOffReason: l10n.dropoffCheckInNeedsLocation,
+      GpsCaptureResult.permissionDeniedReason: l10n.deliveryGpsPermissionDenied,
+      GpsCaptureResult.permanentlyDeniedReason:
+          l10n.dropoffCheckInLocationBlocked,
+      GpsCaptureResult.noSignalReason: l10n.qrLocationNoSignal,
+    };
+    final legs = [
+      ('trucker pickup, scanned', VerificationType.pickup, false, farm),
+      ('trucker pickup, typed', VerificationType.pickup, true, farm),
+      ('drop-off, scanned', VerificationType.delivery, false, dropoff),
+      ('drop-off, typed', VerificationType.delivery, true, dropoff),
+    ];
+
+    for (final (leg, type, typed, reasons) in legs) {
+      for (final MapEntry(key: reason, value: text) in reasons.entries) {
+        testWidgets('$leg, $reason: names the cause and the way out',
+            (tester) async {
+          noFix(reason);
+          await reach(tester, type, typed: typed);
+
+          expect(
+            find.text(
+              typed ? l10n.qrTypedCodeNeedsGps : l10n.qrLocationOptionalMissing,
+            ),
+            findsOneWidget,
+          );
+          expect(tester.widget<Text>(find.byKey(reasonKey)).data, text);
+          expect(find.text(l10n.deliveryGpsUnavailable), findsNothing);
+          expect(find.byKey(retryKey), findsOneWidget);
+          expect(
+            find.byKey(settingsKey),
+            reason == GpsCaptureResult.permanentlyDeniedReason
+                ? findsOneWidget
+                : findsNothing,
+            reason: 'only a permission denied for good needs the settings',
+          );
+          expect(
+            confirmEnabled(tester),
+            !typed,
+            reason: 'only a typed code waits for a fix',
+          );
+        });
+      }
+    }
+
+    testWidgets('a scanned pickup: Open settings, then Try location again',
+        (tester) async {
+      noFix(GpsCaptureResult.permanentlyDeniedReason);
+      when(() => gps.openAppSettings()).thenAnswer((_) async => true);
+      await scanValidCode(tester, VerificationType.pickup);
+
+      await tester.ensureVisible(find.byKey(settingsKey));
+      await tester.tap(find.byKey(settingsKey));
+      await tester.pump();
+      verify(() => gps.openAppSettings()).called(1);
+
+      when(() => gps.captureCurrentPosition()).thenAnswer(
+        (_) async => const GpsCaptureResult.success(
+          latitude: 9.0,
+          longitude: 38.7,
+          accuracy: 12,
+        ),
+      );
+      await tester.ensureVisible(find.byKey(retryKey));
+      await tester.tap(find.byKey(retryKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('qr_location_needed')), findsNothing);
+      await tapConfirm(tester, l10n.deliveryConfirmPickup);
+      final sent =
+          verify(() => bloc.add(captureAny())).captured.single as ConfirmPickup;
+      expect(sent.gpsPickup?.latitude, 9.0);
+      expect(sent.gpsCapture?.gpsStatus, 'fix');
+    });
+
+    // Web: no settings page, the text names the browser's site settings.
+    for (final (atDropoff, text) in [
+      (false, l10n.checkInLocationBlockedWeb),
+      (true, l10n.dropoffCheckInLocationBlockedWeb),
+    ]) {
+      testWidgets(
+          'on web, blocked ${atDropoff ? 'at the drop-off' : 'at the farm'}'
+          ': the site settings, no button', (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            home: Scaffold(
+              body: QrLocationNeededView(
+                headline: l10n.qrLocationOptionalMissing,
+                cause: GpsUnavailableCause.deniedForever,
+                atDropoff: atDropoff,
+                onRetry: () {},
+              ),
+            ),
+          ),
+        );
+
+        expect(find.text(l10n.qrLocationOptionalMissing), findsOneWidget);
+        expect(find.text(text), findsOneWidget);
+        expect(find.byKey(settingsKey), findsNothing);
+        expect(find.byKey(retryKey), findsOneWidget);
+      });
+    }
   });
 
   // Design canvas page M (TruckerQrFailedM): what a failed scan shows.

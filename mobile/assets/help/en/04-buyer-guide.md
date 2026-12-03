@@ -260,7 +260,7 @@ Then:
 1. Ask the trucker to tap **Show drop-off QR** on their phone.
 2. On your phone, open the live trip and tap **Scan driver's QR**. You can also open the delivery and tap **Confirm Delivery**.
 3. Point the camera at the QR code.
-4. The app records your location. You can also add one photo of the goods. The photo is optional and cannot be replaced later.
+4. The app records your location. Without one it says **No location added. You can still confirm without it.** and why, with **Try location again** (and **Open settings** when location is blocked for the app). You can also add one photo of the goods. The photo is optional and cannot be replaced later.
 5. Tap **Confirm Delivery**.
 6. Confirm with your fingerprint or phone PIN. The app asks for it because this step releases money.
 
@@ -272,7 +272,7 @@ Scanning works without a network. The confirmation is saved on your phone and th
 2. Ask the trucker to open the drop-off QR and tap **Camera not working?**. The trucker's phone shows 9 digits.
 3. Type the 9 digits and tap **Check code**.
 
-A typed code needs your location, so turn location on. After 5 wrong codes, typed codes are locked for this delivery. Scan the QR code instead, or ask the trucker to tap **New drop-off code** and try again with the new code.
+A typed code needs your location, so turn location on. The app says why it has none and offers **Try location again**. After 5 wrong codes, typed codes are locked for this delivery. Scan the QR code instead, or ask the trucker to tap **New drop-off code** and try again with the new code.
 
 ### If the scan is refused
 

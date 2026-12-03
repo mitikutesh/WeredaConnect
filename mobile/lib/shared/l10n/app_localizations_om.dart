@@ -545,6 +545,22 @@ class AppLocalizationsOm extends AppLocalizations {
       'GPS hin argamu. Bakka keessan tarree keessaa filadhaa ykn GPS banaa.';
 
   @override
+  String get cropLocationOff =>
+      'Tajaajilli bakkaa cufameera. Banaatii irra deebi\'aa yaalaa, ykn aanaa keessan tarree irraa filadhaa.';
+
+  @override
+  String get cropLocationNotAllowed =>
+      'Hayyamni bakkaa hin kennamne. Irra deebi\'aa yaalaatii hayyamaa, ykn aanaa keessan tarree irraa filadhaa.';
+
+  @override
+  String get cropLocationBlocked =>
+      'Appii kanaaf hayyamni bakkaa dhorkameera. Qindaa\'ina appii keessatti hayyamaa, ykn aanaa keessan tarree irraa filadhaa.';
+
+  @override
+  String get cropLocationBlockedWeb =>
+      'Marsariitii kanaaf hayyamni bakkaa dhorkameera. Qindaa\'ina marsariitii brawuzarii keessatti hayyamaa, ykn aanaa keessan tarree irraa filadhaa.';
+
+  @override
   String get cropTypeRequired => 'Maaloo gosa midhaan filadhaa';
 
   @override
@@ -4222,6 +4238,22 @@ class AppLocalizationsOm extends AppLocalizations {
       'Amma bakka argachuun hin danda\'amne. Tajaajilli bakkaa banaa ta\'uu mirkaneessaatii irra deebi\'aa yaalaa.';
 
   @override
+  String get tripModeLocationOff =>
+      'Tajaajilli bakkaa cufameera. Banaatii irra deebi\'aa yaalaa.';
+
+  @override
+  String get tripModeLocationNotAllowed =>
+      'Hayyamni bakkaa hin kennamne. Irra deebi\'aa yaalaatii hayyamaa.';
+
+  @override
+  String get tripModeLocationBlocked =>
+      'Appii kanaaf hayyamni bakkaa dhorkameera. Qindaa\'ina appii keessatti hayyamaa, sana booda irra deebi\'aa yaalaa.';
+
+  @override
+  String get tripModeLocationBlockedWeb =>
+      'Marsariitii kanaaf hayyamni bakkaa dhorkameera. Qindaa\'ina marsariitii brawuzarii keessatti hayyamaa, sana booda irra deebi\'aa yaalaa.';
+
+  @override
   String get tripModeNotSharing => 'Imalli kun bakka isaa hin qoodu.';
 
   @override
@@ -5748,8 +5780,7 @@ class AppLocalizationsOm extends AppLocalizations {
       'Koodiin barreeffameera. Yeroo bilbilli kee interneetii irra jiru ni mirkanaa\'a.';
 
   @override
-  String get qrTypedCodeNeedsGps =>
-      'Koodiin barreeffame bakka kee barbaada. Tajaajila bakkaa bani, achiis \"Bakka irra deebi\'ii yaali\" tuqi.';
+  String get qrTypedCodeNeedsGps => 'Koodiin barreeffame bakka kee barbaada.';
 
   @override
   String get qrRetryLocation => 'Bakka irra deebi\'ii yaali';
@@ -5761,6 +5792,10 @@ class AppLocalizationsOm extends AppLocalizations {
   @override
   String get qrLocationNoSignal =>
       'Ammaaf mallattoon bakkaa hin argamne. Tajaajilli bakkaa banaa ta\'uu mirkaneessi, bakka banaa alaatti bahi, achiis \"Bakka irra deebi\'ii yaali\" tuqi.';
+
+  @override
+  String get qrLocationOptionalMissing =>
+      'Bakki hin dabalamne. Bakka malee illee mirkaneessuu dandeessa.';
 
   @override
   String get qrPickupSavedCheckOnline =>
@@ -6619,7 +6654,7 @@ class AppLocalizationsOm extends AppLocalizations {
 
   @override
   String get errorCheckInTooFar =>
-      'Maasii irraa km 5 ol fagaattee jirta. Mirkaneessi kee hin olkaa\'amne; yeroo achi geessu irra deebi\'ii mirkaneessi.';
+      'Mirkaneessi kee bakka fe\'umsaa tarree irratti galmaa\'e irraa km 5 ol fagaatee waan tureef hin olkaa\'amne. Bakka sanatti yeroo dhiyaattu irra deebi\'ii mirkaneessi.';
 
   @override
   String get errorCheckInTooLate =>

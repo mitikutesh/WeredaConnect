@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'package:wereda_connect/core/location/location_permission.dart';
+import 'package:wereda_connect/features/delivery_verification/data/services/gps_capture_service.dart';
 import 'package:wereda_connect/features/live_trip/domain/check_in_rules.dart';
 import 'package:wereda_connect/features/live_trip/domain/location_source.dart';
 
@@ -76,6 +77,40 @@ class GeolocatorLocationSource implements LocationSource {
       // Timeout, services switched off, no signal: the caller skips the slot.
       debugPrint('[LiveTrip] no position: $e');
       return null;
+    }
+  }
+
+  @override
+  Future<GpsUnavailableCause> unavailableCause() async {
+    try {
+      // The web plugin always answers true: there a location switched off
+      // reads as no signal.
+      if (!await Geolocator.isLocationServiceEnabled()
+          .timeout(_causeCheckLimit)) {
+        return GpsUnavailableCause.locationOff;
+      }
+      return switch (
+          await Geolocator.checkPermission().timeout(_causeCheckLimit)) {
+        LocationPermission.deniedForever => GpsUnavailableCause.deniedForever,
+        LocationPermission.denied => GpsUnavailableCause.permissionDenied,
+        _ => GpsUnavailableCause.noSignal,
+      };
+    } on Object catch (e) {
+      debugPrint('[LiveTrip] location state unknown: $e');
+      return GpsUnavailableCause.noSignal;
+    }
+  }
+
+  /// How long [unavailableCause] waits for each answer: plugin calls that
+  /// read a setting, never a fix.
+  static const _causeCheckLimit = Duration(seconds: 2);
+
+  @override
+  Future<bool> openAppSettings() async {
+    try {
+      return await Geolocator.openAppSettings();
+    } on Object {
+      return false;
     }
   }
 
