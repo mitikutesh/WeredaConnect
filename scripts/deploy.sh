@@ -61,6 +61,8 @@ if [ ! -d "node_modules" ]; then
   npm ci
 fi
 npx tsc
+# FRD-19: the AI reviewer Lambda ships its node_modules (the Claude API SDK); the synth fails without them.
+(cd "$ROOT_DIR/server/fraud-ai-reviewer" && npm ci --omit=dev --ignore-scripts)
 echo "CDK ready."
 echo ""
 

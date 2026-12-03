@@ -42,6 +42,7 @@ server/localstack-data/**
 
 # Node/CDK
 infra/node_modules/
+server/fraud-ai-reviewer/node_modules/
 infra/cdk.out/
 infra/dist/
 infra/.cdk.staging

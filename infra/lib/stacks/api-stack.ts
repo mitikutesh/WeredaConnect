@@ -18,6 +18,7 @@ import * as ssm from "aws-cdk-lib/aws-ssm";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as lambdaEventSources from "aws-cdk-lib/aws-lambda-event-sources";
 import * as logs from "aws-cdk-lib/aws-logs";
+import * as fs from "fs";
 import * as path from "path";
 import { WeredaLambda } from "../constructs/lambda-construct";
 import { FaydaMockConstruct } from "../constructs/fayda-mock-construct";
@@ -1039,10 +1040,13 @@ export class ApiStack extends cdk.Stack {
       onFailure: new lambdaEventSources.SqsDlq(notifyDlq),
     };
     // Orders and escrows are read on MODIFY (status moves), deliveries on
-    // INSERT (a delivery created for an order) and on the one MODIFY that
+    // INSERT (a delivery created for an order), on the one MODIFY that
     // stamps nearbyNotifiedAt (LT-07: a check-in put the truck within 5 km
-    // of the drop-off, the buyer hears truck_nearby). The filters run before
-    // the invoke, so every other event costs no Lambda time.
+    // of the drop-off, the buyer hears truck_nearby) and on the MODIFY of an
+    // admin's cancel after pickup (FUP-342: the delivery becomes cancelled
+    // with cancelReason admin_cancelled, its three parties hear
+    // delivery_cancelled). The filters run before the invoke, so every other
+    // event costs no Lambda time.
     const onEvent = (eventName: string) =>
       lambda.FilterCriteria.filter({
         eventName: lambda.FilterRule.isEqual(eventName),
@@ -1052,6 +1056,16 @@ export class ApiStack extends cdk.Stack {
       dynamodb: {
         NewImage: { nearbyNotifiedAt: { S: lambda.FilterRule.exists() } },
         OldImage: { nearbyNotifiedAt: { S: lambda.FilterRule.notExists() } },
+      },
+    });
+    const adminCancelled = lambda.FilterCriteria.filter({
+      eventName: lambda.FilterRule.isEqual("MODIFY"),
+      dynamodb: {
+        NewImage: {
+          status: { S: lambda.FilterRule.isEqual("cancelled") },
+          cancelReason: { S: lambda.FilterRule.isEqual("admin_cancelled") },
+        },
+        OldImage: { status: { S: lambda.FilterRule.notEquals("cancelled") } },
       },
     });
     // ESC-28: on the reputation-events stream, only the INSERT of a penalty row or a TIER# row
@@ -1092,7 +1106,7 @@ export class ApiStack extends cdk.Stack {
     });
     for (const [table, filters] of [
       [props.ordersTable, [onEvent("MODIFY")]],
-      [props.deliveriesTable, [onEvent("INSERT"), nearbyStamped]],
+      [props.deliveriesTable, [onEvent("INSERT"), nearbyStamped, adminCancelled]],
       [props.escrowsTable, [onEvent("MODIFY")]],
       [props.reputationEventsTable, [reputationNotified, appealDecided]],
     ] as const) {
@@ -2141,12 +2155,22 @@ export class ApiStack extends cdk.Stack {
         // GCR-04 (reputation-api.md 1.10.0 section 1.9): on, the two reads add verifiedPct and verifiedOrders90d
         // from the party's HANDOFF# stamps (the Query grant below covers it); off, no stamp is read.
         CONDUCT_REWARDS_ENABLED: conductRewards,
+        // FUP-208 (reputation-api.md 1.15.0): a farmer or trucker whose row has no ratingsAggregatedAt gets the
+        // rating average and count from a walk of their ratings (the index Query grant below).
+        RATINGS_TABLE: props.ratingsTable.tableName,
       },
       timeout: cdk.Duration.seconds(10),
       memorySize: 256,
       reservedConcurrentExecutions: 5,
     });
     props.usersTable.grant(reputationFn.function, "dynamodb:GetItem");
+    // FUP-208: the ratee index only (read only); nothing on the ratings table itself.
+    reputationFn.function.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:Query"],
+        resources: [`${props.ratingsTable.tableArn}/index/RateeIdCreatedAtIndex`],
+      }),
+    );
     props.reputationEventsTable.grant(
       reputationFn.function,
       "dynamodb:Query",
@@ -2503,16 +2527,19 @@ export class ApiStack extends cdk.Stack {
     // ─── FRD-19: AI advisory reviewer (fraud-detection-architecture.md section 21) ─────
     // Two Lambdas, split so the code that talks to the model holds no data access and the code that holds data
     // access cannot move money (specs/decisions/frd-19-ai-advisory-reviewer.md):
-    // - fraud-ai-reviewer (Node.js 24, non-AOT): the only caller of Bedrock. Its role may only invoke the one
-    //   configured model (bedrock:InvokeModel); no table, no queue, no other Lambda.
+    // - fraud-ai-reviewer (Node.js 24, non-AOT): the only caller of the Claude API (api.anthropic.com). Its role
+    //   may only read the API key; no table, no queue, no other Lambda.
     // - fraud-advisory (the AOT bootstrap, hourly): picks the users the rules have just put at HIGH or CRITICAL,
     //   sends each redacted timeline to the reviewer and writes one capped AI_ADVISORY signal row. Its role reads
     //   fraud signals (table and status index), users rows and the transaction audit, puts fraud-signal rows and
     //   invokes the reviewer: no grant on orders, escrows or any money table.
     // Kill switch: aiReviewEnabled (environments.ts), off unless set (on in dev only), on both Lambdas.
     const aiReviewEnabled = envConfig.aiReviewEnabled ? "true" : "false";
-    const aiReviewModelId = envConfig.aiReviewModelId ?? "eu.anthropic.claude-opus-5-5";
-    const aiReviewBedrockRegion = envConfig.aiReviewBedrockRegion ?? this.region;
+    const aiReviewModelId = envConfig.aiReviewModelId ?? "claude-opus-5-5";
+    // A Claude API model id, never a Bedrock one (eu.anthropic..., anthropic....): the API rejects those.
+    if (!/^claude-[a-z0-9-]+$/.test(aiReviewModelId)) {
+      throw new Error(`aiReviewModelId must be a Claude API model id such as claude-haiku-5-5, got ${aiReviewModelId}`);
+    }
     // FUP-145: the per-run review cap, only when the environment names one (the server defaults to 5 and
     // ignores a value outside 1 to 20, so a bad value fails here instead of silently meaning 5).
     const aiReviewMaxPerRun = envConfig.aiReviewMaxPerRun;
@@ -2530,15 +2557,35 @@ export class ApiStack extends cdk.Stack {
       retention: logs.RetentionDays.ONE_MONTH,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
+    // The Claude API key: Secrets Manager in prod, an SSM SecureString in dev and staging seeded as PLACEHOLDER
+    // (scripts/seed-ssm-secrets.sh); the owner puts the real key. Created whatever aiReviewEnabled says, so the
+    // kill switch never deletes it (CloudFormation deletes a removed secret with no recovery window). The
+    // reviewer refuses any value that is not a Claude API key (the placeholder, prod's generated value).
+    const anthropicApiKey = envScopedSecret(this, "AnthropicApiKey", {
+      isProd: envConfig.isProd,
+      name: `/${prefix}/anthropic/api-key`,
+      description: "Claude API key of the FRD-19 AI reviewer; replace with a key from the Claude Console",
+    });
+
+    // The folder is the asset with its node_modules (the Claude API SDK, installed by `npm ci` in
+    // server/fraud-ai-reviewer; deploy-server.yml does it before the AWS credentials exist). package.json and
+    // package-lock.json stay in, so a dependency bump changes the asset hash. Unit tests and CI synths
+    // (CI without LAMBDA_BOOTSTRAP_PATH) may lack node_modules; a deploy or a local synth may not.
+    const aiReviewerPath = path.join(__dirname, "..", "..", "..", "server", "fraud-ai-reviewer");
+    const testSynth = Boolean(process.env.CI) && !process.env.LAMBDA_BOOTSTRAP_PATH;
+    if (!testSynth && !fs.existsSync(path.join(aiReviewerPath, "node_modules", "@anthropic-ai", "sdk"))) {
+      throw new Error(
+        "server/fraud-ai-reviewer has no node_modules: run `npm ci --omit=dev --ignore-scripts` there before the deploy",
+      );
+    }
     const aiReviewerFn = new lambda.Function(this, "FraudAiReviewerFunction", {
       functionName: aiReviewerName,
-      description: "FRD-19: asks a Claude model on Bedrock for advice on one redacted fraud timeline",
+      description: "FRD-19: asks a Claude model on the Claude API for advice on one redacted fraud timeline",
       runtime: lambda.Runtime.NODEJS_24_X,
       architecture: lambda.Architecture.ARM_64,
       handler: "index.handler",
-      // No dependencies: the AWS SDK v3 ships with the runtime, so the folder is the bundle.
-      code: lambda.Code.fromAsset(path.join(__dirname, "..", "..", "..", "server", "fraud-ai-reviewer"), {
-        exclude: ["test", "README.md", "package.json", "node_modules"],
+      code: lambda.Code.fromAsset(aiReviewerPath, {
+        exclude: ["test", "README.md"],
       }),
       memorySize: 256,
       timeout: cdk.Duration.seconds(30),
@@ -2547,41 +2594,14 @@ export class ApiStack extends cdk.Stack {
       logGroup: aiReviewerLogGroup,
       environment: {
         AI_REVIEW_ENABLED: aiReviewEnabled,
-        BEDROCK_MODEL_ID: aiReviewModelId,
-        BEDROCK_REGION: aiReviewBedrockRegion,
+        AI_REVIEW_MODEL_ID: aiReviewModelId,
+        // A parameter name or a secret ARN, never the key: the reviewer reads the value at cold start.
+        ANTHROPIC_API_KEY_ARN: anthropicApiKey.reference,
       },
     });
-    // bedrock:InvokeModel on the configured model only. A geographic or global inference profile (eu., us.,
-    // global. ...) needs the profile in the calling Region and the foundation model in every destination
-    // Region, the latter only through that profile; a bare model id needs the foundation model in the Region.
-    const aiProfile = /^(global|eu|us|apac|jp|au|ca)\.(.+)$/.exec(aiReviewModelId);
-    const foundationModelArn = (region: string, modelId: string) =>
-      `arn:${this.partition}:bedrock:${region}::foundation-model/${modelId}`;
-    if (aiProfile) {
-      const profileArn = `arn:${this.partition}:bedrock:${aiReviewBedrockRegion}:${this.account}:inference-profile/${aiReviewModelId}`;
-      aiReviewerFn.addToRolePolicy(
-        new iam.PolicyStatement({
-          // GetInferenceProfile: required to run inference through a profile (Bedrock inference prerequisites).
-          actions: ["bedrock:InvokeModel", "bedrock:GetInferenceProfile"],
-          resources: [profileArn],
-        }),
-      );
-      aiReviewerFn.addToRolePolicy(
-        new iam.PolicyStatement({
-          actions: ["bedrock:InvokeModel"],
-          // A global profile's destinations are named without a Region.
-          resources: [foundationModelArn("*", aiProfile[2]), foundationModelArn("", aiProfile[2])],
-          conditions: { StringEquals: { "bedrock:InferenceProfileArn": profileArn } },
-        }),
-      );
-    } else {
-      aiReviewerFn.addToRolePolicy(
-        new iam.PolicyStatement({
-          actions: ["bedrock:InvokeModel"],
-          resources: [foundationModelArn(aiReviewBedrockRegion, aiReviewModelId)],
-        }),
-      );
-    }
+    // Read access to the API key only. The Lambda is outside any VPC, so it reaches api.anthropic.com over the
+    // internet with no NAT.
+    anthropicApiKey.grantRead(aiReviewerFn);
 
     const fraudAdvisoryFn = new WeredaLambda(this, "FraudAdvisoryCronFunction", {
       functionName: `${prefix}-fraud-advisory`,
@@ -2635,7 +2655,7 @@ export class ApiStack extends cdk.Stack {
     );
     aiReviewerFn.grantInvoke(fraudAdvisoryFn.function);
     // EventBridge invokes the cron asynchronously: no Lambda retry, so a run that timed out after a review
-    // never calls Bedrock again for it. The next hourly run reads the lookback anyway.
+    // never calls the Claude API again for it. The next hourly run reads the lookback anyway.
     fraudAdvisoryFn.function.configureAsyncInvoke({ retryAttempts: 0 });
 
     new events.Rule(this, "FraudAdvisoryHourly", {
@@ -3321,11 +3341,35 @@ export class ApiStack extends cdk.Stack {
         // first move after a pickup does in sync (both flags, as there; the trip is read for its destination).
         DROPOFF_CLASSIFICATION_ENABLED: dropoffClassification,
         COMMITMENTS_ENABLED: commitmentsEnabled,
+        // FUP-196 (rating-api.md 1.8.0 "Stored aggregate" step 5): change_role rebuilds the user's stored
+        // rating for the new role (the ratings grants below).
+        RATINGS_TABLE: props.ratingsTable.tableName,
       },
       timeout: cdk.Duration.seconds(30),
       memorySize: 512,
       reservedConcurrentExecutions: 10,
     });
+    // FUP-196: the rebuild reads the user's ratings on the ratee index (Query) and sets their inAggregate
+    // flag (a conditional UpdateItem in the transaction with the users row). No GetItem, put or delete.
+    // The UpdateItem may name only the key (ratingId) and inAggregate, so the admin function can never
+    // rewrite a rating's stars, comment or parties.
+    adminFn.function.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:Query"],
+        resources: [`${props.ratingsTable.tableArn}/index/RateeIdCreatedAtIndex`],
+      }),
+    );
+    adminFn.function.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:UpdateItem"],
+        resources: [props.ratingsTable.tableArn],
+        conditions: {
+          "ForAllValues:StringEquals": {
+            "dynamodb:Attributes": ["ratingId", "inAggregate"],
+          },
+        },
+      }),
+    );
     // ESC-29: the heal marker is one UpdateItem on the user's reputation events.
     // ESC-32: the admin reputation routes read a user's partition (Query, strongly consistent) and
     // write a decision, a lift or a replaced tag (UpdateItem) and a restriction, tag or tier row

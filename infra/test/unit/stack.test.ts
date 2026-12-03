@@ -395,7 +395,7 @@ describe('ApiStack', () => {
     // + order-notify-stream and the notifications inbox read (ESC-21) = 28,
     // + the crop photo processor and the two CDK helpers its buckets bring
     // (bucket notifications, dev auto-delete) (crop-listing-api 1.6.0) = 31,
-    // + the AI advisory cron and its Bedrock reviewer (FRD-19) = 33,
+    // + the AI advisory cron and its Claude API reviewer (FRD-19) = 33,
     // + reputation-stream (ESC-28) = 34,
     // + reputation, the GET /reputation/* reads and the appeal (ESC-29) = 35.
     template.resourceCountIs('AWS::Lambda::Function', 35);
@@ -741,7 +741,7 @@ describe('ApiStack', () => {
       .flatMap((s) => (Array.isArray(s.Action) ? s.Action : [s.Action]));
   }
 
-  test('ESC-21, LT-07: seven stream mappings; the notifier reads orders and escrows on MODIFY, deliveries on INSERT and the nearby stamp', () => {
+  test('ESC-21, LT-07, FUP-342: seven stream mappings; the notifier reads orders and escrows on MODIFY, deliveries on INSERT, the nearby stamp and an admin cancel', () => {
     // crop-match-stream + message-stream + the four order notifier sources (ESC-28 added the
     // reputation-events stream) + reputation-stream on the orders stream (ESC-28, reputation.test.ts).
     template.resourceCountIs('AWS::Lambda::EventSourceMapping', 7);
@@ -770,9 +770,18 @@ describe('ApiStack', () => {
         OldImage: { nearbyNotifiedAt: { S: [{ exists: false }] } },
       },
     };
+    // FUP-342: and the MODIFY of an admin's cancel after pickup (cancelled, admin_cancelled, from any
+    // other status), so its three parties hear delivery_cancelled.
+    const adminCancelled = {
+      eventName: ['MODIFY'],
+      dynamodb: {
+        NewImage: { status: { S: ['cancelled'] }, cancelReason: { S: ['admin_cancelled'] } },
+        OldImage: { status: { S: [{ 'anything-but': ['cancelled'] }] } },
+      },
+    };
     for (const [tableLogicalPrefix, patterns] of [
       ['OrdersTable', [{ eventName: ['MODIFY'] }]],
-      ['DeliveriesTable', [{ eventName: ['INSERT'] }, nearbyStamped]],
+      ['DeliveriesTable', [{ eventName: ['INSERT'] }, nearbyStamped, adminCancelled]],
       ['EscrowsTable', [{ eventName: ['MODIFY'] }]],
     ] as const) {
       const onTable = mappings.filter((m) =>
@@ -2356,8 +2365,8 @@ describe('ApiStack (prod security)', () => {
     }
   });
 
-  test('prod: secrets stay in Secrets Manager (3 always-on, unchanged names)', () => {
-    template.resourceCountIs('AWS::SecretsManager::Secret', 3);
+  test('prod: secrets stay in Secrets Manager (4 always-on, unchanged names)', () => {
+    template.resourceCountIs('AWS::SecretsManager::Secret', 4);
     template.hasResourceProperties('AWS::SecretsManager::Secret', {
       Name: '/wereda-connect-prod/pagination-secret',
     });
@@ -2366,6 +2375,10 @@ describe('ApiStack (prod security)', () => {
     });
     template.hasResourceProperties('AWS::SecretsManager::Secret', {
       Name: '/wereda-connect-prod/fayda/signing-secret',
+    });
+    // FRD-19: the Claude API key of the AI reviewer, created even while the reviewer is off in prod.
+    template.hasResourceProperties('AWS::SecretsManager::Secret', {
+      Name: '/wereda-connect-prod/anthropic/api-key',
     });
   });
 });
@@ -4095,6 +4108,7 @@ describe('GithubActionsStack', () => {
               'arn:aws:ssm:*:123456789012:parameter/wereda-connect-dev/fayda/client-private-key',
               'arn:aws:ssm:*:123456789012:parameter/wereda-connect-dev/fayda/signing-secret',
               'arn:aws:ssm:*:123456789012:parameter/wereda-connect-dev/telebirr/credentials',
+              'arn:aws:ssm:*:123456789012:parameter/wereda-connect-dev/anthropic/api-key',
             ],
           }),
           Match.objectLike({
@@ -4105,6 +4119,7 @@ describe('GithubActionsStack', () => {
               'arn:aws:secretsmanager:*:123456789012:secret:/wereda-connect-dev/fayda/client-private-key-??????',
               'arn:aws:secretsmanager:*:123456789012:secret:/wereda-connect-dev/fayda/signing-secret-??????',
               'arn:aws:secretsmanager:*:123456789012:secret:/wereda-connect-dev/telebirr/credentials-??????',
+              'arn:aws:secretsmanager:*:123456789012:secret:/wereda-connect-dev/anthropic/api-key-??????',
             ],
           }),
         ]),

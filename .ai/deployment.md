@@ -74,6 +74,10 @@ npx cdk bootstrap aws://<ACCOUNT_ID>/eu-north-1
 # secret-reading Lambda failing with ParameterNotFound at cold start.
 ../scripts/seed-ssm-secrets.sh dev
 
+# The AI reviewer Lambda's asset includes its node_modules (FRD-19); the synth
+# fails without them.
+(cd ../server/fraud-ai-reviewer && npm ci --omit=dev --ignore-scripts)
+
 npx cdk deploy --all --context environment=dev
 
 # Configure GitHub secrets from CDK outputs
@@ -90,7 +94,7 @@ npx cdk deploy --all --context environment=dev
 Steps performed by `deploy.sh`:
 1. `dotnet test` — run server tests
 2. Docker build — .NET 10 AOT for linux-arm64 via `mcr.microsoft.com/dotnet/sdk:10.0`
-3. `npx tsc` — compile CDK TypeScript
+3. `npx tsc`: compile CDK TypeScript, then `npm ci --omit=dev --ignore-scripts` in `server/fraud-ai-reviewer` (the AI reviewer's Claude API SDK, FRD-19)
 4. `./scripts/seed-ssm-secrets.sh $ENV` (non-prod) — seed/verify SSM SecureString secrets
 5. `npx cdk deploy --all --context environment=$ENV --require-approval broadening`
 
@@ -120,7 +124,8 @@ dotnet publish -c Release -r linux-arm64 --self-contained
 # (no recovery window) and leaves the Lambdas pointing at missing parameters.
 ../scripts/seed-ssm-secrets.sh dev
 
-# Deploy infra
+# Deploy infra (the AI reviewer's node_modules first, FRD-19)
+(cd fraud-ai-reviewer && npm ci --omit=dev --ignore-scripts)
 cd ../infra
 npm install
 npx cdk deploy --all --context environment=dev

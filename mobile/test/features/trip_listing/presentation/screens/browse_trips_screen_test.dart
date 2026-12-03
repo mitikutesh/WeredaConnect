@@ -185,11 +185,16 @@ void main() {
       ..updatedAt = DateTime(2026, 2, 16)
       ..version = 1;
 
+    /// A trip of the signed-in trucker (`trucker-001`): My Trips shows only
+    /// the trucker's own (FUP-608).
+    Trip ownTrip(String id, String from, {int inDays = 2}) =>
+        openTrip(id, from, inDays: inDays)..truckerId = 'trucker-001';
+
     testWidgets('trucker: My Trips header, own trips, Cancel Trip asks first',
         (tester) async {
       final trips = [
-        openTrip('t1', 'Meki'),
-        openTrip('t2', 'Ziway', inDays: 3),
+        ownTrip('t1', 'Meki'),
+        ownTrip('t2', 'Ziway', inDays: 3),
       ];
       when(() => tripListingBloc.state).thenReturn(TripsLoaded(trips: trips));
       when(() => tripListingBloc.stream)
@@ -229,10 +234,10 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       final trips = [
-        openTrip('t1', 'Meki'),
-        openTrip('t2', 'Ziway', inDays: 3),
-        openTrip('t3', 'Adama')..status = TripStatus.inTransit,
-        openTrip('t4', 'Mojo')..status = TripStatus.delivered,
+        ownTrip('t1', 'Meki'),
+        ownTrip('t2', 'Ziway', inDays: 3),
+        ownTrip('t3', 'Adama')..status = TripStatus.inTransit,
+        ownTrip('t4', 'Mojo')..status = TripStatus.delivered,
       ];
       when(() => tripListingBloc.state).thenReturn(TripsLoaded(trips: trips));
       when(() => tripListingBloc.stream)
@@ -361,9 +366,9 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       final trips = [
-        openTrip('t-past', 'Meki', inDays: -3),
-        openTrip('t-later', 'Ziway', inDays: 5),
-        openTrip('t-soon', 'Adama', inDays: 1),
+        ownTrip('t-past', 'Meki', inDays: -3),
+        ownTrip('t-later', 'Ziway', inDays: 5),
+        ownTrip('t-soon', 'Adama', inDays: 1),
       ];
       when(() => tripListingBloc.state).thenReturn(TripsLoaded(trips: trips));
       when(() => tripListingBloc.stream)
@@ -385,6 +390,47 @@ void main() {
       ]);
       // Still the trucker's to cancel.
       expect(find.text('Cancel Trip'), findsNWidgets(3));
+    });
+
+    // FUP-608: the list bloc is app-wide. Right after an admin changed a
+    // buyer to a trucker it still holds the buyer's list of every trucker's
+    // open trips until My Trips' own load lands (here it never does): My
+    // Trips must show only the trucker's own, never another trucker's.
+    group('My Trips right after a buyer became a trucker', () {
+      void stale(List<Trip> trips) {
+        when(() => tripListingBloc.state).thenReturn(TripsLoaded(trips: trips));
+        when(() => tripListingBloc.stream)
+            .thenAnswer((_) => Stream.value(TripsLoaded(trips: trips)));
+      }
+
+      testWidgets("shows only the trucker's own trip, from the first frame",
+          (tester) async {
+        stale([
+          openTrip('other-a', 'Meki'),
+          ownTrip('mine', 'Ziway'),
+          openTrip('other-b', 'Adama'),
+        ]);
+
+        await tester.pumpWidget(buildTestWidget());
+        expect(find.byType(TripCard), findsOneWidget);
+
+        await tester.pumpAndSettle();
+        expect(find.byType(TripCard), findsOneWidget);
+        expect(find.text('Ziway → Addis Ababa'), findsOneWidget);
+        expect(find.text('Meki → Addis Ababa'), findsNothing);
+        expect(find.text('Adama → Addis Ababa'), findsNothing);
+      });
+
+      testWidgets("only other truckers' trips: the empty state, no card",
+          (tester) async {
+        stale([openTrip('other-a', 'Meki'), openTrip('other-b', 'Adama')]);
+
+        await tester.pumpWidget(buildTestWidget());
+        await tester.pumpAndSettle();
+
+        expect(find.byType(TripCard), findsNothing);
+        expect(find.text('No trips found'), findsOneWidget);
+      });
     });
   });
 }

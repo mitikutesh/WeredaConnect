@@ -1,7 +1,7 @@
 'use strict';
 
 // FRD-19: the reviewer's fixed instructions (fraud-detection-architecture.md section 21). The text never changes
-// between requests, so Bedrock can cache it; the timeline goes in the user turn as data.
+// between requests, so the API can cache it; the timeline goes in the user turn as data.
 
 /** What each signal type means, from the signal catalogue (section 15). Unknown types are shown as they are. */
 const SIGNAL_CATALOGUE = [

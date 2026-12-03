@@ -56,21 +56,21 @@ Each contract file follows this structure:
 
 | Contract | File | Version | Parties |
 |----------|------|---------|---------|
-| Sync Protocol | `sync-protocol.md` | 1.76.0 | Mobile, Backend |
-| Authentication API | `auth-api.md` | 2.16.0 | Mobile, Backend, Infrastructure |
-| User Entity (profile read and edit: `GET /user/profile`, the `/sync` `user` entity) | `user-entity.md` | 2.3.0 | Mobile, Web, Backend, Admin, Infrastructure |
-| Rating API | `rating-api.md` | 1.7.0 | Mobile, Web, Backend, Infrastructure, Admin |
-| Reputation API (penalty events, tiers, appeals, gates; events, aggregate, reads, appeal, gates and admin endpoints BUILT on the server; app BUILT behind the flags, ESC-31; the GCR-03 conduct stamp BUILT on the server, 1.9.0; the GCR-04 verified handoffs figure BUILT on the server behind `conductRewards`, 1.10.0; the `appeal_decided` notice and the replay-written admin audit row, 1.11.0; the verified figure on the admin read and the conduct stamps on the admin transaction view, GCR-07, 1.12.0; banked credit BUILT on the server behind `conductRewards`, GCR-10, 1.13.0; the repeat restriction signal BUILT on the server behind `reputationPenalties`, FUP-200, 1.14.0) | `reputation-api.md` | 1.14.0 | Mobile, Web, Backend, Admin, Infrastructure |
-| Order Lifecycle (status levels & escrow semantics) | `order-lifecycle.md` | 2.28.1 | Mobile, Backend, Admin |
+| Sync Protocol | `sync-protocol.md` | 1.77.0 | Mobile, Backend |
+| Authentication API | `auth-api.md` | 2.17.0 | Mobile, Backend, Infrastructure |
+| User Entity (profile read and edit: `GET /user/profile`, the `/sync` `user` entity) | `user-entity.md` | 2.4.0 | Mobile, Web, Backend, Admin, Infrastructure |
+| Rating API | `rating-api.md` | 1.8.0 | Mobile, Web, Backend, Infrastructure, Admin |
+| Reputation API (penalty events, tiers, appeals, gates; events, aggregate, reads, appeal, gates and admin endpoints BUILT on the server; app BUILT behind the flags, ESC-31; the GCR-03 conduct stamp BUILT on the server, 1.9.0; the GCR-04 verified handoffs figure BUILT on the server behind `conductRewards`, 1.10.0; the `appeal_decided` notice and the replay-written admin audit row, 1.11.0; the verified figure on the admin read and the conduct stamps on the admin transaction view, GCR-07, 1.12.0; banked credit BUILT on the server behind `conductRewards`, GCR-10, 1.13.0; the repeat restriction signal BUILT on the server behind `reputationPenalties`, FUP-200, 1.14.0; the walked rating for an unstamped row on the reads and the rating rebuild on an admin role change, FUP-208 and FUP-196, 1.15.0) | `reputation-api.md` | 1.15.0 | Mobile, Web, Backend, Admin, Infrastructure |
+| Order Lifecycle (status levels & escrow semantics) | `order-lifecycle.md` | 2.29.0 | Mobile, Backend, Admin |
 | Escrow Protocol (Telebirr escrow, payouts, disputes, money alarms) | `escrow-protocol.md` | 2.34.0 | Mobile, Web, Backend, Admin, Infrastructure, Telebirr Gateway |
-| Delivery Verification API | `delivery-verification-api.md` | 2.22.1 | Mobile, Web, Backend, Infrastructure, Admin |
+| Delivery Verification API | `delivery-verification-api.md` | 2.23.0 | Mobile, Web, Backend, Infrastructure, Admin |
 | Account Deletion | `account-deletion.md` | 1.8.1 | Mobile, Backend, Infrastructure, Admin |
 | Crop Listing API | `crop-listing-api.md` | 1.19.1 | Mobile, Web, Backend, Infrastructure |
 | Trip Listing API | `trip-listing-api.md` | 2.11.1 | Mobile, Backend |
 | Buyer Match API | `match-api.md` | 1.6.1 | Mobile, Backend |
 | Match Events (`match_event` sync entity) | `match-events.md` | n/a | Mobile, Backend |
 | Push Alerts API (device tokens, `buyer_intent` sync, `GET /intents`) | `push-alerts-api.md` | 1.5.0 | Mobile, Web, Backend, Infrastructure |
-| Notifications API (order, delivery, money and reputation inbox + push) | `notifications-api.md` | 1.9.0 | Mobile, Web, Backend, Infrastructure |
+| Notifications API (order, delivery, money and reputation inbox + push) | `notifications-api.md` | 1.10.0 | Mobile, Web, Backend, Infrastructure |
 | Live Trip (`location_ping` check-ins, track, admin trail, `truck_nearby`) | `live-trip-api.md` | 1.1.3 | Mobile, Web, Backend, Infrastructure, Admin |
 | In-App Messaging (context-scoped chat) | `messaging.md` | 1.6.1 | Mobile, Backend, Admin |
 | Data Models | `data-models.md` | 1.27.0 | Mobile, Backend |
@@ -88,5 +88,5 @@ Each contract file follows this structure:
 
 ---
 
-**Last Updated**: 2026-11-30
+**Last Updated**: 2026-12-03
 **Version**: 1.0.0

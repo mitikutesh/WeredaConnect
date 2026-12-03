@@ -47,7 +47,7 @@ internal sealed record FraudAdvisorySettings(
 /// <summary>
 /// FRD-19 (fraud-detection-architecture.md section 21): the pure part of the AI advisory review. Who is reviewed,
 /// the redacted timeline the reviewer is sent, the checks on its answer, and the row it leaves. No I/O, so every
-/// rule is testable without DynamoDB or Bedrock.
+/// rule is testable without DynamoDB or the Claude API.
 /// </summary>
 internal static partial class FraudAdvisory
 {

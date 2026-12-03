@@ -6169,6 +6169,27 @@ class AppLocalizationsAm extends AppLocalizations {
   String get notifRateReminderBody => 'ትዕዛዝዎ እንዴት እንደነበር ለሌሎች ያሳውቁ።';
 
   @override
+  String get notifPickupReopenedTitle => 'መጫኛው እንደገና ተከፍቷል';
+
+  @override
+  String get notifPickupReopenedBody =>
+      'ቡድናችን መጫኛውን በአዲስ የመጨረሻ ጊዜ እንደገና ከፍቷል፤ ጊዜው ከታች ይታያል። ምን ማድረግ እንዳለብዎ ለማየት ትዕዛዙን ይክፈቱ።';
+
+  @override
+  String get notifPickupReopenedInfoTitle => 'መጫኛው እንደገና ተከፍቷል';
+
+  @override
+  String get notifPickupReopenedInfoBody =>
+      'ቡድናችን መጫኛውን ለጭነት መኪና ሹፌሩና ለገበሬው እንደገና ከፍቷል። እርስዎ ምንም ማድረግ አያስፈልግዎትም።';
+
+  @override
+  String get notifDeliveryCancelledTitle => 'ማጓጓዣው ተሰርዟል';
+
+  @override
+  String get notifDeliveryCancelledBody =>
+      'ቡድናችን ይህን ማጓጓዣ ከተጫነ በኋላ ሰርዞታል። ገንዘቡ ቀደም ብሎ ተወስኗል። ዝርዝሩን ለማየት ትዕዛዙን ይክፈቱ።';
+
+  @override
   String get notifTruckerNoShowTitle => 'የጭነት መኪና ሹፌሩ አላረጋገጠም';
 
   @override
