@@ -56,17 +56,21 @@ class TripListingBloc extends Bloc<TripListingEvent, TripListingState> {
   /// FUP-414: the trucker's stored trips paint at once (offline, or while
   /// the own-trip pull waits on flaky 3G). They are read again only when
   /// the pull changed a stored trip, and only while nothing else (a create,
-  /// a cancel, a start, a filter) painted since. [fromWoreda] and [toWoreda]
-  /// filter the route in memory: a Trucker MUST NOT see other truckers'
-  /// trips, so this never reads the unscoped open trips.
+  /// a cancel, a start, a filter) painted since. While the phone holds no
+  /// trip of the trucker (a fresh login or install) the spinner stays until
+  /// the pull is done, as on the home card (trip-listing-api 2.9.0): "No
+  /// trips found" with the create button would invite a duplicate post.
+  /// [fromWoreda] and [toWoreda] filter the route in memory: a Trucker MUST
+  /// NOT see other truckers' trips, so this never reads the unscoped open
+  /// trips.
   Future<void> _showOwnTrips(
     String truckerId,
     Emitter<TripListingState> emit, {
     String? fromWoreda,
     String? toWoreda,
   }) async {
-    Future<TripsLoaded> read() async {
-      var trips = await _repository.getTripsByTrucker(truckerId);
+    TripsLoaded loaded(List<Trip> all) {
+      var trips = all;
       if (fromWoreda != null) {
         trips = trips.where((t) => t.fromWoreda == fromWoreda).toList();
       }
@@ -80,10 +84,20 @@ class TripListingBloc extends Bloc<TripListingEvent, TripListingState> {
       );
     }
 
-    final shown = await read();
+    final stored = await _repository.getTripsByTrucker(truckerId);
+    if (stored.isEmpty && _marketplaceSync != null) {
+      final changed = await _refreshOwnTrips(truckerId);
+      final trips =
+          changed ? await _repository.getTripsByTrucker(truckerId) : stored;
+      // Nothing else painted while the spinner showed.
+      if (state is TripListingLoading) emit(loaded(trips));
+      return;
+    }
+
+    final shown = loaded(stored);
     emit(shown);
     if (!await _refreshOwnTrips(truckerId)) return;
-    final pulled = await read();
+    final pulled = loaded(await _repository.getTripsByTrucker(truckerId));
     if (identical(state, shown)) emit(pulled);
   }
 
@@ -207,7 +221,7 @@ class TripListingBloc extends Bloc<TripListingEvent, TripListingState> {
         }
         return t;
       }).toList();
-      emit(TripsLoaded(trips: updatedTrips));
+      emit(TripCancelled(trips: updatedTrips, tripId: event.tripId));
     } on Object catch (e) {
       emit(TripListingError(message: e.toString(), code: mapErrorToCode(e)));
     }

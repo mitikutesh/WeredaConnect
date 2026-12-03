@@ -91,6 +91,10 @@ class IsarMarketplaceSync implements MarketplaceSync {
   /// create that just landed yet, and a 404 would close a live trip.
   static const _ownTripGoneReadAge = Duration(minutes: 10);
 
+  /// FUP-384: the code `GET /trips/{id}` sends with its 404 for a cancelled
+  /// or missing trip (trip-listing-api.md, Get Single Trip).
+  static const _tripNotFoundCode = 'TRIP_NOT_FOUND';
+
   /// FUP-498: the farmer's own-listing pull, throttled per farmer like the
   /// own-trip pull, and the one on its way.
   DateTime? _lastOwnCropPull;
@@ -169,8 +173,8 @@ class IsarMarketplaceSync implements MarketplaceSync {
   /// FUP-384 (trip-listing-api 2.12.0): the server never lists a cancelled
   /// trip (the order cron's close of a trip that left unbooked, `expired`,
   /// or a cancel on the web), so a stored `open` or `matched` trip the pages
-  /// read leave out is read by id, and a 404 stores it as `cancelled`
-  /// ([_closeUnlistedOwnTrips]).
+  /// read leave out is read by id, and a `404 TRIP_NOT_FOUND` stores it as
+  /// `cancelled` ([_closeUnlistedOwnTrips]).
   ///
   /// FUP-385 (trip-listing-api 2.9.0): the throttle is stamped when the pull
   /// starts, and a call for the same trucker while it is on its way waits
@@ -178,8 +182,10 @@ class IsarMarketplaceSync implements MarketplaceSync {
   /// the page that ends on a trip this phone already holds as delivered and
   /// that departed more than [_ownTripSettledAge] ago ([_ownTripPagingDone]).
   /// FUP-415: each page is stored as it arrives, so a page that fails leaves
-  /// the ones before it stored (its error propagates), and the history
-  /// counts as read only once the last page is in.
+  /// the ones before it stored, and the history counts as read only once
+  /// the last page is in. The failure ends the pull: its error propagates,
+  /// unless an earlier page stored a change, then the answer is true so the
+  /// screen shows that change now.
   /// True when the pull stored a trip that is new to the phone or changed
   /// (so a screen that painted the stored trips reads them again); false
   /// when it was throttled or found nothing new.
@@ -211,6 +217,10 @@ class IsarMarketplaceSync implements MarketplaceSync {
   /// run has read them all once, then up to the page [_ownTripPagingDone]
   /// accepts.
   Future<bool> _pullOwnTrips(String truckerId) async {
+    // FUP-384: read before the first page. A trip whose upload lands while
+    // the list is on its way may be missing from the list and from a read
+    // by id right after, so it is never closed by this pull.
+    final unsettledAtStart = await _unsettledTripIds();
     final mayStop = _ownTripHistoryRead.contains(truckerId);
     final stored = mayStop
         ? await _isar.trips.filter().truckerIdEqualTo(truckerId).findAll()
@@ -221,7 +231,16 @@ class IsarMarketplaceSync implements MarketplaceSync {
     var lastPage = false;
     String? nextToken;
     while (true) {
-      final (page, next) = await _fetchOwnTripPage(truckerId, nextToken);
+      final (List<Trip>, String?) answer;
+      try {
+        answer = await _fetchOwnTripPage(truckerId, nextToken);
+      } on Object {
+        // FUP-415: the pages stored before the failed one are shown at once;
+        // the history stays unread, so the next pull reads every page.
+        if (changed) return true;
+        rethrow;
+      }
+      final (page, next) = answer;
       listed.addAll(page);
       if (await _storeOwnTrips(truckerId, page)) changed = true;
       if (next == null || next.isEmpty) {
@@ -232,10 +251,13 @@ class IsarMarketplaceSync implements MarketplaceSync {
       if (mayStop && _ownTripPagingDone(page, listed, stored, now)) break;
       nextToken = next;
     }
-    if (await _closeUnlistedOwnTrips(truckerId, listed, lastPage: lastPage)) {
-      changed = true;
-    }
-    return changed;
+    final closed = await _closeUnlistedOwnTrips(
+      truckerId,
+      listed,
+      lastPage: lastPage,
+      unsettledAtStart: unsettledAtStart,
+    );
+    return changed || closed;
   }
 
   /// Stores one page of the trucker's own trips, server wins (see
@@ -280,21 +302,24 @@ class IsarMarketplaceSync implements MarketplaceSync {
   /// come newest created first, so they hold every trip created after the
   /// last one listed, and all of them once [lastPage] is in; a trip created
   /// before that is not asked about. Never read: a trip with a trip upload
-  /// on its way or a refused create ([_unsettledTripIds]), or one created in
-  /// the last [_ownTripGoneReadAge]. A 200 changes nothing (the trucker
-  /// index lags; a later list brings the row), and any other failure
-  /// (offline, 403, 5xx) ends the reads of this pull. True when it stored a
-  /// trip as `cancelled`.
+  /// on its way or a refused create when the pull started
+  /// ([unsettledAtStart]) or now ([_unsettledTripIds]), or one created in
+  /// the last [_ownTripGoneReadAge]. Only the server's own 404
+  /// (`TRIP_NOT_FOUND`) closes a trip. A 200 changes nothing (the trucker
+  /// index lags; a later list brings the row), and any other answer (a 404
+  /// without that code, offline, 403, 5xx) ends the reads of this pull. True
+  /// when it stored a trip as `cancelled`.
   Future<bool> _closeUnlistedOwnTrips(
     String truckerId,
     List<Trip> listed, {
     required bool lastPage,
+    required Set<String> unsettledAtStart,
   }) async {
     final listedIds = {for (final t in listed) t.tripId};
     // Not the last page: the paging stopped after a page with trips in it.
     final readSince = lastPage ? null : listed.last.createdAt;
     final createdBefore = _clock().subtract(_ownTripGoneReadAge);
-    final unsettled = await _unsettledTripIds();
+    final unsettled = {...unsettledAtStart, ...await _unsettledTripIds()};
     final unlisted = (await _isar.trips
             .filter()
             .truckerIdEqualTo(truckerId)
@@ -320,7 +345,9 @@ class IsarMarketplaceSync implements MarketplaceSync {
     for (final trip in unlisted) {
       try {
         await _api.get<Map<String, dynamic>>('/trips/${trip.tripId}');
-      } on NotFoundException {
+      } on NotFoundException catch (e) {
+        // A 404 of a route or a proxy says nothing about the trip.
+        if (e.code != _tripNotFoundCode) break;
         gone[trip.tripId] = trip.version;
       } on Object {
         break;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,9 +8,11 @@ import 'package:mocktail/mocktail.dart';
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
 import 'package:wereda_connect/core/database/schemas/trip.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
+import 'package:wereda_connect/core/sync/marketplace_sync.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
+import 'package:wereda_connect/features/trip_listing/domain/repositories/base_trip_listing_repository.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_bloc.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_event.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_state.dart';
@@ -26,6 +30,31 @@ class FakeAuthState extends Fake implements AuthState {}
 class FakeTripListingEvent extends Fake implements TripListingEvent {}
 
 class FakeTripListingState extends Fake implements TripListingState {}
+
+/// The trucker's stored trips, for the real bloc, and the cancels it was
+/// asked for. Each read gives new rows, as Isar does, so a read after a
+/// pull is a new list state and not one equal to the shown one.
+class _TripRepository extends Fake implements BaseTripListingRepository {
+  final List<String> cancelled = [];
+
+  @override
+  Future<List<Trip>> getTripsByTrucker(String truckerId) async => [_trip()];
+
+  @override
+  Future<void> cancelTrip({
+    required String tripId,
+    required String truckerId,
+  }) async =>
+      cancelled.add(tripId);
+}
+
+/// An own-trip pull that answers when the test says so.
+class _HeldOwnTripSync extends Fake implements MarketplaceSync {
+  final answer = Completer<bool>();
+
+  @override
+  Future<bool> pullOwnTrips({required String truckerId}) => answer.future;
+}
 
 const _testTokens = AuthTokens(
   accessToken: 'fake-access-token',
@@ -263,6 +292,133 @@ void main() {
       );
       expect(bar.value, 0);
       expect(find.text(terms), findsNothing);
+    });
+  });
+
+  // FUP-414: the trip bloc is the app's one, and My trips paints twice (the
+  // stored trips, then the pulled ones). The detail took any loaded list for
+  // the outcome of its cancel: the second paint closed the page with a false
+  // "Trip cancelled".
+  group('the app-wide trip bloc', () {
+    late _TripRepository repository;
+    late _HeldOwnTripSync sync;
+    late TripListingBloc bloc;
+    late List<TripListingState> states;
+
+    setUp(() => signIn('trucker-001', UserRole.trucker));
+
+    /// My trips is loading; the trucker opens the trip's detail over it.
+    /// The bloc is made here, in the test's fake async zone, so the pumps
+    /// run its events. Each test answers the pull ([answerPull]); the
+    /// teardown close waits for the load, so it is bounded for a test that
+    /// failed first.
+    Future<void> openDetailDuringPull(WidgetTester tester) async {
+      repository = _TripRepository();
+      sync = _HeldOwnTripSync();
+      bloc = TripListingBloc(repository: repository, marketplaceSync: sync);
+      addTearDown(
+        () =>
+            bloc.close().timeout(const Duration(seconds: 2), onTimeout: () {}),
+      );
+      states = [];
+      final subscription = bloc.stream.listen(states.add);
+      addTearDown(subscription.cancel);
+      tallView(tester);
+      await tester.pumpWidget(
+        MultiBlocProvider(
+          providers: [
+            BlocProvider<AuthBloc>.value(value: authBloc),
+            BlocProvider<TripListingBloc>.value(value: bloc),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => TripDetailScreen(trip: _trip()),
+                    ),
+                  ),
+                  child: const Text('My trips'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      bloc.add(const LoadTrips(truckerId: 'trucker-001'));
+      // The stored trips paint; the pull stays on its way.
+      for (var i = 0; i < 20 && bloc.state is! TripsLoaded; i++) {
+        await tester.pump();
+      }
+      expect(bloc.state, isA<TripsLoaded>());
+      await tester.tap(find.text('My trips'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TripDetailScreen), findsOneWidget);
+    }
+
+    Future<void> answerPull(WidgetTester tester) async {
+      if (!sync.answer.isCompleted) sync.answer.complete(false);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+        'the pulled trips painted while the detail is open leave it open, '
+        'with no "Trip cancelled"', (tester) async {
+      await openDetailDuringPull(tester);
+      final shown = bloc.state;
+
+      sync.answer.complete(true);
+      await tester.pumpAndSettle();
+
+      // My trips painted again.
+      expect(states, hasLength(3));
+      expect(bloc.state, isA<TripsLoaded>());
+      expect(bloc.state, isNot(same(shown)));
+      expect(bloc.state, isNot(isA<TripCancelled>()));
+      expect(find.byType(TripDetailScreen), findsOneWidget);
+      expect(find.text('Trip cancelled'), findsNothing);
+      await answerPull(tester);
+    });
+
+    testWidgets('the cancel of another trip leaves the detail open',
+        (tester) async {
+      await openDetailDuringPull(tester);
+
+      bloc.add(
+        const CancelTrip(tripId: 'trip-002', truckerId: 'trucker-001'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(bloc.state, isA<TripCancelled>());
+      expect(find.byType(TripDetailScreen), findsOneWidget);
+      expect(find.text('Trip cancelled'), findsNothing);
+      await answerPull(tester);
+    });
+
+    testWidgets(
+        'the detail\'s own cancel closes it with "Trip cancelled", and the '
+        'pull answering after it changes nothing', (tester) async {
+      await openDetailDuringPull(tester);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel Trip'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel Trip'));
+      await tester.pumpAndSettle();
+
+      expect(repository.cancelled, ['trip-001']);
+      expect(find.byType(TripDetailScreen), findsNothing);
+      expect(find.text('Trip cancelled'), findsOneWidget);
+      final cancelled = bloc.state;
+      expect(cancelled, isA<TripCancelled>());
+
+      sync.answer.complete(true);
+      await tester.pumpAndSettle();
+      expect(bloc.state, same(cancelled));
+      await answerPull(tester);
     });
   });
 }

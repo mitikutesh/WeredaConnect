@@ -50,8 +50,18 @@ class TripDetailScreen extends StatelessWidget {
         authState is AuthAuthenticated && authState.role == UserRole.buyer;
 
     return BlocListener<TripListingBloc, TripListingState>(
+      // The bloc is the app's one: a list load (My trips paints twice since
+      // FUP-414) or another trip's change is not this page's outcome.
+      listenWhen: (_, state) => switch (state) {
+        TripCancelled(:final tripId) => tripId == trip.tripId,
+        TripStarted(trip: final changed) ||
+        TripDelivered(trip: final changed) =>
+          changed.tripId == trip.tripId,
+        TripListingError() => true,
+        _ => false,
+      },
       listener: (context, state) {
-        if (state is TripsLoaded) {
+        if (state is TripCancelled) {
           // Trip was cancelled, go back to list
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(l10n.tripCancelledSuccess)),

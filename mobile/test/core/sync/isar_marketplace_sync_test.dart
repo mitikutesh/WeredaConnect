@@ -25,6 +25,13 @@ import '../../helpers/wait_for.dart';
 
 class _MockApiClient extends Mock implements ApiClient {}
 
+/// FUP-384: what `GET /trips/{id}` answers for a cancelled trip.
+const _tripNotFound = NotFoundException(
+  'Trip listing has been cancelled.',
+  404,
+  'TRIP_NOT_FOUND',
+);
+
 /// One crop as returned by `GET /crops` — note the server key is `quantityKg`
 /// but the value is the quintal figure the farmer entered (no conversion).
 Map<String, dynamic> _cropJson({
@@ -1724,7 +1731,7 @@ void main() {
             final path = inv.positionalArguments.first as String;
             if (path != '/trips') {
               byIdReads.add(path.substring('/trips/'.length));
-              throw const NotFoundException('Trip listing has been cancelled.');
+              throw _tripNotFound;
             }
             final params = Map<String, dynamic>.from(
               inv.namedArguments[#queryParameters] as Map,
@@ -1956,8 +1963,8 @@ void main() {
 
         // FUP-415: the pull stored nothing until every page had arrived.
         test(
-            'a first pull that fails at page 3 keeps pages 1 and 2 stored, '
-            'and the next pull reads every page again', () async {
+            'a first pull that fails at page 3 keeps pages 1 and 2 stored and '
+            'says so, and the next pull reads every page again', () async {
           var offline = true;
           stubPages(
             () => [for (var i = 0; i < 150; i++) historyTrip(i)],
@@ -1965,10 +1972,8 @@ void main() {
           );
           final sync = buildSync(clock: clock);
 
-          await expectLater(
-            sync.pullOwnTrips(truckerId: 'trucker-1'),
-            throwsA(isA<NetworkException>()),
-          );
+          // Pages 1 and 2 brought new trips: the screen is told to show them.
+          expect(await sync.pullOwnTrips(truckerId: 'trucker-1'), isTrue);
           expect(requests, hasLength(3));
           final stored =
               await isar.trips.filter().truckerIdEqualTo('trucker-1').findAll();
@@ -1978,7 +1983,17 @@ void main() {
           expect(byIdReads, isEmpty, reason: 'the list was not complete');
 
           // Not marked read: the first page ends on a trip the phone holds
-          // as delivered weeks ago, yet the next pull reads every page.
+          // as delivered weeks ago, yet the next pull reads every page. Its
+          // pages 1 and 2 change nothing, so the failure at page 3 is the
+          // answer.
+          requests.clear();
+          now = now.add(const Duration(seconds: 31));
+          await expectLater(
+            sync.pullOwnTrips(truckerId: 'trucker-1'),
+            throwsA(isA<NetworkException>()),
+          );
+          expect(requests, hasLength(3));
+
           offline = false;
           requests.clear();
           now = now.add(const Duration(seconds: 31));
@@ -2149,7 +2164,7 @@ void main() {
             if (live.contains(tripId)) {
               return {'trip': serverTrip(tripId: tripId)};
             }
-            throw const NotFoundException('Trip listing has been cancelled.');
+            throw _tripNotFound;
           });
         }
 
@@ -2318,6 +2333,74 @@ void main() {
         });
 
         test(
+            'a 404 without TRIP_NOT_FOUND (a route or a proxy) closes nothing '
+            'and ends the reads', () async {
+          await storeOwnTrip('trip-1');
+          await storeOwnTrip('trip-2');
+          stubServer(byIdError: const NotFoundException('Not Found'));
+
+          expect(
+            await buildSync().pullOwnTrips(truckerId: 'trucker-1'),
+            isFalse,
+          );
+
+          expect(byIdReads, hasLength(1));
+          expect((await tripOf('trip-1'))!.status, TripStatus.open);
+          expect((await tripOf('trip-2'))!.status, TripStatus.open);
+        });
+
+        test(
+            'a trip whose upload was on its way when the pull started is not '
+            'read by id, though the upload landed before the close step',
+            () async {
+          // Created offline long ago; its create syncs while the list is on
+          // its way.
+          await storeOwnTrip('trip-1');
+          await isar.writeTxn(
+            () => isar.syncOperations.put(
+              SyncOperation()
+                ..id = 7
+                ..operationId = 'op-c'
+                ..idempotencyKey = 'trucker-1:trip:trip-1:create:1'
+                ..entityType = 'trip'
+                ..entityId = 'trip-1'
+                ..action = 'create'
+                ..data = '{}'
+                ..status = SyncStatus.syncing
+                ..retryCount = 0
+                ..createdAt = DateTime.now(),
+            ),
+          );
+          when(
+            () => api.get<Map<String, dynamic>>(
+              any(),
+              queryParameters: any(named: 'queryParameters'),
+            ),
+          ).thenAnswer((inv) async {
+            final path = inv.positionalArguments.first as String;
+            if (path == '/trips') {
+              // The upload's answer lands meanwhile; the trucker index does
+              // not list the trip yet.
+              final op = (await isar.syncOperations.get(7))!
+                ..status = SyncStatus.synced;
+              await isar.writeTxn(() => isar.syncOperations.put(op));
+              return {'trips': <Map<String, dynamic>>[]};
+            }
+            byIdReads.add(path.substring('/trips/'.length));
+            // An eventually consistent read just after the create's write.
+            throw _tripNotFound;
+          });
+
+          expect(
+            await buildSync().pullOwnTrips(truckerId: 'trucker-1'),
+            isFalse,
+          );
+
+          expect(byIdReads, isEmpty);
+          expect((await tripOf('trip-1'))!.status, TripStatus.open);
+        });
+
+        test(
             'reads at most 10 trips a pull, newest created first; the rest '
             'on the next pull', () async {
           var now = DateTime.utc(2026, 11, 13, 9);
@@ -2393,7 +2476,7 @@ void main() {
             if (inv.positionalArguments.first == '/trips') {
               return {'trips': <Map<String, dynamic>>[]};
             }
-            throw const NotFoundException('Trip listing has been cancelled.');
+            throw _tripNotFound;
           });
           final bloc = buildBloc();
           addTearDown(bloc.close);

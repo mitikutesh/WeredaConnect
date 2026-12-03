@@ -635,7 +635,8 @@ void main() {
         bloc.add(CancelTrip(tripId: trip.tripId, truckerId: 'trucker-001'));
         await waitForStates(states, 4);
         final cancelled = states[3];
-        expect(cancelled, isA<TripsLoaded>());
+        expect(cancelled, isA<TripCancelled>());
+        expect((cancelled as TripCancelled).tripId, trip.tripId);
 
         await pulledMatched(other.tripId);
         sync.answer.complete(true);
@@ -647,6 +648,72 @@ void main() {
         expect(counting.reads, 2);
         expect(states, hasLength(4));
         expect(bloc.state, same(cancelled));
+      });
+
+      test(
+          'with no trip stored (a fresh login) the spinner stays until the '
+          'pull is done, then shows what it stored', () async {
+        bloc.add(const LoadTrips(truckerId: 'trucker-001'));
+        await waitFor(() => sync.asked.isNotEmpty);
+        await pumpEventQueue();
+
+        // Not "No trips found", which would invite a duplicate post.
+        expect(states, [isA<TripListingLoading>()]);
+
+        final trip = await createTrip();
+        sync.answer.complete(true);
+        await waitForStates(states, 2);
+
+        expect((states[1] as TripsLoaded).trips.single.tripId, trip.tripId);
+        expect(counting.reads, 2);
+      });
+
+      test(
+          'with no trip stored, a pull that found none or failed ends the '
+          'spinner with the empty list', () async {
+        bloc.add(const LoadTrips(truckerId: 'trucker-001'));
+        await waitFor(() => sync.asked.isNotEmpty);
+        await pumpEventQueue();
+        expect(states, hasLength(1));
+
+        sync.answer.completeError(Exception('offline'));
+        await waitForStates(states, 2);
+
+        expect((states[1] as TripsLoaded).trips, isEmpty);
+        expect(counting.reads, 1);
+        expect(states, hasLength(2));
+      });
+
+      test(
+          'with no trip stored, a create shown while the spinner waits is '
+          'not overwritten when the pull answers', () async {
+        bloc.add(const LoadTrips(truckerId: 'trucker-001'));
+        await waitFor(() => sync.asked.isNotEmpty);
+
+        bloc.add(
+          CreateTrip(
+            truckerId: 'trucker-001',
+            truckerName: 'Test Trucker',
+            truckerPhone: '+251911000000',
+            fromWoreda: 'Bishoftu',
+            toWoreda: 'Adama',
+            departureDate: DateTime.now().add(const Duration(days: 2)).toUtc(),
+            capacity: 150.0,
+            pricePerQuintal: 120.0,
+          ),
+        );
+        // The create's own Loading equals the one showing, so it is not
+        // emitted again.
+        await waitForStates(states, 2);
+        final created = states[1];
+        expect(created, isA<TripCreated>());
+
+        sync.answer.complete(true);
+        await waitFor(() => counting.reads == 2);
+        await pumpEventQueue();
+
+        expect(states, hasLength(2));
+        expect(bloc.state, same(created));
       });
 
       test(
