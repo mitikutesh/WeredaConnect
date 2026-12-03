@@ -1223,11 +1223,13 @@ void main() {
           isFalse,
           reason: message,
         );
-        // Web: a failure like any refusal, not "this order action isn't
-        // allowed".
+        // Web: not "this order action isn't allowed". A failure like any
+        // refusal, but the no-name code, which says what to do (FUP-570).
         expect(
           mapErrorToCode(SyncRejectedException(message)),
-          AppErrorCode.server,
+          message.startsWith(orderProfileIncompleteCode)
+              ? AppErrorCode.profileNameMissing
+              : AppErrorCode.server,
           reason: message,
         );
       }
@@ -1372,6 +1374,202 @@ void main() {
         }
         // No two codes share a sentence.
         expect(expected.values.toSet(), hasLength(expected.length));
+      }
+    });
+  });
+
+  // FUP-570 (sync-protocol.md 1.78.0): a create refused for a profile without
+  // a name says what to do, on web at once and on the phone once its retries
+  // are spent (the change stays queued there).
+  group('a profile without a name', () {
+    const own = [
+      'CROP_PROFILE_INCOMPLETE: Add your name to your profile before creating '
+          'a listing.',
+      'TRIP_PROFILE_INCOMPLETE: Add your name to your profile before creating '
+          'a listing.',
+      'ORDER_PROFILE_INCOMPLETE: Add your name to your profile before placing '
+          'an order.',
+    ];
+    const party = 'DELIVERY_PROFILE_INCOMPLETE: The trucker has no name on '
+        'their profile. Ask them to add one before creating a delivery.';
+
+    test('the codes are matched, nothing else', () {
+      for (final message in own) {
+        expect(isOwnProfileIncompleteMessage(message), isTrue, reason: message);
+        expect(isDeliveryProfileIncompleteMessage(message), isFalse);
+      }
+      expect(isDeliveryProfileIncompleteMessage(party), isTrue);
+      expect(isOwnProfileIncompleteMessage(party), isFalse);
+      for (final message in [
+        null,
+        '',
+        'CROP_PROFILE_UNAVAILABLE: Your profile could not be read. Please try '
+            'again later.',
+        'ORDER_PROFILE_UNAVAILABLE: Your profile could not be read.',
+        'DELIVERY_PROFILE_UNAVAILABLE: The farmer profile could not be read.',
+        // An older server's texts keep retrying, unexplained, as before.
+        'CROP_VALIDATION: Add your name to your profile before creating a '
+            'listing.',
+        'ORDER_VALIDATION: Add your name to your profile before placing an '
+            'order.',
+        'DELIVERY_VALIDATION: The farmer has no name on their profile.',
+      ]) {
+        expect(
+          isOwnProfileIncompleteMessage(message),
+          isFalse,
+          reason: '$message',
+        );
+        expect(
+          isDeliveryProfileIncompleteMessage(message),
+          isFalse,
+          reason: '$message',
+        );
+      }
+    });
+
+    test('web: the refused create says to add a name', () {
+      for (final message in own) {
+        expect(
+          mapErrorToCode(SyncRejectedException(message)),
+          AppErrorCode.profileNameMissing,
+          reason: message,
+        );
+      }
+      // The profile that could not be read stays the generic failure.
+      expect(
+        mapErrorToCode(
+          const SyncRejectedException('CROP_PROFILE_UNAVAILABLE: try again.'),
+        ),
+        AppErrorCode.server,
+      );
+    });
+
+    test('phone: the kept change says to add a name, for every entity', () {
+      for (final (entityType, message) in [
+        ('crop_listing', own[0]),
+        ('trip', own[1]),
+        // Not "the order was removed": it stays queued.
+        ('order', own[2]),
+      ]) {
+        expect(
+          syncRejectionErrorCode(
+            entityType: entityType,
+            action: 'create',
+            message: message,
+          ),
+          AppErrorCode.profileNameMissingKept,
+          reason: entityType,
+        );
+      }
+      expect(
+        syncRejectionErrorCode(
+          entityType: 'delivery',
+          action: 'create',
+          message: party,
+        ),
+        AppErrorCode.deliveryPartyNameMissingKept,
+      );
+    });
+
+    test('each has its own text in en, am and om, naming nobody', () {
+      for (final locale in ['en', 'am', 'om']) {
+        final l10n = lookupAppLocalizations(Locale(locale));
+        final texts = {
+          localizeErrorCode(AppErrorCode.profileNameMissing, l10n):
+              l10n.errorProfileNameMissing,
+          localizeErrorCode(AppErrorCode.profileNameMissingKept, l10n):
+              l10n.errorProfileNameMissingKept,
+          localizeErrorCode(AppErrorCode.deliveryPartyNameMissingKept, l10n):
+              l10n.errorDeliveryPartyNameMissingKept,
+        };
+        expect(texts, hasLength(3), reason: locale);
+        for (final MapEntry(key: localized, value: text) in texts.entries) {
+          expect(localized, text, reason: locale);
+          expect(localized.trim(), isNotEmpty, reason: locale);
+          expect(localized, isNot(l10n.errorOccurred), reason: locale);
+          expect(localized, isNot(l10n.errorOrderNotPlaced), reason: locale);
+        }
+      }
+      // The delivery text names no party: whoever reads it may not be the
+      // one without a name.
+      final en = lookupAppLocalizations(const Locale('en'));
+      for (final role in ['farmer', 'trucker', 'buyer']) {
+        expect(
+          en.errorDeliveryPartyNameMissingKept.toLowerCase(),
+          isNot(contains(role)),
+        );
+        expect(
+          en.deliveryErrorPartyNameMissing.toLowerCase(),
+          isNot(contains(role)),
+        );
+      }
+    });
+  });
+
+  // FUP-546 (rating-api.md 1.9.0): a rating refused for its order is keyed on
+  // RATING_FORBIDDEN; the sentence only picks the words.
+  group('a refused rating', () {
+    const dispute =
+        'RATING_FORBIDDEN: This order is in dispute and cannot be rated.';
+    const notDelivered = 'RATING_FORBIDDEN: You can only rate a delivered '
+        'order (delivered, disbursing or settled).';
+    const othersOrder = 'RATING_FORBIDDEN: You can only rate your own orders.';
+
+    test('every RATING_FORBIDDEN is a refusal; the texts tell two apart', () {
+      for (final message in [dispute, notDelivered, othersOrder]) {
+        expect(isRatingRefusalMessage(message), isTrue, reason: message);
+      }
+      expect(isRatingInDisputeMessage(dispute), isTrue);
+      expect(isRatingInDisputeMessage(notDelivered), isFalse);
+      expect(isRatingNotDeliveredMessage(notDelivered), isTrue);
+      expect(isRatingNotDeliveredMessage(dispute), isFalse);
+      expect(isRatingInDisputeMessage(othersOrder), isFalse);
+      expect(isRatingNotDeliveredMessage(othersOrder), isFalse);
+      for (final message in [
+        null,
+        '',
+        'RATING_UNAVAILABLE: Ratings are not available.',
+        "The order's payment could not be read. Please try again later.",
+        'RATING_UNAUTHORIZED: Only buyers can rate counterparties.',
+      ]) {
+        expect(isRatingRefusalMessage(message), isFalse, reason: '$message');
+        expect(isRatingInDisputeMessage(message), isFalse, reason: '$message');
+      }
+    });
+
+    test('web and phone say why, in en, am and om', () {
+      for (final (message, code) in [
+        (dispute, AppErrorCode.ratingInDispute),
+        (notDelivered, AppErrorCode.ratingNotDelivered),
+      ]) {
+        expect(mapErrorToCode(SyncRejectedException(message)), code);
+        expect(
+          syncRejectionErrorCode(
+            entityType: 'rating',
+            action: 'create',
+            message: message,
+          ),
+          code,
+        );
+      }
+      // Another buyer's order: the honest app never sends it.
+      expect(
+        syncRejectionErrorCode(
+          entityType: 'rating',
+          action: 'create',
+          message: othersOrder,
+        ),
+        AppErrorCode.changeNotSaved,
+      );
+      for (final locale in ['en', 'am', 'om']) {
+        final l10n = lookupAppLocalizations(Locale(locale));
+        final inDispute = localizeErrorCode(AppErrorCode.ratingInDispute, l10n);
+        final early = localizeErrorCode(AppErrorCode.ratingNotDelivered, l10n);
+        expect(inDispute, l10n.errorRatingInDispute, reason: locale);
+        expect(early, l10n.errorRatingNotDelivered, reason: locale);
+        expect(inDispute, isNot(early), reason: locale);
+        expect(inDispute, isNot(l10n.errorOccurred), reason: locale);
+        expect(early, isNot(l10n.errorOccurred), reason: locale);
       }
     });
   });

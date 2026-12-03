@@ -6549,4 +6549,28 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get helpChapterUnavailable => 'ይህን ምዕራፍ መክፈት አልተቻለም።';
+
+  @override
+  String get errorProfileNameMissing =>
+      'መገለጫዎ ገና ስም የለውም፣ ስለዚህ ይህ አልተቀመጠም። በመገለጫ፣ መገለጫ አርትዕ ውስጥ ስምዎን ያክሉ፣ ከዚያ እንደገና ይሞክሩ።';
+
+  @override
+  String get errorProfileNameMissingKept =>
+      'ገና አልተላከም፤ መገለጫዎ ስም የለውም። በመገለጫ፣ መገለጫ አርትዕ ውስጥ ስምዎን ያክሉ። ይህ ለውጥ በስልክዎ ላይ ተቀምጧል፣ ከዚያ በኋላ ይላካል።';
+
+  @override
+  String get deliveryErrorPartyNameMissing =>
+      'ማድረሱ አልተፈጠረም፤ በዚህ ትዕዛዝ ላይ ያለ አንድ ሰው በመገለጫው ላይ ገና ስም የለውም። ስሙ በመገለጫ፣ መገለጫ አርትዕ ውስጥ ከታከለ በኋላ እንደገና ይሞክሩ።';
+
+  @override
+  String get errorDeliveryPartyNameMissingKept =>
+      'ማድረሱ ገና አልተፈጠረም፤ በዚህ ትዕዛዝ ላይ ያለ አንድ ሰው በመገለጫው ላይ ስም የለውም። በስልክዎ ላይ ተቀምጧል። ስሙ በመገለጫ፣ መገለጫ አርትዕ ውስጥ ከታከለ በኋላ አሁን ላክ የሚለውን ይንኩ።';
+
+  @override
+  String get errorRatingInDispute =>
+      'ይህ ትዕዛዝ በክርክር ላይ ነው፣ ስለዚህ ደረጃ ሊሰጠው አይችልም። ደረጃዎ አልተቀመጠም።';
+
+  @override
+  String get errorRatingNotDelivered =>
+      'ይህ ትዕዛዝ ገና አልደረሰም፣ ስለዚህ ደረጃዎ አልተቀመጠም። ከደረሰ በኋላ እንደገና ደረጃ ይስጡ።';
 }

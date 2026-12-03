@@ -11314,6 +11314,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This chapter could not be opened.'**
   String get helpChapterUnavailable;
+
+  /// FUP-570, web: a crop listing, trip or order create refused because the user's profile has no name (CROP_, TRIP_, ORDER_PROFILE_INCOMPLETE). Nothing was saved. am and om machine drafted, native review owed (FUP-645).
+  ///
+  /// In en, this message translates to:
+  /// **'Your profile has no name yet, so this was not saved. Add your name in Profile, Edit profile, then try again.'**
+  String get errorProfileNameMissing;
+
+  /// FUP-570, phone: a queued crop listing, trip or order create refused because the user's profile has no name, shown once its retries ran out. It stays queued and goes again once the name is saved. am and om machine drafted, native review owed (FUP-645).
+  ///
+  /// In en, this message translates to:
+  /// **'Not sent yet: your profile has no name. Add your name in Profile, Edit profile. This change is kept on your phone and is sent after that.'**
+  String get errorProfileNameMissingKept;
+
+  /// FUP-570, web: a delivery create refused because one of the order's parties has no name on their profile (DELIVERY_PROFILE_INCOMPLETE). Says nobody's name or role. am and om machine drafted, native review owed (FUP-645).
+  ///
+  /// In en, this message translates to:
+  /// **'The delivery was not created: someone on this order has no name on their profile yet. Once the name is added in Profile, Edit profile, try again.'**
+  String get deliveryErrorPartyNameMissing;
+
+  /// FUP-570, phone: a queued delivery create refused because one of the order's parties has no name on their profile, shown once its retries ran out. Send now is the sync sheet's button (syncNow). am and om machine drafted, native review owed (FUP-645).
+  ///
+  /// In en, this message translates to:
+  /// **'The delivery is not created yet: someone on this order has no name on their profile. It is kept on your phone. Once the name is added in Profile, Edit profile, tap Send now.'**
+  String get errorDeliveryPartyNameMissingKept;
+
+  /// FUP-546: a rating refused because the order is in dispute (RATING_FORBIDDEN). The phone removed its copy. am and om machine drafted, native review owed (FUP-645).
+  ///
+  /// In en, this message translates to:
+  /// **'This order is in dispute, so it cannot be rated. Your rating was not saved.'**
+  String get errorRatingInDispute;
+
+  /// FUP-546: a rating refused because the order is not delivered yet (RATING_FORBIDDEN). The phone removed its copy. am and om machine drafted, native review owed (FUP-645).
+  ///
+  /// In en, this message translates to:
+  /// **'This order is not delivered yet, so your rating was not saved. Rate it again after delivery.'**
+  String get errorRatingNotDelivered;
 }
 
 class _AppLocalizationsDelegate

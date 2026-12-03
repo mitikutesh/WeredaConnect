@@ -56,6 +56,7 @@ void main() {
   SyncExecutor buildExecutor({
     required SecurityEvents securityEvents,
     PermanentRejectionHandler? onPermanentRejection,
+    RefusalRecovery? recoverRefused,
   }) =>
       SyncExecutor(
         syncQueue: syncQueue,
@@ -66,6 +67,7 @@ void main() {
         onKycRequired: (op, message) async => kycCalls.add((op, message)),
         onPermanentRejection: onPermanentRejection ??
             (op, message) async => reverts.add((op, message)),
+        recoverRefused: recoverRefused,
       );
 
   setUp(() async {
@@ -2434,12 +2436,6 @@ void main() {
         'RATING_UNAUTHORIZED: raterId must match authenticated user.',
       ),
       (
-        'rating',
-        'rating-1',
-        'create',
-        'RATING_FORBIDDEN: You can only rate your own orders.',
-      ),
-      (
         'message',
         'msg-1',
         'create',
@@ -2530,13 +2526,6 @@ void main() {
     });
 
     for (final (entityType, entityId, message) in [
-      // The order may still be delivered: the same rating can pass later.
-      (
-        'rating',
-        'rating-1',
-        'RATING_FORBIDDEN: You can only rate a delivered order (delivered, '
-            'disbursing or settled).',
-      ),
       // CROP_VALIDATION, TRIP_VALIDATION (1.72.0, FUP-74) and
       // DELIVERY_VALIDATION (1.73.0, FUP-553) are permanent; a party's
       // profile has its own code, which retries.
@@ -2589,5 +2578,350 @@ void main() {
         expect(reverts, isEmpty);
       });
     }
+  });
+
+  // FUP-546 (sync-protocol.md 1.78.0, rating-api.md 1.9.0): a rating refused
+  // for its order is never resent. The handler removes the phone's copy, the
+  // rating leaves the "Sync failed" count, and the user is told why.
+  group('RATING_FORBIDDEN is permanent and removes the rating', () {
+    for (final (message, code) in [
+      (
+        'RATING_FORBIDDEN: This order is in dispute and cannot be rated.',
+        AppErrorCode.ratingInDispute,
+      ),
+      (
+        'RATING_FORBIDDEN: You can only rate a delivered order (delivered, '
+            'disbursing or settled).',
+        AppErrorCode.ratingNotDelivered,
+      ),
+      // FRD-08: the honest app never sends it; permanent as before, now
+      // removed too.
+      (
+        'RATING_FORBIDDEN: You can only rate your own orders.',
+        AppErrorCode.changeNotSaved,
+      ),
+    ]) {
+      test(message, () async {
+        await enqueue(
+          'op-1',
+          entityType: 'rating',
+          entityId: 'order-1:farmer-2',
+          action: 'create',
+          data: '{"stars":4,"version":1}',
+        );
+        replyWith([error('op-1', message)]);
+
+        final result = await executor.executeBatch();
+        await waitFor(() => rejections().isNotEmpty);
+
+        expect(result.failed, 1);
+        expect(await isRejected('op-1'), isTrue);
+        expect(await syncQueue.retryFailed(), 0, reason: 'never resent');
+        expect(reverts, hasLength(1));
+        expect(reverts.single.$1.entityType, 'rating');
+        expect(reverts.single.$1.entityId, 'order-1:farmer-2');
+        expect(reverts.single.$2, message);
+        expect((await syncQueue.getOperation('op-1'))!.reverted, isTrue);
+        expect(await syncQueue.getFailedCount(), 0);
+        final event = rejections().single;
+        expect(event.entityType, 'rating');
+        expect(event.message, message);
+        expect(
+          syncRejectionErrorCode(
+            entityType: 'rating',
+            action: 'create',
+            message: message,
+          ),
+          code,
+        );
+      });
+    }
+
+    test('a payment that could not be read keeps retrying', () async {
+      const message =
+          "The order's payment could not be read. Please try again later.";
+      await enqueue(
+        'op-1',
+        entityType: 'rating',
+        entityId: 'order-1:farmer-2',
+        action: 'create',
+      );
+      replyWith([error('op-1', message)]);
+
+      await executor.executeBatch();
+
+      final op = await syncQueue.getOperation('op-1');
+      expect(op!.status, SyncStatus.pending);
+      expect(op.retryCount, 1);
+      expect(reverts, isEmpty);
+    });
+  });
+
+  // FUP-570 (sync-protocol.md 1.78.0): a create refused for a profile
+  // without a name keeps retrying (a retry passes once the name is there),
+  // is explained once, when its last retry is spent, and gets its retries
+  // back once a profile edit saved a name.
+  group('a profile without a name', () {
+    const cropMessage = 'CROP_PROFILE_INCOMPLETE: Add your name to your '
+        'profile before creating a listing.';
+
+    Future<void> spendRetries(String message) async {
+      replyWith([error('op-1', message)]);
+      for (var attempt = 1; attempt <= SyncQueue.maxRetries; attempt++) {
+        await executor.executeBatch();
+      }
+    }
+
+    for (final (entityType, entityId, message) in [
+      ('crop_listing', 'crop-1', cropMessage),
+      (
+        'trip',
+        'trip-1',
+        'TRIP_PROFILE_INCOMPLETE: Add your name to your profile before '
+            'creating a listing.',
+      ),
+      (
+        'order',
+        'order-1',
+        'ORDER_PROFILE_INCOMPLETE: Add your name to your profile before '
+            'placing an order.',
+      ),
+      (
+        'delivery',
+        'del-1',
+        'DELIVERY_PROFILE_INCOMPLETE: The farmer has no name on their '
+            'profile. Ask them to add one before creating a delivery.',
+      ),
+    ]) {
+      test('$entityType: told once, when its retries run out', () async {
+        await enqueue(
+          'op-1',
+          entityType: entityType,
+          entityId: entityId,
+          action: 'create',
+        );
+        replyWith([error('op-1', message)]);
+
+        for (var attempt = 1; attempt < SyncQueue.maxRetries; attempt++) {
+          await executor.executeBatch();
+          await Future<void>.delayed(Duration.zero);
+          expect(rejections(), isEmpty, reason: 'attempt $attempt');
+        }
+        await executor.executeBatch();
+        await waitFor(() => rejections().isNotEmpty);
+
+        final op = await syncQueue.getOperation('op-1');
+        expect(op!.status, SyncStatus.failed);
+        expect(SyncQueue.isRejected(op), isFalse, reason: 'not for good');
+        expect(reverts, isEmpty, reason: 'the local row stays');
+        final event = rejections().single;
+        expect(event.entityType, entityType);
+        expect(event.entityId, entityId);
+        expect(event.message, message);
+        expect(event.userId, 'farmer-1');
+
+        // Out of retries it is not sent again, so not told again; a
+        // reconnect resends it.
+        await executor.executeBatch();
+        await Future<void>.delayed(Duration.zero);
+        expect(rejections(), hasLength(1));
+        expect(await syncQueue.retryFailed(), 1);
+      });
+    }
+
+    test('a profile that could not be read is not told', () async {
+      await enqueue(
+        'op-1',
+        entityType: 'crop_listing',
+        entityId: 'crop-1',
+        action: 'create',
+      );
+      await spendRetries(
+        'CROP_PROFILE_UNAVAILABLE: Your profile could not be read. Please try '
+        'again later.',
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(
+        (await syncQueue.getOperation('op-1'))!.status,
+        SyncStatus.failed,
+      );
+      expect(rejections(), isEmpty);
+    });
+
+    test('a saved name gives the waiting creates their retries back', () async {
+      await enqueue(
+        'op-1',
+        entityType: 'crop_listing',
+        entityId: 'crop-1',
+        action: 'create',
+      );
+      await spendRetries(cropMessage);
+      expect(
+        (await syncQueue.getOperation('op-1'))!.status,
+        SyncStatus.failed,
+      );
+
+      await enqueue(
+        'op-name',
+        entityType: 'user',
+        entityId: 'farmer-1',
+        data: '{"displayName":"Abebe Kebede"}',
+      );
+      replyWith([
+        {'operationId': 'op-name', 'status': 'success', 'serverVersion': 2},
+      ]);
+      await executor.executeBatch();
+
+      final op = await syncQueue.getOperation('op-1');
+      expect(op!.status, SyncStatus.pending);
+      expect(op.retryCount, 0);
+    });
+
+    test('a profile edit without a name gives nothing back', () async {
+      await enqueue(
+        'op-1',
+        entityType: 'crop_listing',
+        entityId: 'crop-1',
+        action: 'create',
+      );
+      await spendRetries(cropMessage);
+
+      await enqueue(
+        'op-language',
+        entityType: 'user',
+        entityId: 'farmer-1',
+        data: '{"preferredLanguage":"am"}',
+      );
+      replyWith([
+        {'operationId': 'op-language', 'status': 'success'},
+      ]);
+      await executor.executeBatch();
+
+      expect(
+        (await syncQueue.getOperation('op-1'))!.status,
+        SyncStatus.failed,
+      );
+    });
+
+    test(
+        'a refusal answered before the name in the same batch is not told; '
+        'it goes again', () async {
+      await enqueue(
+        'op-1',
+        entityType: 'crop_listing',
+        entityId: 'crop-1',
+        action: 'create',
+      );
+      replyWith([error('op-1', cropMessage)]);
+      for (var attempt = 1; attempt < SyncQueue.maxRetries; attempt++) {
+        await executor.executeBatch();
+      }
+      await enqueue(
+        'op-name',
+        entityType: 'user',
+        entityId: 'farmer-1',
+        data: '{"displayName":"Abebe Kebede"}',
+      );
+      replyWith([
+        error('op-1', cropMessage),
+        {'operationId': 'op-name', 'status': 'success', 'serverVersion': 2},
+      ]);
+
+      await executor.executeBatch();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(sentOperationIds.last, ['op-1', 'op-name']);
+      expect(rejections(), isEmpty);
+      final op = await syncQueue.getOperation('op-1');
+      expect(op!.status, SyncStatus.pending);
+      expect(op.retryCount, 0);
+    });
+  });
+
+  // FUP-406 (sync-protocol.md 1.78.0): a refusal the phone can mend once goes
+  // back to pending; a hook that says no, or throws, leaves it to the rules.
+  group('a refusal recovery hook', () {
+    const refused = 'DELIVERY_PHOTO_MISSING: The photo was not uploaded.';
+
+    Future<void> enqueuePhoto([String operationId = 'op-photo']) => enqueue(
+          operationId,
+          entityType: 'delivery_photo',
+          entityId: 'delivery-1#$operationId',
+          action: 'create',
+          data: '{"photoRef":"uploads/photos/delivery-1/pickup-1.webp"}',
+        );
+
+    test('a mended refusal stays pending without using a retry', () async {
+      final asked = <(String, String)>[];
+      executor.dispose();
+      executor = buildExecutor(
+        securityEvents: events,
+        recoverRefused: (op, message) async {
+          asked.add((op.operationId, message));
+          return true;
+        },
+      );
+      await enqueuePhoto();
+      replyWith([error('op-photo', refused)]);
+
+      final result = await executor.executeBatch();
+
+      expect(asked, [('op-photo', refused)]);
+      final op = await syncQueue.getOperation('op-photo');
+      expect(op!.status, SyncStatus.pending);
+      expect(op.retryCount, 0);
+      expect(await isRejected('op-photo'), isFalse);
+      expect(result.deferred, 1);
+      expect(result.failed, 0);
+      expect(reverts, isEmpty);
+      expect(rejections(), isEmpty);
+    });
+
+    test('a hook that says no or throws leaves the refusal final', () async {
+      final answers = <String, Future<bool> Function()>{
+        'op-no': () async => false,
+        'op-throws': () async => throw StateError('disk full'),
+      };
+      for (final MapEntry(key: id, value: answer) in answers.entries) {
+        executor.dispose();
+        executor = buildExecutor(
+          securityEvents: events,
+          recoverRefused: (_, __) => answer(),
+        );
+        await enqueuePhoto(id);
+        replyWith([error(id, refused)]);
+
+        await executor.executeBatch();
+
+        expect(await isRejected(id), isTrue, reason: id);
+      }
+    });
+
+    test('a success or a deferral never asks the hook', () async {
+      var asked = 0;
+      executor.dispose();
+      executor = buildExecutor(
+        securityEvents: events,
+        recoverRefused: (_, __) async {
+          asked++;
+          return true;
+        },
+      );
+      await enqueue('op-a');
+      await enqueue('op-b', entityId: 'order-2');
+      replyWith([
+        {'operationId': 'op-a', 'status': 'success'},
+        {
+          'operationId': 'op-b',
+          'status': 'deferred',
+          'message': 'ORDER_PENDING: later.',
+        },
+      ]);
+
+      await executor.executeBatch();
+
+      expect(asked, 0);
+    });
   });
 }

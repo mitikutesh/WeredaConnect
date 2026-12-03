@@ -40,6 +40,14 @@ typedef OperationSyncedHandler = Future<void> Function(
   SyncOperation operation,
 );
 
+/// Mobile hook that readies a refused operation to go once more (FUP-406);
+/// never called on web, which attaches a handoff photo right after its
+/// upload and keeps no queue.
+typedef RefusalRecovery = Future<bool> Function(
+  SyncOperation operation,
+  String message,
+);
+
 /// Status of a sync batch execution.
 enum SyncBatchStatus {
   success,
@@ -98,6 +106,7 @@ class SyncExecutor {
     PickupRejectedHandler? onPickupRejected,
     OperationPreflight? preflight,
     OperationSyncedHandler? onOperationSynced,
+    RefusalRecovery? recoverRefused,
   });
 
   Stream<SyncBatchResult> get onSyncResult => const Stream.empty();

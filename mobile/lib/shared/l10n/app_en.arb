@@ -5879,5 +5879,17 @@
   "helpEnglishOnly": "The guide is in English only for now.",
   "@helpEnglishOnly": {"description": "In-app Help (Profile > Help, the bundled user manual). am and om machine drafted, native review owed. Note on the Help screen while the app language is Amharic or Afan Oromo: the chapters themselves are English"},
   "helpChapterUnavailable": "This chapter could not be opened.",
-  "@helpChapterUnavailable": {"description": "In-app Help (Profile > Help, the bundled user manual). am and om machine drafted, native review owed. A Help chapter whose bundled file could not be read"}
+  "@helpChapterUnavailable": {"description": "In-app Help (Profile > Help, the bundled user manual). am and om machine drafted, native review owed. A Help chapter whose bundled file could not be read"},
+  "errorProfileNameMissing": "Your profile has no name yet, so this was not saved. Add your name in Profile, Edit profile, then try again.",
+  "@errorProfileNameMissing": {"description": "FUP-570, web: a crop listing, trip or order create refused because the user's profile has no name (CROP_, TRIP_, ORDER_PROFILE_INCOMPLETE). Nothing was saved. am and om machine drafted, native review owed (FUP-645)."},
+  "errorProfileNameMissingKept": "Not sent yet: your profile has no name. Add your name in Profile, Edit profile. This change is kept on your phone and is sent after that.",
+  "@errorProfileNameMissingKept": {"description": "FUP-570, phone: a queued crop listing, trip or order create refused because the user's profile has no name, shown once its retries ran out. It stays queued and goes again once the name is saved. am and om machine drafted, native review owed (FUP-645)."},
+  "deliveryErrorPartyNameMissing": "The delivery was not created: someone on this order has no name on their profile yet. Once the name is added in Profile, Edit profile, try again.",
+  "@deliveryErrorPartyNameMissing": {"description": "FUP-570, web: a delivery create refused because one of the order's parties has no name on their profile (DELIVERY_PROFILE_INCOMPLETE). Says nobody's name or role. am and om machine drafted, native review owed (FUP-645)."},
+  "errorDeliveryPartyNameMissingKept": "The delivery is not created yet: someone on this order has no name on their profile. It is kept on your phone. Once the name is added in Profile, Edit profile, tap Send now.",
+  "@errorDeliveryPartyNameMissingKept": {"description": "FUP-570, phone: a queued delivery create refused because one of the order's parties has no name on their profile, shown once its retries ran out. Send now is the sync sheet's button (syncNow). am and om machine drafted, native review owed (FUP-645)."},
+  "errorRatingInDispute": "This order is in dispute, so it cannot be rated. Your rating was not saved.",
+  "@errorRatingInDispute": {"description": "FUP-546: a rating refused because the order is in dispute (RATING_FORBIDDEN). The phone removed its copy. am and om machine drafted, native review owed (FUP-645)."},
+  "errorRatingNotDelivered": "This order is not delivered yet, so your rating was not saved. Rate it again after delivery.",
+  "@errorRatingNotDelivered": {"description": "FUP-546: a rating refused because the order is not delivered yet (RATING_FORBIDDEN). The phone removed its copy. am and om machine drafted, native review owed (FUP-645)."}
 }

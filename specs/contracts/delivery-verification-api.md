@@ -1,7 +1,7 @@
 # Delivery Verification API Contract
 
 ## Version
-2.22.1
+2.26.0
 
 ## Parties
 - **Mobile** (client) -- farmers, truckers, and buyers verifying delivery handoffs
@@ -716,7 +716,7 @@ attached before 2.14.0 that the backfill below has not reached). The key on the 
 |--------|----------------------------|-----|
 | `success` (`serverVersion` is the delivery's, no `serverData`) | Synced | Done |
 | `deferred` with `DELIVERY_PHOTO_PENDING:` (storage, or since 2.14.0 the handoff not on the row) | Re-queued without a retry; given up when its handoff is refused or reverted by a `conflict` (2.14.0) | Logged (the web attaches only after its handoff succeeded) |
-| `DELIVERY_PHOTO_*` error | Rejected for good, not reverted, not announced and not counted in "Sync failed": the handoff stands without its photo | Logged; the confirmed handoff stands |
+| `DELIVERY_PHOTO_*` error | Rejected for good, not reverted, not announced and not counted in "Sync failed": the handoff stands without its photo. Since 2.26.0 (FUP-406, `sync-protocol.md` 1.78.0) a `DELIVERY_PHOTO_MISSING` on a photo the phone still keeps is uploaded once more under a new key, without using a retry; a second miss, or a file that is gone, is rejected as before | Logged; the confirmed handoff stands |
 | unprefixed error | Retried | Logged |
 
 The write's stream record is filtered out by the notifier (it reads deliveries on `INSERT` and
@@ -1118,7 +1118,7 @@ phone under its key; offline and never cached, the tile says it shows when onlin
 - **Bucket**: Same uploads bucket used for other media (audio notes, etc.); private, SSE-S3, versioned
 - **Key pattern**: `uploads/photos/{deliveryId}/{type}-{timestamp}.{webp|jpg}` (the upload); since 2.14.0 the attached photo's kept copy at `evidence/photos/{deliveryId}/{type}-{timestamp}.{webp|jpg}`
 - **CORS (1.25.0)**: `PUT`, `GET`, `HEAD` with `Content-Type` from the web app and admin origins only (the browser `PUT`s and CanvasKit fetches images with XHR); the CloudFront CSP already allows the regional S3 hosts
-- **Lifecycle (2.14.0, FUP-140)**: rule `DeliveryPhotoUploadsExpiry` on `uploads/photos/`: current versions expire 30 days after the upload (S3 then removes the expired delete markers), noncurrent versions a day after they stop being current, so uploads never attached (web retakes, a photo given up) go. Deployed disabled; the infra config `deliveryPhotoUploadExpiry` turns it on per environment only after the backfill below answered `outcome: ok` there (`.ai/deployment.md` 3e). No rule touches `evidence/photos/`. An upload not attached within 30 days (a phone offline that long) is gone and its attach answers `DELIVERY_PHOTO_MISSING`. No Glacier: the old `photos/` transition matched no key and is removed, because an archived object answers a presigned `GET` with `403 InvalidObjectState` until restored, which would break the detail and the admin's dispute evidence, for objects of at most 200 KiB
+- **Lifecycle (2.14.0, FUP-140)**: rule `DeliveryPhotoUploadsExpiry` on `uploads/photos/`: current versions expire 30 days after the upload (S3 then removes the expired delete markers), noncurrent versions a day after they stop being current, so uploads never attached (web retakes, a photo given up) go. Deployed disabled; the infra config `deliveryPhotoUploadExpiry` turns it on per environment only after the backfill below answered `outcome: ok` there (`.ai/deployment.md` 3e). No rule touches `evidence/photos/`. An upload not attached within 30 days (a phone offline that long) is gone and its attach answers `DELIVERY_PHOTO_MISSING`; since 2.26.0 (FUP-406) a phone that still keeps the file uploads it once more and attaches the new key. No Glacier: the old `photos/` transition matched no key and is removed, because an archived object answers a presigned `GET` with `403 InvalidObjectState` until restored, which would break the detail and the admin's dispute evidence, for objects of at most 200 KiB
 - **Backfill (2.14.0)**: the order-cron action `backfill_delivery_photo_copies` (by hand, once per environment, after the deploy that ships 2.14.0) copies each photo attached before 2.14.0 at its recorded version (the latest without one) and records the copy with a conditional update (photo and version unchanged, no copy yet; `version` and `updatedAt` do not move). A key without this delivery's shape is skipped (no read signs it), an object that is gone counted as missing. Resumable with `scanFrom`; a rerun copies nothing twice
 - **Access**: Pre-signed URLs for viewing (15-minute expiry), signed by the delivery Lambda after its participant check and by the admin Lambda (read on `uploads/photos/*` and, since 2.14.0, `evidence/photos/*`); the sync Lambda reads `uploads/photos/*` for the attach's `HEAD` and, since 2.14.0, puts the copy under `evidence/photos/*` (no read or delete there); the order cron reads `uploads/photos/*` and puts under `evidence/photos/*` for the backfill
 
@@ -2159,6 +2159,7 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.26.0 | 2026-12-03 | An upload that expired before its attach (FUP-406, `sync-protocol.md` 1.78.0), mobile only: a `delivery_photo` answered `DELIVERY_PHOTO_MISSING` while the phone still keeps the file goes back to the file alone, without using a retry, and the next sync uploads it under a new key and attaches that; once only, and a file that is gone is given up as before (4b, Lifecycle). Also a delivery create refused with `DELIVERY_PROFILE_INCOMPLETE` (2.20.0) now says that someone on the order has no name on their profile, naming no one: on web at once (`deliveryErrorPartyNameMissing`), on the phone once its retries are spent (FUP-570). No server change |
 | 2.22.1 | 2026-11-30 | Fraud signals on refused reads (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): `GET /deliveries/{id}` by a caller who is no party to the delivery, and `GET /deliveries` with a `farmerId` or `truckerId` that is not the caller, record `ROLE_FORBIDDEN` on the caller (the delivery, or the named id, as the entity). The apps read only the deliveries of the caller's own lists, send the caller's own id, and a delivery's parties never change. The answers are unchanged |
 | 2.22.0 | 2026-11-30 | A mocked fix on a handoff check-in (FUP-289, P.2 "A mocked fix", P.4; `sync-protocol.md` 1.75.0). `handoff_check_in` takes `mocked` with its fix, read as `location_ping` reads it (absent or `null` is false, a non-boolean is `CHECKIN_VALIDATION`, ignored without a fix). A mocked check-in is taken as before (the 5 km rule unchanged) but stored unmeasured (`distanceChecked: false`, `mocked: true` and the distance kept): a farmer no-show resting on a mocked arrival goes to the admin queue (`unchecked_check_in`) instead of `farmer_no_show` and its points, and a mocked drop-off check-in never lets T9 confirm (a `silent_buyer` dispute instead). Every stored mocked check-in writes `GPS_MOCKED` on its sender with the order as the entity (`fraud-detection-architecture.md` 3.49.0); a repeat or a refusal writes nothing; the audit row adds `;mocked=true`. Clients send `mocked: true` only when the platform flagged the fix (`Position.isMocked`; never on web). A server before 2.22.0 refuses the field as unknown, so the server ships first |
 | 2.21.0 | 2026-11-30 | Handoff soft signals (FUP-510, FUP-335; `sync-protocol.md` 1.74.0, fraud spec 3.48.0), server only: a dropped handoff field (Validation Rules 6) also writes the soft signal `HANDOFF_FIELD_DROPPED` on the sender; a `d.`-tagged drop-off scan that differs from the trucker's stored code waits 6 hours instead of 14 days and is then `DELIVERY_NONCE_MISMATCH` with `QR_HANDOFF_FAILURE` (QR Secret Storage, "Offline, and codes that changed"); the 14-day `DELIVERY_NONCE_MISSING` while no trucker's code is stored is unchanged. No client change |
@@ -2218,6 +2219,6 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 
 ---
 
-**Last Updated**: 2026-11-30
-**Version**: 2.22.1
+**Last Updated**: 2026-12-03
+**Version**: 2.26.0
 **Status**: Draft (Phase R4.2)

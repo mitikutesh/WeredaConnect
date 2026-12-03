@@ -1,7 +1,7 @@
 # Sync Protocol Contract
 
 ## Version
-1.76.0
+1.78.0
 
 ## Parties
 - **Mobile** (client) — enqueues operations offline, syncs when connected
@@ -305,12 +305,13 @@ These rules must always hold:
 - `DELIVERY_NONCE_MISSING` (since 1.43.0) → Mark as permanently rejected and revert the local delivery (see Refusals no retry can pass)
 - `DELIVERY_GPS_PROXIMITY` (since 1.62.0), whatever its reason → Mark as permanently rejected and revert the local delivery (see GPS refusals of a handoff)
 - `DELIVERY_ALREADY_CANCELLED`, `TRIP_TERMINAL_STATE` and `TRIP_ALREADY_CANCELLED` as an `error` (since 1.45.0) → Mark as permanently rejected and revert the local delivery or trip (see Changes to a finished delivery or trip)
-- Every `*_UNAUTHORIZED` code but a role gate (`... Only farmers can ...`, `truckers`, `buyers`), `RATING_FORBIDDEN: You can only rate your own orders.` and a `CROP_VALIDATION`, `TRIP_VALIDATION` or `DELIVERY_VALIDATION` `... is immutable and cannot be changed on update.` (since 1.43.0) → Mark as permanently rejected, not reverted (see Refusals no retry can pass)
+- Every `*_UNAUTHORIZED` code but a role gate (`... Only farmers can ...`, `truckers`, `buyers`) and a `CROP_VALIDATION`, `TRIP_VALIDATION` or `DELIVERY_VALIDATION` `... is immutable and cannot be changed on update.` (since 1.43.0) → Mark as permanently rejected, not reverted (see Refusals no retry can pass)
+- `RATING_FORBIDDEN`, whatever the text (since 1.78.0; the own-orders text since 1.43.0) → Mark as permanently rejected and remove the local rating (see Names, ratings and expired photo uploads)
 - `LOCATION_VALIDATION`, `LOCATION_NOT_TRUCKER`, `LOCATION_SHARING_ENDED`, `LOCATION_RATE_LIMITED` and `LOCATION_STALE` (since 1.31.0) → Mark as permanently rejected, not reverted (see Location pings); `LOCATION_NOT_ACTIVE` comes as `deferred`, not as an error
 - A refused `listing_report` (since 1.44.0, always `SYNC_VALIDATION`) → Mark as permanently rejected; nothing local to revert (see Listing reports)
-- `CROP_VALIDATION` and `TRIP_VALIDATION`, whatever the text (since 1.72.0), but the two profile texts a server before 1.72.0 still sends under them → Mark as permanently rejected, not reverted (see Profile refusals and the unsupported entity); `CROP_PROFILE_UNAVAILABLE`, `CROP_PROFILE_INCOMPLETE`, `TRIP_PROFILE_UNAVAILABLE` and `TRIP_PROFILE_INCOMPLETE` are retried
+- `CROP_VALIDATION` and `TRIP_VALIDATION`, whatever the text (since 1.72.0), but the two profile texts a server before 1.72.0 still sends under them → Mark as permanently rejected, not reverted (see Profile refusals and the unsupported entity); `CROP_PROFILE_UNAVAILABLE`, `CROP_PROFILE_INCOMPLETE`, `TRIP_PROFILE_UNAVAILABLE` and `TRIP_PROFILE_INCOMPLETE` are retried (since 1.78.0 an `*_INCOMPLETE` is told once its retries are spent, see Names, ratings and expired photo uploads)
 - `USER_PROFILE_VALIDATION` and `AUTH_027` on a `user` operation (since 1.72.0) → Mark as permanently rejected and put the phone's copy of the profile back from `GET /user/profile` (see Profile text)
-- `DELIVERY_VALIDATION`, whatever the text (since 1.73.0), but the two profile texts a server before 1.73.0 still sends under it → Mark as permanently rejected, not reverted (see Order and delivery profile refusals); `DELIVERY_PROFILE_UNAVAILABLE` and `DELIVERY_PROFILE_INCOMPLETE` are retried, and so are `ORDER_PROFILE_UNAVAILABLE`, `ORDER_PROFILE_INCOMPLETE` and the same two texts under an older server's `ORDER_VALIDATION`, with the local order kept
+- `DELIVERY_VALIDATION`, whatever the text (since 1.73.0), but the two profile texts a server before 1.73.0 still sends under it → Mark as permanently rejected, not reverted (see Order and delivery profile refusals); `DELIVERY_PROFILE_UNAVAILABLE` and `DELIVERY_PROFILE_INCOMPLETE` are retried, and so are `ORDER_PROFILE_UNAVAILABLE`, `ORDER_PROFILE_INCOMPLETE` and the same two texts under an older server's `ORDER_VALIDATION`, with the local order kept (since 1.78.0 an `*_INCOMPLETE` is told once its retries are spent)
 
 **Retry State Management**:
 - `retryCount` field in `SyncOperation` entity tracks attempts (only incremented by server errors, not network failures)
@@ -1120,7 +1121,7 @@ are in `delivery-verification-api.md` 1.25.0, section 4b. What matters to the sy
 | `DELIVERY_PHOTO_FORBIDDEN:` | The caller does not take this photo (the farmer, the other party, an outsider; anyone for a self-pickup's pickup). An outsider also writes `ROLE_FORBIDDEN` (1.27.0). | Permanent. |
 | `DELIVERY_PHOTO_REFUSED:` | The delivery was cancelled; since 1.61.0 also a `pickup` or `dropoff` photo of a disputed delivery without that handoff that is not taken as late evidence (`The delivery is disputed without this handoff.`). | Permanent. |
 | `DELIVERY_PHOTO_EXISTS:` | The handoff already has another photo; the first stays. | Permanent. |
-| `DELIVERY_PHOTO_MISSING:` | No object at the key: the photo never went up. | Permanent. |
+| `DELIVERY_PHOTO_MISSING:` | No object at the key: the photo never went up, or its upload expired (30 days, FUP-140) before the attach. The server checks the handoff first, so the handoff has no photo yet. | Since 1.78.0 (FUP-406): uploaded once more while the phone keeps the file, without using a retry (Names, ratings and expired photo uploads). A second miss, or a file that is gone: permanent, as before. |
 | `DELIVERY_PHOTO_TOO_LARGE:` | The object is empty or over 200 KiB. | Permanent. |
 | unprefixed `Delivery not found.` | The delivery's own create may still be on its way. | Retried. |
 
@@ -1175,7 +1176,7 @@ tried each three times per sync and `retryFailed` put it back on every reconnect
 |---|---|---|
 | Any `*_UNAUTHORIZED` code (`CROP_`, `TRIP_`, `DELIVERY_`, `INTENT_`, `RATING_`, `MESSAGE_`, `MATCH_EVENT_`, `USER_PROFILE_`; `ORDER_UNAUTHORIZED` was already permanent under the `ORDER_*` rule) except a role gate | Permanent: rejected, never resent, not reverted, still counted as failed, explained with `errorChangeNotSaved` (a match event is not announced). These compare the caller's id with the row or the payload: no read that can fail decides them. | Unchanged: a failure. |
 | A role gate: `CROP_UNAUTHORIZED: Only farmers can create crop listings.`, `TRIP_UNAUTHORIZED: Only truckers can create trip listings.`, `INTENT_UNAUTHORIZED: Only buyers can create purchase intents.`, `RATING_UNAUTHORIZED: Only buyers can rate counterparties.`, `MATCH_EVENT_UNAUTHORIZED: Only buyers can log match events.` | Retried as before: a token without the `custom:role` claim (an access token sent instead of the ID token, a client set-up problem the server does not score, 1.27.0) gets the same answer, and the same operation passes once the app sends the right token. | Unchanged. |
-| `RATING_FORBIDDEN: You can only rate your own orders.` | Same. `RATING_FORBIDDEN: You can only rate a delivered order ...` stays retryable: the order may still be delivered. | Unchanged. |
+| `RATING_FORBIDDEN: You can only rate your own orders.` | Same. `RATING_FORBIDDEN: You can only rate a delivered order ...` stays retryable: the order may still be delivered. Since 1.78.0 every `RATING_FORBIDDEN` is permanent and removes the local rating (Names, ratings and expired photo uploads). | Unchanged. |
 | `CROP_VALIDATION`, `TRIP_VALIDATION` or `DELIVERY_VALIDATION` with `... is immutable and cannot be changed on update.` | Same. Since 1.72.0 every `CROP_VALIDATION` and `TRIP_VALIDATION` is permanent (Profile refusals and the unsupported entity), and since 1.73.0 every `DELIVERY_VALIDATION` (Order and delivery profile refusals); before, any other `DELIVERY_VALIDATION` text was retried. | Unchanged. |
 | `DELIVERY_NONCE_MISSING:` (all three texts: a handoff without a scanned nonce or typed code while the server holds the farmer's nonce, and a pickup or paid drop-off whose farmer's nonce never reached the server within 14 days) | Permanent and reverted like a refused typed code (1.33.0): the delivery goes back to `GET /deliveries/{id}`, the photo waiting behind the handoff is rejected, a refused pickup drops its trip's waiting check-ins, and the operations leave the "Sync failed" count. Explained with `errorChangeNotSaved`. `DELIVERY_NONCE_MISMATCH`, `_REPLAY`, `_EXPIRED` stay retryable (a code regenerated offline passes once it syncs), and `DELIVERY_NONCE_PENDING` stays `deferred`. | Unchanged: a failure with the generic delivery text. |
 
@@ -1961,7 +1962,7 @@ characters can only be a Fayda name with no display name.
 |---|---|---|
 | `CROP_VALIDATION:` or `TRIP_VALIDATION:` | Permanent: rejected, never resent, not reset by a reconnect. Not reverted (it says nothing the server holds): the local row stays and counts as failed, as for `SYNC_VALIDATION`. Explained with `errorListingDetailsNotAccepted` or `errorTripDetailsNotAccepted` (the immutable-field text with `errorChangeNotSaved`, as before). | Unchanged: a failure (no queue). |
 | The same with `profile could not be read` or `Add your name to your profile` (a server before 1.72.0) | Retried, as before. | Unchanged. |
-| `CROP_PROFILE_UNAVAILABLE:`, `CROP_PROFILE_INCOMPLETE:`, `TRIP_PROFILE_UNAVAILABLE:`, `TRIP_PROFILE_INCOMPLETE:` | Retried like any code no rule names (three tries per sync, again on reconnect), not announced. | A failure, like any refusal. |
+| `CROP_PROFILE_UNAVAILABLE:`, `CROP_PROFILE_INCOMPLETE:`, `TRIP_PROFILE_UNAVAILABLE:`, `TRIP_PROFILE_INCOMPLETE:` | Retried like any code no rule names (three tries per sync, again on reconnect), not announced. Since 1.78.0 an `*_INCOMPLETE` is told once its retries are spent (Names, ratings and expired photo uploads). | A failure, like any refusal; since 1.78.0 an `*_INCOMPLETE` says to add a name. |
 | `SYNC_VALIDATION: Unsupported entity type: ...` | Permanent under the `SYNC_VALIDATION` rule. A `cropListing` operation is no longer queued (1.20.0). A refused `handoff_check_in` still reads as check-ins not open: the check-in rules take the text with or without the prefix. | A refused check-in still says check-ins are not open. |
 
 Profile edits (FUP-315, mobile only, no wire change): see Profile text.
@@ -2013,12 +2014,12 @@ gets the create-conflict echo, never the slot refusal. So the code now judges on
 
 | Server answer | Mobile client (sync queue) | Web client |
 |---|---|---|
-| `ORDER_PROFILE_UNAVAILABLE:`, `ORDER_PROFILE_INCOMPLETE:` | Retried like any code no rule names (three tries per sync, again on reconnect), not announced. The local order stays: they are not `ORDER_*` refusals (Permanent order rejections). | A failure, like any refusal (the generic error text). |
+| `ORDER_PROFILE_UNAVAILABLE:`, `ORDER_PROFILE_INCOMPLETE:` | Retried like any code no rule names (three tries per sync, again on reconnect), not announced. The local order stays: they are not `ORDER_*` refusals (Permanent order rejections). Since 1.78.0 an `ORDER_PROFILE_INCOMPLETE` is told once its retries are spent. | A failure, like any refusal (the generic error text; since 1.78.0 an `ORDER_PROFILE_INCOMPLETE` says to add a name). |
 | `ORDER_VALIDATION:` with `profile could not be read` or `Add your name to your profile` (a server before 1.73.0) | Retried the same way; before, rejected and the local order removed. | A failure (the generic error text; before, `errorOrderRefused`). |
 | Every other `ORDER_VALIDATION:` | Permanent and reverted, unchanged. | Unchanged. |
 | `DELIVERY_VALIDATION:` | Permanent: rejected, never resent, not reset by a reconnect. Not reverted (it says nothing the server holds): the local row stays and counts as failed, as for `CROP_VALIDATION`; a refused create also rejects the operations queued behind it (Permanent order rejections), a refused pickup or confirm the handoff photo waiting behind it (FRD-12), and the status changes sent on top of a refused pickup go with it (FUP-493). Explained with `errorChangeNotSaved`, as before. | Unchanged: a failure (no queue). |
 | The same with `profile could not be read` or `has no name on their profile` (a server before 1.73.0) | Retried, as before. | Unchanged. |
-| `DELIVERY_PROFILE_UNAVAILABLE:`, `DELIVERY_PROFILE_INCOMPLETE:` | Retried like any code no rule names, not announced. | A failure, like any refusal. |
+| `DELIVERY_PROFILE_UNAVAILABLE:`, `DELIVERY_PROFILE_INCOMPLETE:` | Retried like any code no rule names, not announced. Since 1.78.0 a `DELIVERY_PROFILE_INCOMPLETE` is told once its retries are spent. | A failure, like any refusal; since 1.78.0 a `DELIVERY_PROFILE_INCOMPLETE` says a party has no name. |
 
 Older clients: every shipped client retries the delivery profile codes, as it retried the shared code.
 A client from 1.10.0 to 1.72.0 treats the `ORDER_PROFILE_*` codes as `ORDER_*` refusals (rejected, the
@@ -2032,10 +2033,64 @@ which the same operation always got anyway. Either side may deploy first.
 
 ---
 
+## Names, ratings and expired photo uploads (1.78.0, FUP-570, FUP-546, FUP-406)
+
+Client change only; the server answers as before, and either side may deploy first.
+
+**A profile without a name (FUP-570).** The `*_PROFILE_INCOMPLETE` codes stay retried (1.72.0,
+1.73.0), and the local row stays: the same create passes once the name is there. Before, nothing
+told the user why the create never went.
+
+| Server answer | Mobile client (sync queue) | Web client |
+|---|---|---|
+| `CROP_PROFILE_INCOMPLETE:`, `TRIP_PROFILE_INCOMPLETE:`, `ORDER_PROFILE_INCOMPLETE:` | Retried as before. The answer that spends the operation's last retry (the third of a sync) is told once per entity with `errorProfileNameMissingKept` (not sent yet, add your name, the change is kept and sent after that). The operation stays failed, not rejected: it goes again on reconnect and on Send now. | `errorProfileNameMissing` (not saved, add your name, then try again). Before: the generic error text. |
+| `DELIVERY_PROFILE_INCOMPLETE:` | The same, told with `errorDeliveryPartyNameMissingKept`. The name missing may be another party's, so the text names no one and asks for Send now once the name is added. | `deliveryErrorPartyNameMissing`, naming no one. Before: the generic delivery text. |
+| `*_PROFILE_UNAVAILABLE:` | Unchanged: retried, not told (a read that failed; nothing for the user to do). | Unchanged. |
+
+A `user` operation that saves a non-empty `displayName`, answered `success` or `duplicate`, gives
+every failed operation its retries back once its batch is settled (`retryFailed`, as a reconnect
+does), so the refused creates go again in the same sync run; one refused earlier in that batch is
+not told. The phone does not learn of a name another party adds: that is what Send now is for.
+
+**A refused rating (FUP-546, `rating-api.md` 1.9.0).**
+
+| Server answer | Mobile client (sync queue) | Web client |
+|---|---|---|
+| `RATING_FORBIDDEN:`, any text (not the buyer's order; not `delivered`, `disbursing` or `settled`; in dispute, `rating-api.md` 1.6.0) | Permanent: rejected, never resent. The rejection handler removes the phone's rating (`ratingId` = `entityId`), so the order shows Rate again, and the operation leaves the "Sync failed" count. Told with `errorRatingInDispute` for `This order is in dispute and cannot be rated.`, `errorRatingNotDelivered` for `You can only rate a delivered order ...`, `errorChangeNotSaved` for the own-orders text. Before: the own-orders text was permanent and the rating kept; the other two were retried three times per sync and on every reconnect, without end while a dispute stood. | The same two texts in the rating dialog. Before: the generic error text. |
+| unprefixed `The order's payment could not be read. Please try again later.` | Retried, unchanged. | Unchanged. |
+
+The code decides: every `RATING_FORBIDDEN` of the sync path is permanent and removed, whatever the
+text. Only the message chosen reads the text, by the phrases `in dispute` and `only rate a
+delivered order`, which `rating-api.md` 1.9.0 pins. A text that matches neither still gets
+`errorChangeNotSaved`. A rating queued behind a delivery confirm that the server held back in the
+same batch is refused as not delivered, removed and told so; the buyer rates again once the
+delivery is confirmed.
+
+**An upload that expired before its attach (FUP-406).** Since FUP-140 an upload under
+`uploads/photos/` expires 30 days after its `PUT`. A phone that waited longer to attach got
+`DELIVERY_PHOTO_MISSING` and gave the photo up, though it still kept the file (`_localPath`). The
+server checks the handoff (no photo of this type yet, the delivery not cancelled) before the
+object, so this answer means the photo can still be attached.
+
+| Case | Mobile client (sync queue) |
+|---|---|
+| `DELIVERY_PHOTO_MISSING:` on a photo the phone still keeps, not uploaded again yet | The key is dropped: the queued payload becomes `{"_localPath": path, "_reuploaded": true}`, in the batch and in the queue. The operation goes back to pending without using a retry (counted as deferred, not told), and the next run's preflight uploads the file under a new key (`{"photoRef": newKey, "_localPath": path, "_reuploaded": true}`; the `_` keys are never sent). |
+| A second `DELIVERY_PHOTO_MISSING` (`_reuploaded` set), or a file that is gone | Permanent, silent and not counted, as before. |
+| Any other `DELIVERY_PHOTO_*` answer | Unchanged. |
+
+Web uploads the photo when it is taken and attaches it at once, so no web upload is old enough to
+expire: unchanged (logged).
+
+Clients before 1.78.0 keep the old behaviour: the profile codes retried and never told, the
+not-delivered and dispute rating texts retried, an expired upload given up.
+
+---
+
 ## Changelog
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.78.0 | 2026-12-03 | Names, ratings and expired photo uploads, client only (FUP-570, FUP-546, FUP-406; `rating-api.md` 1.9.0, `delivery-verification-api.md` 2.26.0). Mobile: a `CROP_`, `TRIP_`, `ORDER_` or `DELIVERY_PROFILE_INCOMPLETE` stays retried and is told once, when its last retry is spent, as kept on the phone; a profile edit that saves a name gives the failed operations their retries back in the same run. Every `RATING_FORBIDDEN` is permanent, removes the local rating and leaves the "Sync failed" count, told with its own text for the dispute and not-delivered refusals. A `DELIVERY_PHOTO_MISSING` on a photo the phone still keeps uploads it once more under a new key, without a retry; a second miss or a file that is gone is given up as before. Web: the `*_PROFILE_INCOMPLETE` refusals say to add a name (a delivery names no one), and the two rating refusals have their own texts. No server change. See Names, ratings and expired photo uploads |
 | 1.76.0 | 2026-11-30 | FUP-68: a phone number refused in text (`CROP_CONTACT_IN_TEXT`, `TRIP_CONTACT_IN_TEXT`, `ORDER_CONTACT_IN_TEXT`, `AUTH_027`) also writes the soft signal `CONTACT_IN_TEXT_REFUSED` (5, once per entity, capped at 50) on the caller; responses unchanged (table in "Fraud signals from refusals"). FUP-48: a buyer's third transport-failure cancel after contact among the orders created in 30 days (counted from the buyer's orders), and each one after it, also writes `TRANSPORT_CANCEL_REPEAT` (weight 0, review only, at most one row per hour); the cancel's answer is unchanged. Clients unchanged |
 | 1.75.0 | 2026-11-30 | A mocked fix on a check-in (FUP-289, `delivery-verification-api.md` 2.22.0): `handoff_check_in` takes `mocked` with its fix, as `location_ping` does (absent or `null` is false, a non-boolean is `CHECKIN_VALIDATION`, ignored without a fix); a mocked check-in gets the answer any check-in gets, is stored unmeasured (`distanceChecked: false` in the order's `checkIns`) and writes `GPS_MOCKED` on its sender. Mobile sends `mocked: true` only when the platform flagged the fix (`Position.isMocked`), for the arrival, "Crops are ready" and the drop-off check-in, queued as before; web never sends it (the browser has no such flag). A server before 1.75.0 refuses the field (`Unknown fields: mocked.`, a permanent refusal that drops the check-in), so the server ships before the apps. See "Arrival check-ins" |
 | 1.74.0 | 2026-11-30 | Handoff soft signals, server only (FUP-510, FUP-335; `fraud-detection-architecture.md` 3.48.0, `delivery-verification-api.md` 2.21.0). A `delivery` operation that carried a handoff field its status does not write still has it dropped and logged as before, and now also writes the soft signal `HANDOFF_FIELD_DROPPED` on its sender (one row per operation, at most one per user and hour); the answer is unchanged. A buyer's `d.`-tagged drop-off scan that differs from the trucker's stored code and was scanned after it waits (`deferred`) 6 hours instead of 14 days, counted from the latest of the delivery's creation, the stored code's time and the scan's plausible `timestamp`, then answers `DELIVERY_NONCE_MISMATCH` (retryable on the phone, as before) with `QR_HANDOFF_FAILURE`, not `DELIVERY_NONCE_MISSING`. The 14-day wait and its `DELIVERY_NONCE_MISSING` while no trucker's code is stored are unchanged. No client change: shipped apps send no dropped field, and the phone already retries the mismatch |
@@ -2118,5 +2173,5 @@ which the same operation always got anyway. Either side may deploy first.
 
 ---
 
-**Last Updated**: 2026-11-30
-**Version**: 1.76.0
+**Last Updated**: 2026-12-03
+**Version**: 1.78.0

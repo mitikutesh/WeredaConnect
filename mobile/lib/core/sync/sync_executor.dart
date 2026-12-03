@@ -88,6 +88,16 @@ typedef OperationSyncedHandler = Future<void> Function(
   SyncOperation operation,
 );
 
+/// Asked about an operation the server answered with an error, before the
+/// queue settles it: true when the handler readied the operation to go once
+/// more, which keeps it pending without using a retry. Used to upload a
+/// handoff photo again whose upload expired before its attach (FUP-406,
+/// `DeliveryPhotoSyncPreflight.uploadAgainIfMissing`).
+typedef RefusalRecovery = Future<bool> Function(
+  SyncOperation operation,
+  String message,
+);
+
 /// The operation data the server gets. Keys the client keeps for itself
 /// (prefixed `_`, such as the order status a refused payment goes back to)
 /// are left out: the server refuses unknown fields.
@@ -353,10 +363,18 @@ class SyncBatchResult {
 /// - `error` with `ORDER_PROFILE_UNAVAILABLE` or `ORDER_PROFILE_INCOMPLETE`
 ///   (FUP-553), or the same texts under an older server's `ORDER_VALIDATION`
 ///   → mark failed and retry like an unnamed code: the local order is kept
+/// - `error` with a `*_PROFILE_INCOMPLETE` code (FUP-570) → retried the same
+///   way, and announced once, when the operation's last retry is spent; a
+///   profile edit that saves a name then puts the failed operations back
+///   ([SyncQueue.retryFailed])
 /// - `error` with `USER_PROFILE_VALIDATION` or `AUTH_027` on a profile edit
 ///   (`user`, FUP-315) → reject, never retried, undo through
 ///   [PermanentRejectionHandler] (the server's profile goes back on the
 ///   phone) and announce
+/// - `error` with `RATING_FORBIDDEN` (FUP-546) → reject, never retried,
+///   remove the local rating through [PermanentRejectionHandler] and announce
+/// - `error` that [RefusalRecovery] readied to go again (FUP-406: a handoff
+///   photo whose upload expired) → kept pending without using a retry
 /// - `error` → mark failed (retry up to 3 times via [SyncQueue])
 ///
 /// A refused `create` also rejects the operations queued behind it for that
@@ -403,6 +421,7 @@ class SyncExecutor {
   final PickupRejectedHandler? _onPickupRejected;
   final OperationPreflight? _preflight;
   final OperationSyncedHandler? _onOperationSynced;
+  final RefusalRecovery? _recoverRefused;
 
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   StreamSubscription<void>? _stepUpSubscription;
@@ -506,6 +525,7 @@ class SyncExecutor {
     PickupRejectedHandler? onPickupRejected,
     OperationPreflight? preflight,
     OperationSyncedHandler? onOperationSynced,
+    RefusalRecovery? recoverRefused,
   })  : _syncQueue = syncQueue,
         _connectivityMonitor = connectivityMonitor,
         _dio = dio,
@@ -522,7 +542,8 @@ class SyncExecutor {
         _onLocationSharingEnded = onLocationSharingEnded,
         _onPickupRejected = onPickupRejected,
         _preflight = preflight,
-        _onOperationSynced = onOperationSynced;
+        _onOperationSynced = onOperationSynced,
+        _recoverRefused = recoverRefused;
 
   /// Stream of sync batch results for UI indicators.
   ///
@@ -936,6 +957,8 @@ class SyncExecutor {
     final stepUpHeld = <String>{};
     final conflictedDeliveries = <(SyncOperation, Map<String, dynamic>)>[];
     final behindRefusedPickup = <SyncOperation>[];
+    final outOfRetriesForName = <(SyncOperation, String)>[];
+    var nameSaved = false;
 
     // Build lookup map for O(1) access by operationId
     final opMap = {for (final op in operations) op.operationId: op};
@@ -965,6 +988,7 @@ class SyncExecutor {
           await _syncQueue.markAsSynced(operationId);
           await _notifySynced(operation);
           _noteAccepted(operation);
+          nameSaved = nameSaved || _savesName(operation);
           succeeded++;
 
         case 'conflict':
@@ -1013,6 +1037,7 @@ class SyncExecutor {
           await _syncQueue.markAsSynced(operationId);
           await _notifySynced(operation);
           _noteAccepted(operation);
+          nameSaved = nameSaved || _savesName(operation);
           succeeded++;
 
         case 'deferred':
@@ -1074,6 +1099,16 @@ class SyncExecutor {
             failed++;
             continue;
           }
+          // FUP-406: an error the caller can mend once (a handoff photo
+          // whose upload expired is uploaded again) keeps the operation
+          // pending without using a retry.
+          if (status == 'error' &&
+              message != null &&
+              await _readiedAgain(operation, message)) {
+            await _syncQueue.revertToPending(operationId);
+            deferred++;
+            continue;
+          }
           // 'error' or unknown status — capture per-operation error message
           // for fraud detection codes (FRAUD_DUPLICATE_LISTING,
           // FRAUD_VELOCITY_EXCEEDED) and other server rejections.
@@ -1098,11 +1133,21 @@ class SyncExecutor {
           // never succeed on retry, so mark them rejected (retryFailed()
           // skips them); they are settled after the batch.
           if (_isPermanentRejection(message) ||
-              _isRefusedProfileEdit(operation, message)) {
+              _isRefusedProfileEdit(operation, message) ||
+              _isRefusedRating(operation, message)) {
             await _syncQueue.markAsRejected(operationId);
             rejected.add((operation, message));
           } else {
             await _syncQueue.markAsFailed(operationId);
+            // FUP-570: a create refused for a profile without a name is
+            // retried like any other code, and explained when its last
+            // retry is spent (markAsFailed counts from the read the batch
+            // was built from).
+            if (message != null &&
+                _needsName(message) &&
+                operation.retryCount + 1 >= SyncQueue.maxRetries) {
+              outOfRetriesForName.add((operation, message));
+            }
           }
           failed++;
       }
@@ -1121,7 +1166,16 @@ class SyncExecutor {
     await _settleRejections(rejected);
     await _settleBehindRefusedPickup(behindRefusedPickup);
     await _settleConflictedHandoffs(conflictedDeliveries);
-    _announceHeldForUpdate(heldForUpdate);
+    _announceOncePerEntity(heldForUpdate);
+    if (nameSaved) {
+      // FUP-570: the creates refused for a profile without a name can pass
+      // now. Their spent retries are given back, as a reconnect does, so
+      // they go in this sync run; a refusal in the same batch, answered
+      // before the name was saved, is not announced.
+      await _syncQueue.retryFailed();
+    } else {
+      _announceOncePerEntity(outOfRetriesForName);
+    }
 
     // An operation held for a step-up that got any other answer now (sent,
     // refused, failed) no longer waits for it (FUP-24). One the response
@@ -1373,6 +1427,47 @@ class SyncExecutor {
   static bool _isRefusedProfileEdit(SyncOperation operation, String? message) =>
       operation.entityType == 'user' && isProfileEditRefusalMessage(message);
 
+  /// FUP-546 (sync-protocol.md 1.78.0): a rating refused for its order
+  /// (`RATING_FORBIDDEN`: not the buyer's, not delivered yet, or in dispute)
+  /// is never resent; the handler removes the phone's copy, so the order
+  /// shows no rating that the server does not hold.
+  static bool _isRefusedRating(SyncOperation operation, String? message) =>
+      operation.entityType == 'rating' && isRatingRefusalMessage(message);
+
+  /// FUP-570: a create refused because a profile has no name, the user's own
+  /// or a delivery party's. Retried; told once its retries are spent.
+  static bool _needsName(String message) =>
+      isOwnProfileIncompleteMessage(message) ||
+      isDeliveryProfileIncompleteMessage(message);
+
+  /// FUP-570: whether [operation] is a profile edit that saves a display
+  /// name. Once the server applied it, a create refused for a profile
+  /// without a name can pass.
+  static bool _savesName(SyncOperation operation) {
+    if (operation.entityType != 'user') return false;
+    try {
+      final data = jsonDecode(operation.data);
+      final name = data is Map ? data['displayName'] : null;
+      return name is String && name.trim().isNotEmpty;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  /// Asks [RefusalRecovery] whether it readied a refused [operation] to go
+  /// once more. A handler that throws answers no: the refusal is settled as
+  /// usual.
+  Future<bool> _readiedAgain(SyncOperation operation, String message) async {
+    final recover = _recoverRefused;
+    if (recover == null) return false;
+    try {
+      return await recover(operation, message);
+    } on Object catch (e) {
+      debugPrint('[SYNC] refusal recovery failed: $e');
+      return false;
+    }
+  }
+
   /// Whether a crop listing or trip refusal undoes the local change
   /// (sync-protocol.md 1.17.0). Only the codes that say what the server
   /// holds: a `CROP_*` or `TRIP_*` prefix alone is not deterministic.
@@ -1392,9 +1487,9 @@ class SyncExecutor {
   /// closed thread, a crop listing or trip refused by a code that says
   /// what the server holds, any refused arrival check-in (FUP-285: its
   /// mark is the operation itself, gone once rejected; the handler reads
-  /// the order again, which shows a late one kept for review), and a profile
+  /// the order again, which shows a late one kept for review), a profile
   /// edit refused for its values (FUP-315: the handler puts the server's
-  /// profile back).
+  /// profile back), and a refused rating (FUP-546: the handler removes it).
   static bool _revertsLocalChange(SyncOperation operation, String? message) =>
       operation.entityType == 'order' ||
       operation.entityType == handoffCheckInEntityType ||
@@ -1402,7 +1497,8 @@ class SyncExecutor {
       isRevertableDeliveryRejectionMessage(message) ||
       isContactLockedMessage(message) ||
       _isRevertableListingOrTripRejection(operation.entityType, message) ||
-      _isRefusedProfileEdit(operation, message);
+      _isRefusedProfileEdit(operation, message) ||
+      _isRefusedRating(operation, message);
 
   /// Whether a reverted [operation] leaves the "Sync failed" count
   /// ([SyncQueue.markRevertedFor]) once [PermanentRejectionHandler] returned:
@@ -1411,13 +1507,15 @@ class SyncExecutor {
   /// for the codes its revert undoes, every delivery the handler gets (it is
   /// always put back, FUP-25), a message refused because its thread is
   /// closed (removed), a refused arrival check-in (nothing local to put
-  /// back, FUP-285) and a refused profile edit (FUP-315). Orders never count.
+  /// back, FUP-285), a refused profile edit (FUP-315) and a refused rating
+  /// (removed, FUP-546). Orders never count.
   static bool _leavesFailedCount(SyncOperation operation, String? message) =>
       switch (operation.entityType) {
         'delivery' => true,
         handoffCheckInEntityType => true,
         'message' => isContactLockedMessage(message),
         'user' => isProfileEditRefusalMessage(message),
+        'rating' => isRatingRefusalMessage(message),
         _ => _isRevertableListingOrTripRejection(operation.entityType, message),
       };
 
@@ -1440,8 +1538,9 @@ class SyncExecutor {
       operation.entityType == deliveryPhotoEntityType &&
       parseDeliveryPhotoEntityId(operation.entityId)?.type == arrivalPhotoType;
 
-  /// The UI event for a refused (or, for `APP_UPDATE_REQUIRED`, held)
-  /// operation, for its user ([_userOf]).
+  /// The UI event for a refused (or, for `APP_UPDATE_REQUIRED`, held, and
+  /// for a profile without a name, out of retries) operation, for its user
+  /// ([_userOf]).
   static SyncOperationRejected _rejectionEvent(
     SyncOperation operation,
     String message,
@@ -1454,9 +1553,11 @@ class SyncExecutor {
         userId: _userOf(operation),
       );
 
-  /// Tell the user, once per entity, that operations were held for an app
-  /// update (this also raises [SecurityEvents.appUpdateRequired]).
-  void _announceHeldForUpdate(List<(SyncOperation, String)> held) {
+  /// Tell the user, once per entity, why operations that are still queued
+  /// do not go: held for an app update (this also raises
+  /// [SecurityEvents.appUpdateRequired]), or out of retries because a
+  /// profile has no name (FUP-570).
+  void _announceOncePerEntity(List<(SyncOperation, String)> held) {
     final announced = <String>{};
     for (final (operation, message) in held) {
       if (_unannouncedEntityTypes.contains(operation.entityType)) continue;
@@ -1486,13 +1587,14 @@ class SyncExecutor {
   ///   after it (FUP-456);
   /// - a refused order change (or any `ORDER_*` refusal), a delivery cancel
   ///   refused after pickup, a refused delivery dispute or handoff, a message
-  ///   refused because its thread's contact is not open, and a crop listing
-  ///   or trip change refused by a code that says what the server holds are
-  ///   undone through [PermanentRejectionHandler], once per entity, with the
-  ///   entity's first operation in the batch whose code undoes the change;
-  /// - a reverted crop listing, trip, delivery or message leaves the "Sync
-  ///   failed" count ([SyncQueue.markRevertedFor]) once the handler returned
-  ///   ([_leavesFailedCount]);
+  ///   refused because its thread's contact is not open, a crop listing or
+  ///   trip change refused by a code that says what the server holds, and a
+  ///   refused rating are undone through [PermanentRejectionHandler], once
+  ///   per entity, with the entity's first operation in the batch whose code
+  ///   undoes the change;
+  /// - a reverted crop listing, trip, delivery, message or rating leaves the
+  ///   "Sync failed" count ([SyncQueue.markRevertedFor]) once the handler
+  ///   returned ([_leavesFailedCount]);
   /// - a refused arrival photo goes to [PermanentRejectionHandler] too, once
   ///   per entity and never announced, so its kept file path is forgotten
   ///   (FUP-373);

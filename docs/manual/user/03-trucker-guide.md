@@ -44,7 +44,7 @@ Home shows, from top to bottom:
 
 ## Before your first trip
 
-- Your profile must have a name. Without a name the trip is refused.
+- Your profile must have a name. Without a name the trip is not sent, and the app says **Not sent yet: your profile has no name.** Add your name in **Profile**, **Edit profile**. The trip then goes by itself.
 - Know how many kilograms your truck can carry.
 
 ## Posting a trip

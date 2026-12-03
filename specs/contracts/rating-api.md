@@ -1,7 +1,7 @@
 # Rating API
 
 ## Version
-1.7.0
+1.9.0
 
 ## Parties
 Mobile, Web, Backend, Infrastructure, Admin
@@ -286,12 +286,31 @@ As built (1.4.0, `Functions/RatingFunction.cs`):
 | `SYNC_CONFLICT` | 200 (sync op `conflict`) | A rating already exists for this (order, ratee) |
 | `RATING_SERVER_ERROR` | 500 | Unexpected server failure on read |
 
+### Client handling of a refused rating (1.9.0, FUP-546)
+A sync `RATING_FORBIDDEN` can never pass for the same rating: the order is not the buyer's, is
+not delivered yet (a rating for it is a new rating later), or its money is in dispute. Since 1.9.0
+(`sync-protocol.md` 1.78.0) the mobile queue rejects every `RATING_FORBIDDEN` for good, whatever
+the text, and removes the phone's rating, so the order shows Rate again; before, only the
+own-orders text was final and the other two were resent on every sync. The message the user sees
+is picked from the text, so these phrases are pinned and change only with a new version of this
+contract:
+
+| Server text (after `RATING_FORBIDDEN: `) | Phrase the clients read | Text shown (mobile and web) |
+|---|---|---|
+| `This order is in dispute and cannot be rated.` (1.6.0) | `in dispute` | `errorRatingInDispute` |
+| `You can only rate a delivered order (delivered, disbursing or settled).` (1.1.0) | `only rate a delivered order` | `errorRatingNotDelivered` |
+| `You can only rate your own orders.` | none | `errorChangeNotSaved` on the phone, the generic error on web |
+
+The unprefixed `The order's payment could not be read. Please try again later.` stays retried.
+The web sends the rating on its own `/sync` call and shows the same texts in the rating dialog;
+nothing is stored before the server took it.
+
 ## Invariants
 1. **One rating per (order, ratee)** — enforced by the deterministic `ratingId`
    plus a create-time `attribute_not_exists(ratingId)` condition.
 2. **Only the buyer of an order may rate**, and only its farmer or trucker.
 3. **Order must be `delivered`, `disbursing` or `settled`** at rating time (1.1.0: the order follows its money after delivery, and `disbursing` can last days while a manual payout waits, `order-lifecycle.md` 1.17.0).
-   **And its money must not be in dispute (1.6.0):** for a `delivered` order the server reads the order's escrow (`escrow-order-{orderId}`, strongly consistent; when the order has none, the escrow the `DeliveryIndex` names for the order's active delivery, paid through `POST /escrow/initiate`). An escrow `held` for review counts by the status it was held from. An escrow that is `disputed` or `dispute_resolved` refuses the create with `RATING_FORBIDDEN: This order is in dispute and cannot be rated.`, whatever the order status says (a dispute raised between pickup and delivery could leave the order reading `delivered`, `order-lifecycle.md` 2.24.0). No escrow record, or one in any other status, changes nothing. An escrow that cannot be read refuses for now with the unprefixed `The order's payment could not be read. Please try again later.`, which clients retry. Clients need no change: they treat this `RATING_FORBIDDEN` like the not-delivered one.
+   **And its money must not be in dispute (1.6.0):** for a `delivered` order the server reads the order's escrow (`escrow-order-{orderId}`, strongly consistent; when the order has none, the escrow the `DeliveryIndex` names for the order's active delivery, paid through `POST /escrow/initiate`). An escrow `held` for review counts by the status it was held from. An escrow that is `disputed` or `dispute_resolved` refuses the create with `RATING_FORBIDDEN: This order is in dispute and cannot be rated.`, whatever the order status says (a dispute raised between pickup and delivery could leave the order reading `delivered`, `order-lifecycle.md` 2.24.0). No escrow record, or one in any other status, changes nothing. An escrow that cannot be read refuses for now with the unprefixed `The order's payment could not be read. Please try again later.`, which clients retry. Clients need no change: they treat this `RATING_FORBIDDEN` like the not-delivered one (since 1.9.0 both are final on the phone, Client handling of a refused rating).
 4. **Ratings are immutable** — no update/delete.
 5. `stars ∈ [1,5]` (integer); `comment` ≤ 500 chars.
 6. `createdAt`, `updatedAt`, `version` are server-stamped (client values ignored).
@@ -316,6 +335,7 @@ As built (1.4.0, `Functions/RatingFunction.cs`):
   the aggregate on purpose (with `inAggregate: false`). Never returned to clients.
 
 ## Changelog
+- **1.9.0** (2026-12-03): Client handling of a refused rating (FUP-546, `sync-protocol.md` 1.78.0), client only: every sync `RATING_FORBIDDEN` is final on the phone and removes the local rating; the dispute and not-delivered texts get their own message on the phone and on web, and their phrases are pinned. No server change.
 - **1.7.0** (2026-11-19): BUILT (persona simulation BUG-3, fraud spec 3.44.0 Rule 7): a rating between linked accounts (one identity, or one install in `knownDevices`) is stored with `inAggregate: false` and `aggregateExclusion: linked_accounts`, never added to the ratee's sum and count by the create, the backfill or the heal, and skipped by the summary walk. The answer is unchanged (`success`). Wire shapes unchanged.
 - **1.6.0** (2026-11-19): BUILT (persona simulation BUG-1): a rating create for a `delivered` order whose escrow is `disputed` or `dispute_resolved` is refused with `RATING_FORBIDDEN: This order is in dispute and cannot be rated.`; an escrow that cannot be read refuses for now without a code (retried). Create and read wire shapes unchanged.
 - **1.5.0** (2026-11-12): BUILT (FUP-162): the farmers and truckers without `ratingsAggregatedAt` (no `woreda`, so the ESC-28 backfill skipped them) get stamped. `reputation_backfill_ratings` Scans the users table once after the index walk (manual action only; time budget; `scanCursor` in the answer, `scanFrom` in the request to resume; new `unindexed` count), and a successful `/sync` rating create stamps an unstamped ratee's full aggregate (bounded, best effort, before the reputation refresh). Both count each rating once through the per-rating `inAggregate` condition. A create cancelled by `TransactionConflict` on the ratee's row is sent once more. Create and read wire shapes unchanged; the reads stay read-only.

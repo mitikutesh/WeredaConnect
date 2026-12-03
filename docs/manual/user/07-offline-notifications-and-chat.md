@@ -77,11 +77,14 @@ There are two different cases.
 
 **It could not be sent yet.** The network failed or WeredaConnect was busy. The change stays on the phone and the app tries again by itself. You lose nothing.
 
+One case needs you. A listing, trip or order is not sent while your profile has no name: **Not sent yet: your profile has no name.** Add your name in **Profile**, **Edit profile**, and the change goes by itself. A delivery also needs a name for everyone on the order. If one is missing the app says **The delivery is not created yet: someone on this order has no name on their profile.** Once the name is added, tap **Send now**.
+
 **It was refused.** WeredaConnect received the change and did not accept it. The app then puts the item back the way it was and tells you why. Common reasons:
 
 - A phone number in a listing, a trip, your profile or a drop-off landmark. Remove the number and save again.
 - A second listing for the same crop, quantity and place, or more than 5 new listings in one hour.
 - An order that is no longer open, for example the buyer already cancelled it.
+- A rating of an order that is in dispute or not delivered yet. The app removes the rating.
 - Your app is too old for orders: **Please update the app to continue.** Update the app.
 - **Your account is under review, so this action is paused. Contact support.**
 

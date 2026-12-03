@@ -10,6 +10,7 @@ import 'package:wereda_connect/core/models/message.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_commitment.dart';
 import 'package:wereda_connect/core/models/order_status_wire.dart';
+import 'package:wereda_connect/core/models/rating.dart';
 import 'package:wereda_connect/core/models/trip.dart';
 import 'package:wereda_connect/core/models/trip_capacity.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
@@ -505,8 +506,10 @@ class IsarMarketplaceSync implements MarketplaceSync {
   /// forgets the photo path the phone kept ([_forgetArrivalPhoto], FUP-336),
   /// and so does the arrival photo's own `delivery_photo` refused for good
   /// (FUP-373: the executor hands it over without announcing it), only when
-  /// the kept path is that operation's file. Other entity types are left
-  /// alone.
+  /// the kept path is that operation's file. A rating refused for its order
+  /// (`RATING_FORBIDDEN`, FUP-546) was never stored, so its local copy is
+  /// removed and the order no longer shows it as rated. Other entity types
+  /// are left alone.
   Future<void> revertRejected(SyncOperation operation, String message) async {
     if (operation.entityType == 'delivery') {
       await _revertRejectedDelivery(operation);
@@ -555,6 +558,17 @@ class IsarMarketplaceSync implements MarketplaceSync {
               .messageIdEqualTo(operation.entityId)
               .deleteAll();
         });
+      }
+      return;
+    }
+    if (operation.entityType == 'rating') {
+      if (isRatingRefusalMessage(message)) {
+        await _isar.writeTxn(
+          () => _isar.ratings
+              .filter()
+              .ratingIdEqualTo(operation.entityId)
+              .deleteAll(),
+        );
       }
       return;
     }

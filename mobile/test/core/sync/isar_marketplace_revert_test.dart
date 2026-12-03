@@ -8,6 +8,7 @@ import 'package:wereda_connect/core/database/schemas/crop_listing.dart';
 import 'package:wereda_connect/core/database/schemas/delivery.dart';
 import 'package:wereda_connect/core/database/schemas/message.dart';
 import 'package:wereda_connect/core/database/schemas/order.dart';
+import 'package:wereda_connect/core/database/schemas/rating.dart';
 import 'package:wereda_connect/core/database/schemas/sync_operation.dart';
 import 'package:wereda_connect/core/database/schemas/trip.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
@@ -68,6 +69,7 @@ void main() {
         MessageSchema,
         CropListingSchema,
         TripSchema,
+        RatingSchema,
       ],
       directory: tempDir.path,
       name: 'marketplace_revert_${DateTime.now().microsecondsSinceEpoch}',
@@ -791,6 +793,79 @@ void main() {
       await sync.revertRejected(op, 'MESSAGE_FORBIDDEN: no');
 
       expect(await loadMessage(), isNotNull);
+    });
+  });
+
+  // FUP-546 (sync-protocol.md 1.78.0, rating-api.md 1.9.0): a rating the
+  // server refused (in dispute, not delivered, not a party) can never be
+  // saved, so the phone forgets it and the order shows Rate again.
+  group('revertRejected for a refused rating (FUP-546)', () {
+    const ratingId = 'order-1:farmer-1';
+
+    Future<SyncOperation> savedRating() async {
+      await isar.writeTxn(() async {
+        await isar.ratings.put(
+          Rating()
+            ..ratingId = ratingId
+            ..orderId = 'order-1'
+            ..raterId = 'buyer-1'
+            ..rateeId = 'farmer-1'
+            ..rateeRole = 'farmer'
+            ..stars = 4
+            ..createdAt = DateTime.utc(2026, 11)
+            ..updatedAt = DateTime.utc(2026, 11)
+            ..version = 1,
+        );
+        await isar.ratings.put(
+          Rating()
+            ..ratingId = 'order-1:trucker-1'
+            ..orderId = 'order-1'
+            ..raterId = 'buyer-1'
+            ..rateeId = 'trucker-1'
+            ..rateeRole = 'trucker'
+            ..stars = 5
+            ..createdAt = DateTime.utc(2026, 11)
+            ..updatedAt = DateTime.utc(2026, 11)
+            ..version = 1,
+        );
+      });
+      return queue.enqueue(
+        userId: 'buyer-1',
+        entityType: 'rating',
+        entityId: ratingId,
+        action: 'create',
+        data: '{"ratingId":"$ratingId"}',
+        operationId: 'op-rating',
+      );
+    }
+
+    Future<List<String>> ratingIds() async => [
+          for (final rating in await isar.ratings.where().findAll())
+            rating.ratingId,
+        ];
+
+    for (final message in [
+      'RATING_FORBIDDEN: This order is in dispute and cannot be rated.',
+      'RATING_FORBIDDEN: You can only rate a delivered order.',
+      'RATING_FORBIDDEN: You can only rate your own orders.',
+    ]) {
+      test('removes the refused rating only: $message', () async {
+        final op = await savedRating();
+
+        await sync.revertRejected(op, message);
+
+        expect(await ratingIds(), ['order-1:trucker-1']);
+        verifyZeroInteractions(api);
+      });
+    }
+
+    test('any other rating refusal keeps it', () async {
+      final op = await savedRating();
+
+      await sync.revertRejected(op, 'RATING_VALIDATION: stars must be 1-5.');
+
+      expect(await ratingIds(), hasLength(2));
+      verifyZeroInteractions(api);
     });
   });
 

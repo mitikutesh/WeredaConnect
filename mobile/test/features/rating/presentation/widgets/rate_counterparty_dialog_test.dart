@@ -103,4 +103,30 @@ void main() {
       findsOneWidget,
     );
   });
+
+  // FUP-546 (rating-api.md 1.9.0): web sends the rating straight to /sync,
+  // so a RATING_FORBIDDEN refusal says why the rating was not saved.
+  for (final (message, text) in [
+    (
+      'RATING_FORBIDDEN: This order is in dispute and cannot be rated.',
+      l10n.errorRatingInDispute,
+    ),
+    (
+      'RATING_FORBIDDEN: You can only rate a delivered order (delivered, '
+          'disbursing or settled).',
+      l10n.errorRatingNotDelivered,
+    ),
+  ]) {
+    testWidgets('a refusal says why: $message', (tester) async {
+      createThrows(SyncRejectedException(message));
+
+      await submit(tester);
+
+      expect(find.text(text), findsOneWidget);
+      expect(
+        find.text(localizeErrorCode(AppErrorCode.server, l10n)),
+        findsNothing,
+      );
+    });
+  }
 }
