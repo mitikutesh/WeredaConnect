@@ -44,6 +44,8 @@ Each card shows the crop, the price in **ETB/kg**, how much is left, the farmer 
 - A number of trips this week: more than one truck can carry it.
 - **No trip yet**: no trucker has posted a fitting trip. You can still order and collect the crops yourself.
 
+A trip fits when it leaves from the farm's wereda or one nearby (up to about 40 km away in a straight line) and goes to your wereda or one nearby. A trip going the other way does not fit. **Suggested Transport** on the crop listing uses the same rule.
+
 The list is sorted by the best match for your place.
 
 The listings are saved on your phone, so you can browse without a network. You then see the list as it was the last time your phone was online.

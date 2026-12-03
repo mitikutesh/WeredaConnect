@@ -10,6 +10,8 @@ import 'package:wereda_connect/core/database/schemas/trip.dart';
 import 'package:wereda_connect/core/sync/order_lead_store.dart';
 import 'package:wereda_connect/features/buyer/data/repositories/buyer_intent_repository.dart';
 import 'package:wereda_connect/features/buyer/domain/services/matching_service.dart';
+import 'package:wereda_connect/features/buyer/domain/woreda_locator.dart';
+import 'package:wereda_connect/shared/services/place_repository.dart';
 
 /// Direct tests for the Isar-backed on-device [MatchingService] — the trip
 /// filtering, capacity boundary, tie-break ordering, and count/results
@@ -691,6 +693,83 @@ void main() {
           'forward',
         ]);
         expect(results.single.estimatedTotalMin, 52560);
+      });
+
+      // FUP-227: the same scenario as the WebMatchingService test of this
+      // name. Wonji and Mojo (18.2 km apart) are not in the centroid table.
+      test('a trip from a rural woreda 18 km away is placed by the place list',
+          () async {
+        final places = PlaceRepository()..loadFromStringForTest('''[
+            {"id": "gn-mojo", "en": "Mojo", "lat": 8.5868, "lng": 39.1211},
+            {"id": "gn-wonji", "en": "Wonji", "lat": 8.4541, "lng": 39.2175}
+          ]''');
+        MatchingService withLocator(WoredaLocatorLoader locator) =>
+            MatchingService(
+              isar: isar,
+              orderLeadHours: () async => null,
+              clock: () => now,
+              woredaLocator: locator,
+            );
+        await putCrop(id: 'crop-wonji', locationName: 'Wonji');
+        await putTrip(
+          id: 'mojo',
+          fromWoreda: 'Mojo',
+          toWoreda: 'Addis Ababa',
+          pricePerQuintal: 12,
+          departureDate: departs,
+        );
+        await putTrip(
+          id: 'reverse',
+          fromWoreda: 'Addis Ababa',
+          toWoreda: 'Mojo',
+          pricePerQuintal: 9,
+          departureDate: departs,
+        );
+        final service = withLocator(() async => placeListLocator(places));
+
+        final results = await service.matchListingsForIntent(
+          buildIntent(deliveryWoreda: 'Addis Ababa'),
+        );
+        expect(results.single.suggestedTrips.map((t) => t.tripId), ['mojo']);
+        final listing = (await isar.cropListings.getByListingId(
+          'crop-wonji',
+        ))!;
+        final direct = await service.findTripsForListing(
+          listing,
+          'Addis Ababa',
+          5,
+        );
+        expect(direct.map((t) => t.tripId), ['mojo']);
+
+        // The centroid table alone only had the two names, which differ.
+        final tableOnly = withLocator(
+          () async => placeListLocator(PlaceRepository()),
+        );
+        expect(
+          await tableOnly.findTripsForListing(listing, 'Addis Ababa', 5),
+          isEmpty,
+        );
+      });
+
+      test('no open trip: the place list is not read', () async {
+        var reads = 0;
+        final service = MatchingService(
+          isar: isar,
+          orderLeadHours: () async => null,
+          clock: () => now,
+          woredaLocator: () async {
+            reads++;
+            return placeListLocator(PlaceRepository());
+          },
+        );
+        await putCrop(id: 'crop-wonji', locationName: 'Wonji');
+
+        final results = await service.matchListingsForIntent(
+          buildIntent(deliveryWoreda: 'Addis Ababa'),
+        );
+
+        expect(results.single.suggestedTrips, isEmpty);
+        expect(reads, 0);
       });
     });
   });

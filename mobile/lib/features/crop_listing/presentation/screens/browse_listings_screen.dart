@@ -23,6 +23,9 @@ import 'package:wereda_connect/core/utils/etb_format.dart';
 import 'package:wereda_connect/core/utils/party_name.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
+import 'package:wereda_connect/features/buyer/domain/services/match_scorer.dart'
+    show WoredaLocator;
+import 'package:wereda_connect/features/buyer/domain/woreda_locator.dart';
 import 'package:wereda_connect/features/crop_listing/domain/models/crop_type.dart';
 import 'package:wereda_connect/features/crop_listing/domain/transport_this_week.dart';
 import 'package:wereda_connect/features/crop_listing/domain/trip_origin.dart';
@@ -316,11 +319,18 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
   /// line. Null until read (or with no trip repository), so no line shows.
   List<Trip>? _openTrips;
 
-  /// The trips this week per listing and the sorted list, worked out once
-  /// per trips read and buyer place, not on every rebuild (a filter
+  /// FUP-227: where the transport line places a woreda, the crop detail's
+  /// locator ([loadWoredaLocator]): the curated centroids until the bundled
+  /// place list is in memory, then both. Each name is placed once.
+  WoredaLocator _locate = placeListLocator(PlaceRepository.instance);
+
+  /// The trips this week per listing wereda (the result depends on nothing
+  /// else of the listing) and the sorted list, worked out once per trips
+  /// read, buyer place and locator, not on every rebuild (a filter
   /// keystroke, a rating resolving): low-end phones.
   List<Trip>? _matchTrips;
   String? _matchWoreda;
+  WoredaLocator? _matchLocate;
   final Map<String, List<Trip>> _thisWeek = {};
   List<CropListing>? _sortedFrom;
   List<CropListing> _sorted = const [];
@@ -330,15 +340,24 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
     List<Trip> trips,
     String? woreda,
   ) {
-    if (!identical(trips, _matchTrips) || woreda != _matchWoreda) {
+    if (!identical(trips, _matchTrips) ||
+        woreda != _matchWoreda ||
+        !identical(_locate, _matchLocate)) {
       _matchTrips = trips;
       _matchWoreda = woreda;
+      _matchLocate = _locate;
       _thisWeek.clear();
       _sortedFrom = null;
     }
     return _thisWeek.putIfAbsent(
-      listing.listingId,
-      () => tripsThisWeekFor(listing, trips, woreda, DateTime.now().toUtc()),
+      listing.locationName,
+      () => tripsThisWeekFor(
+        listing,
+        trips,
+        woreda,
+        DateTime.now().toUtc(),
+        locate: _locate,
+      ),
     );
   }
 
@@ -347,15 +366,24 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
     final auth = context.read<AuthBloc>().state;
     // Buyers see every trip; nobody else gets this read.
     if (auth is! AuthAuthenticated || auth.role != UserRole.buyer) return;
+    final List<Trip> trips;
     try {
       // Secondary detail: no trip bloc, or a failed read, leaves no line.
       final BaseTripListingRepository repository =
           context.read<TripListingBloc>().repository;
-      final trips = await repository.getOpenTrips();
-      if (mounted) setState(() => _openTrips = trips);
+      trips = await repository.getOpenTrips();
     } on Object catch (e) {
       debugPrint('[FindCrops] trip read failed: $e');
+      return;
     }
+    if (!mounted) return;
+    setState(() => _openTrips = trips);
+    // FUP-227: the pills then place the woredas as the crop detail does. The
+    // place list is read once for the app (already in memory, this lands
+    // before the next frame); with no trip there is nothing to place.
+    if (trips.isEmpty) return;
+    final locate = await loadWoredaLocator();
+    if (mounted) setState(() => _locate = locate);
   }
 
   /// "Transport Thu · 18 quintals free", "2 trips this week" or "No trip
@@ -1171,6 +1199,7 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
         trips,
         woreda,
         DateTime.now().toUtc(),
+        locate: _locate,
       );
     }
     return _sorted;

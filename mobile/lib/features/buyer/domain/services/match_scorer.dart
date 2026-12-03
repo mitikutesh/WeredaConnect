@@ -8,7 +8,9 @@ import 'package:wereda_connect/features/delivery_verification/data/services/gps_
 import 'package:wereda_connect/shared/services/place_normalizer.dart';
 
 /// MATCH-01: the centroid of a woreda name, or null when it is unknown.
-/// [WoredaCentroids.lookup] in the app; a test can pass a fixed table.
+/// [WoredaCentroids.lookup] by default; the app's matching passes
+/// `loadWoredaLocator` (the same table, then the bundled place list,
+/// FUP-227); a test can pass a fixed table.
 typedef WoredaLocator = LatLng? Function(String woreda);
 
 /// Pure, platform-agnostic relevance scoring for buyer intent matching.

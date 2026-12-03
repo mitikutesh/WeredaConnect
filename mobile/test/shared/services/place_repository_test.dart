@@ -1,7 +1,31 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wereda_connect/shared/services/place_repository.dart';
+
+/// Answers [PlaceRepository.assetPath] with [json] when [release] completes,
+/// counting the reads; [fail] makes the next read throw.
+class _CountingBundle extends AssetBundle {
+  _CountingBundle(this.json);
+
+  final String json;
+  int reads = 0;
+  bool fail = false;
+  Completer<void> release = Completer<void>()..complete();
+
+  @override
+  Future<ByteData> load(String key) => throw UnimplementedError();
+
+  @override
+  Future<String> loadString(String key, {bool cache = true}) async {
+    reads++;
+    await release.future;
+    if (fail) throw StateError('asset missing');
+    return json;
+  }
+}
 
 void main() {
   late PlaceRepository repo;
@@ -98,6 +122,98 @@ void main() {
     });
   });
 
+  // FUP-227: the trip matching places a free-text woreda name with it.
+  group('findByWoreda', () {
+    test('resolves the stored spellings of one place', () {
+      for (final name in [
+        'Addis Ababa',
+        'addis  ababa ',
+        'AddisAbaba',
+        'Addis Ababa, Ethiopia',
+        'Ādīs Ābeba',
+        'አዲስ አበባ',
+      ]) {
+        expect(repo.findByWoreda(name)?.id, 'gn-addis', reason: name);
+      }
+      expect(repo.findByWoreda('Mek’ī')?.id, 'gn-meki');
+      expect(repo.findByWoreda('Meki')?.id, 'gn-meki');
+      expect(repo.findByWoreda('Batu')?.id, 'gn-ziway');
+      expect(repo.findByWoreda('Bishooftuu')?.id, 'gn-bishoftu');
+    });
+
+    test('a shared name goes to the most populous place', () {
+      expect(repo.findByWoreda('Bure')?.id, 'gn-bure-amhara');
+    });
+
+    test('a name places of equal population share is not placed', () {
+      final tied = PlaceRepository()..loadFromStringForTest('''[
+          {"id": "gn-jarso-1", "en": "Jarso", "lat": 9.4, "lng": 41.9},
+          {"id": "gn-jarso-2", "en": "Jarso", "lat": 9.9, "lng": 38.6},
+          {"id": "gn-jarso-3", "en": "Jarso", "lat": 8.6, "lng": 35.1,
+           "population": 900},
+          {"id": "gn-gimbi-1", "en": "Gimbi", "lat": 9.2, "lng": 35.8,
+           "population": 500},
+          {"id": "gn-gimbi-2", "en": "Gimbi", "lat": 7.0, "lng": 36.0,
+           "population": 500},
+          {"id": "gn-gimbi-3", "en": "Gimbi", "lat": 8.0, "lng": 37.0}
+        ]''');
+      // A more populous place still wins over the tied ones.
+      expect(tied.findByWoreda('Jarso')?.id, 'gn-jarso-3');
+      // Two of equal population, a smaller third: which is meant is unknown.
+      expect(tied.findByWoreda('Gimbi'), isNull);
+    });
+
+    test('an off-list or blank name, or a list not loaded, gives null', () {
+      expect(repo.findByWoreda('Nowhereville'), isNull);
+      expect(repo.findByWoreda(''), isNull);
+      expect(repo.findByWoreda(' , Oromia'), isNull);
+      expect(PlaceRepository().findByWoreda('Addis Ababa'), isNull);
+    });
+
+    test('a new list replaces the old index', () {
+      expect(repo.findByWoreda('Assosa')?.id, 'gn-assosa');
+      repo.loadFromStringForTest(
+        '[{"id": "gn-other", "en": "Assosa", "lat": 1, "lng": 1}]',
+      );
+      expect(repo.findByWoreda('Assosa')?.id, 'gn-other');
+      expect(repo.findByWoreda('Adama'), isNull);
+    });
+  });
+
+  // FUP-227: the screens and the trip matching ask for the list at the same
+  // time; it is read and decoded once.
+  group('ensureLoaded', () {
+    late String json;
+
+    setUpAll(() {
+      json = File('test/fixtures/woredas_sample.json').readAsStringSync();
+    });
+
+    test('callers at the same time share one read', () async {
+      final bundle = _CountingBundle(json)..release = Completer<void>();
+      final places = PlaceRepository();
+      final first = places.ensureLoaded(bundle: bundle);
+      final second = places.ensureLoaded(bundle: bundle);
+      bundle.release.complete();
+      await Future.wait([first, second]);
+      await places.ensureLoaded(bundle: bundle);
+      expect(bundle.reads, 1);
+      expect(places.isLoaded, isTrue);
+      expect(places.findByWoreda('Adama')?.id, 'gn-adama');
+    });
+
+    test('a failed read can be asked for again', () async {
+      final bundle = _CountingBundle(json)..fail = true;
+      final places = PlaceRepository();
+      await expectLater(places.ensureLoaded(bundle: bundle), throwsA(anything));
+      expect(places.isLoaded, isFalse);
+      bundle.fail = false;
+      await places.ensureLoaded(bundle: bundle);
+      expect(bundle.reads, 2);
+      expect(places.isLoaded, isTrue);
+    });
+  });
+
   group('byId', () {
     test('returns the matching place', () {
       expect(repo.byId('gn-adama')?.en, 'Adama');
@@ -173,6 +289,24 @@ void main() {
       final alemTena = bundled.byId('gn-344267')!;
       expect(alemTena.displayName('en'), 'Alem Tena');
       expect(bundled.byId('gn-332917')!.displayName('en'), 'Koka');
+    });
+
+    test('places the rural woredas the trip matching needs (FUP-227)', () {
+      const expected = {
+        // Three places are called Mojo; the town of 61,300 is meant.
+        'Mojo': 'gn-330491',
+        'Modjo': 'gn-330491',
+        'ሞጆ': 'gn-330491',
+        'Mojo, Oromia': 'gn-330491',
+        'Wonji': 'gn-12640451',
+        'Adama': 'gn-330186', // the city, not the Amhara village
+        'Debre Zeyit': 'gn-339666', // Bishoftu
+      };
+      expected.forEach((name, id) {
+        expect(bundled.findByWoreda(name)?.id, id, reason: name);
+      });
+      // Four places called Jarso, up to 766 km apart, none more populous.
+      expect(bundled.findByWoreda('Jarso'), isNull);
     });
   });
 }

@@ -29,6 +29,7 @@ import 'package:wereda_connect/features/rating/domain/repositories/base_rating_r
 import 'package:wereda_connect/features/rating/presentation/bloc/rating_bloc.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/layout/breakpoints.dart';
+import 'package:wereda_connect/shared/services/place_repository.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/fieldway.dart';
 import 'package:wereda_connect/shared/widgets/role_sketch.dart';
@@ -113,6 +114,10 @@ void main() {
   });
 
   setUp(() {
+    // The transport pill places the woredas with the app's place list
+    // (FUP-227); an empty one keeps it to the centroid table here, and the
+    // bundled asset is never read.
+    PlaceRepository.instance.loadFromStringForTest('[]');
     authBloc = MockAuthBloc();
     cropListingBloc = MockCropListingBloc();
     ratingRepo = MockRatingRepository();
@@ -842,6 +847,87 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    // FUP-226 and FUP-227: the pill agrees with the crop detail's
+    // suggestions, a neighbouring woreda included.
+    group('a trip from a neighbouring woreda', () {
+      Future<void> pumpBoard(
+        WidgetTester tester, {
+        required String cropWoreda,
+        required String tripFrom,
+      }) async {
+        when(() => authBloc.state).thenReturn(
+          const AuthAuthenticated(
+            userId: 'buyer-001',
+            tokens: _testTokens,
+            role: UserRole.buyer,
+            woreda: 'Addis Ababa',
+          ),
+        );
+        final tripBloc = MockTripListingBloc();
+        final trips = MockTripListingRepository();
+        when(() => tripBloc.repository).thenReturn(trips);
+        when(() => tripBloc.state).thenReturn(const TripListingInitial());
+        when(() => tripBloc.stream).thenAnswer((_) => const Stream.empty());
+        final today = DateTime.now().toUtc();
+        when(
+          () => trips.getOpenTrips(
+            fromWoreda: any(named: 'fromWoreda'),
+            toWoreda: any(named: 'toWoreda'),
+          ),
+        ).thenAnswer(
+          (_) async => [
+            Trip()
+              ..tripId = 'near'
+              ..truckerId = 't1'
+              ..fromWoreda = tripFrom
+              ..toWoreda = 'Addis Ababa'
+              ..departureDate = today.add(const Duration(days: 1))
+              ..capacity = 50
+              ..remainingQuintals = 18
+              ..pricePerQuintal = 150
+              ..status = TripStatus.open
+              ..matchedListings = <String>[]
+              ..createdAt = today
+              ..updatedAt = today
+              ..version = 1,
+          ],
+        );
+        loaded([_listing(id: 'crop')..locationName = cropWoreda]);
+
+        await tester.pumpWidget(buildTestWidget(tripBloc: tripBloc));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('Shashemene, 22 km from a Hawassa crop, is on the pill',
+          (tester) async {
+        await pumpBoard(tester, cropWoreda: 'Hawassa', tripFrom: 'Shashemene');
+
+        expect(find.textContaining(RegExp(r'^Transport ')), findsOneWidget);
+        expect(find.text('No trip yet'), findsNothing);
+      });
+
+      testWidgets('a rural woreda the place list knows is on the pill',
+          (tester) async {
+        // Mojo and Wonji are 18.2 km apart and not in the centroid table.
+        PlaceRepository.instance.loadFromStringForTest('''[
+          {"id": "gn-mojo", "en": "Mojo", "lat": 8.5868, "lng": 39.1211},
+          {"id": "gn-wonji", "en": "Wonji", "lat": 8.4541, "lng": 39.2175}
+        ]''');
+
+        await pumpBoard(tester, cropWoreda: 'Wonji', tripFrom: 'Mojo');
+
+        expect(find.textContaining(RegExp(r'^Transport ')), findsOneWidget);
+        expect(find.text('No trip yet'), findsNothing);
+      });
+
+      testWidgets('without the place list that rural trip is not',
+          (tester) async {
+        await pumpBoard(tester, cropWoreda: 'Wonji', tripFrom: 'Mojo');
+
+        expect(find.text('No trip yet'), findsOneWidget);
+      });
     });
 
     testWidgets('a buyer without a place reads the transport match footnote',

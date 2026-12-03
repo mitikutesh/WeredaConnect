@@ -5,6 +5,8 @@ import 'package:wereda_connect/core/models/buyer_intent.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
 import 'package:wereda_connect/features/buyer/data/repositories/web_buyer_intent_repository.dart';
 import 'package:wereda_connect/features/buyer/domain/services/web_matching_service.dart';
+import 'package:wereda_connect/features/buyer/domain/woreda_locator.dart';
+import 'package:wereda_connect/shared/services/place_repository.dart';
 
 class MockApiClient extends Mock implements ApiClient {}
 
@@ -701,6 +703,66 @@ void main() {
 
       expect(results.single.suggestedTrips.map((t) => t.tripId), ['forward']);
       expect(results.single.estimatedTotalMin, 52560);
+    });
+
+    // FUP-227: the same scenario as the Isar MatchingService test of this
+    // name. Wonji and Mojo (18.2 km apart) are not in the centroid table.
+    test('a trip from a rural woreda 18 km away is placed by the place list',
+        () async {
+      final places = PlaceRepository()..loadFromStringForTest('''[
+          {"id": "gn-mojo", "en": "Mojo", "lat": 8.5868, "lng": 39.1211},
+          {"id": "gn-wonji", "en": "Wonji", "lat": 8.4541, "lng": 39.2175}
+        ]''');
+      final withPlaces = WebMatchingService(
+        api: api,
+        clock: () => now,
+        woredaLocator: () async => placeListLocator(places),
+      );
+      stubCrops([cropDto(cropId: 'crop-wonji', woreda: 'Wonji')]);
+      stubTrips([
+        trip('mojo', 'Mojo', 'Addis Ababa', 12),
+        trip('reverse', 'Addis Ababa', 'Mojo', 9),
+      ]);
+
+      final results = await withPlaces.matchListingsForIntent(
+        intent(deliveryWoreda: 'Addis Ababa'),
+      );
+      expect(results.single.suggestedTrips.map((t) => t.tripId), ['mojo']);
+      final direct = await withPlaces.findTripsForListing(
+        results.single.listing,
+        'Addis Ababa',
+        5,
+      );
+      expect(direct.map((t) => t.tripId), ['mojo']);
+
+      // The centroid table alone only had the two names, which differ.
+      final tableOnly = await clocked.findTripsForListing(
+        results.single.listing,
+        'Addis Ababa',
+        5,
+      );
+      expect(tableOnly, isEmpty);
+    });
+
+    test('no open trip: the place list is not read', () async {
+      var reads = 0;
+      final counting = WebMatchingService(
+        api: api,
+        clock: () => now,
+        woredaLocator: () async {
+          reads++;
+          return placeListLocator(PlaceRepository());
+        },
+      );
+      stubCrops([cropDto(cropId: 'crop-wonji', woreda: 'Wonji')]);
+      stubTrips([]);
+
+      final results = await counting.matchListingsForIntent(
+        intent(deliveryWoreda: 'Addis Ababa'),
+      );
+
+      expect(results.single.suggestedTrips, isEmpty);
+      expect(reads, 0);
     });
   });
 }
