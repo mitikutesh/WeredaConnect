@@ -270,6 +270,68 @@ describe("UnappliedPaymentsPage", () => {
     );
   });
 
+  it("names the payout leg that already holds the reference, with a link to correct it there", async () => {
+    // FUP-216: one portal transaction records one payment or one payout leg.
+    mocks.mutate.mockImplementation((_vars, opts) => {
+      opts?.onError?.({
+        code: "ESCROW_047",
+        message: "This reference is already recorded on escrow escrow-order-ord-9, leg release#farmer.",
+      });
+      opts?.onSettled?.();
+    });
+    renderPage();
+    const row = rowFor("TB-PAY-1");
+    const user = await fillRefund(row);
+    await user.click(within(row).getByRole("button", { name: "Record refund" }));
+    await user.click(within(row).getByRole("button", { name: "Yes, record it" }));
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe(
+      "This Telebirr transaction ID is already recorded on escrow escrow-order-ord-9, leg release#farmer. Check the ID in the portal: one payment cannot be recorded twice."
+        + "Open escrow escrow-order-ord-9 to correct the ID recorded there.",
+    );
+    expect(
+      within(alert).getByRole("link", { name: "Open escrow escrow-order-ord-9 to correct the ID recorded there." }).getAttribute("href"),
+    ).toBe("/escrows/escrow-order-ord-9");
+  });
+
+  it("names the other order's refund that already holds the reference", async () => {
+    mocks.mutate.mockImplementation((_vars, opts) => {
+      opts?.onError?.({
+        code: "ESCROW_047",
+        message: "This reference is already recorded on the manual refund of payment TB-PAY-7 of order ord-7.",
+      });
+      opts?.onSettled?.();
+    });
+    renderPage();
+    const row = rowFor("TB-PAY-1");
+    const user = await fillRefund(row);
+    await user.click(within(row).getByRole("button", { name: "Record refund" }));
+    await user.click(within(row).getByRole("button", { name: "Yes, record it" }));
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This Telebirr transaction ID is already recorded on the manual refund of unapplied payment TB-PAY-7 of order ord-7. Check the ID in the portal: one payment cannot be recorded twice.",
+    );
+    expect(screen.queryByRole("link", { name: /to correct the ID/ })).toBeNull();
+  });
+
+  it("says a reference is taken when the server does not name the place", async () => {
+    mocks.mutate.mockImplementation((_vars, opts) => {
+      opts?.onError?.({ code: "ESCROW_047", message: "This reference is already recorded on another payout leg." });
+      opts?.onSettled?.();
+    });
+    renderPage();
+    const row = rowFor("TB-PAY-1");
+    const user = await fillRefund(row);
+    await user.click(within(row).getByRole("button", { name: "Record refund" }));
+    await user.click(within(row).getByRole("button", { name: "Yes, record it" }));
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This Telebirr transaction ID is already recorded on another payout. Check the ID in the portal.",
+    );
+    expect(screen.queryByRole("link", { name: /to correct the ID/ })).toBeNull();
+  });
+
   it("shows the localized message for a server error code", async () => {
     mocks.mutate.mockImplementation((_vars, opts) => {
       opts?.onError?.({ code: "ESCROW_043" });
