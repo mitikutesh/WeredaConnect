@@ -187,7 +187,7 @@ Every order, delivery, escrow and reputation change is turned into notifications
 | Source table | Events read | Filter applied before the function runs |
 |---|---|---|
 | `{prefix}-orders` | Updates (`MODIFY`) | Any update |
-| `{prefix}-deliveries` | New rows (`INSERT`) and the one update that stamps `nearbyNotifiedAt` | As described |
+| `{prefix}-deliveries` | New rows (`INSERT`), the one update that stamps `nearbyNotifiedAt`, and an admin's cancel after pickup (status becomes `cancelled` with `cancelReason: admin_cancelled`, from any other status) | As described |
 | `{prefix}-escrows` | Updates (`MODIFY`) | Any update |
 | `{prefix}-reputation-events` | New penalty rows with codes `DECLINED_REQUEST`, `RESPONSE_EXPIRED`, `CANCELLED_AFTER_ACCEPT`, `LATE_CANCEL`, `TRIP_CANCELLED_WITH_BOOKINGS`, `NO_SHOW`, `DELIVERY_OVERDUE`, and `TIER_CHANGED` rows; plus updates that carry an admin decision (`decidedVersion` set, no open appeal) | As described |
 
@@ -203,7 +203,7 @@ Each notification becomes:
 1. An inbox row, always. The write is conditional on its key `{createdAt}#{type}#{entityId}`, so a retried change never writes a second row.
 2. A device notification, unless the type is inbox-only (`dispute_received`, `under_review`).
 
-Sources: server/src/Services/NotificationRules.cs (class doc, Derive, EventSet, Names, PayeeLegs, DecisionNote), server/src/Functions/OrderNotifyStreamFunction.cs (ProcessBatchAsync, WriteInboxAsync), infra/lib/stacks/api-stack.ts (OrderNotifyStreamFunction, reputationNotified, appealDecided, nearbyStamped)
+Sources: server/src/Services/NotificationRules.cs (class doc, Derive, EventSet, Names, PayeeLegs, DecisionNote), server/src/Functions/OrderNotifyStreamFunction.cs (ProcessBatchAsync, WriteInboxAsync), infra/lib/stacks/api-stack.ts (OrderNotifyStreamFunction, reputationNotified, appealDecided, nearbyStamped, adminCancelled)
 
 ## 4. The complete list of notification events
 
@@ -251,6 +251,9 @@ A cancel of an unpaid order by anything other than the unpaid-order job tells no
 | `crops_ready` | The farmer's "Crops are ready" check-in is stored and is not late | The collector | Inbox + Device | No | `notifCropsReadyTitle` |
 | `picked_up` | Order becomes `pickup_confirmed` | Buyer | Inbox + Device | No | `notifPickedUpTitle` |
 | `handoff_recorded` | Order becomes `pickup_confirmed` | Farmer | Inbox + Device | No | `notifHandoffRecordedTitle` |
+| `pickup_reopened` | An admin re-opened a judged pickup back to pending with a new deadline (`reopen-pickup` or `reopen-no-show`, exit `pending`; the `pickupReopen` stamp) | The collector (trucker, or buyer on self-pickup), the farmer and the buyer, with the new pickup deadline. Once per re-open | Inbox + Device | Yes | `notifPickupReopenedTitle` |
+
+A re-open with exit `handoff_confirmed` has no notification of its own: the move to `pickup_confirmed` tells the buyer `picked_up` and the farmer `handoff_recorded`. A no-show re-open back to pending sends `pickup_reopened`, not `order_confirmed`.
 
 A pickup reminder stamped only after the deadline (the job was down) tells nobody. A late check-in is kept as evidence and tells nobody.
 
@@ -269,6 +272,7 @@ When the pickup outcome is one an admin decides (both checked in and nothing sca
 | `delivered` | Order becomes `delivered` | Buyer, with a deadline 48 hours after the change; reason `auto_confirmed` if the system confirmed it for a silent buyer | Inbox + Device | Yes | `notifDeliveredTitle` (or `notifAutoConfirmedTitle`) |
 | `delivered_payout_pending` | Order becomes `delivered` | Farmer (crop cost); trucker (transport cost) if committed | Inbox + Device | No | `notifDeliveredPayoutPendingTitle` |
 | `rating_reminder` | The order job stamps `ratingReminderAt` (48 hours after delivery confirmation, while a party is unrated and nothing is disputed) | Buyer | Inbox + Device | No | `notifRateReminderTitle` |
+| `delivery_cancelled` | An admin cancelled the delivery after pickup ("Cancel delivery", `cancelReason: admin_cancelled`) | Buyer, farmer and trucker of the delivery (no trucker on a self-pickup). Once per delivery | Inbox + Device | No | `notifDeliveryCancelledTitle` |
 
 ### 4.4 Money and disputes
 
@@ -300,7 +304,7 @@ A tap on a reputation notification opens My reputation, not an order. Buyers nev
 
 A type the app does not know renders the generic "Order update" text (`notifGenericTitle`), in all three languages, on the device and in the inbox.
 
-Sources: server/src/Services/NotificationEvent.cs (NotificationTypes, ActionRequired, NotificationParams), server/src/Services/NotificationRules.cs (OrderStatusChanged, FarmerAccepted, OrderCancelled, CommissionChanged, OrderMarkers, PickupCheckIns, DropoffCheckIn, DeriveDelivery, DeriveDeliveryMarkers, EscrowStatusChanged, EscrowMarkers, DeriveReputation, DeriveAppealDecided), server/src/Helpers/PushText.cs (En, EnByReason, EnByDecision, Generic, FallbackLanguage), mobile/lib/features/notifications/presentation/notification_text.dart (notificationTypes, notificationText), mobile/lib/shared/l10n/app_en.arb
+Sources: server/src/Services/NotificationEvent.cs (NotificationTypes, ActionRequired, NotificationParams), server/src/Services/NotificationRules.cs (OrderStatusChanged, FarmerAccepted, OrderCancelled, CommissionChanged, OrderMarkers, PickupCheckIns, IsPendingReopen, PickupReopened, DropoffCheckIn, DeriveDelivery, DeriveDeliveryMarkers, EscrowStatusChanged, EscrowMarkers, DeriveReputation, DeriveAppealDecided), server/src/Helpers/PushText.cs (En, EnByReason, EnByDecision, Generic, FallbackLanguage), mobile/lib/features/notifications/presentation/notification_text.dart (notificationTypes, notificationText), mobile/lib/shared/l10n/app_en.arb
 
 ## 5. The notification inbox (the bell)
 
@@ -351,7 +355,7 @@ Sources: mobile/lib/features/notifications/data/notification_repository.dart (ma
 
 | Type | Time to live |
 |---|---|
-| Types that ask the recipient to act (`order_request`, `transport_request`, `transport_failed`, `payment_failed`, `delivered`, `pickup_overdue`, `payout_blocked`, `request_reminder`, `pickup_reminder`, `delivery_arrived`, `delivery_confirm_reminder`) | Until the deadline, at least 60 seconds, at most 28 days |
+| Types that ask the recipient to act (`order_request`, `transport_request`, `transport_failed`, `payment_failed`, `delivered`, `pickup_overdue`, `payout_blocked`, `request_reminder`, `pickup_reminder`, `delivery_arrived`, `delivery_confirm_reminder`, `pickup_reopened`) | Until the deadline, at least 60 seconds, at most 28 days |
 | `truck_nearby` | 1 hour |
 | Everything else | 24 hours |
 

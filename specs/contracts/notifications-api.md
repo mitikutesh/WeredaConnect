@@ -1,7 +1,7 @@
 # Notifications API Contract
 
 ## Version
-1.9.0
+1.10.0
 
 ## Parties
 - **Mobile** (client): pulls the inbox, renders the entries and the Action-needed cards, receives the Android push, opens the order on tap
@@ -222,6 +222,7 @@ card; the set is `NotificationTypes.ActionRequired`.
 | pickup judged (`pickupJudgement` leaves `pending` in the write that stamps `pickupOverdueNotifiedAt`; 1.6.0) | `scanned`: -. A no-show: the status row above (`awaiting_transport` or `cancelled`) tells the parties it names. `both_present_no_scan`, `unchecked_check_in`: `pickup_overdue` (`reason` = the outcome) | `scanned`: -. `both_present_no_scan`, `unchecked_check_in`: `pickup_missed` (`reason` = the outcome) | `scanned`: -. `trucker_no_show`: `pickup_missed` (`reason: trucker_no_show`). `both_present_no_scan`, `unchecked_check_in`: `pickup_missed` (`reason` = the outcome) | none (no deadline is carried) |
 | a pickup check-in stored before the deadline (`checkIns.arrived_pickup` or `checkIns.crops_ready` appears, not `late`; 1.6.0) | `crops_ready` on a self-pickup, when the farmer's "Crops are ready" lands | `trucker_arrived` (trip order) or `buyer_arrived` (self-pickup), when the arrival lands | `crops_ready` (trip order), when the farmer's "Crops are ready" lands | none |
 | check-in reminder marker stamped (`pickupReminderAt`, before `pickupDeadlineAt`; 1.6.0) | `pickup_reminder` on a self-pickup, when the buyer's arrival is missing | `pickup_reminder` when "Crops are ready" is missing | `pickup_reminder` when the arrival is missing | each party told, until `pickupDeadlineAt` |
+| an admin re-opened the judged pickup with a new window (`pickupReopen` with `exit: pending` appears, or comes with a new `at` or `fromVersion`; 1.10.0) | `pickup_reopened` (`deadlineAt` = the new `pickupDeadlineAt`) | `pickup_reopened` (same) | `pickup_reopened` (trip order; same) | each party told, until `pickupDeadlineAt` |
 | the trucker's drop-off check-in stored and counted (`dropoffCheckIn` appears, received by T8, not `late`, `dropoffJudgement: pending`; 1.6.0) | `delivery_arrived` (`deadlineAt` = T9) | - | - (the actor) | buyer, until T9 |
 | silent buyer reminder marker stamped (`dropoffReminderAt`, before T9; 1.6.0) | `delivery_confirm_reminder` (`deadlineAt` = T9) | - | - | buyer, until T9 |
 | rating reminder marker stamped (`ratingReminderAt`, 48 to 51 hours after the delivery's `confirmedAt`; 1.9.0) | `rating_reminder` | - | - | none |
@@ -257,6 +258,21 @@ conditional and made once, so each party is told once (a retried record finds it
   parties with the reason, from the order row. Never the GPS fix, the distance or another party's
   private data: names, crop, quantity, the party's own amount and the times only.
 
+**Pickup re-open (1.10.0, FUP-332 and FUP-361).** Only an admin writes `pickupReopen`
+(`order-lifecycle.md`, "Admin re-open"): `reopen-pickup` after a judgement sent to the admin queue
+(FUP-287, check-ins kept) and `reopen-no-show` after a trucker no-show (FUP-330, `awaiting_transport
+→ accepted`, check-ins cleared). Both exist only for a judged pickup, so with `pickupClassification` off
+nothing here is sent. The admin is the actor, so every party of the order is told: the trucker (on a
+self-pickup the buyer collecting, who is also the buyer: one entry), the farmer and the buyer, with
+the new `pickupDeadlineAt` as `deadlineAt`, so each can check in again in the new window. Each party
+is told once per re-open: the rule fires when the stamp with `exit: pending` appears or its `at` or
+`fromVersion` changes (a second re-open), so a replay, a later write of the order or a check-in in the
+new window tells nobody again. The no-show re-open's status move emits `pickup_reopened` instead of
+the `accepted` row's `order_confirmed` (whose `pickupDate` is long past and which would leave out the
+trucker, whose restored `truckerResponse` reads as the actor). A re-open with `exit: handoff_confirmed`
+emits nothing of its own: its move to `pickup_confirmed` tells the buyer `picked_up` and the farmer
+`handoff_recorded`, as any pickup does. The orders filter (every `MODIFY`) already passes it.
+
 **Rating reminder (1.9.0, GCR-12).** Not behind a flag. The order cron's hourly `rating_reminders`
 reads the deliveries confirmed 48 to 51 hours ago (three hourly tries each; nothing older is
 backfilled) and stamps `ratingReminderAt` once on an order whose buyer has not rated the farmer or,
@@ -271,13 +287,14 @@ nobody: which ratee is unrated is not on the order row (the farmer and the truck
 would tell them whether the buyer rated the other), so the notifier cannot know. A tap opens the
 order, where the rate section is.
 
-### Deliveries table (`INSERT`, and the `MODIFY` that stamps `nearbyNotifiedAt`)
+### Deliveries table (`INSERT`, the `MODIFY` that stamps `nearbyNotifiedAt`, and since 1.10.0 an admin's cancel)
 
 | Change | Buyer | Farmer | Trucker | Action required |
 |---|---|---|---|---|
 | trucker delivery created | `delivery_scheduled` | `delivery_scheduled` | - (the creator) | none |
 | self-pickup delivery created | - (the creator) | `buyer_collecting` | - | none |
 | truck nearby marker stamped (`nearbyNotifiedAt`, absent before the write and present after it; 1.3.0) | `truck_nearby` (`truckerName`, `distanceKm`, `minutes`) | - | - | none |
+| an admin cancelled the delivery after pickup (`status` moves to `cancelled` with `cancelReason: admin_cancelled`, from `pickedUp` or `inTransit`; 1.10.0) | `delivery_cancelled` | `delivery_cancelled` | `delivery_cancelled` (trip order) | none |
 
 `truck_nearby` (LT-07, `live-trip-api.md` section 4): an accepted check-in put the truck within
 5 km of the delivery's drop-off point while the delivery was `pickedUp` or `inTransit`. The
@@ -289,7 +306,19 @@ buyer's, so the buyer is told. The event's `entity` is `delivery` and its `order
 delivery's order, so the push carries `tag` `order-<orderId>`, `data.type` `order` and
 `data.event` `truck_nearby`. Any other delivery update (a status move, a GPS write) emits
 nothing here: the order's mirror tells the parties. The deliveries stream's event filter passes
-`INSERT` and exactly this `MODIFY` to the function.
+`INSERT`, exactly this `MODIFY` and (1.10.0) the admin cancel below to the function.
+
+`delivery_cancelled` (1.10.0, FUP-342): an admin's cancel of a delivery after its pickup
+(`POST /admin/deliveries/{deliveryId}/cancel`, FUP-19, `delivery-verification-api.md`) settles its
+money in the same request and moves no order status, so no order row tells the parties. The rule
+reads the delivery's `MODIFY` whose new `status` is `cancelled` with `cancelReason: admin_cancelled`
+and whose old `status` was not `cancelled`, so it fires once per delivery. The admin is the actor, so
+all of the delivery's parties are told: its buyer, its farmer and, on a trip delivery, its trucker (a
+self-pickup has none). Any other cancel (a party's, the judgement's, an escrow refund's) emits nothing
+here, as before. The event's `entity` is `delivery` and its `orderId` the delivery's order, so a tap
+opens the order. Not behind a flag (FUP-19 has none). The deliveries filter passes this `MODIFY` only
+(`eventName: MODIFY`, new `status` `cancelled`, new `cancelReason` `admin_cancelled`, old `status` not
+`cancelled`).
 
 ### Escrows table (`MODIFY`)
 
@@ -441,6 +470,15 @@ is the server's rendering of the same `type` + `params` at send time and is not 
   says the decision without the note (a lock screen is not private). A build before it reads
   "Order update" and its tap opens nothing (no `orderId`). am and om are machine drafted (native
   review owed).
+- Since 1.10.0 (FUP-332, FUP-361, FUP-342) `pickup_reopened` reads "Pickup open again": "Our team
+  opened the pickup again with a new deadline, shown below. Open the order to see what to do." It is
+  action-required, so the detail line shows the new `deadlineAt`, and the order detail offers the
+  check-in buttons again for the new window (the phone no longer counts a check-in it sent before a
+  re-open that cleared the server's check-ins: `sync-protocol.md` 1.77.0). `delivery_cancelled` reads
+  "Delivery cancelled": "Our team cancelled this delivery after pickup. Its money was already
+  settled. Open the order for details.", not action-required. Both open the order. A build before
+  them reads "Order update" and its tap still opens the order. am and om are machine drafted (native
+  review owed, FUP-631).
 - Since 1.9.0 (GCR-12) `rating_reminder` reads "Rate your order": "Tell others how your order went."
   (the push says the same in en, am and om), with the order's facts on the detail line and no due
   time: it is not action-required, so its push lives 24 hours. It names nobody (section 3). The
@@ -493,6 +531,7 @@ is the server's rendering of the same `type` + `params` at send time and is not 
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.10.0 | 2026-12-03 | Two types. `pickup_reopened` (FUP-332, FUP-361): to the trucker (on a self-pickup the buyer collecting), the farmer and the buyer when an admin re-opens a judged pickup with a new window (`pickupReopen` with `exit: pending`, from `reopen-pickup` or `reopen-no-show`), once per re-open, `deadlineAt` = the new `pickupDeadlineAt`, action-required; the no-show re-open's `awaiting_transport → accepted` no longer emits `order_confirmed`; a `handoff_confirmed` re-open emits nothing of its own. Behind `pickupClassification` in practice (the judgement exists only with it on). `delivery_cancelled` (FUP-342): to the delivery's buyer, farmer and trucker when an admin cancels the delivery after pickup (`cancelReason: admin_cancelled`, FUP-19), once per delivery, entity `delivery`, not action-required, no flag. Infra: a third filter on the deliveries source (that `MODIFY` only); the orders filter already passes the re-open; no new grant. Push text in en, am and om, inbox text on both clients (am and om machine drafted, native review owed, FUP-631). Client: the order detail asks for the check-ins again after a re-open (`sync-protocol.md` 1.77.0) |
 | 1.9.0 | 2026-11-29 | `rating_reminder` (GCR-12, `good-conduct-rewards.md` section 6): to the buyer only, once per order, 48 hours after the delivery was confirmed while the farmer or, on a trip order, the trucker has no rating for it. Derived from the orders `MODIFY` that adds the new server-only marker `ratingReminderAt` (`order-lifecycle.md` 2.28.0), which the order cron's hourly `rating_reminders` stamps; never while the order is in or was in a dispute, for a buyer whose account is being deleted, or once every ratee that can still be rated is rated (section 3). Not behind a flag. The existing orders filter passes it; infra: one EventBridge rule, the order cron's reserved concurrency 6 to 7, no new grant (the ratings are read through the cron's Query grant on `RateeIdCreatedAtIndex`). No params beyond the usual order ones; the text names nobody. Push text in en, am and om, inbox text on both clients (am and om machine drafted, native review owed). Not action-required.. Also (GCR-10, `reputation-api.md` 1.13.0 section 1.6): no `penalty_recorded` for a penalty inserted with `earnedBack` equal to its `points` (a banked credit took its point); no wire change |
 | 1.8.0 | 2026-11-27 | `appeal_decided` (FUP-195, `reputation-api.md` 1.11.0): to the party (a farmer or a trucker, never a buyer) when an admin excuses or upholds one of their events. Derived from the reputation-events `MODIFY` of the event row: the decision write stamps `decidedVersion` and the rules keep the record whose `decidedVersion` equals `version`, with no open appeal (the new image is all the stream carries). Infra: a second filter on the reputation-events source (`MODIFY`, `decidedVersion` present, `appealStatus` absent); no new grant. Params `eventId`, `code`, `decision` (`excused` or `upheld`), `note` (the admin's note, phone-length digit runs cut). Entity `reputation`, no `orderId`; the inbox entry opens My reputation. Push text in en, am and om says the decision, never the note; inbox text on both clients shows the note (am and om machine drafted, native review owed). Not action-required. |
 | 1.7.1 | 2026-11-27 | Client (FUP-205): a tapped `penalty_recorded` or `tier_changed` push opens My reputation on the phone, from the background and after a cold start, for a signed-in farmer or trucker; the foreground push pulls the inbox (no order to pull). No server or wire change |
@@ -509,6 +548,6 @@ is the server's rendering of the same `type` + `params` at send time and is not 
 
 ---
 
-**Last Updated**: 2026-11-29
-**Version**: 1.9.0
+**Last Updated**: 2026-12-03
+**Version**: 1.10.0
 **Status**: Draft

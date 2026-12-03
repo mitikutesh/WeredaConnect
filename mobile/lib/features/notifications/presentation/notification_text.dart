@@ -65,6 +65,10 @@ const List<String> notificationTypes = [
   'delivery_confirm_reminder',
   // GCR-12 (notifications-api.md 1.9.0): the buyer's rating reminder.
   'rating_reminder',
+  // FUP-332 and FUP-361 (notifications-api.md 1.10.0): an admin re-opened
+  // the pickup; FUP-342: an admin cancelled the delivery after pickup.
+  'pickup_reopened',
+  'delivery_cancelled',
 ];
 
 /// ESC-31: the types about the recipient's own reputation. They name no
@@ -88,6 +92,7 @@ const Set<String> actionRequiredNotificationTypes = {
   'pickup_reminder',
   'delivery_arrived',
   'delivery_confirm_reminder',
+  'pickup_reopened',
 };
 
 /// The inbox title and body of [notification] in the app's language. Names
@@ -289,6 +294,15 @@ const Set<String> actionRequiredNotificationTypes = {
         title: l10n.notifRateReminderTitle,
         body: l10n.notifRateReminderBody,
       ),
+    // FUP-332 and FUP-361: the detail line shows the new pickup deadline.
+    'pickup_reopened' => (
+        title: l10n.notifPickupReopenedTitle,
+        body: l10n.notifPickupReopenedBody,
+      ),
+    'delivery_cancelled' => (
+        title: l10n.notifDeliveryCancelledTitle,
+        body: l10n.notifDeliveryCancelledBody,
+      ),
     _ => (title: l10n.notifGenericTitle, body: l10n.notifGenericBody),
   };
 }
@@ -467,6 +481,7 @@ ClockLabel? notificationDetailLine(
     'transport_request' ||
     'request_reminder' ||
     'pickup_reminder' ||
+    'pickup_reopened' ||
     'delivery_confirm_reminder' =>
       (icon: Icons.assignment_late_outlined, color: AppTheme.statusWarning),
     'transport_failed' ||

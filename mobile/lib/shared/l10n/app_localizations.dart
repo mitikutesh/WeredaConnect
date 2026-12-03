@@ -10703,6 +10703,30 @@ abstract class AppLocalizations {
   /// **'Tell others how your order went.'**
   String get notifRateReminderBody;
 
+  /// FUP-332, FUP-361 and FUP-342 notifications (notifications-api.md 1.10.0). am and om machine drafted, native review owed (FUP-631). Inbox title of pickup_reopened: an admin re-opened the judged pickup with a new deadline, to the trucker (or the buyer collecting), the farmer and the buyer
+  ///
+  /// In en, this message translates to:
+  /// **'Pickup open again'**
+  String get notifPickupReopenedTitle;
+
+  /// FUP-332, FUP-361 and FUP-342 notifications (notifications-api.md 1.10.0). am and om machine drafted, native review owed (FUP-631). Inbox body of pickup_reopened; the detail line shows the new pickup deadline. Read by all three parties, so it does not tell the reader to check in
+  ///
+  /// In en, this message translates to:
+  /// **'Our team opened the pickup again with a new deadline, shown below. Open the order to see what to do.'**
+  String get notifPickupReopenedBody;
+
+  /// FUP-332, FUP-361 and FUP-342 notifications (notifications-api.md 1.10.0). am and om machine drafted, native review owed (FUP-631). Inbox title of delivery_cancelled: an admin cancelled the delivery after pickup, to its buyer, farmer and trucker
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery cancelled'**
+  String get notifDeliveryCancelledTitle;
+
+  /// FUP-332, FUP-361 and FUP-342 notifications (notifications-api.md 1.10.0). am and om machine drafted, native review owed (FUP-631). Inbox body of delivery_cancelled. The cancel is refused while any money is held, so the money was decided before (a refund or a dispute verdict)
+  ///
+  /// In en, this message translates to:
+  /// **'Our team cancelled this delivery after pickup. Its money was already settled. Open the order for details.'**
+  String get notifDeliveryCancelledBody;
+
   /// FUP-286 and FUP-338 check-in notifications (notifications-api.md 1.6.0). am and om machine drafted, native review owed. Inbox title of transport_failed and transport_failed_keep_crops with reason trucker_no_show. Plain, no blame
   ///
   /// In en, this message translates to:

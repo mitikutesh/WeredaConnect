@@ -1039,10 +1039,13 @@ export class ApiStack extends cdk.Stack {
       onFailure: new lambdaEventSources.SqsDlq(notifyDlq),
     };
     // Orders and escrows are read on MODIFY (status moves), deliveries on
-    // INSERT (a delivery created for an order) and on the one MODIFY that
+    // INSERT (a delivery created for an order), on the one MODIFY that
     // stamps nearbyNotifiedAt (LT-07: a check-in put the truck within 5 km
-    // of the drop-off, the buyer hears truck_nearby). The filters run before
-    // the invoke, so every other event costs no Lambda time.
+    // of the drop-off, the buyer hears truck_nearby) and on the MODIFY of an
+    // admin's cancel after pickup (FUP-342: the delivery becomes cancelled
+    // with cancelReason admin_cancelled, its three parties hear
+    // delivery_cancelled). The filters run before the invoke, so every other
+    // event costs no Lambda time.
     const onEvent = (eventName: string) =>
       lambda.FilterCriteria.filter({
         eventName: lambda.FilterRule.isEqual(eventName),
@@ -1052,6 +1055,16 @@ export class ApiStack extends cdk.Stack {
       dynamodb: {
         NewImage: { nearbyNotifiedAt: { S: lambda.FilterRule.exists() } },
         OldImage: { nearbyNotifiedAt: { S: lambda.FilterRule.notExists() } },
+      },
+    });
+    const adminCancelled = lambda.FilterCriteria.filter({
+      eventName: lambda.FilterRule.isEqual("MODIFY"),
+      dynamodb: {
+        NewImage: {
+          status: { S: lambda.FilterRule.isEqual("cancelled") },
+          cancelReason: { S: lambda.FilterRule.isEqual("admin_cancelled") },
+        },
+        OldImage: { status: { S: lambda.FilterRule.notEquals("cancelled") } },
       },
     });
     // ESC-28: on the reputation-events stream, only the INSERT of a penalty row or a TIER# row
@@ -1092,7 +1105,7 @@ export class ApiStack extends cdk.Stack {
     });
     for (const [table, filters] of [
       [props.ordersTable, [onEvent("MODIFY")]],
-      [props.deliveriesTable, [onEvent("INSERT"), nearbyStamped]],
+      [props.deliveriesTable, [onEvent("INSERT"), nearbyStamped, adminCancelled]],
       [props.escrowsTable, [onEvent("MODIFY")]],
       [props.reputationEventsTable, [reputationNotified, appealDecided]],
     ] as const) {

@@ -741,7 +741,7 @@ describe('ApiStack', () => {
       .flatMap((s) => (Array.isArray(s.Action) ? s.Action : [s.Action]));
   }
 
-  test('ESC-21, LT-07: seven stream mappings; the notifier reads orders and escrows on MODIFY, deliveries on INSERT and the nearby stamp', () => {
+  test('ESC-21, LT-07, FUP-342: seven stream mappings; the notifier reads orders and escrows on MODIFY, deliveries on INSERT, the nearby stamp and an admin cancel', () => {
     // crop-match-stream + message-stream + the four order notifier sources (ESC-28 added the
     // reputation-events stream) + reputation-stream on the orders stream (ESC-28, reputation.test.ts).
     template.resourceCountIs('AWS::Lambda::EventSourceMapping', 7);
@@ -770,9 +770,18 @@ describe('ApiStack', () => {
         OldImage: { nearbyNotifiedAt: { S: [{ exists: false }] } },
       },
     };
+    // FUP-342: and the MODIFY of an admin's cancel after pickup (cancelled, admin_cancelled, from any
+    // other status), so its three parties hear delivery_cancelled.
+    const adminCancelled = {
+      eventName: ['MODIFY'],
+      dynamodb: {
+        NewImage: { status: { S: ['cancelled'] }, cancelReason: { S: ['admin_cancelled'] } },
+        OldImage: { status: { S: [{ 'anything-but': ['cancelled'] }] } },
+      },
+    };
     for (const [tableLogicalPrefix, patterns] of [
       ['OrdersTable', [{ eventName: ['MODIFY'] }]],
-      ['DeliveriesTable', [{ eventName: ['INSERT'] }, nearbyStamped]],
+      ['DeliveriesTable', [{ eventName: ['INSERT'] }, nearbyStamped, adminCancelled]],
       ['EscrowsTable', [{ eventName: ['MODIFY'] }]],
     ] as const) {
       const onTable = mappings.filter((m) =>

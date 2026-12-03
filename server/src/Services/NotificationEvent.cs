@@ -79,6 +79,19 @@ public static class NotificationTypes
     /// <summary>To the trucker (or the buyer collecting): the farmer's "Crops are ready" was received.</summary>
     public const string CropsReady = "crops_ready";
 
+    /// <summary>
+    /// FUP-332 and FUP-361: an admin re-opened the judged pickup with a new window (<c>pickupReopen</c> stamped with
+    /// <c>exit: pending</c>, after a pickup sent to the admin or a trucker no-show). To the trucker (or the self-pickup
+    /// buyer), the farmer and the buyer; carries the new <c>pickupDeadlineAt</c>.
+    /// </summary>
+    public const string PickupReopened = "pickup_reopened";
+
+    /// <summary>
+    /// FUP-342: an admin cancelled the delivery after its pickup (<c>cancelReason: admin_cancelled</c>, FUP-19); to the
+    /// delivery's buyer, farmer and trucker (deliveries table).
+    /// </summary>
+    public const string DeliveryCancelled = "delivery_cancelled";
+
     // The drop-off check-in (FUP-338, ESC-36; orders table: dropoffCheckIn and the reminder marker).
 
     /// <summary>To the buyer: the trucker checked in at the drop-off; carries T9, when the delivery may be confirmed for them.</summary>
@@ -132,14 +145,14 @@ public static class NotificationTypes
         DisputeOpened, DisputeReceived, DisputeResolved, UnderReview,
         PenaltyRecorded, TierChanged, AppealDecided,
         PickupReminder, TruckerArrived, BuyerArrived, CropsReady, DeliveryArrived, DeliveryConfirmReminder,
-        RatingReminder
+        RatingReminder, PickupReopened, DeliveryCancelled
     };
 
     /// <summary>Types that ask the recipient to do something; their push carries a deadline-bound time to live.</summary>
     public static readonly IReadOnlySet<string> ActionRequired = new HashSet<string>(StringComparer.Ordinal)
     {
         OrderRequest, TransportRequest, TransportFailed, PaymentFailed, Delivered, PickupOverdue, PayoutBlocked, RequestReminder,
-        PickupReminder, DeliveryArrived, DeliveryConfirmReminder
+        PickupReminder, DeliveryArrived, DeliveryConfirmReminder, PickupReopened
     };
 }
 

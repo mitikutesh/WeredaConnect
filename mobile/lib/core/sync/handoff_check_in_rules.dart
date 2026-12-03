@@ -77,6 +77,14 @@ bool isDropoffKindNotTakenMessage(String? message) =>
 /// delivery still waits in the queue.
 const String handoffCheckInDeliveryIdKey = '_deliveryId';
 
+/// Data key of a queued pickup check-in: the order's `pickupDeadlineAt` (ISO,
+/// UTC, or null) when it was made (FUP-332). A `_` key, never sent. Only an
+/// admin's re-open moves the deadline of an accepted order, and the no-show
+/// re-open (FUP-330) clears the server's check-ins: a sent check-in under an
+/// older deadline that the server's copy no longer has is not counted as
+/// given, so the button shows again for the new window.
+const String handoffCheckInPickupDeadlineKey = '_pickupDeadlineAt';
+
 /// Whether the server refused a check-in for good: any `CHECKIN_*` error.
 bool isCheckInRejectionMessage(String? message) =>
     message != null && message.startsWith('CHECKIN_');

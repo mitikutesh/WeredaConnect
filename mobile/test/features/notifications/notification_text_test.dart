@@ -7,6 +7,7 @@ import 'package:wereda_connect/core/models/app_notification.dart';
 import 'package:wereda_connect/core/utils/ethiopian_clock.dart';
 import 'package:wereda_connect/features/notifications/presentation/notification_text.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/theme/app_theme.dart';
 
 AppNotification _entry(String type, [Map<String, String> params = const {}]) =>
     AppNotification()
@@ -24,13 +25,14 @@ AppNotification _entry(String type, [Map<String, String> params = const {}]) =>
 void main() {
   const locales = [Locale('en'), Locale('am'), Locale('om')];
 
-  test('the type list matches the server (44 types, no repeats)', () {
+  test('the type list matches the server (46 types, no repeats)', () {
     // 33 order types, since ESC-31 the two reputation types, since FUP-286
     // and FUP-338 the six check-in types, the agreed commission, since
-    // FUP-195 the admin's decision on a record, and since GCR-12 the rating
-    // reminder.
-    expect(notificationTypes, hasLength(44));
-    expect(notificationTypes.toSet(), hasLength(44));
+    // FUP-195 the admin's decision on a record, since GCR-12 the rating
+    // reminder, and since FUP-332 and FUP-342 the pickup re-open and the
+    // admin's delivery cancel.
+    expect(notificationTypes, hasLength(46));
+    expect(notificationTypes.toSet(), hasLength(46));
     expect(
       notificationTypes.toSet().containsAll(reputationNotificationTypes),
       isTrue,
@@ -407,6 +409,76 @@ void main() {
         notificationStyle('rating_reminder').icon,
         isNot(notificationStyle('something_new').icon),
       );
+    });
+  });
+
+  // FUP-332, FUP-361 and FUP-342 (notifications-api.md 1.10.0): an admin
+  // re-opened the pickup, or cancelled the delivery after pickup.
+  group('pickup_reopened and delivery_cancelled', () {
+    for (final locale in locales) {
+      final l10n = lookupAppLocalizations(locale);
+      final code = locale.languageCode;
+
+      test('$code: their own words', () {
+        final reopened = notificationText(l10n, _entry('pickup_reopened'));
+        expect(reopened.title, l10n.notifPickupReopenedTitle);
+        expect(reopened.body, l10n.notifPickupReopenedBody);
+        final cancelled = notificationText(
+          l10n,
+          _entry('delivery_cancelled'),
+        );
+        expect(cancelled.title, l10n.notifDeliveryCancelledTitle);
+        expect(cancelled.body, l10n.notifDeliveryCancelledBody);
+      });
+    }
+
+    test('English says what happened', () {
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(
+        notificationText(en, _entry('pickup_reopened')).title,
+        'Pickup open again',
+      );
+      expect(
+        notificationText(en, _entry('delivery_cancelled')).title,
+        'Delivery cancelled',
+      );
+    });
+
+    test('the re-open shows the new deadline as its due time', () {
+      final en = lookupAppLocalizations(const Locale('en'));
+      final line = notificationDetailLine(
+        en,
+        ClockFormat.resolve(en, ClockPreference.auto),
+        _entry('pickup_reopened', {
+          'quantityKg': '500',
+          'deadlineAt': '2026-11-24T10:00:00Z',
+        }),
+      )!;
+      expect(
+        line.toString(),
+        '${en.quantityKg('500')} · ${en.actionDueBy('Nov 24 13:00')}',
+      );
+      expect(
+        notificationStyle('pickup_reopened').color,
+        AppTheme.statusWarning,
+      );
+    });
+
+    test('the cancel asks for no action: no due time', () {
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(
+        actionRequiredNotificationTypes,
+        isNot(contains('delivery_cancelled')),
+      );
+      final line = notificationDetailLine(
+        en,
+        ClockFormat.resolve(en, ClockPreference.auto),
+        _entry('delivery_cancelled', {
+          'quantityKg': '500',
+          'deadlineAt': '2026-11-24T10:00:00Z',
+        }),
+      )!;
+      expect(line.toString(), en.quantityKg('500'));
     });
   });
 

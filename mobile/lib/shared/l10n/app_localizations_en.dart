@@ -6326,6 +6326,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get notifRateReminderBody => 'Tell others how your order went.';
 
   @override
+  String get notifPickupReopenedTitle => 'Pickup open again';
+
+  @override
+  String get notifPickupReopenedBody =>
+      'Our team opened the pickup again with a new deadline, shown below. Open the order to see what to do.';
+
+  @override
+  String get notifDeliveryCancelledTitle => 'Delivery cancelled';
+
+  @override
+  String get notifDeliveryCancelledBody =>
+      'Our team cancelled this delivery after pickup. Its money was already settled. Open the order for details.';
+
+  @override
   String get notifTruckerNoShowTitle => 'The trucker did not check in';
 
   @override
