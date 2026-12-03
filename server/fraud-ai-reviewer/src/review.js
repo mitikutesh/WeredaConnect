@@ -1,7 +1,7 @@
 'use strict';
 
 // FRD-19 (fraud-detection-architecture.md section 21): the AI reviewer. The advisory cron (an AOT .NET Lambda)
-// sends a redacted timeline; this module checks it again, asks a Claude model on Amazon Bedrock for a verdict in a
+// sends a redacted timeline; this module checks it again, asks a Claude model on the Claude API for a verdict in a
 // fixed JSON shape, and answers { ok, concern, explanation, model, inputTokens, outputTokens } or { ok: false,
 // error }. It reads and writes no table: the cron validates the answer once more and writes the advisory row.
 
@@ -85,10 +85,9 @@ function containsIdentifier(request) {
   return /\d{9,}/.test(JSON.stringify(request));
 }
 
-/** The InvokeModel body (the Messages API shape on Bedrock). The system prompt is cached between reviews. */
+/** The Messages API body, without the model (the invoker adds it). The system prompt is cached between reviews. */
 function buildBody(request, effort) {
   const body = {
-    anthropic_version: 'bedrock-2023-05-31',
     max_tokens: MAX_TOKENS,
     system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
     messages: [{
@@ -150,13 +149,13 @@ function parseModelResponse(payload) {
 }
 
 /**
- * One review. deps.invoke(modelId, body) calls Bedrock and returns the parsed response body; deps.log gets one
+ * One review. deps.invoke(modelId, body) calls the Claude API and returns the response message; deps.log gets one
  * line per review with the outcome and token counts, never the timeline or the answer text.
- * Kill switch: AI_REVIEW_ENABLED must be "true", or nothing is sent. Bedrock errors are thrown, so the Lambda
- * reports a function error (and its error alarm counts it).
+ * Kill switch: AI_REVIEW_ENABLED must be "true", or nothing is sent. API errors (and a missing API key) are
+ * thrown, so the Lambda reports a function error (and its error alarm counts it).
  */
 async function review(event, { env, invoke, log }) {
-  const modelId = env.BEDROCK_MODEL_ID || '';
+  const modelId = env.AI_REVIEW_MODEL_ID || '';
   const done = (answer) => {
     log(JSON.stringify({
       event: 'FRAUD_AI_REVIEWER',

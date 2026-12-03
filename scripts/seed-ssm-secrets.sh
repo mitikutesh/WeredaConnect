@@ -179,4 +179,7 @@ seed_parameter "$PREFIX/fayda/signing-secret" "$(openssl rand -hex 32)"
 # Fayda RP private key (private_key_jwt); replace with the key registered at partner.fayda.et.
 seed_parameter "$PREFIX/fayda/client-private-key" "PLACEHOLDER"
 seed_parameter "$PREFIX/telebirr/credentials" "$TELEBIRR_PLACEHOLDER_JSON"
+# FRD-19 AI reviewer: replace with a Claude API key from the Claude Console
+# (aws ssm put-parameter --type SecureString --overwrite --value file://..., no --key-id).
+seed_parameter "$PREFIX/anthropic/api-key" "PLACEHOLDER"
 echo "=== Seed complete: $ENV ==="

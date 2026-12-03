@@ -77,7 +77,7 @@ const mentions = (s: Statement, hint: string) => JSON.stringify(s.Resource).incl
 describe('FRD-19 AI advisory reviewer (ApiStack)', () => {
   const template = apiTemplate();
 
-  test('the reviewer is a Node.js 24 Lambda on ARM64 with no bundle step, 30 s, on in dev with Haiku 5.5', () => {
+  test('the reviewer is a Node.js 24 Lambda on ARM64, 30 s, on in dev with Haiku 5.5 on the Claude API', () => {
     const fn = functionOf(template, REVIEWER).props;
     expect(fn.Runtime).toBe('nodejs24.x');
     expect(fn.Architectures).toEqual(['arm64']);
@@ -85,10 +85,12 @@ describe('FRD-19 AI advisory reviewer (ApiStack)', () => {
     expect(fn.Timeout).toBe(30);
     expect(fn.MemorySize).toBe(256);
     expect(fn.ReservedConcurrentExecutions).toBeUndefined(); // dev: the account limit is 10
+    expect(fn.VpcConfig).toBeUndefined(); // internet egress to api.anthropic.com without a NAT
+    // The key's parameter name, never the key itself.
     expect(fn.Environment.Variables).toEqual({
       AI_REVIEW_ENABLED: 'true',
-      BEDROCK_MODEL_ID: 'eu.anthropic.claude-haiku-5-5',
-      BEDROCK_REGION: 'eu-north-1',
+      AI_REVIEW_MODEL_ID: 'claude-haiku-5-5',
+      ANTHROPIC_API_KEY_ARN: '/wereda-connect-dev/anthropic/api-key',
     });
   });
 
@@ -99,21 +101,39 @@ describe('FRD-19 AI advisory reviewer (ApiStack)', () => {
     });
   });
 
-  test('the reviewer may only invoke the configured model, through its EU profile', () => {
+  test('the reviewer may only read its API key parameter: no Bedrock, no table, no queue, no other Lambda', () => {
     const statements = statementsOf(template, REVIEWER);
-    const actions = statements.flatMap(actionsOf);
-    expect(actions.every((a) => a.startsWith('bedrock:'))).toBe(true);
-    expect([...new Set(actions)].sort()).toEqual(['bedrock:GetInferenceProfile', 'bedrock:InvokeModel']);
+    expect(statements.length).toBeGreaterThan(0);
+    for (const s of statements) {
+      expect(actionsOf(s).every((a) => a.startsWith('ssm:'))).toBe(true);
+      expect(actionsOf(s).some((a) => a.startsWith('ssm:Put') || a.startsWith('ssm:Delete'))).toBe(false);
+      expect(mentions(s, 'parameter/wereda-connect-dev/anthropic/api-key')).toBe(true);
+    }
+    expect(statements.flatMap(actionsOf)).toContain('ssm:GetParameter');
+  });
 
-    const profile = statements.find((s) => mentions(s, 'inference-profile/eu.anthropic.claude-haiku-5-5'));
-    expect(profile).toBeDefined();
-    expect(JSON.stringify(profile!.Resource)).toContain(':bedrock:eu-north-1:');
+  test('prod keeps the key in a Secrets Manager secret, read by the reviewer only, even with the reviewer off', () => {
+    const prodConfig = environments['prod'];
+    expect(prodConfig.aiReviewEnabled ?? false).toBe(false);
+    const prod = apiTemplate(prodConfig);
+    prod.hasResourceProperties('AWS::SecretsManager::Secret', { Name: '/wereda-connect-prod/anthropic/api-key' });
+    const secretId = Object.keys(prod.findResources('AWS::SecretsManager::Secret', {
+      Properties: { Name: '/wereda-connect-prod/anthropic/api-key' },
+    }))[0];
 
-    const models = statements.find((s) => mentions(s, 'foundation-model/anthropic.claude-haiku-5-5'));
-    expect(models).toBeDefined();
-    expect(actionsOf(models!)).toEqual(['bedrock:InvokeModel']);
-    expect(JSON.stringify(models!.Condition)).toContain('bedrock:InferenceProfileArn');
-    expect(JSON.stringify(models!.Condition)).toContain('inference-profile/eu.anthropic.claude-haiku-5-5');
+    const fn = functionOf(prod, 'wereda-connect-prod-fraud-ai-reviewer').props;
+    expect(fn.Environment.Variables.ANTHROPIC_API_KEY_ARN).toEqual({ Ref: secretId });
+    const statements = statementsOf(prod, 'wereda-connect-prod-fraud-ai-reviewer');
+    expect(statements.flatMap(actionsOf)).toContain('secretsmanager:GetSecretValue');
+    expect(statements.every((s) => mentions(s, secretId))).toBe(true);
+    expect(statements.flatMap(actionsOf).some((a) => a.startsWith('bedrock:'))).toBe(false);
+  });
+
+  test('the kill switch off keeps the key and its grant (a removed secret is deleted with no recovery window)', () => {
+    const off = apiTemplate({ ...devConfig, aiReviewEnabled: false });
+    expect(functionOf(off, REVIEWER).props.Environment.Variables.ANTHROPIC_API_KEY_ARN)
+      .toBe('/wereda-connect-dev/anthropic/api-key');
+    expect(statementsOf(off, REVIEWER).some((s) => mentions(s, 'anthropic/api-key'))).toBe(true);
   });
 
   test('the cron is the AOT bootstrap with the switch on in dev, the reviewer named, 3 minutes, one at a time', () => {
@@ -203,7 +223,7 @@ describe('FRD-19 AI advisory reviewer (ApiStack)', () => {
     );
   });
 
-  test('the async invoke of the cron is never retried (a retry could call Bedrock again)', () => {
+  test('the async invoke of the cron is never retried (a retry could call the Claude API again)', () => {
     template.hasResourceProperties('AWS::Lambda::EventInvokeConfig', {
       FunctionName: { Ref: functionOf(template, CRON).id },
       MaximumRetryAttempts: 0,
@@ -212,30 +232,35 @@ describe('FRD-19 AI advisory reviewer (ApiStack)', () => {
 
   test('only dev has the reviewer on (Haiku 5.5); staging and prod ship with it off', () => {
     expect(environments['dev'].aiReviewEnabled).toBe(true);
-    expect(environments['dev'].aiReviewModelId).toBe('eu.anthropic.claude-haiku-5-5');
+    expect(environments['dev'].aiReviewModelId).toBe('claude-haiku-5-5');
     for (const name of ['staging', 'prod']) {
       expect([name, environments[name].aiReviewEnabled ?? false]).toEqual([name, false]);
+      expect([name, environments[name].aiReviewModelId]).toEqual([name, 'claude-opus-5-5']);
     }
   });
 
-  test('staging and prod (me-south-1) would call the EU profile from eu-central-1', () => {
-    for (const name of ['staging', 'prod']) {
-      expect([name, environments[name].aiReviewBedrockRegion]).toEqual([name, 'eu-central-1']);
-      expect([name, environments[name].aiReviewModelId]).toEqual([name, 'eu.anthropic.claude-opus-5-5']);
+  test('no environment keeps a Bedrock Region setting', () => {
+    for (const name of ['dev', 'staging', 'prod']) {
+      expect([name, 'aiReviewBedrockRegion' in environments[name]]).toEqual([name, false]);
     }
-    const routed = apiTemplate({ ...devConfig, aiReviewBedrockRegion: 'eu-central-1' });
-    expect(functionOf(routed, REVIEWER).props.Environment.Variables.BEDROCK_REGION).toBe('eu-central-1');
-    const profile = statementsOf(routed, REVIEWER).find((s) => mentions(s, 'inference-profile/'));
-    expect(JSON.stringify(profile!.Resource)).toContain(':bedrock:eu-central-1:');
   });
 
-  test('a bare model id is granted on the foundation model in the Bedrock Region, without a profile', () => {
-    const bare = apiTemplate({ ...devConfig, aiReviewModelId: 'anthropic.claude-haiku-5-5' });
-    const statements = statementsOf(bare, REVIEWER);
-    expect(statements).toHaveLength(1);
-    expect(actionsOf(statements[0])).toEqual(['bedrock:InvokeModel']);
-    expect(JSON.stringify(statements[0].Resource)).toContain(':bedrock:eu-north-1::foundation-model/anthropic.claude-haiku-5-5');
-    expect(statements[0].Condition).toBeUndefined();
+  test('an unset model id falls back to claude-opus-5-5', () => {
+    const { aiReviewModelId: _unused, ...noModel } = devConfig;
+    const unset = apiTemplate(noModel as EnvironmentConfig);
+    expect(functionOf(unset, REVIEWER).props.Environment.Variables.AI_REVIEW_MODEL_ID).toBe('claude-opus-5-5');
+  });
+
+  test.each([
+    'eu.anthropic.claude-haiku-5-5',
+    'anthropic.claude-haiku-5-5',
+    'global.anthropic.claude-opus-5-5',
+    'Claude-Haiku-5-5',
+    '',
+  ])('a model id that is not a Claude API id (%p) fails the synth', (modelId) => {
+    expect(() => apiTemplate({ ...devConfig, aiReviewModelId: modelId })).toThrow(
+      /aiReviewModelId must be a Claude API model id/,
+    );
   });
 });
 

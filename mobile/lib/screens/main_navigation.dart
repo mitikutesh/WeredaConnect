@@ -36,6 +36,11 @@ import 'package:wereda_connect/shared/widgets/app_update_banner.dart';
 /// verb.
 /// No AppBar — each screen manages its own header.
 /// Profile accessible from header icon on each screen.
+///
+/// FUP-608: when the signed-in session takes another role (an admin role
+/// change), the screens pushed over the shell (and any dialog) close, the
+/// new role's first tab opens and every tab body mounts afresh, so no state
+/// or load of the old role's screens lives on.
 class MainNavigation extends StatefulWidget {
   const MainNavigation({super.key, this.tabBodyBuilder});
 
@@ -53,6 +58,12 @@ class _MainNavigationState extends State<MainNavigation> {
   bool _isOnline = true;
   int _homeRefreshKey = 0;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
+
+  /// The signed-in session the tabs were last built for (FUP-608).
+  AuthAuthenticated? _session;
+
+  /// Moves on each role change: the tab bodies mount afresh.
+  int _roleMount = 0;
 
   @override
   void initState() {
@@ -148,7 +159,7 @@ class _MainNavigationState extends State<MainNavigation> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
-    return BlocBuilder<AuthBloc, AuthState>(
+    final shell = BlocBuilder<AuthBloc, AuthState>(
       buildWhen: (prev, curr) =>
           prev is! AuthAuthenticated ||
           curr is! AuthAuthenticated ||
@@ -156,6 +167,13 @@ class _MainNavigationState extends State<MainNavigation> {
       builder: (context, authState) {
         final role =
             authState is AuthAuthenticated ? authState.role : UserRole.farmer;
+        if (authState is AuthAuthenticated) {
+          if (isRoleChangeOf(_session, authState)) {
+            _currentIndex = 0;
+            _roleMount++;
+          }
+          _session = authState;
+        }
         final screens = _buildScreens(role);
         final tabs = tabsForRole(role);
         // Role changes rebuild the tab set; never index past it.
@@ -222,7 +240,12 @@ class _MainNavigationState extends State<MainNavigation> {
               // FUP-75: "update the app" over every tab while the server
               // refuses this build's orders.
               body: AppUpdateBanner(
-                child: CreateButtonScrollBody(child: screens[_currentIndex]),
+                child: CreateButtonScrollBody(
+                  child: KeyedSubtree(
+                    key: ValueKey(_roleMount),
+                    child: screens[_currentIndex],
+                  ),
+                ),
               ),
               // The role's one create verb ends the bar, labeled: an
               // icon-only "+" assumes app-convention literacy; a verb
@@ -238,6 +261,13 @@ class _MainNavigationState extends State<MainNavigation> {
           ),
         );
       },
+    );
+
+    return BlocListener<AuthBloc, AuthState>(
+      listenWhen: isRoleChangeOf,
+      listener: (context, _) =>
+          Navigator.of(context).popUntil((route) => route.isFirst),
+      child: shell,
     );
   }
 }

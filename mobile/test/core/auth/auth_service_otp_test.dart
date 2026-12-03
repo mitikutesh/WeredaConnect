@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -8,6 +10,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:wereda_connect/core/auth/auth_service.dart';
 import 'package:wereda_connect/core/auth/device_identity.dart';
 import 'package:wereda_connect/core/auth/models/auth_error.dart';
+import 'package:wereda_connect/core/auth/models/auth_result.dart';
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
 import 'package:wereda_connect/core/auth/offline_auth_cache.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
@@ -415,6 +418,80 @@ void main() {
       final headers = requests.single.headers;
       expect(headers[DeviceIdentity.deviceIdHeader], 'device-abc');
       expect(headers[DeviceIdentity.deviceNameHeader], 'Android phone');
+    });
+  });
+
+  // FUP-608: the server's role gates read the ID token's custom:role. An
+  // admin role change that reached the users row but not Cognito must not
+  // show the app a role the server refuses on every call.
+  group('loginOnline role', () {
+    /// An ID token whose payload carries `custom:role` [role] when given.
+    String idToken({String? role}) {
+      String part(Map<String, Object?> m) =>
+          base64Url.encode(utf8.encode(jsonEncode(m))).replaceAll('=', '');
+      return '${part({'alg': 'none'})}.'
+          '${part({'sub': 'user-1', if (role != null) 'custom:role': role})}.s';
+    }
+
+    Future<AuthResult> loginWith({
+      required String idToken,
+      required String rowRole,
+    }) {
+      adapter.onPost(
+        '/auth/login',
+        (server) => server.reply(200, {
+          'tokens': {..._tokens(), 'idToken': idToken},
+          'user': {..._user(), 'role': rowRole},
+        }),
+        data: Matchers.any,
+      );
+      return service.loginOnline(phoneNumber: _phone, password: 'Secret123');
+    }
+
+    UserRole cachedRole() => verify(
+          () => cache.cacheCredentials(
+            phoneNumber: any(named: 'phoneNumber'),
+            password: any(named: 'password'),
+            userId: any(named: 'userId'),
+            role: captureAny(named: 'role'),
+            name: any(named: 'name'),
+            woreda: any(named: 'woreda'),
+            tokens: any(named: 'tokens'),
+            fullName: any(named: 'fullName'),
+            displayName: any(named: 'displayName'),
+            drivingLicensePath: any(named: 'drivingLicensePath'),
+            buyerType: any(named: 'buyerType'),
+            companyName: any(named: 'companyName'),
+            faydaVerified: any(named: 'faydaVerified'),
+            faydaVerifiedAt: any(named: 'faydaVerifiedAt'),
+          ),
+        ).captured.single as UserRole;
+
+    test('the ID token role wins over the users row role, and is cached',
+        () async {
+      final result = await loginWith(
+        idToken: idToken(role: 'farmer'),
+        rowRole: 'buyer',
+      );
+
+      expect(result.isSuccess, isTrue);
+      expect(result.role, UserRole.farmer);
+      expect(cachedRole(), UserRole.farmer);
+    });
+
+    test('a token with no role claim takes the users row role', () async {
+      final result = await loginWith(idToken: idToken(), rowRole: 'trucker');
+
+      expect(result.role, UserRole.trucker);
+      expect(cachedRole(), UserRole.trucker);
+    });
+
+    test('no role in the token and none known in the row still fails (F-34)',
+        () async {
+      final result = await loginWith(idToken: 'opaque', rowRole: 'wizard');
+
+      expect(result.isSuccess, isFalse);
+      expect(result.errorCode, AuthErrorCode.internalServerError);
     });
   });
 

@@ -528,11 +528,11 @@ Sources: server/src/Functions/AdminFunction.cs (HandleListHeldEscrowsAsync), ser
 
 ### 8.1 What it is
 
-An hourly job that asks a Claude model on Amazon Bedrock to read a redacted timeline of each user the rules just put at HIGH or CRITICAL and give advice. It is advice only: its single write is one `AI_ADVISORY` signal row. It cannot move, hold, release or refund money, and its weight is capped at 10 and excluded from CRITICAL. It is not machine-learned scoring.
+An hourly job that asks a Claude model on the Claude API (api.anthropic.com) to read a redacted timeline of each user the rules just put at HIGH or CRITICAL and give advice. It is advice only: its single write is one `AI_ADVISORY` signal row. It cannot move, hold, release or refund money, and its weight is capped at 10 and excluded from CRITICAL. It is not machine-learned scoring.
 
 ### 8.2 How a run works
 
-Lambda `{prefix}-fraud-advisory` (rule `{prefix}-fraud-advisory-hourly`, every hour, enabled only where `aiReviewEnabled` is true), plus a separate Node.js Lambda `{prefix}-fraud-ai-reviewer`, the only code that calls Bedrock.
+Lambda `{prefix}-fraud-advisory` (rule `{prefix}-fraud-advisory-hourly`, every hour, enabled only where `aiReviewEnabled` is true), plus a separate Node.js Lambda `{prefix}-fraud-ai-reviewer`, the only code that calls the Claude API. It reads its API key from `/{prefix}/anthropic/api-key`; until that holds a real Claude API key (it is seeded as `PLACEHOLDER`), every review fails with `api_key_unconfigured` and the `fraud-advisory-errors` alarm fires.
 
 1. Kill switch `FRAUD_AI_REVIEW_ENABLED` off: logs `FRAUD_AI_REVIEW_OFF` and reads nothing. No reviewer function configured: `FRAUD_AI_REVIEW_UNCONFIGURED`.
 2. Candidates: distinct users with a pending signal created in the last 2 hours (`FRAUD_AI_REVIEW_LOOKBACK_HOURS`, 1 to 24), at most 3 index pages of 100 and 50 users. Advisory rows do not make a user a candidate.
@@ -543,11 +543,13 @@ Lambda `{prefix}-fraud-advisory` (rule `{prefix}-fraud-advisory-hourly`, every h
 7. The row is written as a pending signal with the weight, the explanation as description, `aiConcern`, `aiModel` and the label map (shown only to admins).
 8. At most 5 reviews per run (`FRAUD_AI_REVIEW_MAX_PER_RUN`, 1 to 20). Reviews start only in the first 2 minutes of the 3 minute Lambda. One failing user is counted and skipped.
 
-| Environment | Enabled | Model | Bedrock region |
-|-------------|---------|-------|----------------|
-| dev | yes | `eu.anthropic.claude-haiku-5-5` | stack region |
-| staging | no | `eu.anthropic.claude-opus-5-5` | `eu-central-1` |
-| prod | no | `eu.anthropic.claude-opus-5-5` | `eu-central-1` |
+| Environment | Enabled | Model |
+|-------------|---------|-------|
+| dev | yes | `claude-haiku-5-5` |
+| staging | no | `claude-opus-5-5` |
+| prod | no | `claude-opus-5-5` |
+
+The timeline is processed by Anthropic (global routing; the Claude API has no EU-only option). Turning the reviewer on in staging or prod waits on the data protection decision in `specs/decisions/frd-19-ai-advisory-reviewer.md`.
 
 `aiReviewMaxPerRun` is not set in any environment, so the server default of 5 applies.
 
@@ -555,7 +557,7 @@ Lambda `{prefix}-fraud-advisory` (rule `{prefix}-fraud-advisory-hourly`, every h
 
 Every Fraud Review decision writes an outcome label. Before the decision's side effects, `LabelFeatureSnapshotReader` reads a snapshot of the user: counted units per signal type over the score window, credit rows and points, whether the read was truncated, the user's role and account details, and the count of completed escrows in that role. A failed read logs `LABEL_SNAPSHOT_FAILED` and the label is written without a snapshot. This is groundwork only: no learned score exists and nothing reads these labels to make a decision. The decision record marks ML scoring as deferred until enough labelled cases exist.
 
-Sources: server/src/Functions/FraudAdvisoryCronFunction.cs, server/src/Services/FraudAdvisoryService.cs (RunAsync, ReviewUserAsync), server/src/Services/FraudAdvisory.cs (FraudAdvisorySettings, RulesPutAtHighOrAbove, WeightFor, DayKey, MaxExplanationLength), server/fraud-ai-reviewer/README.md, infra/lib/stacks/api-stack.ts (FraudAdvisoryCronFunction, FraudAdvisoryHourly), infra/lib/config/environments.ts, server/src/Services/LabelFeatureSnapshotReader.cs, specs/decisions/frd-20-ml-risk-scoring.md
+Sources: server/src/Functions/FraudAdvisoryCronFunction.cs, server/src/Services/FraudAdvisoryService.cs (RunAsync, ReviewUserAsync), server/src/Services/FraudAdvisory.cs (FraudAdvisorySettings, RulesPutAtHighOrAbove, WeightFor, DayKey, MaxExplanationLength), server/fraud-ai-reviewer/README.md, server/fraud-ai-reviewer/src/claude.js, infra/lib/stacks/api-stack.ts (FraudAdvisoryCronFunction, FraudAdvisoryHourly, AnthropicApiKey), infra/lib/config/environments.ts, specs/decisions/frd-19-ai-advisory-reviewer.md (Amendment 2026-12-03), server/src/Services/LabelFeatureSnapshotReader.cs, specs/decisions/frd-20-ml-risk-scoring.md
 
 ---
 

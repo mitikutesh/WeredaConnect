@@ -206,7 +206,14 @@ class _StepUpDialogState extends State<_StepUpDialog> {
         .timeout(const Duration(seconds: 3), onTimeout: () => bloc.state);
     bloc.add(AuthStepUpSucceeded(tokens: tokens));
     await applied;
-    if (mounted) Navigator.of(context).pop(true);
+    // FUP-608: a token of another role (an admin role change) makes the
+    // shell close every dialog, this one included, while it waited. It is
+    // still mounted for its closing animation, and a pop now would close the
+    // route under it (the shell itself). Closed that way, the caller gets
+    // false: its screen belongs to the old role and has closed too.
+    if (mounted && (ModalRoute.isCurrentOf(context) ?? false)) {
+      Navigator.of(context).pop(true);
+    }
   }
 
   @override

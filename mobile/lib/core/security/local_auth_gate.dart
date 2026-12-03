@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:local_auth/error_codes.dart' as auth_error;
 import 'package:local_auth/local_auth.dart';
 
 /// Result of asking the device to confirm the user (biometric or PIN).
@@ -44,12 +43,15 @@ class DeviceLocalAuthGate implements LocalAuthGate {
   final LocalAuthentication _auth;
 
   /// Error codes meaning "this device cannot authenticate the user": no lock
-  /// screen, nothing enrolled, or no hardware. Treated as unavailable.
+  /// screen, nothing enrolled, or no hardware. Treated as unavailable. These
+  /// are the local_auth 3 codes for what 2.x reported as NotAvailable,
+  /// NotEnrolled and PasscodeNotSet (2.x also folded a temporarily
+  /// unavailable sensor into NotAvailable). Lockouts and cancels stay failures.
   static const _unavailableCodes = {
-    auth_error.notAvailable,
-    auth_error.notEnrolled,
-    auth_error.passcodeNotSet,
-    auth_error.otherOperatingSystem,
+    LocalAuthExceptionCode.noCredentialsSet,
+    LocalAuthExceptionCode.noBiometricsEnrolled,
+    LocalAuthExceptionCode.noBiometricHardware,
+    LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable,
   };
 
   @override
@@ -78,20 +80,23 @@ class DeviceLocalAuthGate implements LocalAuthGate {
         localizedReason: reason,
         // biometricOnly stays at its default (false): device PIN / pattern
         // / password is an accepted fallback to biometrics.
-        options: const AuthenticationOptions(
-          // Keep the prompt alive if the app is briefly backgrounded.
-          stickyAuth: true,
-        ),
+        // Keep the prompt alive if the app is briefly backgrounded.
+        persistAcrossBackgrounding: true,
       );
       return ok ? LocalAuthOutcome.authenticated : LocalAuthOutcome.failed;
-    } on PlatformException catch (e) {
+    } on LocalAuthException catch (e) {
       if (_unavailableCodes.contains(e.code)) {
         debugPrint(
-          '[LocalAuthGate] WARNING: local auth unavailable (${e.code}); '
+          '[LocalAuthGate] WARNING: local auth unavailable (${e.code.name}); '
           'proceeding without a device check.',
         );
         return LocalAuthOutcome.unavailable;
       }
+      // Includes userCanceled, which local_auth 3 throws instead of
+      // returning false.
+      debugPrint('[LocalAuthGate] authentication error: ${e.code.name}');
+      return LocalAuthOutcome.failed;
+    } on PlatformException catch (e) {
       debugPrint('[LocalAuthGate] authentication error: ${e.code}');
       return LocalAuthOutcome.failed;
     } on Object catch (e) {
