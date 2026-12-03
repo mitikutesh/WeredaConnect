@@ -82,6 +82,17 @@ public partial class AdminFunction
     /// </summary>
     internal string LedgerTable { get; init; } = Environment.GetEnvironmentVariable(EscrowLedgerConfig.TableVariable) ?? "";
 
+    /// <summary>
+    /// FUP-196: the ratings table (<c>RATINGS_TABLE</c>). Set, <c>change_role</c> rebuilds the user's stored
+    /// rating for the new role in the role write (<see cref="RatingRoleRebuild"/>); empty, the plain role write.
+    /// </summary>
+    internal string RatingsTable { get; init; } = Environment.GetEnvironmentVariable("RATINGS_TABLE") ?? "";
+
+    /// <summary>The rebuild's wait between attempts (<see cref="RatingRoleRebuild.Delay"/>); null keeps its own. Tests set it.</summary>
+    internal Func<int, Task>? RoleRebuildDelayOverride { get; init; }
+
+    private Func<int, Task> RoleRebuildDelay => RoleRebuildDelayOverride ?? RatingRoleRebuild.DefaultDelay;
+
     private IEscrowLedgerRepository? LedgerRepository()
         => string.IsNullOrEmpty(LedgerTable) || string.IsNullOrEmpty(_escrowsTable) || string.IsNullOrEmpty(_escrowAuditTable)
             ? null
@@ -1540,7 +1551,11 @@ public partial class AdminFunction
             // ESC-20 (P.9): a duplicate payment the ledger refunds is never recorded here as well.
             LedgerDuplicateRow = ledger == null
                 ? null
-                : (orderId, paymentOrderId) => ledger.GetRowAsync(UnappliedPayments.EscrowKey(orderId), LedgerRefs.RefundDuplicate(paymentOrderId))
+                : (orderId, paymentOrderId) => ledger.GetRowAsync(UnappliedPayments.EscrowKey(orderId), LedgerRefs.RefundDuplicate(paymentOrderId)),
+            // FUP-216: a refused reference names the leg or the refund that holds it.
+            ReferenceHolder = string.IsNullOrEmpty(_escrowIdempotencyTable)
+                ? null
+                : new ManualPayoutClaimRepository(_dynamoDb, _escrowsTable, LedgerTable, _escrowIdempotencyTable).GetReferenceHolderAsync
         };
     }
 
@@ -2476,29 +2491,49 @@ public partial class AdminFunction
         // holds the user's escrows as and what the outcome labels record, so it stays until an unsuspend.
         var guardFraudReason = body.Action == "suspend" && body.Reason != null && body.Reason != FraudConfirmedReason;
         var reasonKept = false;
-        try
+        if (body.Action == "change_role" && !string.IsNullOrEmpty(RatingsTable))
         {
-            await _dynamoDb.UpdateItemAsync(UserUpdate(userId, updateParts, removeParts, attrNames, attrValues, guardFraudReason));
+            // FUP-196: the role write also rebuilds the stored rating for the new role (rating-api.md "Stored
+            // aggregate" step 5). The users row losing its race three times throws and answers 500 with nothing
+            // of it written. Flags beyond its transaction that keep losing are logged; the change stands.
+            var rebuild = new RatingRoleRebuild(_dynamoDb, _usersTable, RatingsTable) { Delay = RoleRebuildDelay };
+            var changed = await rebuild.ChangeRoleAsync(userId, attrValues[":newRole"].S, now);
+            if (changed == RoleChangeOutcome.NoUser)
+            {
+                return new UserActionOutcome(LambdaResponse.Error(404, "ADMIN_007", "User not found."), now, null);
+            }
+
+            if (changed == RoleChangeOutcome.ChangedFlagsLeft)
+            {
+                context.Logger.LogWarning($"{RatingRoleRebuild.FlagsLeftToken} user={MoneyAlarmLog.LogId(userId)}");
+            }
         }
-        catch (ConditionalCheckFailedException ex) when (guardFraudReason && ex.Item is { Count: > 0 })
+        else
         {
-            // The row exists, so it holds fraud_confirmed: suspend again without the free-text reason.
-            reasonKept = true;
-            updateParts.Remove("#suspendReason = :reason");
-            attrNames.Remove("#suspendReason");
-            attrValues.Remove(":reason");
             try
             {
-                await _dynamoDb.UpdateItemAsync(UserUpdate(userId, updateParts, removeParts, attrNames, attrValues, guardFraudReason: false));
+                await _dynamoDb.UpdateItemAsync(UserUpdate(userId, updateParts, removeParts, attrNames, attrValues, guardFraudReason));
+            }
+            catch (ConditionalCheckFailedException ex) when (guardFraudReason && ex.Item is { Count: > 0 })
+            {
+                // The row exists, so it holds fraud_confirmed: suspend again without the free-text reason.
+                reasonKept = true;
+                updateParts.Remove("#suspendReason = :reason");
+                attrNames.Remove("#suspendReason");
+                attrValues.Remove(":reason");
+                try
+                {
+                    await _dynamoDb.UpdateItemAsync(UserUpdate(userId, updateParts, removeParts, attrNames, attrValues, guardFraudReason: false));
+                }
+                catch (ConditionalCheckFailedException)
+                {
+                    return new UserActionOutcome(LambdaResponse.Error(404, "ADMIN_007", "User not found."), now, null);
+                }
             }
             catch (ConditionalCheckFailedException)
             {
                 return new UserActionOutcome(LambdaResponse.Error(404, "ADMIN_007", "User not found."), now, null);
             }
-        }
-        catch (ConditionalCheckFailedException)
-        {
-            return new UserActionOutcome(LambdaResponse.Error(404, "ADMIN_007", "User not found."), now, null);
         }
 
         // FUP-95: the audit row follows the profile write it records, before anything that can still fail. A

@@ -169,7 +169,7 @@ export class GithubActionsStack extends cdk.Stack {
     // Non-prod only: the deploy workflow seeds SSM SecureString secrets
     // (scripts/seed-ssm-secrets.sh) before `cdk deploy`, copying values out of
     // the legacy Secrets Manager secrets on first migration. Scoped to the
-    // four secret paths the script touches — NOT parameter/${prefix}/* — so
+    // five secret paths the script touches (not parameter/${prefix}/*), so
     // this role cannot rewrite the CDK-managed config parameters (commission
     // rate, dispute window, …). Prod secrets stay in Secrets Manager and are
     // never readable by this role.
@@ -179,6 +179,8 @@ export class GithubActionsStack extends cdk.Stack {
         "fayda/client-private-key",
         "fayda/signing-secret",
         "telebirr/credentials",
+        // FRD-19: the Claude API key of the AI reviewer (seeded as PLACEHOLDER).
+        "anthropic/api-key",
       ];
       deployRole.addToPolicy(
         new iam.PolicyStatement({

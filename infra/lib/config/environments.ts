@@ -201,23 +201,17 @@ export interface EnvironmentConfig {
   /**
    * FRD-19 kill switch: FRAUD_AI_REVIEW_ENABLED on the fraud-advisory cron and AI_REVIEW_ENABLED on the
    * fraud-ai-reviewer Lambda (fraud-detection-architecture.md section 21). On, an hourly run sends the redacted
-   * audit timeline of each user the rules have just put at HIGH or CRITICAL to a Claude model on Amazon Bedrock
+   * audit timeline of each user the rules have just put at HIGH or CRITICAL to a Claude model on the Claude API
    * and writes its advice as one capped AI_ADVISORY signal row. Default false in every environment: turning it on
-   * is the owner's decision (specs/decisions/frd-19-ai-advisory-reviewer.md), after model access is granted in
-   * the Bedrock console.
+   * is the owner's decision (specs/decisions/frd-19-ai-advisory-reviewer.md), after a Claude API key is put in
+   * `/wereda-connect-<env>/anthropic/api-key`.
    */
   readonly aiReviewEnabled?: boolean;
   /**
-   * FRD-19: the Bedrock model or inference profile id the reviewer invokes, e.g. `eu.anthropic.claude-opus-5-5`.
-   * The reviewer's IAM grant is scoped to it. Default `eu.anthropic.claude-opus-5-5`.
+   * FRD-19: the Claude API model id the reviewer calls, e.g. `claude-haiku-5-5` (no Bedrock prefix; synth fails
+   * on anything but `claude-...`). Default `claude-opus-5-5`.
    */
   readonly aiReviewModelId?: string;
-  /**
-   * FRD-19: the Region of the Bedrock endpoint the reviewer calls. Default: the stack's Region. me-south-1 has
-   * only the Global profile for current Claude models, so staging and prod name eu-central-1 to keep the
-   * timeline in EU Regions (the decision record's option 3; still off until the owner decides).
-   */
-  readonly aiReviewBedrockRegion?: string;
   /**
    * FRD-19 (FUP-145): the most reviews one hourly run may send to the model, FRAUD_AI_REVIEW_MAX_PER_RUN on the
    * fraud-advisory cron. A whole number from 1 to 20 (the server's cap); synth fails on anything else. Unset, the
@@ -262,10 +256,11 @@ export const environments: Record<string, EnvironmentConfig> = {
     deliveryPhotoUploadExpiry: false,
     // ESC-20: new order escrows settle through the escrow ledger; staging and prod stay off.
     escrowLedgerEnabled: true,
-    // FRD-19: the AI advisory reviewer is on in dev only (owner's decision, 2026-11-11), on Haiku 5.5; the EU
-    // profile keeps the redacted timelines in EU Regions. Staging and prod stay off.
+    // FRD-19: the AI advisory reviewer is on in dev only (owner's decision, 2026-11-11), on Haiku 5.5 through the
+    // Claude API (owner's decision, 2026-12-03; Bedrock was not usable): the redacted timelines are processed
+    // by Anthropic, inference_geo global. Staging and prod stay off.
     aiReviewEnabled: true,
-    aiReviewModelId: 'eu.anthropic.claude-haiku-5-5',
+    aiReviewModelId: 'claude-haiku-5-5',
     tags: {
       Environment: 'development',
       Project: 'WeredaConnect',
@@ -299,11 +294,10 @@ export const environments: Record<string, EnvironmentConfig> = {
     dropoffClassification: false,
     // FUP-140: the uploads/photos/ expiry stays off until the photo copy backfill ran here (deployment.md 3e).
     deliveryPhotoUploadExpiry: false,
-    // FRD-19: off. me-south-1 has no EU or ME geo profile for current Claude models; if turned on, the reviewer
-    // calls the EU profile from eu-central-1 (decision record, option 3).
+    // FRD-19: off. Turning it on sends redacted timelines to the Claude API (no EU-only routing); the route
+    // and the model are the owner's decision after the data protection review (decision record).
     aiReviewEnabled: false,
-    aiReviewModelId: 'eu.anthropic.claude-opus-5-5',
-    aiReviewBedrockRegion: 'eu-central-1',
+    aiReviewModelId: 'claude-opus-5-5',
     tags: {
       Environment: 'staging',
       Project: 'WeredaConnect',
@@ -334,11 +328,10 @@ export const environments: Record<string, EnvironmentConfig> = {
     dropoffClassification: false,
     // FUP-140: the uploads/photos/ expiry stays off until the photo copy backfill ran here (deployment.md 3e).
     deliveryPhotoUploadExpiry: false,
-    // FRD-19: off. me-south-1 has no EU or ME geo profile for current Claude models; if turned on, the reviewer
-    // calls the EU profile from eu-central-1 (decision record, option 3).
+    // FRD-19: off. Turning it on sends redacted timelines to the Claude API (no EU-only routing); the route
+    // and the model are the owner's decision after the data protection review (decision record).
     aiReviewEnabled: false,
-    aiReviewModelId: 'eu.anthropic.claude-opus-5-5',
-    aiReviewBedrockRegion: 'eu-central-1',
+    aiReviewModelId: 'claude-opus-5-5',
     tags: {
       Environment: 'production',
       Project: 'WeredaConnect',

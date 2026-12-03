@@ -5,6 +5,7 @@ import 'package:mocktail/mocktail.dart';
 
 import 'package:wereda_connect/core/routing/app_router.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
+import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 
 class _MockAuthBloc extends Mock implements AuthBloc {}
 
@@ -14,6 +15,7 @@ class _MockAuthBloc extends Mock implements AuthBloc {}
 void main() {
   test('every web route builds its own page', () {
     final auth = _MockAuthBloc();
+    when(() => auth.state).thenReturn(const AuthInitial());
     when(() => auth.stream).thenAnswer((_) => const Stream.empty());
     final router = createWebRouter(auth);
     addTearDown(router.dispose);

@@ -120,7 +120,7 @@ public static class Program
                     new NotificationFunction().FunctionHandler, serializer),
 
             // FRD-19: the hourly AI advisory run (fraud spec section 21). It invokes the separate non-AOT
-            // reviewer Lambda; this bootstrap never calls Bedrock.
+            // reviewer Lambda; this bootstrap never calls the Claude API.
             var h when h.Contains("FraudAdvisoryCronFunction") =>
                 HandlerWrapper.GetHandlerWrapper<APIGatewayProxyRequest, APIGatewayProxyResponse>(
                     new FraudAdvisoryCronFunction().FunctionHandler, serializer),

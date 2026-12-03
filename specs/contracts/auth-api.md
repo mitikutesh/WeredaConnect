@@ -1,7 +1,7 @@
 # Authentication API Contract
 
 ## Version
-2.16.0
+2.17.0
 
 ## Parties
 - **Mobile** (client) -- registers users, authenticates online/offline, manages cached tokens
@@ -415,6 +415,7 @@ Before 2.9.0 the app cleared the session first and sent the access token from lo
 |-------|------|-------------|
 | `phone_number_verified` | boolean | Whether phone OTP was completed |
 | `custom:faydaId` | string | Ethiopian national Fayda ID (if provided) |
+| `custom:role` | string | `farmer`, `trucker` or `buyer`; the server's role gates read it, and since 2.17.0 the app follows it after an admin `change_role` |
 | `name` | string | Display name |
 
 ---
@@ -1062,10 +1063,59 @@ The refresh token lifetime is 7 days, not 30.
 
 ---
 
+## Additions in 2.17.0 (the role of the current ID token, FUP-608)
+
+An admin `change_role` writes the users row, rewrites `custom:role` and signs the user out
+(refresh additions above), so normally the next refresh is refused (`401 AUTH_018`), the app signs
+out, and the next online login takes the new role. A signed-in app still meets a token of the new
+role in three cases:
+
+- the sign-out did not happen (the admin sees "the sign-in service update failed for: sign-out");
+- a refresh ran between the two Cognito calls;
+- a password step-up (`AUTH_040`) logs in again while the old ID token still lives (up to 15
+  minutes after the change). This one needs no failure: the global sign-out revokes the refresh
+  token, not the ID token the app is still using, and the step-up is a fresh login.
+
+The server's role gates read `custom:role` from the bearer, so the clients (phone and web) follow
+the token:
+
+- **Refresh.** After the interceptor's refresh has stored the new tokens (and only while the
+  session it refreshed is still the stored one, 2.14.0), the app reads `custom:role` from the new
+  ID token. A known role (`farmer`, `trucker`, `buyer`, any case) other than the session's, for the
+  same `sub`, becomes the session's role and is written to the cached user (Isar on the phone,
+  secure storage on the web). Any other answer changes nothing: a refresh with the same role
+  rebuilds nothing.
+- **Restore and offline login.** A session restored from the cache, and an offline login, take the
+  role of the stored ID token over the cached profile's, and a restore writes it to the cached
+  user. A token that cannot be decoded, or names no known role, keeps the cached role.
+- **Step-up.** The session takes the role of the step-up login's ID token. On a role change the
+  shell closes the step-up dialog with the old role's screens, and the step-up answers "not
+  confirmed" to the screen that asked for it (that screen is closed too); the dialog never closes
+  a page or the shell under it.
+- **Shell.** On a role change of the same session the phone closes every screen pushed over the
+  tabs (and any dialog), opens the new role's first tab and mounts every tab afresh. The web
+  closes the screens and dialogs pushed over its pages; the role guard of the router sends a page
+  the new role may not open to that role's landing, and a page it may open mounts afresh. No
+  screen of the old role keeps loading its routes.
+- **Online login.** The role is the new ID token's `custom:role`, and the response's `user.role`
+  only for a token without a known role (an unknown `user.role` then still fails the login, F-34).
+  So when `AdminSetRole` failed after the users row was written (row new, Cognito old), the app
+  shows the role the server enforces, not one it refuses on every call.
+- **Lists.** My Crops shows only the signed-in farmer's own listings and My Trips only the
+  signed-in trucker's own trips, even while the app-wide list still holds a buyer's list of
+  everyone's right after a buyer became a farmer or a trucker (role visibility).
+- Not changed: `/sync` operations the old role queued are still sent and refused with the role
+  gates (the FRD-08 residual); the server reads the role from each operation's bearer.
+
+No endpoint or field changes.
+
+---
+
 ## Changelog
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.17.0 | 2026-12-03 | Client rule (FUP-608, no endpoint or field change): new section "Additions in 2.17.0". After a successful refresh the app takes the new ID token's `custom:role` when it names another known role for the same account, caches it, and reloads the role's shell (phone: pushed screens closed, first tab, tabs mounted afresh; web: pushed screens and dialogs closed, the role guard redirects, pages mount afresh). A restore, an offline login and an online login take the ID token's role over the cached profile's or the response's; a step-up takes its token's role (the case that needs no Cognito failure) and its dialog never closes the page under it; an undecodable token keeps the cached role; My Crops and My Trips show only the user's own even from a stale app-wide list. `custom:role` added to the ID token claims table |
 | 2.16.0 | 2026-11-12 | Profile read and edit (SIM-56, `user-entity.md` 2.2.0 section 14): `GET /user/profile` (JWT) answers `404 AUTH_013` without a users row, `410 ACCOUNT_004` for a deleting or deleted account and `403 AUTH_025` for a suspended one; a profile edit through the `/sync` `user` entity refuses a phone number in `displayName`, `woreda` or `companyName` with the registration's `AUTH_027` code and text. No change to the auth routes |
 | 2.15.0 | 2026-11-11 | Suspension blocks marketplace writes (ESC-29, `reputation-api.md` 1.2.0 section 8.4, closes the FRD-08 gap): a suspended caller's ID token no longer works on `POST /sync` (whole request `403 AUTH_025`, nothing applied), `POST /escrow/initiate`, `/escrow/order-checkout`, `/escrow/dispute`, `POST /user/fayda-start`, `POST /user/fayda-link`, `POST /device-tokens` and the two reputation POSTs, each from the caller row it already read for the deletion guard. Reads, `/escrow/release` and `/escrow/refund` are unchanged (the token dies with the Cognito sign-out). Clients: a `403 AUTH_025` from a route outside `/auth/` ends the session like a rejected refresh and keeps the sync queue; on `/auth/` routes it is still the sign-in answer. No new code |
 | 2.14.0 | 2026-11-07 | Client session rules (FUP-82, FUP-96): a token refresh that answers after its session was cleared or replaced writes nothing and signs nobody out (logout step 5); on web a tab clears the shared stored session only while it holds that tab's account (logout step 6); a web tab never sends, refreshes or retries with another account's bearer and signs itself out instead (invariant 11). Server unchanged |
@@ -1090,5 +1140,5 @@ The refresh token lifetime is 7 days, not 30.
 
 ---
 
-**Last Updated**: 2026-11-12
-**Version**: 2.16.0
+**Last Updated**: 2026-12-03
+**Version**: 2.17.0

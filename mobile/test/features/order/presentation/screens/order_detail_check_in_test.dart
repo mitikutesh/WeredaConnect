@@ -484,6 +484,104 @@ void main() {
         expect(find.text(en.errorCheckInTooLate), findsOneWidget);
         expect(en.errorCheckInTooLate, contains('kept for review'));
       });
+
+      // FUP-332: an admin re-opened the judged pickup (`pickupJudgement` back
+      // to `pending`, a new `pickupDeadlineAt`, the pickup day long past).
+      group('re-opened after a judgement', () {
+        Order reopened() {
+          final now = DateTime.now().toUtc();
+          return _order(
+            pickupDate: now.subtract(const Duration(days: 3)),
+            deadline: now.add(const Duration(hours: 24)),
+          );
+        }
+
+        testWidgets(
+            'a trucker no-show (FUP-330): the check-ins are gone, both are '
+            'asked again', (tester) async {
+          await show(
+            tester,
+            reopened(),
+            UserRole.trucker,
+            'trucker-001',
+            platform: platform,
+          );
+          expect(find.byKey(const Key('order_check_in_card')), findsOneWidget);
+          await tap(tester, find.text(en.checkInArrivedButton));
+          expect(checkIns().single.kind, CheckInKind.arrivedPickup);
+
+          await show(
+            tester,
+            reopened(),
+            UserRole.farmer,
+            'farmer-001',
+            platform: platform,
+          );
+          await tap(tester, find.text(en.checkInCropsReadyButton));
+          expect(checkIns().single.kind, CheckInKind.cropsReady);
+        });
+
+        testWidgets(
+            'sent to the admin (FUP-287): the kept arrival stays given, the '
+            'farmer is asked', (tester) async {
+          final order = reopened()
+            ..checkIns = [_entry(CheckInKind.arrivedPickup)];
+          await show(
+            tester,
+            order,
+            UserRole.trucker,
+            'trucker-001',
+            platform: platform,
+          );
+          expect(find.text(en.checkInArrivedButton), findsNothing);
+
+          await show(
+            tester,
+            order,
+            UserRole.farmer,
+            'farmer-001',
+            platform: platform,
+          );
+          expect(find.text(en.checkInCropsReadyButton), findsOneWidget);
+        });
+
+        testWidgets('the self-pickup buyer is asked again', (tester) async {
+          final now = DateTime.now().toUtc();
+          await show(
+            tester,
+            _order(
+              selfPickup: true,
+              deadline: now.add(const Duration(hours: 24)),
+            ),
+            UserRole.buyer,
+            'buyer-001',
+            platform: platform,
+          );
+          expect(find.text(en.checkInArrivedButton), findsOneWidget);
+        });
+
+        testWidgets('the judged order comes back pending: the button shows',
+            (tester) async {
+          await show(
+            tester,
+            _order(judgement: 'unchecked_check_in'),
+            UserRole.farmer,
+            'farmer-001',
+            platform: platform,
+          );
+          expect(find.text(en.pickupJudgementUnchecked), findsOneWidget);
+          expect(find.text(en.checkInCropsReadyButton), findsNothing);
+
+          final order = reopened();
+          when(() => orderBloc.state)
+              .thenReturn(SingleOrderLoaded(order: order));
+          orderStream.add(SingleOrderLoaded(order: order));
+          await tester.pumpAndSettle();
+
+          expect(find.text(en.pickupJudgementUnchecked), findsNothing);
+          expect(find.text(en.checkInCropsReadyButton), findsOneWidget);
+        });
+      });
     });
   }
 
@@ -670,6 +768,51 @@ void main() {
       );
       expect(find.textContaining('Sent', findRichText: true), findsOneWidget);
       verify(() => sync.pullOrder('order-001')).called(greaterThanOrEqualTo(1));
+    });
+
+    // FUP-332 review: a check-in waited on the phone while an admin re-opened
+    // the no-show, and a pull brought the new deadline and no check-ins
+    // before it was sent. Once sent it was made under the old deadline, so
+    // the local read leaves it out; the send's sync reads the server's copy,
+    // which has it, and the button goes again at once.
+    testWidgets(
+        'waiting through a re-open: the send reads the server copy, '
+        'which has it', (tester) async {
+      final now = DateTime.now().toUtc();
+      Order reopened() => _order(
+            pickupDate: now.subtract(const Duration(days: 3)),
+            deadline: now.add(const Duration(hours: 24)),
+          );
+      final waiting = reopened()
+        ..queuedCheckIns = {
+          'arrived_pickup': QueuedCheckIn(madeAt: now),
+        };
+      final serverCopy = reopened()
+        ..checkIns = [_entry(CheckInKind.arrivedPickup)];
+      // On open the waiting mark; after the send the local read without it
+      // (made under the old deadline); then the server's copy.
+      reads.addAll([waiting, reopened(), serverCopy]);
+      await show(
+        tester,
+        waiting,
+        UserRole.trucker,
+        'trucker-001',
+        bloc: makeBloc(),
+      );
+      expect(find.text(en.checkInArrivedButton), findsNothing);
+      clearInteractions(sync);
+      when(() => sync.pullOrder('order-001'))
+          .thenAnswer((_) async => serverCopy);
+
+      syncResults.add(const SyncBatchResult(total: 1, succeeded: 1));
+      await tester.pumpAndSettle();
+
+      verify(() => sync.pullOrder('order-001')).called(greaterThanOrEqualTo(1));
+      expect(find.text(en.checkInArrivedButton), findsNothing);
+      expect(
+        find.textContaining(RegExp(r'^Received'), findRichText: true),
+        findsOneWidget,
+      );
     });
 
     testWidgets('no check-in waiting: a sync reads nothing', (tester) async {

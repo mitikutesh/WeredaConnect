@@ -74,6 +74,10 @@ npx cdk bootstrap aws://<ACCOUNT_ID>/eu-north-1
 # secret-reading Lambda failing with ParameterNotFound at cold start.
 ../scripts/seed-ssm-secrets.sh dev
 
+# The AI reviewer Lambda's asset includes its node_modules (FRD-19); the synth
+# fails without them.
+(cd ../server/fraud-ai-reviewer && npm ci --omit=dev --ignore-scripts)
+
 npx cdk deploy --all --context environment=dev
 
 # Configure GitHub secrets from CDK outputs
@@ -90,7 +94,7 @@ npx cdk deploy --all --context environment=dev
 Steps performed by `deploy.sh`:
 1. `dotnet test` — run server tests
 2. Docker build — .NET 10 AOT for linux-arm64 via `mcr.microsoft.com/dotnet/sdk:10.0`
-3. `npx tsc` — compile CDK TypeScript
+3. `npx tsc`: compile CDK TypeScript, then `npm ci --omit=dev --ignore-scripts` in `server/fraud-ai-reviewer` (the AI reviewer's Claude API SDK, FRD-19)
 4. `./scripts/seed-ssm-secrets.sh $ENV` (non-prod) — seed/verify SSM SecureString secrets
 5. `npx cdk deploy --all --context environment=$ENV --require-approval broadening`
 
@@ -120,7 +124,8 @@ dotnet publish -c Release -r linux-arm64 --self-contained
 # (no recovery window) and leaves the Lambdas pointing at missing parameters.
 ../scripts/seed-ssm-secrets.sh dev
 
-# Deploy infra
+# Deploy infra (the AI reviewer's node_modules first, FRD-19)
+(cd fraud-ai-reviewer && npm ci --omit=dev --ignore-scripts)
 cd ../infra
 npm install
 npx cdk deploy --all --context environment=dev
@@ -274,20 +279,28 @@ aws dynamodb delete-item --table-name wereda-connect-<env>-escrow-idempotency \
   --key '{"idempotencyKey":{"S":"migration:esc-04:park_legacy_trucker_legs"}}'
 ```
 
-### 3d. Manual, once per environment: payout reference backfill (FUP-215)
+### 3d. Manual, once per environment: payout reference backfill (FUP-215, FUP-216)
 
 Since escrow-protocol 2.12.0 (FUP-05) every admin record of a manual payout writes a
 `payout-ref#{REFERENCE}` item in escrow-idempotency, so one Telebirr portal reference
 records one leg (`409 ESCROW_047` for a second). References recorded before 2.12.0
 have no item. escrow-cron's `backfill_payout_references` action writes them (escrow-protocol
 2.14.0): every admin-recorded 1.x leg (`manual{Leg}Ref` with `manual{Leg}PaidBy` other than
-`gateway`) and every ledger row done by an admin. It is not scheduled and not in the
+`gateway`) and every ledger row done by an admin. Since escrow-protocol 2.34.0 (FUP-216) the
+manual refund of an unapplied payment writes the item too, and the action also writes it for
+every refund recorded before (escrow-audit `order_payment_refunded_manual` rows); each leg's
+put is checked against the leg in the same transaction, so a leg corrected after the run
+read it gets no stale item (FUP-311; still correct legs after the run, not during it:
+FUP-638). It is not scheduled and not in the
 deploy workflow: run it by hand once per environment (dev, staging, prod) after the
-deploy that ships it. It moves no money and changes no escrow, ledger row or audit
-row; every put is conditional, so a rerun is safe.
+deploy that ships it, infra included (escrow-cron needs `dynamodb:ConditionCheckItem` on
+the ledger table; without it every ledger row's put fails, `step=put`, and the marker stays
+`retry`). An environment that already ran the 2.14.0 version runs it again: the marker key
+changed in 2.34.0, and every leg it wrote reads `present`. It moves no money and changes no
+escrow, ledger row or audit row; every put is conditional, so a rerun is safe.
 
-Cost: one Scan of the escrows table (every row read once, about one read unit per 8 KB),
-one Query per ledger escrow and one put per recorded leg. A run stops after 4 minutes
+Cost: one Scan of the escrows table and one of escrow-audit (every row read once, about one
+read unit per 8 KB), one Query per ledger escrow and one put per recorded leg or refund. A run stops after 4 minutes
 of the 5 minute Lambda, so pass `--cli-read-timeout 330` (the default 60 seconds would
 cut the answer off, and the CLI may send the invoke again). A throttled invoke means
 escrow-cron's reserved concurrency of 2 is busy with a scheduled run: wait a minute.
@@ -301,16 +314,23 @@ aws lambda invoke --function-name wereda-connect-<env>-escrow-cron \
 Read the answer's body:
 
 - `outcome: ok`: done. `marker: done` (or `skipped: true` on a later run: the marker
-  in escrow-idempotency, `migration:fup-215:backfill_payout_references`, 30-day TTL,
-  stops further reads).
+  in escrow-idempotency, `migration:fup-216:backfill_payout_references`, 30-day TTL,
+  stops further reads; the 2.14.0 key `migration:fup-215:...` is ignored and expires).
+  `refunds` counts the refund rows read.
 - `scanCursor` present: the run stopped on time. Run again with it, until `outcome` is
   `ok`: `--payload '{"body":"{\"action\":\"backfill_payout_references\",\"scanFrom\":\"<scanCursor>\"}"}'`.
+  A cursor that starts with `refunds|` resumes in the refunds, after the escrows.
 - `failed` above 0 (a throttled page or put): `marker: retry`. Run again without
   `scanFrom` (a chain resumed after a failure cannot finish; the run from the start
   writes `marker: pending`, and then it or its resumed runs can finish as above); the
   log names each one (`PAYOUT_REF_BACKFILL_FAILED`).
-- `conflicts` above 0: one portal reference was recorded on two legs before 2.12.0. The
-  first leg the Scan met keeps the item; nothing is overwritten. List them:
+- `changed` above 0: a leg was corrected on its escrow page while the run read it
+  (`PAYOUT_REF_BACKFILL_CHANGED`). Nothing was written for it, and the correction wrote
+  the item of its new reference itself. Nothing to do.
+- `conflicts` above 0: one portal reference was recorded on two legs before 2.12.0, or on a
+  leg and an unapplied refund (or two refunds) before 2.34.0. A record written since its rule
+  existed already holds the item and keeps it; among the older records the first one the run met
+  keeps it (legs are read before refunds). Nothing is overwritten. List them:
 
 ```bash
 aws logs filter-log-events --log-group-name /aws/lambda/wereda-connect-<env>-escrow-cron \
@@ -319,20 +339,21 @@ aws logs filter-log-events --log-group-name /aws/lambda/wereda-connect-<env>-esc
 
   Each line names the reference, the leg that holds it (`heldBy=<escrowId>/<leg or ledger
   ref>`) and the other one (`alsoOn=`), with the admins who recorded them (a ledger ref
-  shows `:` for `#`). Check both payments in the merchant portal. The leg whose record is
+  shows `:` for `#`; a refund shows `escrow-order-<orderId>/unapplied-refund:<paymentOrderId>`). Check both payments in the merchant portal. The leg whose record is
   wrong is corrected by an admin on its escrow page (Correct reference, escrow-protocol
   2.18.0); a leg that was never paid at all still follows the escalation of 2.12.0 (known
   limits). Never delete or edit the reference item by hand to make room. When the leg
   corrected was the one holding the item, the other leg has no item until the backfill
   reads it again: remove the marker (below) and run it once more.
-- `skippedLegs` above 0: a recorded leg without a readable `manual{Leg}PaidAt`
-  (`PAYOUT_REF_BACKFILL_SKIPPED`, bad data only); escalate it.
+- `skippedLegs` above 0: a recorded leg without a readable `manual{Leg}PaidAt`, or a refund
+  row without its reference, admin or payment (`PAYOUT_REF_BACKFILL_SKIPPED`, bad data only);
+  escalate it.
 
 Read again later (removes the marker):
 
 ```bash
 aws dynamodb delete-item --table-name wereda-connect-<env>-escrow-idempotency \
-  --key '{"idempotencyKey":{"S":"migration:fup-215:backfill_payout_references"}}'
+  --key '{"idempotencyKey":{"S":"migration:fup-216:backfill_payout_references"}}'
 ```
 
 ### 3e. Manual, once per environment: delivery photo copies, then the uploads expiry (FUP-140)
