@@ -970,13 +970,16 @@ public partial class AdminFunction
     /// FUP-271: a replay of a recorded verdict that is not refused re-ensures the verdict's escrow-audit row from what
     /// the escrow stored: the verdict, its time and who decided, and for a split its amounts and its reason
     /// (<c>verdictReason</c>, stored since 2.36.0; a split recorded before then gets its row back without the reason).
+    /// Only for a verdict on a raised dispute (<c>disputedBy</c>), as the label repair: the FRD-03 refund of an escrow
+    /// held for release also records <c>buyer_wins</c> on an escrow never disputed, and it has no verdict row to heal
+    /// (the append-only ledger must never get a <c>disputed</c> to <c>dispute_resolved</c> row for it).
     /// </summary>
     private Task RepairVerdictAuditAsync(
         Dictionary<string, AttributeValue> latest, string resolution, string adminUserId, ILambdaContext context)
     {
         string? Field(string name) => latest.TryGetValue(name, out var value) && !string.IsNullOrEmpty(value.S) ? value.S : null;
 
-        if (Field("escrowId") is not { } escrowId || Field("disputeResolvedAt") is not { } resolvedAt)
+        if (Field("disputedBy") == null || Field("escrowId") is not { } escrowId || Field("disputeResolvedAt") is not { } resolvedAt)
         {
             return Task.CompletedTask;
         }

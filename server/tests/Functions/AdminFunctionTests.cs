@@ -1654,6 +1654,25 @@ public class AdminFunctionTests
         VerdictAuditPuts.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("held")]
+    [InlineData("refunded")]
+    public async Task ResolveDispute_AReplayOnAHeldRefundsBuyerWins_PutsNoVerdictAuditRow(string status)
+    {
+        // FRD-03: the refund of an escrow held for release records buyer_wins on an escrow never disputed. A resolve
+        // sent to it is answered as a replay, and must not invent a disputed to dispute_resolved row in the ledger.
+        var recorded = RecordedVerdictAt("2026-09-21T08:00:00.0000000Z", disputeRaised: false);
+        recorded["status"] = S(status);
+        TheVerdictIsAlreadyRecorded(recorded);
+
+        var response = await WithEscrowAudit().FunctionHandler(
+            ResolveRequest(new { resolution = "buyer_wins", action = "refund" }), _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        VerdictAuditPuts.Should().BeEmpty();
+        LabelPuts.Should().BeEmpty();
+    }
+
     private static Dictionary<string, AttributeValue> LabelRow() => new()
     {
         ["auditId"] = S("label-dispute-escrow-1-buyer_wins-x"),
