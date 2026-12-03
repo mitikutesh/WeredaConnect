@@ -47,26 +47,61 @@ class TripListingBloc extends Bloc<TripListingEvent, TripListingState> {
     emit(const TripListingLoading());
 
     try {
-      await _refreshOwnTrips(event.truckerId);
-      final trips = await _repository.getTripsByTrucker(event.truckerId);
-      emit(TripsLoaded(trips: trips));
+      await _showOwnTrips(event.truckerId, emit);
     } on Object catch (e) {
       emit(TripListingError(message: e.toString(), code: mapErrorToCode(e)));
     }
   }
 
+  /// FUP-414: the trucker's stored trips paint at once (offline, or while
+  /// the own-trip pull waits on flaky 3G). They are read again only when
+  /// the pull changed a stored trip, and only while nothing else (a create,
+  /// a cancel, a start, a filter) painted since. [fromWoreda] and [toWoreda]
+  /// filter the route in memory: a Trucker MUST NOT see other truckers'
+  /// trips, so this never reads the unscoped open trips.
+  Future<void> _showOwnTrips(
+    String truckerId,
+    Emitter<TripListingState> emit, {
+    String? fromWoreda,
+    String? toWoreda,
+  }) async {
+    Future<TripsLoaded> read() async {
+      var trips = await _repository.getTripsByTrucker(truckerId);
+      if (fromWoreda != null) {
+        trips = trips.where((t) => t.fromWoreda == fromWoreda).toList();
+      }
+      if (toWoreda != null) {
+        trips = trips.where((t) => t.toWoreda == toWoreda).toList();
+      }
+      return TripsLoaded(
+        trips: trips,
+        fromWoredaFilter: fromWoreda,
+        toWoredaFilter: toWoreda,
+      );
+    }
+
+    final shown = await read();
+    emit(shown);
+    if (!await _refreshOwnTrips(truckerId)) return;
+    final pulled = await read();
+    if (identical(state, shown)) emit(pulled);
+  }
+
   /// FUP-374: bring the status the server set on the trucker's own trips
-  /// (matched, delivered, a trip a no-show re-open opened again) into local
-  /// storage before the trucker's list reads it. Best effort like
-  /// [_refreshMarketplace]; no-op on web (null sync).
-  Future<void> _refreshOwnTrips(String truckerId) async {
+  /// (matched, delivered, a trip a no-show re-open opened again, FUP-384 a
+  /// trip the server closed) into local storage. Best effort like
+  /// [_refreshMarketplace]: offline the stored trips stand. No-op on web
+  /// (null sync), whose list reads the server. True when the pull changed
+  /// a stored trip.
+  Future<bool> _refreshOwnTrips(String truckerId) async {
     final sync = _marketplaceSync;
-    if (sync == null) return;
+    if (sync == null) return false;
     try {
-      await sync.pullOwnTrips(truckerId: truckerId);
+      return await sync.pullOwnTrips(truckerId: truckerId);
     } on Object catch (e) {
       debugPrint('[TripListingBloc] own trip pull failed, '
-          'showing cached trips: $e');
+          'showing the stored trips: $e');
+      return false;
     }
   }
 
@@ -219,24 +254,13 @@ class TripListingBloc extends Bloc<TripListingEvent, TripListingState> {
     emit(const TripListingLoading());
 
     try {
-      // Always scope to the requesting trucker's own trips — a Trucker
-      // MUST NOT see other truckers' trips. Apply the route filter in
-      // memory rather than calling getOpenTrips (which is unscoped and
-      // returns every trucker's open trips).
-      await _refreshOwnTrips(event.truckerId);
-      var trips = await _repository.getTripsByTrucker(event.truckerId);
-      if (event.fromWoreda != null) {
-        trips = trips.where((t) => t.fromWoreda == event.fromWoreda).toList();
-      }
-      if (event.toWoreda != null) {
-        trips = trips.where((t) => t.toWoreda == event.toWoreda).toList();
-      }
-      emit(
-        TripsLoaded(
-          trips: trips,
-          fromWoredaFilter: event.fromWoreda,
-          toWoredaFilter: event.toWoreda,
-        ),
+      // Always scoped to the requesting trucker's own trips, the route
+      // filtered in memory ([_showOwnTrips]).
+      await _showOwnTrips(
+        event.truckerId,
+        emit,
+        fromWoreda: event.fromWoreda,
+        toWoreda: event.toWoreda,
       );
     } on Object catch (e) {
       emit(TripListingError(message: e.toString(), code: mapErrorToCode(e)));

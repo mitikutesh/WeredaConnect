@@ -25,7 +25,7 @@ Trucker:
 - Buyers can order with a trip only until 24 hours before it leaves (the create page already shows **Buyers can book until 24 h before you leave.**), and cannot pay within 12 hours of departure.
 - **Start Trip** and **Mark Delivered** on the trip page. A trip can be started when it is full, or open with booked orders. The trip is also marked delivered by itself when all its deliveries are done.
 - Cancelling a trip hands its paid orders back to their buyers (**Cancelling hands booked orders back to their buyers, who can cancel for a full refund.**). A trip cannot be cancelled once crops from it are on the road.
-- A trip that left with no bookings is closed by itself after its departure day.
+- A trip that left with no bookings is closed by itself after its departure day. In the Android app **My Trips** then shows it as **Cancelled**. In a browser it leaves the list.
 
 Account:
 
