@@ -650,6 +650,29 @@ describe("ManualPayoutsPage", () => {
     ).toBe("/escrows/escrow-order-ord-9");
   });
 
+  it("names the unapplied payment refund that already holds a reference, with no escrow to correct", async () => {
+    // FUP-216: the server refuses a reference recorded on the manual refund of an unapplied payment.
+    mocks.mutate.mockImplementation((_vars, opts) => {
+      opts?.onError?.({
+        code: "ESCROW_047",
+        message: "This reference is already recorded on the manual refund of payment TB-PAY-7 of order ord-7.",
+      });
+      opts?.onSettled?.();
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    const farmerRow = rowFor("Abebe Kebede");
+    await user.type(within(farmerRow).getByLabelText("Telebirr transaction ID"), "TB2026100600001");
+    await user.click(within(farmerRow).getByRole("button", { name: "Mark as paid" }));
+    await user.click(within(farmerRow).getByRole("button", { name: "Yes, recorded" }));
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This Telebirr transaction ID is already recorded on the manual refund of unapplied payment TB-PAY-7 of order ord-7. Check the ID in the portal: one payment cannot be recorded twice.",
+    );
+    expect(screen.queryByRole("link", { name: /to correct the ID/ })).toBeNull();
+  });
+
   it("falls back to the plain duplicate message when the server does not name the place", async () => {
     mocks.mutate.mockImplementation((_vars, opts) => {
       opts?.onError?.({ code: "ESCROW_047", message: "This reference is already recorded on another payout leg." });

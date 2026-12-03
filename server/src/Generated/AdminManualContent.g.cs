@@ -502,6 +502,8 @@ The offline lockout is separate from the server lockout of section 4.2. An offli
 
 Session restore: when the app starts with a stored session it signs the user in without a password, even if the tokens have expired, and refreshes lazily when the first request needs it.
 
+Role on the device: the app follows the role in the ID token (`custom:role`), which is the role the server's checks read. An online sign-in, a session restore and an offline sign-in use the token's role when it differs from the profile, and a token refresh or a password step-up that brings a token with another role switches the signed-in session to it (section 12). A token the app cannot read keeps the profile's role.
+
 App lock: when the user has turned on the app lock, the app covers itself with a device prompt (fingerprint or phone PIN) after a session restore and after more than 5 minutes in the background. The Fayda browser trip never triggers it.
 
 Sources: `mobile/lib/core/auth/offline_auth_cache.dart`, `mobile/lib/core/auth/auth_service.dart` (login, loginOffline), `mobile/lib/features/auth/bloc/auth_bloc.dart`, `mobile/lib/features/auth/widgets/app_lock_gate.dart`, `mobile/lib/core/security/app_lock_service.dart` (backgroundTimeout)
@@ -813,9 +815,20 @@ All through `POST /admin/users/{id}/action` with an `action`. The console's user
 | `suspend` (optional `reason`) | `suspended` true, `suspendReason` | user disabled, all refresh tokens revoked (global sign-out) | Section 4.6. Live ID tokens die within 15 minutes. |
 | `unsuspend` | `suspended` false, reason removed | user enabled | User can sign in again. The login lockout counter is not cleared. |
 | `verify` | `faydaVerified` true | none | Passes the KYC gate above 10,000 ETB. Does **not** set a Fayda ID or `faydaAuthenticatedAt`, so the Fayda step-up on large payments still needs a real Fayda login. |
-| `change_role` (`newRole` farmer, trucker or buyer) | `role` | `custom:role` rewritten, global sign-out | User must sign in again; the new token carries the new role. `admin` is refused (`ADMIN_011`). |
+| `change_role` (`newRole` farmer, trucker or buyer) | `role`, and the stored rating rebuilt for the new role (chapter "08 Ratings and reputation", section 2.11) | `custom:role` rewritten, global sign-out | User must sign in again; the new token carries the new role. `admin` is refused (`ADMIN_011`). |
 
 If the Cognito part fails, the profile change is kept and the answer says so: "User action 'suspend' recorded, but the sign-in service update failed for: disable, sign-out." In that case the profile flag still blocks login (`AUTH_025`), refresh and writes, but Cognito itself still accepts the password.
+
+For `change_role` a signed-in app can meet the new role before the user signs in again:
+
+- when only the sign-out failed, the user stays signed in and the next token refresh (within 15 minutes) brings the new role;
+- when the user confirms a payment, a dispute or a deletion with their password (the "Confirm it's you" step-up) while their old token still lives (up to 15 minutes after the change). This needs no failure: the sign-out ends the refresh token, and the step-up is a fresh sign-in.
+
+The phone and web apps then switch to the new role by themselves: screens opened over the tabs and any dialog (the step-up's included) close, the new role's tabs load fresh, and the step-up counts as not confirmed, so the old role's payment or dispute is not sent. My Crops and My Trips show only the user's own listings or trips from the first moment. Changes the old role queued offline are still sent and refused by the role checks (`ROLE_FORBIDDEN` fraud signals).
+
+When the profile was written but `custom:role` could not be (the note names "role"), the app keeps the role in the user's token, which is the old one, until the action is sent again: the server's checks read the token, so the user is never shown a role every request refuses.
+
+`change_role` answers `500 ADMIN_500` when ratings arrived for the user during three tries in a row (each try reads again after a short wait); nothing of the last try was written, so send it again. With more than 99 ratings to re-flag, the ones past the first 99 are written after the role; if they keep losing races the role change still stands and the server logs `RATING_ROLE_FLAGS_LEFT` (chapter "08 Ratings and reputation", section 2.11).
 
 The reason `fraud_confirmed` is reserved for the Fraud Review "reject" action (`400 ADMIN_017` if typed here). That action suspends and signs out through the same code.
 
@@ -830,7 +843,7 @@ There is no admin action to reset a user's password, unlock a login lockout, or 
 | `ADMIN_011` | `newRole` not farmer, trucker or buyer |
 | `ADMIN_017` | reserved suspend reason |
 
-Sources: `server/src/Functions/AdminFunction.cs` (HandleUserActionAsync, ApplyUserActionAsync, ApplyAccountControlAsync), `server/src/Services/CognitoAuthService.cs` (AdminDisableUserAsync, AdminEnableUserAsync, AdminGlobalSignOutAsync, AdminSetRoleAsync), `admin/src/pages/UserDetailPage.tsx`
+Sources: `server/src/Functions/AdminFunction.cs` (HandleUserActionAsync, ApplyUserActionAsync, ApplyAccountControlAsync), `server/src/Services/RatingRoleRebuild.cs`, `server/src/Services/CognitoAuthService.cs` (AdminDisableUserAsync, AdminEnableUserAsync, AdminGlobalSignOutAsync, AdminSetRoleAsync), `admin/src/pages/UserDetailPage.tsx`, `mobile/lib/features/auth/bloc/auth_bloc.dart` (_onTokensRefreshed), `mobile/lib/screens/main_navigation.dart`, `mobile/lib/core/routing/app_router.dart` (RoleScopedPage, closeOverPages), `mobile/lib/features/auth/widgets/step_up_dialog.dart`, `mobile/lib/core/auth/auth_service.dart` (jwtRole)
 
 ---
 
@@ -2576,7 +2589,7 @@ Effects, in one transaction:
 | `pending` | stays `accepted`, `version` + 1; `pickupJudgement: pending`; `pickupDeadlineAt` = now + `deadlineHours`; `pickupJudgedAt`, `pickupOverdueNotifiedAt`, `pickupReminderAt` removed; check-ins kept | unchanged | judged again 1 minute after the new deadline; a check-in reminder first if a check-in is missing |
 | `handoff_confirmed` | `pickup_confirmed`, `version` + 1, `pickupJudgement: scanned`; with the drop-off flag on, the drop-off judgement is stamped | `pending` to `pickedUp` | T8 with the drop-off flag on |
 
-Both remove the judgement's admin queue entry. Exception: if the escrow reached its 21 day hold cap while that entry stood, the entry is kept and becomes `hold_cap`. An entry for another reason stays. Both stamp `pickupReopen` (`at`, `exit`, `fromJudgement`, `fromVersion`, `deadlineAt`), audit `admin_pickup_reopened` with the reason, and log `PICKUP_REOPENED`. No money moves; no reputation event.
+Both remove the judgement's admin queue entry. Exception: if the escrow reached its 21 day hold cap while that entry stood, the entry is kept and becomes `hold_cap`. An entry for another reason stays. Both stamp `pickupReopen` (`at`, `exit`, `fromJudgement`, `fromVersion`, `deadlineAt`), audit `admin_pickup_reopened` with the reason, and log `PICKUP_REOPENED`. No money moves; no reputation event. The `pending` exit tells the collector (trucker, or buyer on self-pickup) and the farmer `pickup_reopened` with the new deadline, and the buyer of a trip order `pickup_reopened_info` (nothing to do); `handoff_confirmed` tells them through the status change (`picked_up`, `handoff_recorded`).
 
 Answers: `400 PICKUP_REOPEN_INVALID` (with `field`), `409 PICKUP_REOPEN_NOT_ALLOWED`, `409 PICKUP_REOPEN_CHANGED` (the order, delivery or escrow changed since the page read it; reload), `409 PICKUP_REOPEN_MONEY_NOT_HELD`. Sending the same request again answers `alreadyApplied` and writes nothing.
 
@@ -2601,7 +2614,7 @@ Effects, in one transaction: `truckerResponse: accepted` restored; `transportFai
 | `pending` | `awaiting_transport` to `accepted`; `pickupJudgement: pending`, new `pickupDeadlineAt`; check-ins cleared (kept in the audit row) | none: the trucker creates a new delivery |
 | `handoff_confirmed` | `awaiting_transport` to `pickup_confirmed`, judged `scanned` | the judged delivery `cancelled` to `pickedUp`, slot claimed |
 
-Then the trucker's `NO_SHOW` is excused with the note "Excused: support re-opened this pickup after checking a scan that reached the server late." The answer's `noShowEvent` says what happened: `excused`, `already_excused`, `not_recorded` (none recorded, always the case while penalties are off), `not_counted`, `upheld` (an upheld event stays), `off`, `failed` (send again to retry). No money moves. The parties are notified by the status change (`order_confirmed`, or `picked_up` and `handoff_recorded`).
+Then the trucker's `NO_SHOW` is excused with the note "Excused: support re-opened this pickup after checking a scan that reached the server late." The answer's `noShowEvent` says what happened: `excused`, `already_excused`, `not_recorded` (none recorded, always the case while penalties are off), `not_counted`, `upheld` (an upheld event stays), `off`, `failed` (send again to retry). No money moves. The `pending` exit tells the trucker and the farmer `pickup_reopened` with the new deadline and the buyer `pickup_reopened_info` (not `order_confirmed`); `handoff_confirmed` tells them through the status change (`picked_up` and `handoff_recorded`).
 
 ### 15.5 Change the commission of an unpaid order (`commission`)
 
@@ -3309,7 +3322,7 @@ Server preconditions, in order:
 | Every escrow of the order and of the delivery is `completed`, `cancelled` or `refunded` | `409 DELIVERY_ADMIN_CANCEL_MONEY_HELD` |
 | Nothing changed between the reads and the write | `409 DELIVERY_ADMIN_CANCEL_CHANGED` |
 
-Effects, in one transaction: the delivery becomes `cancelled` with `cancelReason: admin_cancelled`, `cancelledAt` and version plus one, and a transaction-audit row `admin_delivery_cancelled` with the admin, the order status, every escrow checked and the reason. Nothing else moves: no money, no order status, no trip booking, no listing stock. The order keeps the cancelled delivery in its slot, so it can never get a new delivery. After the cancel no handoff, check-in or drop-off code can act on the delivery.
+Effects, in one transaction: the delivery becomes `cancelled` with `cancelReason: admin_cancelled`, `cancelledAt` and version plus one, and a transaction-audit row `admin_delivery_cancelled` with the admin, the order status, every escrow checked and the reason. Nothing else moves: no money, no order status, no trip booking, no listing stock. The order keeps the cancelled delivery in its slot, so it can never get a new delivery. After the cancel no handoff, check-in or drop-off code can act on the delivery. The buyer, the farmer and the trucker (no trucker on a self-pickup) are told `delivery_cancelled`, once (chapter 10).
 
 Sources: server/src/Functions/AdminFunction.DeliveryCancel.cs, server/src/Helpers/AdminDeliveryCancel.cs, admin/src/components/transactions/CancelDelivery.tsx, admin/src/lib/deliveryCancel.ts, admin/src/i18n/en.json (cancelDelivery.*, errors.DELIVERY_ADMIN_CANCEL_*)
 
@@ -4015,7 +4028,7 @@ Sources: server/src/Data/EscrowLedgerFields.cs, server/src/Services/EscrowLedger
 | `reconciliation` | escrow cron | every 6 hours | Legacy `initiated` escrows (section 4.4) |
 | `order_payment_reconcile` | escrow cron | every 15 minutes, live only | Telebirr queryOrder reconciliation (section 4.4) |
 | `park_legacy_trucker_legs` | escrow cron | no schedule (run at server deploy) | Queues trucker legs of escrows completed before ESC-04 |
-| `backfill_payout_references` | escrow cron | no schedule (run by hand once) | Writes reference items for old manual payouts |
+| `backfill_payout_references` | escrow cron | no schedule (run by hand once) | Writes reference items for old manual payouts and old refunds of unapplied payments |
 | `webhook_inbox_replay` | Telebirr webhook | every 5 minutes, live only | Replays pending inbox rows (section 4.3) |
 | `auto_cancel_expired` | order cron | every 1 hour | Cancels unpaid orders (T1) and fails stale payments (T2) |
 
@@ -4808,7 +4821,7 @@ Sources: `server/src/Functions/AdminFunction.cs` (HandleListManualPayoutsAsync),
 4. Another admin's live claim: `409 ESCROW_046` "...Do not pay it again: if you already paid it in the portal, contact that admin so it is recorded once." An unclaimed leg is claimed in the same write.
 5. The escrow must be `escrowed`, `disputed`, `dispute_resolved` or `held` (or `released` with only a trucker leg queued): else `409 ESCROW_INVALID_TRANSITION`.
 6. The payee must pass the identity gate: farmer and trucker through the payout identity rules (chapter 06; the farmer's Fayda tier is judged on the whole held amount), the buyer only needs a profile with a phone. Else `409 ESCROW_029`.
-7. The reference must not be recorded on any other leg anywhere (section 5.4): `409 ESCROW_047`.
+7. The reference must not be recorded on any other leg, or on the manual refund of an unapplied payment, anywhere (section 5.4): `409 ESCROW_047`.
 8. The write. Other legs still pending: "Leg recorded. N leg(s) still waiting." Last leg of a release: escrow `released` then `completed`, `telebirrReleaseRef` (and `truckerTelebirrRef`) set to the admin-entered references, "Payout recorded. The escrow is completed." Last leg of a refund: `refunded`, `telebirrRefundRef`, "Refund recorded. The escrow is refunded." A trucker leg on an already released escrow closes straight to `completed`.
 9. The order follows the money (disbursing while a leg waits, settled once completed).
 
@@ -4822,7 +4835,7 @@ The console asks before recording: "You paid {amount} to {phone}?" (or "The port
 | New differs from old (case does not matter) | `400 ESCROW_037` "The new reference is the recorded one (references compare without case)." |
 | Reason 10 to 500 characters | `400 ESCROW_048` |
 | The leg is recorded by an admin (not by the gateway) and still carries `oldExternalRef` | `409 ESCROW_035` or `409 ESCROW_036` |
-| The new reference is not recorded on another leg | `409 ESCROW_047` |
+| The new reference is not recorded on another leg or on an unapplied payment's refund | `409 ESCROW_047` |
 | The leg already carries the new reference | `200`, `alreadyCorrected`, nothing written |
 
 The correction writes the leg, the settlement reference field on the escrow when it held the old reference, moves the reference item, and writes the escrow-audit row `manual_payout_ref_corrected`, all in one transaction.
@@ -4831,13 +4844,20 @@ Sources: `server/src/Functions/AdminFunction.cs` (HandleCompleteManualPayoutAsyn
 
 ### 5.4 The payout reference uniqueness rule
 
-One Telebirr portal reference records one payout leg, across all escrows. Each record writes an item `payout-ref#{REFERENCE}` in the escrow-idempotency table, in the same transaction as the leg, only if the key does not exist. The key is the reference trimmed and in upper case, so the same ID typed in another case is the same reference. The item names the escrow and leg and expires after 400 days.
+One Telebirr portal transaction records one payment or one leg, across all escrows and orders: a payout leg, or the manual refund of an unapplied payment (section 6.3). Each record writes an item `payout-ref#{REFERENCE}` in the escrow-idempotency table, in the same transaction as the leg or the refund, only if the key does not exist. The key is the reference trimmed and in upper case, so the same ID typed in another case is the same reference. The item names where the reference is recorded (the escrow and leg, or for a refund the order's `escrow-order-{orderId}` and `unapplied-refund#{paymentOrderId}`) and expires after 400 days.
 
-A refused record says where the reference is used: "This reference is already recorded on escrow {escrowId}, leg {ref}." The console adds "Open escrow {escrowId} to correct the ID recorded there."
+A refused record says where the reference is used, in one of two forms:
 
-References recorded before this rule existed have no item. The one-off escrow-cron action `backfill_payout_references` (run by hand, never scheduled) writes the missing items. A reference found on two legs is never overwritten; it is logged `PAYOUT_REF_BACKFILL_CONFLICT` for a person to decide.
+| Held by | Server message | Console |
+|---|---|---|
+| a payout leg | "This reference is already recorded on escrow {escrowId}, leg {ref}." | the same in your language, plus "Open escrow {escrowId} to correct the ID recorded there." |
+| an unapplied payment's refund | "This reference is already recorded on the manual refund of payment {paymentOrderId} of order {orderId}." | "...already recorded on the manual refund of unapplied payment {payment} of order {orderId}...", with no link: a refund's ID cannot be corrected in the console |
 
-Sources: `server/src/Data/ManualPayoutClaimFields.cs` (PayoutReferenceFields), `server/src/Services/EscrowService.ManualPayoutClaims.cs` (ReferenceTakenMessage), `server/src/Services/PayoutReferenceBackfill.cs`, `server/src/Functions/EscrowCronFunction.cs` (HandleBackfillPayoutReferencesAsync).
+When the place cannot be read the message is "This reference is already recorded on another payout leg." Gateway references (a leg paid by the gateway) write no item: the ID is Telebirr's own and never typed by an admin.
+
+References recorded before this rule existed have no item. The one-off escrow-cron action `backfill_payout_references` (run by hand, never scheduled) writes the missing items: admin-recorded legs and ledger rows first, then the refunds of unapplied payments. Each leg's item is written only if the leg still carries the reference the run read, so a leg corrected after the run read it gets no stale item (`PAYOUT_REF_BACKFILL_CHANGED`, nothing to do). Still correct legs after the run, not during it: a correction that starts just before the run writes the same leg can leave a stale item. A reference found on two places is never overwritten; it is logged `PAYOUT_REF_BACKFILL_CONFLICT` for a person to decide. Engineers run it (`.ai/deployment.md` 3d).
+
+Sources: `server/src/Data/ManualPayoutClaimFields.cs` (PayoutReferenceFields, TakenMessage), `server/src/Services/EscrowService.ManualPayoutClaims.cs` (ReferenceTakenMessage), `server/src/Services/UnappliedPaymentService.cs` (AppendRefundRowAsync), `server/src/Services/PayoutReferenceBackfill.cs`, `server/src/Functions/EscrowCronFunction.cs` (HandleBackfillPayoutReferencesAsync), `admin/src/lib/payoutRef.ts`.
 
 ## 6. Unapplied payments
 
@@ -4894,13 +4914,14 @@ Checks after the fields, in order:
 | Not decided for good and the order is still `payment_submitted` | `409 ESCROW_044` "The order still waits for this payment and Telebirr may still deliver it..." |
 | Amount differs from the captured amount (when known) | `409 ESCROW_043` |
 | The payment is refunded through the escrow ledger | `409 ESCROW_045` (status `manual`: record it in Manual Payouts instead) |
+| The `telebirrRef` is recorded on a payout leg or on another order's refund (section 5.4) | `409 ESCROW_047`, naming where |
 | Another admin is recording it right now | `409 ESCROW_036` "Another admin is recording the refund of this payment right now..." |
 
-The exclusivity rule: one payment is refunded once. The refund row `order_payment_refunded_manual` and a claim row `refund-claim#{orderId}#{paymentOrderId}` (400 day expiry) are written in one transaction, so of two admins recording at once exactly one writes. A payment the ledger refunds can never be recorded here as well. When the captured amount was not on record the answer says so: "Refund recorded. The captured amount was not on record, so the amount was not checked."
+The exclusivity rule: one payment is refunded once, and one portal transaction records one payment or one leg. The refund row `order_payment_refunded_manual`, a claim row `refund-claim#{orderId}#{paymentOrderId}` (400 day expiry) and the reference item of section 5.4 are written in one transaction, so of two admins recording at once exactly one writes, and a refund ID already recorded elsewhere writes nothing. When another admin recorded this payment first, you get their answer (the replay) rather than `ESCROW_047`. A payment the ledger refunds can never be recorded here as well. A refund recorded with the wrong transaction ID cannot be corrected in the console: escalate to engineering. When the captured amount was not on record the answer says so: "Refund recorded. The captured amount was not on record, so the amount was not checked."
 
 Audit: escrow-audit `order_payment_refunded_manual` (metadata `paymentOrderId=..;amount=..;merchOrderId=..`), transaction-audit `admin_payment_refunded_manual` (with `amountChecked` and the reason), log line `ORDER_PAYMENT_REFUNDED_MANUAL`, and `ADMIN PAYMENT_REFUND_MANUAL`.
 
-Sources: `server/src/Services/UnappliedPaymentService.cs` (RecordRefundAsync, ClaimPrefix, ClaimTtlDays, MaxAmount), `server/src/Functions/AdminFunction.cs` (HandleRecordManualRefundAsync, UnappliedPaymentQueue).
+Sources: `server/src/Services/UnappliedPaymentService.cs` (RecordRefundAsync, AppendRefundRowAsync, ClaimPrefix, ClaimTtlDays, MaxAmount), `server/src/Data/EscrowAuditRepository.cs` (AppendWithClaimAsync), `server/src/Functions/AdminFunction.cs` (HandleRecordManualRefundAsync, UnappliedPaymentQueue).
 
 ## 7. Escrow ledger, held escrows and audit trails
 
@@ -5083,7 +5104,7 @@ Sources: `infra/lib/stacks/monitoring-stack.ts` (moneyLogAlarm, EscrowSettlement
 | `ESCROW_044` | 409 | The payment funded its order, or may still fund it |
 | `ESCROW_045` | 409 | The payment is refunded through the escrow ledger |
 | `ESCROW_046` | 409 | Another admin has claimed this leg |
-| `ESCROW_047` | 409 | This Telebirr transaction ID is already recorded on another payout leg |
+| `ESCROW_047` | 409 | This Telebirr transaction ID is already recorded on another payout leg or on an unapplied payment's refund |
 | `ESCROW_048` | 400 | Correction reason not 10 to 500 characters |
 | `ESCROW_049` | 409 | Not a double escrow, or it changed since the page loaded |
 | `ESCROW_INVALID_TRANSITION` | 409 / 422 | The escrow is not in a status that allows this (also the refund-scheduled and goods-on-the-way dispute refusals) |
@@ -5117,10 +5138,11 @@ Sources: `server/src/Functions/AdminFunction.cs`, `server/src/Functions/AdminFun
 1. Unapplied Payments. The row reads "The order was cancelled" (`status_cancelled`).
 2. Check that the payment did not fund the order (the server refuses with `ESCROW_044` if it did).
 3. Refund it in the merchant portal. Then record it: payment order ID, refund transaction ID, the amount refunded, a reason. The amount must equal the captured amount when that is known.
+4. If the refund transaction ID is refused as already recorded on a payout leg or on another order's refund, you copied the wrong ID from the portal: find the refund's own transaction there. If the leg named is the mistake, open its escrow and correct it there first.
 
 **I recorded the wrong transaction ID on a leg**
 
-Open the escrow page, Manual payouts card, **Correct reference**. Enter the right ID and why the old one is wrong. Nothing is paid or refunded; both IDs stay in the audit trail. If the right ID is refused with `ESCROW_047`, it is recorded on another leg: open that escrow and correct it there first.
+Open the escrow page, Manual payouts card, **Correct reference**. Enter the right ID and why the old one is wrong. Nothing is paid or refunded; both IDs stay in the audit trail. If the right ID is refused with `ESCROW_047`, it is recorded on another leg: open that escrow and correct it there first. If it is recorded on the manual refund of an unapplied payment, that refund holds it and the console cannot correct a refund: escalate to engineering.
 
 **Another admin claimed a leg I already paid**
 
@@ -5249,7 +5271,7 @@ There is no weighting, no recency factor and no minimum count. Every rating in t
 
 With the defaults the deduction is 0.1 per active penalty point, at most 1.0, and the result never goes below 1.0. While penalties are off every user has 0 active points, so the effective rating equals the average.
 
-The stored sum and count are used only once the users row carries `ratingsAggregatedAt`. A row without it holds only ratings created since the stored aggregate was deployed, which would understate the history, so it is treated as "no stored ratings". For `GET /ratings` the server then walks the ratings table instead (up to 50 pages, skipping rows with `aggregateExclusion`).
+The stored sum and count are used only once the users row carries `ratingsAggregatedAt`. A row without it holds only ratings created since the stored aggregate was deployed, which would understate the history, so it is treated as "no stored ratings". For `GET /ratings` the server then walks the ratings table instead (up to 50 pages, skipping rows with `aggregateExclusion`). The reputation reads (section 8) take the rating average and count from the same walk for such a row, but leave out the effective rating and the deduction until the row is stamped. If that walk fails the read answers without a rating and logs `REPUTATION_RATING_WALK_FAILED`.
 
 ### 2.6 Who can read ratings
 
@@ -5295,7 +5317,21 @@ Not behind a flag. Every hour the order-cron action `rating_reminders` reads the
 
 Limits per run: 50 deliveries per page, at most 20 pages, 4 minutes. The marker never says which ratee is missing, because the farmer and the trucker also read the order.
 
-Sources: server/src/Functions/SyncFunction.cs (ProcessRatingAsync, ValidateRatingFields, RefuseRatingOfDisputedEscrowAsync, AllowedRatingFields), server/src/Functions/SyncFunction.AbuseFlags.cs (RatingLinkedAccountsReasonAsync), server/src/Data/RatingRepository.cs (CreateWithAggregateAsync, CreateOutsideAggregateAsync, GetSummaryAsync), server/src/Helpers/RatingRules.cs, server/src/Functions/RatingFunction.cs, server/src/Helpers/ReputationPolicy.cs (EffectiveRating), server/src/Helpers/ReputationReadModels.cs (Average), server/src/Helpers/ReputationGate.cs (StoredRatings), server/src/Functions/SyncFunction.RatingHeal.cs, server/src/Services/RatingAggregateHeal.cs, server/src/Services/ReputationJobs.cs (RatingAggregateBackfill), server/src/Functions/OrderCronFunction.RatingReminders.cs, mobile/lib/features/rating/data/repositories/rating_repository.dart, mobile/lib/features/rating/data/repositories/web_rating_repository.dart, mobile/lib/features/rating/presentation/widgets/rate_counterparty_dialog.dart, mobile/lib/features/rating/presentation/widgets/rate_counterparties_section.dart
+### 2.11 An admin role change
+
+`change_role` (chapter "02 Accounts and sign-in", section 12) writes the new role together with the stored rating of that role, so the user's average shows only the ratings received in the new role:
+
+1. Reads the users row (role and `ratingCount`) and every rating the user received.
+2. Counts the stars of the ratings whose `rateeRole` is the new role. Ratings between linked accounts never count. A change to `buyer` leaves 0 ratings, because buyers are never rated.
+3. Writes the role, `ratingSum`, `ratingCount` and `ratingsAggregatedAt` on the users row, and flips `inAggregate` on each rating whose flag must change (up to 99 of them), in one transaction. The users row is written only if its role and count are still the ones read.
+4. If a rating, a heal or the backfill got there first, the transaction is cancelled and, after a short wait (a quarter to three quarters of a second, longer each time), the change starts again from step 1, up to three times. After that the admin gets `500 ADMIN_500` and nothing of the last try is written.
+5. More than 99 flags to change: the rest are written after step 3, in their own transactions. The row then already holds the new role's exact rating and its stamp, so nothing can count those ratings twice. A flag that keeps losing its race (three tries, reading the flags again each time) is left as it was: the role change still stands, the server logs `RATING_ROLE_FLAGS_LEFT`, and the next role change of that user sets it. No flag is ever written before the users row, so a change that gives up leaves an unstamped row exactly as it was for the backfill.
+
+Changing the role back later recounts the ratings of that role, old ones included. A user who was never stamped (no `ratingsAggregatedAt`) is stamped by the change. Points, tier and restriction follow the person, not the role. Listings and trips created before the change keep the owner fields they had (section 8.3).
+
+A rating created in the second before the change can be left out of the count (the ratings index lags by about a second); the next role change of that user recounts every rating.
+
+Sources: server/src/Functions/SyncFunction.cs (ProcessRatingAsync, ValidateRatingFields, RefuseRatingOfDisputedEscrowAsync, AllowedRatingFields), server/src/Functions/SyncFunction.AbuseFlags.cs (RatingLinkedAccountsReasonAsync), server/src/Data/RatingRepository.cs (CreateWithAggregateAsync, CreateOutsideAggregateAsync, GetSummaryAsync), server/src/Helpers/RatingRules.cs, server/src/Functions/RatingFunction.cs, server/src/Helpers/ReputationPolicy.cs (EffectiveRating), server/src/Helpers/ReputationReadModels.cs (Average), server/src/Helpers/ReputationGate.cs (StoredRatings), server/src/Functions/SyncFunction.RatingHeal.cs, server/src/Services/RatingAggregateHeal.cs, server/src/Services/ReputationJobs.cs (RatingAggregateBackfill), server/src/Functions/OrderCronFunction.RatingReminders.cs, mobile/lib/features/rating/data/repositories/rating_repository.dart, mobile/lib/features/rating/data/repositories/web_rating_repository.dart, mobile/lib/features/rating/presentation/widgets/rate_counterparty_dialog.dart, mobile/lib/features/rating/presentation/widgets/rate_counterparties_section.dart, server/src/Services/RatingRoleRebuild.cs, server/src/Functions/AdminFunction.cs (ApplyUserActionAsync)
 
 ## 3. Reputation points
 
@@ -5733,7 +5769,7 @@ Five fields are copied onto the owner's crop and trip rows: `ownerTier` (the int
 - Readers get the fields only with `reputationPublicTags` on; `/sync` drops all five otherwise.
 - The buyer app shows the "Low reputation" label when the public tier is `low`, and asks the buyer to confirm (go back or order anyway) before ordering from a low-reputation farmer or trucker.
 
-Sources: server/src/Functions/ReputationFunction.cs (GetOwnAsync, GetOwnEventsAsync, GetPublicAsync), server/src/Helpers/ReputationReadModels.cs (Own, Public, IsListed, Event), server/src/Helpers/OwnerReputationView.cs, server/src/Models/ReputationDtos.cs (OwnerReputationFields), server/src/Data/ReputationCopyRepository.cs (ActiveCropStatuses, ActiveTripStatuses), server/src/Functions/SyncFunction.Reputation.cs (StampOwnerReputation), mobile/lib/features/reputation/data/reputation_cache.dart, mobile/lib/features/reputation/domain/owner_reputation.dart, mobile/lib/features/reputation/presentation/widgets/low_reputation_order_dialog.dart
+Sources: server/src/Functions/ReputationFunction.cs (GetOwnAsync, GetOwnEventsAsync, GetPublicAsync, WithWalkedRatingsAsync), server/src/Helpers/ReputationReadModels.cs (Own, Public, IsListed, Event), server/src/Helpers/OwnerReputationView.cs, server/src/Models/ReputationDtos.cs (OwnerReputationFields), server/src/Data/ReputationCopyRepository.cs (ActiveCropStatuses, ActiveTripStatuses), server/src/Functions/SyncFunction.Reputation.cs (StampOwnerReputation), mobile/lib/features/reputation/data/reputation_cache.dart, mobile/lib/features/reputation/domain/owner_reputation.dart, mobile/lib/features/reputation/presentation/widgets/low_reputation_order_dialog.dart
 
 ## 9. Scheduled and manual jobs
 
@@ -5833,7 +5869,7 @@ The app keeps the text as a draft until it reaches the server; they may have bee
 It means a second points restriction within a year. It does not change the risk score. Look at the user's reputation history. Approve closes the row with no other effect. Reject suspends the account and signs the user out.
 
 **A rating does not seem to count in the average.**
-It may be stored outside the aggregate: rater and ratee are linked accounts, or the ratee's role changed since the order. Or the ratee's row has no `ratingsAggregatedAt` yet (run `reputation_backfill_ratings`).
+It may be stored outside the aggregate: rater and ratee are linked accounts, or the ratee's role changed since the order (after a role change only the ratings received in the new role count, section 2.11). Or the ratee's row has no `ratingsAggregatedAt` yet (run `reputation_backfill_ratings`); `GET /ratings` and the reputation reads then show the walked average.
 
 **Can a buyer change or delete a rating? Can I?**
 No. Ratings are immutable and there is no admin endpoint to change one.
@@ -6760,7 +6796,7 @@ Every order, delivery, escrow and reputation change is turned into notifications
 | Source table | Events read | Filter applied before the function runs |
 |---|---|---|
 | `{prefix}-orders` | Updates (`MODIFY`) | Any update |
-| `{prefix}-deliveries` | New rows (`INSERT`) and the one update that stamps `nearbyNotifiedAt` | As described |
+| `{prefix}-deliveries` | New rows (`INSERT`), the one update that stamps `nearbyNotifiedAt`, and an admin's cancel after pickup (status becomes `cancelled` with `cancelReason: admin_cancelled`, from any other status) | As described |
 | `{prefix}-escrows` | Updates (`MODIFY`) | Any update |
 | `{prefix}-reputation-events` | New penalty rows with codes `DECLINED_REQUEST`, `RESPONSE_EXPIRED`, `CANCELLED_AFTER_ACCEPT`, `LATE_CANCEL`, `TRIP_CANCELLED_WITH_BOOKINGS`, `NO_SHOW`, `DELIVERY_OVERDUE`, and `TIER_CHANGED` rows; plus updates that carry an admin decision (`decidedVersion` set, no open appeal) | As described |
 
@@ -6776,7 +6812,7 @@ Each notification becomes:
 1. An inbox row, always. The write is conditional on its key `{createdAt}#{type}#{entityId}`, so a retried change never writes a second row.
 2. A device notification, unless the type is inbox-only (`dispute_received`, `under_review`).
 
-Sources: server/src/Services/NotificationRules.cs (class doc, Derive, EventSet, Names, PayeeLegs, DecisionNote), server/src/Functions/OrderNotifyStreamFunction.cs (ProcessBatchAsync, WriteInboxAsync), infra/lib/stacks/api-stack.ts (OrderNotifyStreamFunction, reputationNotified, appealDecided, nearbyStamped)
+Sources: server/src/Services/NotificationRules.cs (class doc, Derive, EventSet, Names, PayeeLegs, DecisionNote), server/src/Functions/OrderNotifyStreamFunction.cs (ProcessBatchAsync, WriteInboxAsync), infra/lib/stacks/api-stack.ts (OrderNotifyStreamFunction, reputationNotified, appealDecided, nearbyStamped, adminCancelled)
 
 ## 4. The complete list of notification events
 
@@ -6824,6 +6860,10 @@ A cancel of an unpaid order by anything other than the unpaid-order job tells no
 | `crops_ready` | The farmer's "Crops are ready" check-in is stored and is not late | The collector | Inbox + Device | No | `notifCropsReadyTitle` |
 | `picked_up` | Order becomes `pickup_confirmed` | Buyer | Inbox + Device | No | `notifPickedUpTitle` |
 | `handoff_recorded` | Order becomes `pickup_confirmed` | Farmer | Inbox + Device | No | `notifHandoffRecordedTitle` |
+| `pickup_reopened` | An admin re-opened a judged pickup back to pending with a new deadline (`reopen-pickup` or `reopen-no-show`, exit `pending`; the `pickupReopen` stamp) | The collector (trucker, or buyer on self-pickup) and the farmer, with the new pickup deadline. Once per re-open | Inbox + Device | Yes | `notifPickupReopenedTitle` |
+| `pickup_reopened_info` | The same re-open, on a trip order | Buyer, without a deadline (nothing to do). Once per re-open | Inbox + Device | No | `notifPickupReopenedInfoTitle` |
+
+A re-open with exit `handoff_confirmed` has no notification of its own: the move to `pickup_confirmed` tells the buyer `picked_up` and the farmer `handoff_recorded`. A no-show re-open back to pending sends `pickup_reopened` and `pickup_reopened_info`, not `order_confirmed`.
 
 A pickup reminder stamped only after the deadline (the job was down) tells nobody. A late check-in is kept as evidence and tells nobody.
 
@@ -6842,6 +6882,7 @@ When the pickup outcome is one an admin decides (both checked in and nothing sca
 | `delivered` | Order becomes `delivered` | Buyer, with a deadline 48 hours after the change; reason `auto_confirmed` if the system confirmed it for a silent buyer | Inbox + Device | Yes | `notifDeliveredTitle` (or `notifAutoConfirmedTitle`) |
 | `delivered_payout_pending` | Order becomes `delivered` | Farmer (crop cost); trucker (transport cost) if committed | Inbox + Device | No | `notifDeliveredPayoutPendingTitle` |
 | `rating_reminder` | The order job stamps `ratingReminderAt` (48 hours after delivery confirmation, while a party is unrated and nothing is disputed) | Buyer | Inbox + Device | No | `notifRateReminderTitle` |
+| `delivery_cancelled` | An admin cancelled the delivery after pickup ("Cancel delivery", `cancelReason: admin_cancelled`) | Buyer, farmer and trucker of the delivery (no trucker on a self-pickup). Once per delivery | Inbox + Device | No | `notifDeliveryCancelledTitle` |
 
 ### 4.4 Money and disputes
 
@@ -6873,7 +6914,7 @@ A tap on a reputation notification opens My reputation, not an order. Buyers nev
 
 A type the app does not know renders the generic "Order update" text (`notifGenericTitle`), in all three languages, on the device and in the inbox.
 
-Sources: server/src/Services/NotificationEvent.cs (NotificationTypes, ActionRequired, NotificationParams), server/src/Services/NotificationRules.cs (OrderStatusChanged, FarmerAccepted, OrderCancelled, CommissionChanged, OrderMarkers, PickupCheckIns, DropoffCheckIn, DeriveDelivery, DeriveDeliveryMarkers, EscrowStatusChanged, EscrowMarkers, DeriveReputation, DeriveAppealDecided), server/src/Helpers/PushText.cs (En, EnByReason, EnByDecision, Generic, FallbackLanguage), mobile/lib/features/notifications/presentation/notification_text.dart (notificationTypes, notificationText), mobile/lib/shared/l10n/app_en.arb
+Sources: server/src/Services/NotificationEvent.cs (NotificationTypes, ActionRequired, NotificationParams), server/src/Services/NotificationRules.cs (OrderStatusChanged, FarmerAccepted, OrderCancelled, CommissionChanged, OrderMarkers, PickupCheckIns, IsPendingReopen, PickupReopened, DropoffCheckIn, DeriveDelivery, DeriveDeliveryMarkers, EscrowStatusChanged, EscrowMarkers, DeriveReputation, DeriveAppealDecided), server/src/Helpers/PushText.cs (En, EnByReason, EnByDecision, Generic, FallbackLanguage), mobile/lib/features/notifications/presentation/notification_text.dart (notificationTypes, notificationText), mobile/lib/shared/l10n/app_en.arb
 
 ## 5. The notification inbox (the bell)
 
@@ -6924,7 +6965,7 @@ Sources: mobile/lib/features/notifications/data/notification_repository.dart (ma
 
 | Type | Time to live |
 |---|---|
-| Types that ask the recipient to act (`order_request`, `transport_request`, `transport_failed`, `payment_failed`, `delivered`, `pickup_overdue`, `payout_blocked`, `request_reminder`, `pickup_reminder`, `delivery_arrived`, `delivery_confirm_reminder`) | Until the deadline, at least 60 seconds, at most 28 days |
+| Types that ask the recipient to act (`order_request`, `transport_request`, `transport_failed`, `payment_failed`, `delivered`, `pickup_overdue`, `payout_blocked`, `request_reminder`, `pickup_reminder`, `delivery_arrived`, `delivery_confirm_reminder`, `pickup_reopened`) | Until the deadline, at least 60 seconds, at most 28 days |
 | `truck_nearby` | 1 hour |
 | Everything else | 24 hours |
 
@@ -7807,7 +7848,7 @@ Nothing is paid or refunded. Only the recorded ID changes; the audit trail keeps
 | Enter an ID that differs from the recorded one. | Same ID typed |
 | `ESCROW_048` | Reason missing or not 10 to 500 characters |
 | `ESCROW_037` | ID format wrong |
-| `ESCROW_047` | The ID is recorded on another payout |
+| `ESCROW_047` | The ID is recorded on another payout, or on the manual refund of an unapplied payment (the console names the payment and order) |
 | `ESCROW_035` | The leg is not recorded yet, or the gateway paid it (cannot be corrected here) |
 | `ESCROW_036` | The leg changed since the page loaded |
 
@@ -7948,7 +7989,7 @@ Recording: after paying in the portal, type the Telebirr transaction ID, press "
 | `ESCROW_015` | Not in the admin group |
 | `ESCROW_037` | ID format: 4 to 64 letters, digits or `. _ : / -` |
 | `ESCROW_046` | Another admin holds the claim. If you already paid, contact them so the leg is recorded once. |
-| `ESCROW_047` | The ID is already recorded on another leg; the console names it and links to that escrow |
+| `ESCROW_047` | The ID is already recorded on another leg (the console names it and links to that escrow) or on the manual refund of an unapplied payment (the console names the payment and order) |
 | `ESCROW_035` | No open leg any more (recorded, released or busy); the list reloads |
 | `ESCROW_036` | The reference conflicts with one already recorded for this escrow |
 
@@ -8026,6 +8067,7 @@ Endpoint: `POST /admin/payments/{orderId}/refund-manual`.
 | `ESCROW_044` | This payment funded its order, or may still fund it. Do not refund it. |
 | `ESCROW_045` | The escrow ledger refunds this payment. Record it in Manual Payouts instead. |
 | `ESCROW_036` | The reference conflicts with one already recorded for this order |
+| `ESCROW_047` | The refund ID is already recorded on a payout leg (the console names it and links to that escrow to correct it) or on another order's refund (the console names the payment and order). Check the ID in the portal. |
 
 Sources: admin/src/pages/UnappliedPaymentsPage.tsx, admin/src/hooks/useQuery.ts (useUnappliedPayments, useRecordManualRefund), server/src/Functions/AdminFunction.cs (HandleListUnappliedPaymentsAsync, HandleRecordManualRefundAsync), admin/src/i18n/en.json (unapplied.*, errors.ESCROW_04x)
 
@@ -8290,7 +8332,7 @@ Sources: admin/src/components/transactions/ChangeCommission.tsx, admin/src/lib/c
 Cancel delivery (shown when the delivery is `pickedUp` or `inTransit`):
 
 - If the escrow still holds the money (any status other than `completed`, `cancelled` or `refunded`), the console only explains: decide the money first, through a dispute verdict (which cancels the delivery itself) or the override refund, which is "API only for now".
-- Otherwise type a reason (10 to 500), "Review", confirm "Cancel this delivery? This cannot be undone." Only the delivery is cancelled: no money moves, the order keeps its status, and the order cannot get a new delivery afterwards. Endpoint: `POST /admin/deliveries/{id}/cancel`.
+- Otherwise type a reason (10 to 500), "Review", confirm "Cancel this delivery? This cannot be undone." Only the delivery is cancelled: no money moves, the order keeps its status, and the order cannot get a new delivery afterwards. The buyer, the farmer and the trucker get the notification "Delivery cancelled". Endpoint: `POST /admin/deliveries/{id}/cancel`.
 - Codes: `DELIVERY_ADMIN_CANCEL_INVALID` (reason), `DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (not on the road, or the order says the goods arrived), `DELIVERY_ADMIN_CANCEL_MONEY_HELD`, `DELIVERY_ADMIN_CANCEL_CHANGED`, `ADMIN_018` delivery not found.
 
 Pickup judgement card: the judgement (Waiting for the pickup deadline, Picked up, The trucker did not show up, The farmer did not show up, The buyer did not come to collect, Both checked in nothing scanned, The arrival could not be measured), judged at, deadline, farm point, and each arrival check-in with its GPS fix, distance to the farm point (measured within 5 km), lateness, and the last re-open.
@@ -8301,7 +8343,7 @@ Re-open (after you reconciled what happened with the parties, for example a scan
 2. Choose what happened: "Back to pending with a new deadline" (24, 48 or 72 hours from now; the server takes 1 to 168) or "Handoff confirmed".
 3. Type how you reconciled it (10 to 500), "Review", confirm.
 
-No money moves. A no-show re-open also takes the trip booking back and excuses the trucker's NO_SHOW reputation event; the console then says what happened to that event. Other no-show judgements (farmer or buyer no-show) cannot be re-opened here. Endpoints: `POST /admin/orders/{orderId}/reopen-pickup`, `POST /admin/orders/{orderId}/reopen-no-show`. Codes: `PICKUP_REOPEN_INVALID`, `PICKUP_REOPEN_NOT_ALLOWED`, `PICKUP_REOPEN_CHANGED`, `PICKUP_REOPEN_MONEY_NOT_HELD`, `PICKUP_REOPEN_TRIP_UNAVAILABLE`. Rules: chapter 05 (Delivery).
+No money moves. Back to pending, the trucker (or the buyer collecting) and the farmer get the notification "Pickup open again" with the new deadline; the buyer of a trip order gets it without a deadline. A no-show re-open also takes the trip booking back and excuses the trucker's NO_SHOW reputation event; the console then says what happened to that event. Other no-show judgements (farmer or buyer no-show) cannot be re-opened here. Endpoints: `POST /admin/orders/{orderId}/reopen-pickup`, `POST /admin/orders/{orderId}/reopen-no-show`. Codes: `PICKUP_REOPEN_INVALID`, `PICKUP_REOPEN_NOT_ALLOWED`, `PICKUP_REOPEN_CHANGED`, `PICKUP_REOPEN_MONEY_NOT_HELD`, `PICKUP_REOPEN_TRIP_UNAVAILABLE`. Rules: chapter 05 (Delivery).
 
 Sources: admin/src/components/transactions/CancelDelivery.tsx, ReopenPickup.tsx, PickupEvidenceCard.tsx, admin/src/lib/deliveryCancel.ts, admin/src/lib/pickup.ts (DEADLINE_HOURS), server/src/Functions/AdminFunction.DeliveryCancel.cs, AdminFunction.PickupReopen.cs, AdminFunction.NoShowReopen.cs, server/src/Helpers/PickupReopen.cs (MinDeadlineHours, MaxDeadlineHours)
 

@@ -232,6 +232,25 @@ class OfflineAuthCache {
     });
   }
 
+  /// FUP-608: the role of a newer ID token (an admin role change) on the
+  /// cached user, so the profile screens and the next restore agree with it.
+  /// No-op when the user isn't cached on this device.
+  Future<void> updateRole({
+    required String userId,
+    required String phoneNumber,
+    required UserRole role,
+  }) async {
+    final isar = IsarService.instance.db;
+    await isar.writeTxn(() async {
+      final user = await isar.users.where().userIdEqualTo(userId).findFirst();
+      if (user == null) return;
+      user
+        ..role = role
+        ..updatedAt = DateTime.now().toUtc();
+      await isar.users.put(user);
+    });
+  }
+
   /// Verify password against cached hash for offline login.
   ///
   /// Returns true if password matches cached hash, false otherwise.

@@ -64,6 +64,13 @@ public sealed class UnappliedPaymentService
     /// </summary>
     internal Func<string, string, Task<LedgerRow?>>? LedgerDuplicateRow { get; init; }
 
+    /// <summary>
+    /// FUP-216 (escrow-protocol.md 2.34.0): where a portal reference is recorded (a strongly consistent read of its
+    /// <c>payout-ref#</c> item), to name the place when a refund's reference is refused. Null leaves the refusal
+    /// without the place.
+    /// </summary>
+    internal Func<string, Task<PayoutReferenceHolder?>>? ReferenceHolder { get; init; }
+
     public UnappliedPaymentService(
         IEscrowAuditRepository auditRepo, IOrderRepository orderRepo, ITransactionAuditRepository? txAuditRepo,
         string? claimTable, int scanPageSize = ScanPageSize, int maxTrailQueries = MaxTrailQueriesPerCall)
@@ -182,7 +189,9 @@ public sealed class UnappliedPaymentService
     /// POST /admin/payments/{orderId}/refund-manual: record that an admin refunded a captured
     /// payment in the merchant portal. Admin group only. A replay with the same reference answers
     /// <c>alreadyRecorded</c> and writes nothing. The row is written together with a claim row per
-    /// payment, so of two admins recording one payment at once exactly one writes.
+    /// payment, so of two admins recording one payment at once exactly one writes, and (FUP-216) with
+    /// the <c>payout-ref#</c> item of its portal reference, so a reference recorded on a payout leg or
+    /// on another refund is refused (<c>409 ESCROW_047</c>) and a leg cannot record this one later.
     /// </summary>
     public async Task<EscrowResult<RecordManualRefundResponse>> RecordRefundAsync(
         string orderId, RecordManualRefundRequest body, string actorUserId, bool adminGroupVerified,
@@ -313,8 +322,15 @@ public sealed class UnappliedPaymentService
             // Another admin claimed this payment first, or is claiming it now: answer from what is
             // recorded, read strongly consistent (the claim and its row commit together).
             var claimed = Find(await _auditRepo.GetAuditTrailAsync(escrowId, consistentRead: true));
-            return claimed?.Refund != null
-                ? Replay(orderId, escrowId, paymentOrderId, telebirrRef, claimed)
+            if (claimed?.Refund != null)
+            {
+                return Replay(orderId, escrowId, paymentOrderId, telebirrRef, claimed);
+            }
+
+            // FUP-216: the portal reference is recorded on a payout leg or on another payment's refund.
+            return written == AuditClaimWriteResult.ReferenceTaken
+                ? Fail(409, EscrowService.ReferenceTakenCode,
+                    PayoutReferenceFields.TakenMessage(await ReadReferenceHolderAsync(telebirrRef)), "telebirrRef")
                 : Fail(409, "ESCROW_036",
                     "Another admin is recording the refund of this payment right now. Reload and check before trying again.");
         }
@@ -427,10 +443,12 @@ public sealed class UnappliedPaymentService
     }
 
     /// <summary>
-    /// The refund row and its claim row in escrow-idempotency, in one transaction: the row never
-    /// overwrites one that shares its timestamp (then it tries the next instant), and the claim
-    /// (<c>refund-claim#{orderId}#{payment}</c>, expiring after <see cref="ClaimTtlDays"/> days) lets
-    /// only one writer record a payment.
+    /// The refund row, its claim row and its reference item in escrow-idempotency, in one transaction:
+    /// the row never overwrites one that shares its timestamp (then it tries the next instant), the
+    /// claim (<c>refund-claim#{orderId}#{payment}</c>, expiring after <see cref="ClaimTtlDays"/> days)
+    /// lets only one writer record a payment, and the reference item (FUP-216, the record's own of
+    /// escrow-protocol 2.12.0 with <c>ref</c> <c>unapplied-refund#{paymentOrderId}</c>, dated by the row)
+    /// lets one portal reference record one refund or one payout leg.
     /// </summary>
     private async Task<(AuditClaimWriteResult Result, string Timestamp)> AppendRefundRowAsync(
         string escrowId, string actor, string telebirrRef, string metadata, string reason, AuditContext auditContext,
@@ -474,7 +492,9 @@ public sealed class UnappliedPaymentService
                 // The table's TTL attribute: Unix epoch seconds.
                 { "expiresAt", DateTimeOffset.UtcNow.AddDays(ClaimTtlDays).ToUnixTimeSeconds() }
             };
-            var result = await _auditRepo.AppendWithClaimAsync(entry, _claimTable!, claim);
+            var reference = new PayoutReferenceRecord(_claimTable!, telebirrRef, escrowId,
+                PayoutReferenceFields.UnappliedRefundRef(paymentOrderId), actor, timestamp);
+            var result = await _auditRepo.AppendWithClaimAsync(entry, _claimTable!, claim, reference);
             if (result != AuditClaimWriteResult.EntryExists)
             {
                 return (result, timestamp);
@@ -482,6 +502,25 @@ public sealed class UnappliedPaymentService
         }
 
         throw new InvalidOperationException("The manual refund row could not be written at a free timestamp.");
+    }
+
+    /// <summary>Where a refused reference is recorded; null when it cannot be read (the refusal still stands).</summary>
+    private async Task<PayoutReferenceHolder?> ReadReferenceHolderAsync(string telebirrRef)
+    {
+        if (ReferenceHolder == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await ReferenceHolder(telebirrRef);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"ESCROW_PAYOUT_REFERENCE_READ_FAILED error={ex.GetType().Name}");
+            return null;
+        }
     }
 
     /// <summary>Order ids as they appear in <c>escrow-order-{orderId}</c>: 1 to 100 of [A-Za-z0-9_-].</summary>

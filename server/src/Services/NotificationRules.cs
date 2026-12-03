@@ -76,7 +76,7 @@ public static partial class NotificationRules
     /// <c>deliveries</c> or <c>escrows</c>; <paramref name="eventName"/> the record's
     /// <c>INSERT</c>, <c>MODIFY</c> or <c>REMOVE</c>. Orders and escrows speak on <c>MODIFY</c>
     /// (both images needed), deliveries on <c>INSERT</c> and, for the <c>nearbyNotifiedAt</c> stamp
-    /// (LT-07), on <c>MODIFY</c>; reputation rows on <c>INSERT</c> and, for an admin's decision
+    /// (LT-07) and an admin's cancel after pickup (FUP-342), on <c>MODIFY</c>; reputation rows on <c>INSERT</c> and, for an admin's decision
     /// (FUP-195), on <c>MODIFY</c> (new image only); everything else is empty.
     /// </summary>
     public static IReadOnlyList<NotificationEvent> Derive(
@@ -252,6 +252,8 @@ public static partial class NotificationRules
     /// An order row changed: one status move (the strongest row of the matrix), the farmer's
     /// accept that keeps a trip order <c>funded</c> and asks the trucker, the cron's reminder
     /// and pickup-overdue markers, and the check-ins with their reminders (FUP-286, FUP-338).
+    /// An admin's <c>pending</c> re-open of the pickup (FUP-332, FUP-361) takes the place of the
+    /// status move its write makes.
     /// </summary>
     private static IReadOnlyList<NotificationEvent> DeriveOrder(
         StreamImage old, StreamImage row, DateTime recordTimeUtc, Func<OrderTimings> timings)
@@ -266,7 +268,11 @@ public static partial class NotificationRules
         var from = old.String("status");
         var to = row.String("status");
 
-        if (from != to)
+        if (IsPendingReopen(old, row))
+        {
+            PickupReopened(events, row);
+        }
+        else if (from != to)
         {
             OrderStatusChanged(events, old, row, from, to, recordTimeUtc);
         }
@@ -612,6 +618,46 @@ public static partial class NotificationRules
         }
     }
 
+    /// <summary>
+    /// FUP-332 and FUP-361: this write is an admin's <c>pending</c> re-open of the judged pickup: it stamped a new
+    /// <c>pickupReopen</c> (another <c>at</c> or <c>fromVersion</c> than the image before) with <c>exit: pending</c>.
+    /// Only the re-open writes the stamp, once per re-open (a replay writes nothing), and a later write of the order
+    /// keeps it as it is, so each re-open is told once. A <c>handoff_confirmed</c> re-open is not one: its move to
+    /// <c>pickup_confirmed</c> tells the parties as a scan does.
+    /// </summary>
+    private static bool IsPendingReopen(StreamImage old, StreamImage row)
+    {
+        var stamp = row.Map(PickupReopen.Field);
+        if (!stamp.Exists || stamp.String(PickupReopen.StampExit) != PickupReopen.Exit.Pending
+            || stamp.String(PickupReopen.StampAt).Length == 0)
+        {
+            return false;
+        }
+
+        var before = old.Map(PickupReopen.Field);
+        return !before.Exists
+               || before.String(PickupReopen.StampAt) != stamp.String(PickupReopen.StampAt)
+               || before.Number(PickupReopen.StampFromVersion) != stamp.Number(PickupReopen.StampFromVersion);
+    }
+
+    /// <summary>
+    /// FUP-332 and FUP-361: the pickup is open again until the new <c>pickupDeadlineAt</c>. The admin acted, so all the
+    /// order's parties are told. The ones who check in again get that deadline as their action: the one who collects
+    /// (the trucker, or the buyer on a self-pickup) and the farmer. The buyer of a trip order has nothing to do and is
+    /// told without a deadline (<c>pickup_reopened_info</c>). After a trucker no-show (FUP-330) the same write moves
+    /// the order <c>awaiting_transport → accepted</c>; this notice replaces its <c>order_confirmed</c>, which would
+    /// carry the trip's past <c>pickupDate</c> and leave the trucker out.
+    /// </summary>
+    private static void PickupReopened(EventSet events, StreamImage row)
+    {
+        var selfPickup = PickupJudgement.IsSelfPickup(row.String(FulfillmentField), row.String("tripId"), row.String("truckerId"));
+        var collector = selfPickup ? row.String("buyerId") : row.String("truckerId");
+        events.AddWithDeadline(collector, NotificationTypes.PickupReopened, row, PickupDeadline.Field);
+        events.AddWithDeadline(row.String("farmerId"), NotificationTypes.PickupReopened, row, PickupDeadline.Field);
+        // A self-pickup buyer was told above, as the collector.
+        events.Add(row.String("buyerId"), NotificationTypes.PickupReopenedInfo);
+    }
+
     /// <summary>The check-in of <paramref name="kind"/> was stored by this write and is not late.</summary>
     private static bool CheckInArrived(StreamImage old, StreamImage row, string kind)
     {
@@ -800,21 +846,38 @@ public static partial class NotificationRules
     }
 
     /// <summary>
-    /// LT-07: a delivery changed. Only the <c>nearbyNotifiedAt</c> stamp speaks: a check-in put the
-    /// truck within 5 km of the drop-off, and the buyer hears <c>truck_nearby</c> with the distance and
-    /// the minutes the stamp carries. The stamp is written once (conditionally), so the buyer hears it
-    /// once; a status change says nothing here (the order's mirror tells the parties).
+    /// A delivery changed. Two writes speak. FUP-342: an admin cancelled the delivery after its pickup (FUP-19: it
+    /// moves to <c>cancelled</c> with <c>cancelReason: admin_cancelled</c>, which nothing else writes), and its buyer,
+    /// farmer and trucker hear <c>delivery_cancelled</c> (a self-pickup has no trucker); the cancel moves no order
+    /// status, so the order row tells nobody. LT-07: the <c>nearbyNotifiedAt</c> stamp, a check-in put the truck
+    /// within 5 km of the drop-off, and the buyer hears <c>truck_nearby</c> with the distance and the minutes the
+    /// stamp carries. Each is written once (conditionally), so each is told once; any other status change says
+    /// nothing here (the order's mirror tells the parties).
     /// </summary>
     private static IReadOnlyList<NotificationEvent> DeriveDeliveryMarkers(StreamImage old, StreamImage row)
     {
         var deliveryId = row.String("deliveryId");
-        if (deliveryId.Length == 0 || !Appeared(old, row, CheckInEffects.NearbyNotifiedAtField))
+        if (deliveryId.Length == 0)
         {
             return NoEvents;
         }
 
         var orderId = row.String("orderId");
         var events = new EventSet(DeliveryEntity, deliveryId, orderId.Length > 0 ? orderId : null, DeliveryParams(row));
+        if (AdminDeliveryCancel.IsAdminCancelled(row.String("status"), row.String("cancelReason"))
+            && old.String("status") != "cancelled")
+        {
+            events.Add(row.String("buyerId"), NotificationTypes.DeliveryCancelled);
+            events.Add(row.String("farmerId"), NotificationTypes.DeliveryCancelled);
+            events.Add(row.String("truckerId"), NotificationTypes.DeliveryCancelled);
+            return events.Events;
+        }
+
+        if (!Appeared(old, row, CheckInEffects.NearbyNotifiedAtField))
+        {
+            return NoEvents;
+        }
+
         var km = row.Number(CheckInEffects.NearbyDistanceKmField);
         var minutes = row.Number(CheckInEffects.NearbyMinutesField);
         events.Add(row.String("buyerId"), NotificationTypes.TruckNearby, Params(

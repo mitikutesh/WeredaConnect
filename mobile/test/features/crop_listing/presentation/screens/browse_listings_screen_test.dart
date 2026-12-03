@@ -94,6 +94,11 @@ CropListing _listing({
       ..updatedAt = DateTime.now()
       ..version = 1;
 
+/// A listing of the signed-in farmer (`farmer-001`): My Crops shows only
+/// the farmer's own (FUP-608).
+CropListing _own({String id = 'listing-1'}) =>
+    _listing(id: id, farmerId: 'farmer-001');
+
 /// Counts the screens pushed over the one under test.
 class _PushObserver extends NavigatorObserver {
   int pushed = -1; // the first route is the screen itself
@@ -446,7 +451,7 @@ void main() {
     }
 
     testWidgets('My Crops ends with who can see the listings', (tester) async {
-      loaded([_listing()]);
+      loaded([_own()]);
 
       await tester.pumpWidget(buildTestWidget(ownerMode: true));
       await tester.pumpAndSettle();
@@ -473,7 +478,7 @@ void main() {
           (tester) async {
         when(() => crops.hasChangeWaiting('queued'))
             .thenAnswer((_) async => true);
-        loaded([_listing(id: 'queued'), _listing(id: 'sent')]);
+        loaded([_own(id: 'queued'), _own(id: 'sent')]);
 
         await tester.pumpWidget(buildTestWidget(ownerMode: true));
         await tester.pumpAndSettle();
@@ -496,7 +501,7 @@ void main() {
       });
 
       testWidgets('nothing waiting: no mark and no note', (tester) async {
-        loaded([_listing(id: 'sent')]);
+        loaded([_own(id: 'sent')]);
 
         await tester.pumpWidget(buildTestWidget(ownerMode: true));
         await tester.pumpAndSettle();
@@ -509,7 +514,7 @@ void main() {
       testWidgets('a queue that cannot be read leaves the cards unmarked',
           (tester) async {
         when(() => crops.hasChangeWaiting(any())).thenThrow(Exception('isar'));
-        loaded([_listing(id: 'queued')]);
+        loaded([_own(id: 'queued')]);
 
         await tester.pumpWidget(buildTestWidget(ownerMode: true));
         await tester.pumpAndSettle();
@@ -533,7 +538,7 @@ void main() {
 
       testWidgets('the mark is translated', (tester) async {
         when(() => crops.hasChangeWaiting(any())).thenAnswer((_) async => true);
-        loaded([_listing(id: 'queued')]);
+        loaded([_own(id: 'queued')]);
 
         await tester.pumpWidget(
           buildTestWidget(ownerMode: true, locale: const Locale('am')),
@@ -603,7 +608,7 @@ void main() {
 
       testWidgets('My Crops shows the farmer their rating, not the label',
           (tester) async {
-        loaded([withCopy('low', tier: 'low')]);
+        loaded([withCopy('low', tier: 'low')..farmerId = 'farmer-001']);
 
         await tester.pumpWidget(buildTestWidget(ownerMode: true));
         await tester.pumpAndSettle();
@@ -616,7 +621,7 @@ void main() {
 
     testWidgets('a price per kg of 1000 or more groups its thousands',
         (tester) async {
-      loaded([_listing()..pricePerKg = 1250]);
+      loaded([_own()..pricePerKg = 1250]);
 
       await tester.pumpWidget(buildTestWidget(ownerMode: true));
       await tester.pumpAndSettle();
@@ -1430,6 +1435,70 @@ void main() {
         () =>
             cropListingBloc.add(const LoadActiveListings(searchQuery: 'abebe')),
       ).called(1);
+    });
+  });
+
+  // FUP-608: the list bloc is app-wide. Right after an admin changed a buyer
+  // to a farmer it still holds the buyer's list of every farmer's crops until
+  // My Crops' own load lands (here it never does): My Crops must show only
+  // the farmer's own, never another farmer's (role visibility).
+  group('My Crops right after a buyer became a farmer', () {
+    void stale(List<CropListing> listings) {
+      final state = CropListingsLoaded(listings: listings);
+      when(() => cropListingBloc.state).thenReturn(state);
+      when(() => cropListingBloc.stream).thenAnswer((_) => Stream.value(state));
+    }
+
+    testWidgets("shows only the farmer's own listing, from the first frame",
+        (tester) async {
+      stale([
+        _listing(id: 'other-a', farmerId: 'farmer-a', farmerName: 'Kebede'),
+        _own(id: 'mine'),
+        _listing(id: 'other-b', farmerId: 'farmer-b', farmerName: 'Tigist'),
+      ]);
+
+      await tester.pumpWidget(buildTestWidget(ownerMode: true, embedded: true));
+      expect(find.byType(OwnListingCard), findsOneWidget);
+      expect(find.byType(ListingCard), findsNothing);
+
+      await tester.pumpAndSettle();
+      expect(find.byType(OwnListingCard), findsOneWidget);
+      expect(find.text('Kebede'), findsNothing);
+      expect(find.text('Tigist'), findsNothing);
+    });
+
+    testWidgets("only other farmers' listings: the empty board, no card",
+        (tester) async {
+      stale([
+        _listing(id: 'other-a', farmerId: 'farmer-a'),
+        _listing(id: 'other-b', farmerId: 'farmer-b'),
+      ]);
+
+      await tester.pumpWidget(buildTestWidget(ownerMode: true, embedded: true));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(OwnListingCard), findsNothing);
+      expect(find.byKey(const Key('my_crops_empty')), findsOneWidget);
+    });
+
+    testWidgets("the buyer's market still shows every farmer's listing",
+        (tester) async {
+      when(() => authBloc.state).thenReturn(
+        const AuthAuthenticated(
+          userId: 'buyer-001',
+          tokens: _testTokens,
+          role: UserRole.buyer,
+        ),
+      );
+      stale([
+        _listing(id: 'other-a', farmerId: 'farmer-a'),
+        _listing(id: 'other-b', farmerId: 'farmer-b'),
+      ]);
+
+      await tester.pumpWidget(buildTestWidget());
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ListingCard), findsNWidgets(2));
     });
   });
 

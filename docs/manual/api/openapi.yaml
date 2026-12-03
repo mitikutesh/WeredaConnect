@@ -1262,12 +1262,20 @@ paths:
         | `suspend` | `suspended: true`; `suspendReason` = `reason` when given | user disabled, then global sign-out (refresh tokens revoked; live tokens end within 15 minutes) |
         | `unsuspend` | `suspended: false`; `suspendReason` removed | user enabled |
         | `verify` | `faydaVerified: true` | nothing |
-        | `change_role` | `role` = `newRole` (farmer, trucker or buyer, matched without case, stored lowercase) | `custom:role` rewritten, then global sign-out |
+        | `change_role` | `role` = `newRole` (farmer, trucker or buyer, matched without case, stored lowercase), with `ratingSum`, `ratingCount` and `ratingsAggregatedAt` rebuilt for the new role | `custom:role` rewritten, then global sign-out |
 
         Every action also sets `updatedAt`. `admin` can never be assigned. The reason `fraud_confirmed` is
         reserved for the Fraud Review reject (`400 ADMIN_017`). A suspend with a free-text reason on a user who is
         already suspended with `fraud_confirmed` keeps `fraud_confirmed` (the user is suspended again without the
         new reason) and the message says to unsuspend first to replace it.
+
+        `change_role` (FUP-196, rating-api 1.8.0 "Stored aggregate" step 5): the role is written in one
+        transaction with the stored rating of the new role (the stars of the ratings received in that role,
+        linked-account ratings excluded) and the ratings' `inAggregate` flips, conditioned on the role and
+        `ratingCount` read. A rating, heal or backfill that races it makes it read again after a short wait, up
+        to 3 tries; after that it answers 500 with nothing of the last try written. With more than 99 flags to
+        change, the rest are written after the role; if they keep losing races the change still answers 200
+        and the server logs `RATING_ROLE_FLAGS_LEFT`.
 
         Order of work: the profile write (only if the user exists), then a transaction-audit row
         `user_{action}` (entity `user`, metadata the new role, the reason, or `keptReason=fraud_confirmed;reason=...`),
@@ -1339,7 +1347,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "500":
-          description: "`ADMIN_500`: unexpected failure; a failure after the profile write leaves the change stored."
+          description: "`ADMIN_500`: unexpected failure; a failure after the profile write leaves the change stored. A `change_role` that lost its race 3 times wrote nothing."
           content:
             application/json:
               schema:
@@ -1875,7 +1883,8 @@ paths:
             another leg of this escrow, the leg carries another reference than `oldExternalRef`, or the payout
             changed while being recorded (reload and try again).
             `ESCROW_046`: another admin holds a live claim on this leg.
-            `ESCROW_047`: the reference is already recorded on another leg or escrow.
+            `ESCROW_047`: the reference is already recorded on another leg or escrow, or on the manual refund of an
+            unapplied payment; the message names where in a fixed form.
             `ESCROW_029`: the payee is blocked or not verified, or no trucker could be found for a trucker leg.
             `ESCROW_INVALID_TRANSITION`: the escrow is not in a status from which the queued settlement may close.
           content:
@@ -2044,6 +2053,9 @@ paths:
             `ESCROW_043` (field `amount`): the amount differs from the captured amount.
             `ESCROW_045`: the payment is refunded through the escrow ledger; record it in the manual payout queue
             instead (or nothing to record).
+            `ESCROW_047` (field `telebirrRef`): the refund's reference is already recorded on a payout leg or on the
+            refund of another payment; the message names where (`... on escrow {escrowId}, leg {ref}.` or `... on the
+            manual refund of payment {paymentOrderId} of order {orderId}.`).
           content:
             application/json:
               schema:
@@ -6789,6 +6801,11 @@ paths:
         With `CONDUCT_REWARDS_ENABLED` on (off in every environment), `verifiedPct` and
         `verifiedOrders90d` are added from the caller's conduct stamps of the last 90 days. A
         failed stamp read only leaves them out.
+
+        A users row without `ratingsAggregatedAt` (FUP-208, reputation-api 1.15.0): `ratingAverage`
+        and `ratingCount` come from the walk of the caller's ratings of the current role, as
+        `GET /ratings` computes them; `ratingDeduction` and `effectiveRating` are left out. A failed
+        walk answers without a rating (logged `REPUTATION_RATING_WALK_FAILED`).
       security:
         - userJwt: []
       x-roles:
@@ -6929,6 +6946,8 @@ paths:
         (`good` or `low`), `effectiveRating`, `reliabilityPct`, `completedOrders90d` and
         `totalOrders90d`. Points, events, restriction dates and appeals are never public.
         `verifiedPct` and `verifiedOrders90d` follow `CONDUCT_REWARDS_ENABLED` independently.
+        A target row without `ratingsAggregatedAt` gets the walked `ratingAverage` and
+        `ratingCount` of `GET /ratings` and no `effectiveRating` (FUP-208).
       security:
         - userJwt: []
       x-roles:

@@ -1040,10 +1040,13 @@ export class ApiStack extends cdk.Stack {
       onFailure: new lambdaEventSources.SqsDlq(notifyDlq),
     };
     // Orders and escrows are read on MODIFY (status moves), deliveries on
-    // INSERT (a delivery created for an order) and on the one MODIFY that
+    // INSERT (a delivery created for an order), on the one MODIFY that
     // stamps nearbyNotifiedAt (LT-07: a check-in put the truck within 5 km
-    // of the drop-off, the buyer hears truck_nearby). The filters run before
-    // the invoke, so every other event costs no Lambda time.
+    // of the drop-off, the buyer hears truck_nearby) and on the MODIFY of an
+    // admin's cancel after pickup (FUP-342: the delivery becomes cancelled
+    // with cancelReason admin_cancelled, its three parties hear
+    // delivery_cancelled). The filters run before the invoke, so every other
+    // event costs no Lambda time.
     const onEvent = (eventName: string) =>
       lambda.FilterCriteria.filter({
         eventName: lambda.FilterRule.isEqual(eventName),
@@ -1053,6 +1056,16 @@ export class ApiStack extends cdk.Stack {
       dynamodb: {
         NewImage: { nearbyNotifiedAt: { S: lambda.FilterRule.exists() } },
         OldImage: { nearbyNotifiedAt: { S: lambda.FilterRule.notExists() } },
+      },
+    });
+    const adminCancelled = lambda.FilterCriteria.filter({
+      eventName: lambda.FilterRule.isEqual("MODIFY"),
+      dynamodb: {
+        NewImage: {
+          status: { S: lambda.FilterRule.isEqual("cancelled") },
+          cancelReason: { S: lambda.FilterRule.isEqual("admin_cancelled") },
+        },
+        OldImage: { status: { S: lambda.FilterRule.notEquals("cancelled") } },
       },
     });
     // ESC-28: on the reputation-events stream, only the INSERT of a penalty row or a TIER# row
@@ -1093,7 +1106,7 @@ export class ApiStack extends cdk.Stack {
     });
     for (const [table, filters] of [
       [props.ordersTable, [onEvent("MODIFY")]],
-      [props.deliveriesTable, [onEvent("INSERT"), nearbyStamped]],
+      [props.deliveriesTable, [onEvent("INSERT"), nearbyStamped, adminCancelled]],
       [props.escrowsTable, [onEvent("MODIFY")]],
       [props.reputationEventsTable, [reputationNotified, appealDecided]],
     ] as const) {
@@ -1852,7 +1865,11 @@ export class ApiStack extends cdk.Stack {
       ...escrowVpcProps,
     });
     props.escrowsTable.grantReadWriteData(escrowCronFn.function);
-    grantEscrowLedger(escrowCronFn.function, ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem"]);
+    // FUP-311: the payout reference backfill puts each ledger row's reference item in a transaction with a
+    // ConditionCheck that the row still carries the reference (ConditionCheckItem; no write to the row).
+    grantEscrowLedger(escrowCronFn.function, [
+      "dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:ConditionCheckItem",
+    ]);
     // Payout destinations and the release-time identity gate read profiles.
     props.usersTable.grantReadData(escrowCronFn.function);
     // FRD-04: the risk score is one Query of a party's fraud-signals partition. The cron writes no signal.
@@ -2138,12 +2155,22 @@ export class ApiStack extends cdk.Stack {
         // GCR-04 (reputation-api.md 1.10.0 section 1.9): on, the two reads add verifiedPct and verifiedOrders90d
         // from the party's HANDOFF# stamps (the Query grant below covers it); off, no stamp is read.
         CONDUCT_REWARDS_ENABLED: conductRewards,
+        // FUP-208 (reputation-api.md 1.15.0): a farmer or trucker whose row has no ratingsAggregatedAt gets the
+        // rating average and count from a walk of their ratings (the index Query grant below).
+        RATINGS_TABLE: props.ratingsTable.tableName,
       },
       timeout: cdk.Duration.seconds(10),
       memorySize: 256,
       reservedConcurrentExecutions: 5,
     });
     props.usersTable.grant(reputationFn.function, "dynamodb:GetItem");
+    // FUP-208: the ratee index only (read only); nothing on the ratings table itself.
+    reputationFn.function.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:Query"],
+        resources: [`${props.ratingsTable.tableArn}/index/RateeIdCreatedAtIndex`],
+      }),
+    );
     props.reputationEventsTable.grant(
       reputationFn.function,
       "dynamodb:Query",
@@ -3314,11 +3341,35 @@ export class ApiStack extends cdk.Stack {
         // first move after a pickup does in sync (both flags, as there; the trip is read for its destination).
         DROPOFF_CLASSIFICATION_ENABLED: dropoffClassification,
         COMMITMENTS_ENABLED: commitmentsEnabled,
+        // FUP-196 (rating-api.md 1.8.0 "Stored aggregate" step 5): change_role rebuilds the user's stored
+        // rating for the new role (the ratings grants below).
+        RATINGS_TABLE: props.ratingsTable.tableName,
       },
       timeout: cdk.Duration.seconds(30),
       memorySize: 512,
       reservedConcurrentExecutions: 10,
     });
+    // FUP-196: the rebuild reads the user's ratings on the ratee index (Query) and sets their inAggregate
+    // flag (a conditional UpdateItem in the transaction with the users row). No GetItem, put or delete.
+    // The UpdateItem may name only the key (ratingId) and inAggregate, so the admin function can never
+    // rewrite a rating's stars, comment or parties.
+    adminFn.function.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:Query"],
+        resources: [`${props.ratingsTable.tableArn}/index/RateeIdCreatedAtIndex`],
+      }),
+    );
+    adminFn.function.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["dynamodb:UpdateItem"],
+        resources: [props.ratingsTable.tableArn],
+        conditions: {
+          "ForAllValues:StringEquals": {
+            "dynamodb:Attributes": ["ratingId", "inAggregate"],
+          },
+        },
+      }),
+    );
     // ESC-29: the heal marker is one UpdateItem on the user's reputation events.
     // ESC-32: the admin reputation routes read a user's partition (Query, strongly consistent) and
     // write a decision, a lift or a replaced tag (UpdateItem) and a restriction, tag or tier row

@@ -190,7 +190,7 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
       final bloc = context.read<CropListingBloc>();
       final state = bloc.state;
       if (state is! CropListingsLoaded) return;
-      for (final listing in state.listings) {
+      for (final listing in _visible(state)) {
         if (await bloc.repository.hasChangeWaiting(listing.listingId)) {
           waiting.add(listing.listingId);
         }
@@ -488,10 +488,25 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
     return null;
   }
 
+  /// The listings this screen may show (FUP-608). The list bloc is app-wide,
+  /// so right after an admin changed a buyer to a farmer it can still hold
+  /// the buyer's list of every farmer's crops until My Crops' own load
+  /// lands: My Crops shows only the signed-in farmer's own listings. The
+  /// buyer's browse shows the list as read (the same list object, which the
+  /// transport sort's memo keys on).
+  List<CropListing> _visible(CropListingsLoaded state) {
+    if (!widget.ownerMode) return state.listings;
+    final farmerId = _getFarmerId();
+    return [
+      for (final listing in state.listings)
+        if (farmerId != null && listing.farmerId == farmerId) listing,
+    ];
+  }
+
   /// Whether the farmer has no listing at all (the list is read and empty):
   /// the empty board replaces the switch and the header's sketch.
-  static bool _ownerHasNone(CropListingState state) =>
-      state is CropListingsLoaded && state.listings.isEmpty;
+  bool _ownerHasNone(CropListingState state) =>
+      state is CropListingsLoaded && _visible(state).isEmpty;
 
   /// My Crops header: "Almaz Bekele · Meki", from the profile; null when
   /// it has neither.
@@ -728,7 +743,7 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
                           padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
                           child: _StatusSegmented(
                             listings: state is CropListingsLoaded
-                                ? state.listings
+                                ? _visible(state)
                                 : const <CropListing>[],
                             selected: _selectedStatus,
                             onChanged: (status) =>
@@ -796,15 +811,16 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
                     }
 
                     if (state is CropListingsLoaded) {
+                      final visible = _visible(state);
                       final listings = widget.ownerMode
                           ? [
-                              for (final l in state.listings)
+                              for (final l in visible)
                                 if (l.status == _selectedStatus) l,
                             ]
-                          : _sortedByTransport(_atTripOrigin(state.listings));
+                          : _sortedByTransport(_atTripOrigin(visible));
                       if (widget.ownerMode &&
                           listings.isEmpty &&
-                          state.listings.isNotEmpty) {
+                          visible.isNotEmpty) {
                         // The picked segment is empty; the others are not.
                         // Nobody searched (BUG-39): a plain empty state,
                         // unless the crop chip narrowed the list.
@@ -824,7 +840,7 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
                         );
                       }
                       if (widget.ownerMode &&
-                          state.listings.isEmpty &&
+                          visible.isEmpty &&
                           !_hasActiveFilters) {
                         // FarmerEmptyCrops board: nothing listed yet.
                         return OwnCropsEmptyState(
