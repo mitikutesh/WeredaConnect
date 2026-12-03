@@ -135,7 +135,7 @@ public sealed class RatingRoleRebuildDynamoDbTests
         (await User(userId)).Should().Be(("farmer", 8L, 2L, true));
         await WaitForRatings(userId, 3);
 
-        (await Rebuild().ChangeRoleAsync(userId, "trucker", Now)).Should().BeTrue();
+        (await Rebuild().ChangeRoleAsync(userId, "trucker", Now)).Should().Be(RoleChangeOutcome.Changed);
 
         (await User(userId)).Should().Be(("trucker", 0L, 0L, true), "nothing was received as a trucker; the linked rating never counts");
         (await InAggregate(farmer1)).Should().BeFalse();
@@ -151,7 +151,7 @@ public sealed class RatingRoleRebuildDynamoDbTests
         (await User(userId)).Should().Be(("trucker", 4L, 1L, true));
         await WaitForRatings(userId, 5);
 
-        (await Rebuild().ChangeRoleAsync(userId, "farmer", Now)).Should().BeTrue();
+        (await Rebuild().ChangeRoleAsync(userId, "farmer", Now)).Should().Be(RoleChangeOutcome.Changed);
 
         (await User(userId)).Should().Be(("farmer", 10L, 3L, true), "the three farmer ratings, 5 + 3 + 2");
         (await InAggregate(farmer1)).Should().BeTrue();
@@ -186,7 +186,7 @@ public sealed class RatingRoleRebuildDynamoDbTests
         });
         await WaitForRatings(userId, 1);
 
-        (await Rebuild().ChangeRoleAsync(userId, "trucker", Now)).Should().BeTrue();
+        (await Rebuild().ChangeRoleAsync(userId, "trucker", Now)).Should().Be(RoleChangeOutcome.Changed);
 
         (await User(userId)).Should().Be(("trucker", 4L, 1L, true));
         (await InAggregate(legacy)).Should().BeTrue();

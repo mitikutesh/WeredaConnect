@@ -1272,8 +1272,10 @@ paths:
         `change_role` (FUP-196, rating-api 1.8.0 "Stored aggregate" step 5): the role is written in one
         transaction with the stored rating of the new role (the stars of the ratings received in that role,
         linked-account ratings excluded) and the ratings' `inAggregate` flips, conditioned on the role and
-        `ratingCount` read. A rating, heal or backfill that races it makes it read again, up to 3 tries; after
-        that it answers 500 with nothing of the last try written.
+        `ratingCount` read. A rating, heal or backfill that races it makes it read again after a short wait, up
+        to 3 tries; after that it answers 500 with nothing of the last try written. With more than 99 flags to
+        change, the rest are written after the role; if they keep losing races the change still answers 200
+        and the server logs `RATING_ROLE_FLAGS_LEFT`.
 
         Order of work: the profile write (only if the user exists), then a transaction-audit row
         `user_{action}` (entity `user`, metadata the new role, the reason, or `keptReason=fraud_confirmed;reason=...`),

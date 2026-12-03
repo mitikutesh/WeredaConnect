@@ -152,8 +152,9 @@ Limits per run: 50 deliveries per page, at most 20 pages, 4 minutes. The marker 
 
 1. Reads the users row (role and `ratingCount`) and every rating the user received.
 2. Counts the stars of the ratings whose `rateeRole` is the new role. Ratings between linked accounts never count. A change to `buyer` leaves 0 ratings, because buyers are never rated.
-3. Writes the role, `ratingSum`, `ratingCount` and `ratingsAggregatedAt` on the users row, and flips `inAggregate` on each rating whose flag must change, in one transaction (more than 99 flips go in earlier transactions first). The users row is written only if its role and count are still the ones read.
-4. If a rating, a heal or the backfill got there first, the transaction is cancelled and the change starts again from step 1, up to three times. After that the admin gets `500 ADMIN_500` and nothing of the last try is written.
+3. Writes the role, `ratingSum`, `ratingCount` and `ratingsAggregatedAt` on the users row, and flips `inAggregate` on each rating whose flag must change (up to 99 of them), in one transaction. The users row is written only if its role and count are still the ones read.
+4. If a rating, a heal or the backfill got there first, the transaction is cancelled and, after a short wait (a quarter to three quarters of a second, longer each time), the change starts again from step 1, up to three times. After that the admin gets `500 ADMIN_500` and nothing of the last try is written.
+5. More than 99 flags to change: the rest are written after step 3, in their own transactions. The row then already holds the new role's exact rating and its stamp, so nothing can count those ratings twice. A flag that keeps losing its race (three tries, reading the flags again each time) is left as it was: the role change still stands, the server logs `RATING_ROLE_FLAGS_LEFT`, and the next role change of that user sets it. No flag is ever written before the users row, so a change that gives up leaves an unstamped row exactly as it was for the backfill.
 
 Changing the role back later recounts the ratings of that role, old ones included. A user who was never stamped (no `ratingsAggregatedAt`) is stamped by the change. Points, tier and restriction follow the person, not the role. Listings and trips created before the change keep the owner fields they had (section 8.3).
 

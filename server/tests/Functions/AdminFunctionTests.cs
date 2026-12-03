@@ -135,6 +135,57 @@ public class AdminFunctionTests
             .ExpressionAttributeValues[":ia"].BOOL.Should().BeFalse();
     }
 
+    // More than one transaction of flips and the later ones keep losing: the role change stands (it answers
+    // 200 and goes on to Cognito and the audit) and the flags left are logged.
+    [Fact]
+    public async Task ChangeRole_WithTheRatingsTable_FlagsLeft_StillChanges_AndLogsThem()
+    {
+        _dynamoDb.GetItemAsync(Arg.Any<GetItemRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new GetItemResponse
+            {
+                Item = new Dictionary<string, AttributeValue>
+                {
+                    ["userId"] = new() { S = "user-1" },
+                    ["role"] = new() { S = "farmer" },
+                    ["ratingCount"] = new() { N = "101" }
+                }
+            });
+        _dynamoDb.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new QueryResponse
+            {
+                Items = Enumerable.Range(0, RatingRoleRebuild.RatingsPerTransaction + 2)
+                    .Select(i => new Dictionary<string, AttributeValue>
+                    {
+                        ["ratingId"] = new() { S = $"o{i}:user-1" },
+                        ["stars"] = new() { N = "4" },
+                        ["rateeRole"] = new() { S = "farmer" },
+                        ["inAggregate"] = new() { BOOL = true, IsBOOLSet = true }
+                    })
+                    .ToList()
+            });
+        var writes = 0;
+        _dynamoDb.TransactWriteItemsAsync(Arg.Any<TransactWriteItemsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(_ => writes++ == 0
+                ? Task.FromResult(new TransactWriteItemsResponse())
+                : throw new TransactionCanceledException("conflict"));
+        var waits = 0;
+        var fn = new AdminFunction(_dynamoDb, UsersTable)
+        {
+            RatingsTable = "ratings-test",
+            RoleRebuildDelayOverride = _ =>
+            {
+                waits++;
+                return Task.CompletedTask;
+            }
+        };
+
+        var response = await fn.FunctionHandler(ChangeRoleRequest("user-1", "trucker"), _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        ((TestLambdaLogger)_context.Logger).Buffer.ToString().Should().Contain(RatingRoleRebuild.FlagsLeftToken);
+        waits.Should().Be(RatingRoleRebuild.MaxAttempts - 1, "the injected wait, never a real sleep");
+    }
+
     [Fact]
     public async Task ChangeRole_WithTheRatingsTable_NoUsersRow_Is404()
     {

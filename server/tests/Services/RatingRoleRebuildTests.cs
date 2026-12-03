@@ -28,7 +28,17 @@ public class RatingRoleRebuildTests
         Ratings();
     }
 
-    private RatingRoleRebuild Rebuild() => new(_dynamoDb, "users", "ratings");
+    /// <summary>The waits the rebuild asked for, by the attempt that lost (no real sleep).</summary>
+    private readonly List<int> _delays = new();
+
+    private RatingRoleRebuild Rebuild() => new(_dynamoDb, "users", "ratings")
+    {
+        Delay = attempt =>
+        {
+            _delays.Add(attempt);
+            return Task.CompletedTask;
+        }
+    };
 
     private void UserRow(string? role, long? ratingCount)
     {
@@ -96,7 +106,7 @@ public class RatingRoleRebuildTests
             Rating("o4:user-1", 2, "trucker", false),
             Rating("o5:user-1", 5, "trucker", false, excluded: true));
 
-        (await Rebuild().ChangeRoleAsync("user-1", "trucker", Now)).Should().BeTrue();
+        (await Rebuild().ChangeRoleAsync("user-1", "trucker", Now)).Should().Be(RoleChangeOutcome.Changed);
 
         var write = Transactions().Single();
         var user = UsersUpdate(write);
@@ -167,7 +177,7 @@ public class RatingRoleRebuildTests
     {
         _dynamoDb.GetItemAsync(Arg.Any<GetItemRequest>(), Arg.Any<CancellationToken>()).Returns(new GetItemResponse());
 
-        (await Rebuild().ChangeRoleAsync("user-1", "trucker", Now)).Should().BeFalse();
+        (await Rebuild().ChangeRoleAsync("user-1", "trucker", Now)).Should().Be(RoleChangeOutcome.NoUser);
 
         Transactions().Should().BeEmpty();
     }
@@ -181,11 +191,12 @@ public class RatingRoleRebuildTests
                 ? throw new TransactionCanceledException("a rating was created meanwhile")
                 : Task.FromResult(new TransactWriteItemsResponse()));
 
-        (await Rebuild().ChangeRoleAsync("user-1", "trucker", Now)).Should().BeTrue();
+        (await Rebuild().ChangeRoleAsync("user-1", "trucker", Now)).Should().Be(RoleChangeOutcome.Changed);
 
         Transactions().Should().HaveCount(2);
         _dynamoDb.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IAmazonDynamoDB.GetItemAsync)).Should().Be(2);
         _dynamoDb.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IAmazonDynamoDB.QueryAsync)).Should().Be(2);
+        _delays.Should().Equal(new[] { 1 }, "one wait before the second read, for the lagging index");
     }
 
     [Fact]
@@ -198,22 +209,117 @@ public class RatingRoleRebuildTests
 
         await act.Should().ThrowAsync<TransactionCanceledException>();
         Transactions().Should().HaveCount(RatingRoleRebuild.MaxAttempts);
+        _delays.Should().Equal(new[] { 1, 2 }, "a wait between attempts, none after the last");
     }
 
     [Fact]
-    public async Task MoreFlipsThanOneTransaction_WritesTheEarlierFlipsFirst_AndTheUsersRowLast()
+    public void TheDefaultDelay_GrowsWithTheAttempt_AndStaysShort()
+    {
+        RatingRoleRebuild.DelayFor(1, 0).Should().Be(TimeSpan.FromMilliseconds(250));
+        RatingRoleRebuild.DelayFor(2, 0).Should().Be(TimeSpan.FromMilliseconds(500));
+        RatingRoleRebuild.DelayFor(2, 100).Should().Be(TimeSpan.FromMilliseconds(600), "the jitter adds on");
+        var longest = RatingRoleRebuild.DelayFor(RatingRoleRebuild.MaxAttempts - 1, RatingRoleRebuild.MaxJitterMs);
+        longest.Should().BeLessThan(TimeSpan.FromSeconds(1), "a 30 second admin call waits at most a few of these");
+    }
+
+    [Fact]
+    public async Task MoreFlipsThanOneTransaction_WritesTheUsersRowFirst_ThenTheOtherFlips()
     {
         var count = RatingRoleRebuild.RatingsPerTransaction + 5;
         Ratings(Enumerable.Range(0, count).Select(i => Rating($"o{i}:user-1", 4, "farmer", true)).ToArray());
 
-        await Rebuild().ChangeRoleAsync("user-1", "trucker", Now);
+        (await Rebuild().ChangeRoleAsync("user-1", "trucker", Now)).Should().Be(RoleChangeOutcome.Changed);
 
         var writes = Transactions();
         writes.Should().HaveCount(2);
-        writes[0].TransactItems.Should().HaveCount(RatingRoleRebuild.RatingsPerTransaction)
-            .And.OnlyContain(i => i.Update.TableName == "ratings");
-        writes[1].TransactItems.Should().HaveCount(6, "the 5 other flips and the users row");
-        writes[1].TransactItems[^1].Update.TableName.Should().Be("users");
+        writes[0].TransactItems.Should().HaveCount(RatingRoleRebuild.RatingsPerTransaction + 1, "99 flips and the users row");
+        writes[0].TransactItems[^1].Update.TableName.Should().Be("users");
+        writes[1].TransactItems.Should().HaveCount(5).And.OnlyContain(i => i.Update.TableName == "ratings");
+    }
+
+    // An unstamped row whose users row keeps losing: no flag may be written without it, or the backfill would
+    // find those ratings flagged and stamp too low a count.
+    [Fact]
+    public async Task AnUnstampedRowThatKeepsLosing_WritesNoFlagWithoutTheUsersRow()
+    {
+        UserRow("farmer", ratingCount: null);
+        var count = RatingRoleRebuild.RatingsPerTransaction + 5;
+        Ratings(Enumerable.Range(0, count).Select(i => Rating($"o{i}:user-1", 4, "farmer", null)).ToArray());
+        _dynamoDb.TransactWriteItemsAsync(Arg.Any<TransactWriteItemsRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new TransactionCanceledException("conflict"));
+
+        var act = () => Rebuild().ChangeRoleAsync("user-1", "trucker", Now);
+
+        await act.Should().ThrowAsync<TransactionCanceledException>();
+        Transactions().Should().HaveCount(RatingRoleRebuild.MaxAttempts)
+            .And.OnlyContain(t => t.TransactItems.Any(i => i.Update.TableName == "users"));
+    }
+
+    [Fact]
+    public async Task TheOtherFlipsLosingARace_ReadTheFlagsAgain_AndWriteTheOnesStillDiffering()
+    {
+        var count = RatingRoleRebuild.RatingsPerTransaction + 2;
+        Ratings(Enumerable.Range(0, count).Select(i => Rating($"o{i}:user-1", 4, "farmer", true)).ToArray());
+        var calls = 0;
+        _dynamoDb.TransactWriteItemsAsync(Arg.Any<TransactWriteItemsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                calls++;
+                if (calls == 2)
+                {
+                    // The users row and 99 flips stand; a heal set one of the other two meanwhile.
+                    Ratings(Enumerable.Range(0, count)
+                        .Select(i => Rating($"o{i}:user-1", 4, "farmer", i < RatingRoleRebuild.RatingsPerTransaction + 1 ? false : true))
+                        .ToArray());
+                    throw new TransactionCanceledException("a flag changed meanwhile");
+                }
+
+                return Task.FromResult(new TransactWriteItemsResponse());
+            });
+
+        (await Rebuild().ChangeRoleAsync("user-1", "trucker", Now)).Should().Be(RoleChangeOutcome.Changed);
+
+        var writes = Transactions();
+        writes.Should().HaveCount(3);
+        writes[0].TransactItems.Should().Contain(i => i.Update.TableName == "users");
+        writes[2].TransactItems.Should().ContainSingle().Which.Update.Key["ratingId"].S
+            .Should().Be($"o{RatingRoleRebuild.RatingsPerTransaction + 1}:user-1");
+        _dynamoDb.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IAmazonDynamoDB.GetItemAsync))
+            .Should().Be(1, "the users row is written; only the flags are read again");
+        _delays.Should().Equal(1);
+    }
+
+    [Fact]
+    public async Task TheOtherFlipsLosingThreeTimes_KeepTheRoleChange_AndSayFlagsAreLeft()
+    {
+        var count = RatingRoleRebuild.RatingsPerTransaction + 2;
+        Ratings(Enumerable.Range(0, count).Select(i => Rating($"o{i}:user-1", 4, "farmer", true)).ToArray());
+        var calls = 0;
+        _dynamoDb.TransactWriteItemsAsync(Arg.Any<TransactWriteItemsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(_ => calls++ == 0
+                ? Task.FromResult(new TransactWriteItemsResponse())
+                : throw new TransactionCanceledException("conflict"));
+
+        (await Rebuild().ChangeRoleAsync("user-1", "trucker", Now)).Should().Be(RoleChangeOutcome.ChangedFlagsLeft);
+
+        Transactions().Should().HaveCount(1 + RatingRoleRebuild.MaxAttempts);
+        Transactions().Count(t => t.TransactItems.Any(i => i.Update.TableName == "users")).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task TheOtherFlipsFailingOtherwise_KeepTheRoleChange_AndSayFlagsAreLeft()
+    {
+        var count = RatingRoleRebuild.RatingsPerTransaction + 2;
+        Ratings(Enumerable.Range(0, count).Select(i => Rating($"o{i}:user-1", 4, "farmer", true)).ToArray());
+        var calls = 0;
+        _dynamoDb.TransactWriteItemsAsync(Arg.Any<TransactWriteItemsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(_ => calls++ == 0
+                ? Task.FromResult(new TransactWriteItemsResponse())
+                : throw new AmazonDynamoDBException("throttled"));
+
+        (await Rebuild().ChangeRoleAsync("user-1", "trucker", Now)).Should().Be(RoleChangeOutcome.ChangedFlagsLeft);
+
+        Transactions().Should().HaveCount(2, "no retry for an error that is not a lost race");
     }
 
     [Fact]

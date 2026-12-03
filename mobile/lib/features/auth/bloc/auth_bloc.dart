@@ -1236,8 +1236,9 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     final current = state;
     if (current is! AuthAuthenticated) return;
     await _saveActiveTokens(event.tokens);
-    // FUP-608: the new ID token's role (the login call already wrote the
-    // server's role to the offline cache).
+    // FUP-608: the new ID token's role (the login call already cached that
+    // role). A token of another role makes the shells close the old role's
+    // screens and dialogs, the step-up dialog included.
     emit(current.withTokens(event.tokens, role: jwtRole(event.tokens.idToken)));
   }
 

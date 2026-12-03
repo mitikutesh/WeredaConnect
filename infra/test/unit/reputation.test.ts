@@ -11,7 +11,7 @@ import { environments, EnvironmentConfig } from '../../lib/config/environments';
 const devConfig = environments['dev'];
 const ACCOUNT = '123456789012';
 
-type Statement = { Action: string | string[]; Resource: unknown; Effect?: string };
+type Statement = { Action: string | string[]; Resource: unknown; Effect?: string; Condition?: unknown };
 type Resource = { Properties: Record<string, any>; DeletionPolicy?: string };
 
 function stacks(envConfig: EnvironmentConfig, environmentContext?: string): { db: Template; api: Template } {
@@ -524,6 +524,12 @@ describe('ESC-28 reputation core (ApiStack)', () => {
       );
       if (onIndex) {
         expect(JSON.stringify(statement.Resource)).toContain('/index/RateeIdCreatedAtIndex');
+        expect(statement.Condition).toBeUndefined();
+      } else {
+        // The UpdateItem may name only the key and the flag: never the stars, the comment or the parties.
+        expect(statement.Condition).toEqual({
+          'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['ratingId', 'inAggregate'] },
+        });
       }
     }
   });

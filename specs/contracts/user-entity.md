@@ -155,8 +155,9 @@ Write rules (invariants 11 to 13):
 - Since 2.4.0 (FUP-196) the same write sets `ratingSum`, `ratingCount` and `ratingsAggregatedAt`
   to the aggregate of the ratings received in the new role (`rating-api.md` 1.8.0 "Stored
   aggregate" step 5), in one transaction conditioned on the role and `ratingCount` it read.
-- The phone and the web take the role of the session's current ID token on a refresh, a restore
-  and an offline login, and write it to their copy of the user (`auth-api.md` 2.17.0, FUP-608).
+- The phone and the web take the role of the session's current ID token on an online login, a
+  refresh, a step-up, a restore and an offline login, and write it to their copy of the user
+  (`auth-api.md` 2.17.0, FUP-608).
 - Admin accounts live in the separate admin user pool and have no users row.
 
 ### woreda, displayName, companyName

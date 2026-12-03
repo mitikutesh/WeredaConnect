@@ -10,19 +10,25 @@ namespace WeredaConnect.Server.Services;
 /// <c>change_role</c> write with the stored rating aggregate rebuilt for the new role. One consistent read
 /// of the users row (its role and <c>ratingCount</c>) and a walk of the ratee index give the stars of the
 /// ratings received in the new role (a rating kept out on purpose, <c>aggregateExclusion</c>, never
-/// counts) and the <c>inAggregate</c> flags that must change. The last transaction <c>SET</c>s the role,
+/// counts) and the <c>inAggregate</c> flags that must change. The first transaction <c>SET</c>s the role,
 /// <c>ratingSum</c>, <c>ratingCount</c> and <c>ratingsAggregatedAt</c> on the users row, conditioned on the
 /// role and the count it read, so a rating created meanwhile cancels it and the change starts again from a
-/// fresh read. Each flip is conditioned on the flag it read, so a concurrent heal or backfill cancels it
-/// too. Up to <see cref="RatingsPerTransaction"/> flips go with the users row, which covers any account
-/// in practice; more go in earlier flip-only transactions. The sum never depends on the flags, so a change
-/// that stops between them leaves the old role's exact aggregate on the row and the next change rebuilds
-/// it from the ratings again.
+/// fresh read after a short jittered wait (the ratee index lags its table). Each flip is conditioned on the
+/// flag it read, so a concurrent heal or backfill cancels it too. Up to <see cref="RatingsPerTransaction"/>
+/// flips go with the users row, which covers any account in practice. More go after it, in flip-only
+/// transactions: the row then already holds the new role's exact aggregate and its stamp, so no heal or
+/// backfill can count those ratings again, and a flip that keeps losing its race only leaves a flag for the
+/// next change of that user to set (<see cref="RoleChangeOutcome.ChangedFlagsLeft"/>). Nothing is ever
+/// written before the users row, so a change that gives up leaves an unstamped row unstamped, for the
+/// backfill to count from the flags it finds.
 /// </summary>
 public sealed class RatingRoleRebuild
 {
     /// <summary>Reads and writes before a change that keeps losing races gives up (the admin retries).</summary>
     public const int MaxAttempts = 3;
+
+    /// <summary>Logged by the caller when <see cref="RoleChangeOutcome.ChangedFlagsLeft"/>.</summary>
+    public const string FlagsLeftToken = "RATING_ROLE_FLAGS_LEFT";
 
     /// <summary>Flips per transaction (with the users row: 100 items).</summary>
     public const int RatingsPerTransaction = RatingAggregateBackfill.RatingsPerChunk;
@@ -37,6 +43,22 @@ public sealed class RatingRoleRebuild
         _usersTable = usersTable ?? throw new ArgumentNullException(nameof(usersTable));
         _ratingsTable = ratingsTable ?? throw new ArgumentNullException(nameof(ratingsTable));
     }
+
+    /// <summary>
+    /// The wait before attempt <c>n + 1</c> (given <c>n</c>): 250 ms times <c>n</c> plus up to 250 ms of jitter,
+    /// so a read right after a lost race does not see the same stale index page and two admins do not retry in
+    /// step. Tests replace it.
+    /// </summary>
+    internal Func<int, Task> Delay { get; init; } = DefaultDelay;
+
+    /// <summary>The default <see cref="Delay"/>.</summary>
+    internal static Task DefaultDelay(int attempt) => Task.Delay(DelayFor(attempt, Random.Shared.Next(0, MaxJitterMs)));
+
+    /// <summary>The jitter of <see cref="DefaultDelay"/> stays under this many milliseconds.</summary>
+    internal const int MaxJitterMs = 250;
+
+    /// <summary>The wait after lost attempt <paramref name="attempt"/> with <paramref name="jitterMs"/> of jitter.</summary>
+    internal static TimeSpan DelayFor(int attempt, int jitterMs) => TimeSpan.FromMilliseconds((250 * attempt) + jitterMs);
 
     /// <summary>A rating of the ratee as the rebuild reads it.</summary>
     internal readonly record struct RatingRow(string RatingId, int Stars, string RateeRole, bool? InAggregate, bool Excluded)
@@ -71,28 +93,76 @@ public sealed class RatingRoleRebuild
 
     /// <summary>
     /// Writes <paramref name="newRole"/> (and <c>updatedAt</c> = <paramref name="now"/>) with the aggregate of
-    /// that role. False when the user has no row. Throws <see cref="TransactionCanceledException"/> when
-    /// <see cref="MaxAttempts"/> attempts all lost a race; nothing of the last attempt was written.
+    /// that role. <see cref="RoleChangeOutcome.NoUser"/> when the user has no row. Throws
+    /// <see cref="TransactionCanceledException"/> when the users row lost its race <see cref="MaxAttempts"/>
+    /// times; nothing was written then.
     /// </summary>
-    public async Task<bool> ChangeRoleAsync(string userId, string newRole, string now)
+    public async Task<RoleChangeOutcome> ChangeRoleAsync(string userId, string newRole, string now)
     {
         for (var attempt = 1; ; attempt++)
         {
             var user = await ReadUserAsync(userId);
             if (user == null)
             {
-                return false;
+                return RoleChangeOutcome.NoUser;
             }
 
             var plan = Plan(await QueryRatingsAsync(userId), newRole);
             try
             {
-                await WriteAsync(userId, newRole, now, user.Value.Role, user.Value.RatingCount, plan);
-                return true;
+                await WriteUserAsync(
+                    userId, newRole, now, user.Value.Role, user.Value.RatingCount, plan.Sum, plan.Count,
+                    plan.Flips.Take(RatingsPerTransaction));
             }
             catch (TransactionCanceledException) when (attempt < MaxAttempts)
             {
                 // A rating created, a flag set or the role changed since the read, or the row is gone: read again.
+                await Delay(attempt);
+                continue;
+            }
+
+            return plan.Flips.Count <= RatingsPerTransaction
+                ? RoleChangeOutcome.Changed
+                : await WriteRemainingFlipsAsync(userId, newRole, plan.Flips.Skip(RatingsPerTransaction).ToList());
+        }
+    }
+
+    /// <summary>
+    /// The flips beyond the users row's transaction, written after it. A lost race reads the flags again (the
+    /// row already holds the new role, so the plan is only the flags still differing) up to
+    /// <see cref="MaxAttempts"/> times. Never throws: the role change stands either way.
+    /// </summary>
+    private async Task<RoleChangeOutcome> WriteRemainingFlipsAsync(
+        string userId, string role, List<(string RatingId, bool? Was, bool Target)> flips)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                if (attempt > 1)
+                {
+                    await Delay(attempt - 1);
+                    flips = Plan(await QueryRatingsAsync(userId), role).Flips;
+                }
+
+                foreach (var chunk in flips.Chunk(RatingsPerTransaction))
+                {
+                    await _dynamoDb.TransactWriteItemsAsync(new TransactWriteItemsRequest
+                    {
+                        TransactItems = chunk.Select(Flip).ToList()
+                    });
+                }
+
+                return RoleChangeOutcome.Changed;
+            }
+            catch (TransactionCanceledException) when (attempt < MaxAttempts)
+            {
+                // A heal, an exclusion or a lagging index page: read the flags again.
+            }
+            catch (Exception)
+            {
+                // The role change stands; the caller logs the flags left for the next change to set.
+                return RoleChangeOutcome.ChangedFlagsLeft;
             }
         }
     }
@@ -166,28 +236,17 @@ public sealed class RatingRoleRebuild
         return ratings;
     }
 
-    private async Task WriteAsync(
-        string userId, string newRole, string now, string? readRole, long? readCount,
-        (long Sum, long Count, List<(string RatingId, bool? Was, bool Target)> Flips) plan)
+    /// <summary>The users row with the new role and its aggregate, and the first flips, in one transaction.</summary>
+    private async Task WriteUserAsync(
+        string userId, string newRole, string now, string? readRole, long? readCount, long sum, long count,
+        IEnumerable<(string RatingId, bool? Was, bool Target)> flips)
     {
-        var chunks = plan.Flips.Chunk(RatingsPerTransaction).ToList();
-        var last = chunks.Count == 0 ? Array.Empty<(string, bool?, bool)>() : chunks[^1];
-
-        // More flips than one transaction holds: the earlier ones first, the users row last.
-        foreach (var chunk in chunks.Take(Math.Max(0, chunks.Count - 1)))
-        {
-            await _dynamoDb.TransactWriteItemsAsync(new TransactWriteItemsRequest
-            {
-                TransactItems = chunk.Select(Flip).ToList()
-            });
-        }
-
         var values = new Dictionary<string, AttributeValue>
         {
             [":newRole"] = new() { S = newRole },
             [":now"] = new() { S = now },
-            [":sum"] = new() { N = plan.Sum.ToString(CultureInfo.InvariantCulture) },
-            [":count"] = new() { N = plan.Count.ToString(CultureInfo.InvariantCulture) }
+            [":sum"] = new() { N = sum.ToString(CultureInfo.InvariantCulture) },
+            [":count"] = new() { N = count.ToString(CultureInfo.InvariantCulture) }
         };
         var condition = "attribute_exists(userId)";
         if (readRole == null)
@@ -210,7 +269,7 @@ public sealed class RatingRoleRebuild
             values[":readCount"] = new AttributeValue { N = readCount.Value.ToString(CultureInfo.InvariantCulture) };
         }
 
-        var items = last.Select(Flip).ToList();
+        var items = flips.Select(Flip).ToList();
         items.Add(new TransactWriteItem
         {
             Update = new Update
@@ -265,4 +324,20 @@ public sealed class RatingRoleRebuild
             }
         };
     }
+}
+
+/// <summary>What <see cref="RatingRoleRebuild.ChangeRoleAsync"/> did.</summary>
+public enum RoleChangeOutcome
+{
+    /// <summary>The user has no row; nothing was written.</summary>
+    NoUser,
+
+    /// <summary>The role, its aggregate and every flag are written.</summary>
+    Changed,
+
+    /// <summary>
+    /// The role and its exact aggregate are written; flips beyond the users row's transaction kept losing their
+    /// races, so some ratings still hold the old role's <c>inAggregate</c>. The next change of the user sets them.
+    /// </summary>
+    ChangedFlagsLeft
 }

@@ -1227,9 +1227,10 @@ How the build reads points the design left open:
     for the 10 minute photo URLs.
 11. **Built later**: the rating rebuild after an admin role change (section 18, R19) in FUP-196
     (`rating-api.md` 1.8.0 step 5): the role write and the new role's `ratingSum`, `ratingCount`
-    and `ratingsAggregatedAt` in one transaction with the ratings' `inAggregate` flips, conditioned
-    on the role and count read, 3 attempts; the admin Lambda gained `RATINGS_TABLE`, Query on
-    `RateeIdCreatedAtIndex` and UpdateItem on the ratings table. The notification to the party
+    and `ratingsAggregatedAt` in one transaction with up to 99 of the ratings' `inAggregate` flips
+    (more follow it), conditioned on the role and count read, 3 attempts with a jittered wait; the
+    admin Lambda gained `RATINGS_TABLE`, Query on `RateeIdCreatedAtIndex` and UpdateItem on the
+    ratings table limited to `ratingId` and `inAggregate`. The notification to the party
     when an appeal is decided came in FUP-195.
 
 ---

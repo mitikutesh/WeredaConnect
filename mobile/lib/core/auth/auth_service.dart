@@ -520,7 +520,16 @@ class AuthService {
     // caching. An unrecognized/missing role must fail the login loudly, not
     // be swallowed by the best-effort cache block below, which previously let
     // the BLoC silently default the role to farmer.
-    final role = resolveServerRole(user['role'] as String?);
+    // FUP-608: the ID token's `custom:role` first, as on refresh, restore
+    // and step-up. The server's role gates read that claim, so when an admin
+    // role change reached the users row but not Cognito, the app shows the
+    // role the server enforces. The response's role covers a token without
+    // the claim.
+    final rowRole = resolveServerRole(user['role'] as String?);
+    final role = jwtRole(tokens.idToken) ?? rowRole;
+    if (rowRole != null && role != rowRole) {
+      debugPrint('[AuthService] the ID token role differs from the profile');
+    }
     if (role == null) {
       return AuthResult.failure(
         AuthErrorCode.internalServerError,

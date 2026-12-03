@@ -8,6 +8,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:wereda_connect/core/auth/models/auth_result.dart';
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
 import 'package:wereda_connect/core/models/order.dart';
@@ -15,7 +16,9 @@ import 'package:wereda_connect/core/security/security_events.dart';
 import 'package:wereda_connect/core/sync/connectivity_monitor.dart';
 import 'package:wereda_connect/core/sync/sync_executor.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
+import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
+import 'package:wereda_connect/features/auth/widgets/step_up_dialog.dart';
 import 'package:wereda_connect/features/buyer/presentation/bloc/buyer_intent_bloc.dart';
 import 'package:wereda_connect/features/buyer/presentation/bloc/buyer_intent_state.dart';
 import 'package:wereda_connect/features/conflict_resolution/presentation/bloc/conflict_bloc.dart';
@@ -746,5 +749,88 @@ void main() {
       expect(tester.widget<RoleNavItem>(items.at(1)).selected, isTrue);
       expect(mounts, hasLength(mounted));
     });
+
+    // A password step-up within the ID token's life after a change_role
+    // gets a token of the new role. The shell closes the step-up dialog
+    // while it waits for the bloc; the dialog must then not pop the shell.
+    group('a step-up that brings another role', () {
+      setUpAll(() => registerFallbackValue(_FakeAuthEvent()));
+
+      for (final (from, to) in const [
+        (UserRole.farmer, UserRole.trucker),
+        (UserRole.farmer, UserRole.buyer),
+        (UserRole.trucker, UserRole.farmer),
+        (UserRole.trucker, UserRole.buyer),
+        (UserRole.buyer, UserRole.farmer),
+        (UserRole.buyer, UserRole.trucker),
+      ]) {
+        testWidgets('${from.name} to ${to.name}: the shell survives',
+            (tester) async {
+          AuthAuthenticated signedIn(UserRole role, AuthTokens tokens) =>
+              AuthAuthenticated(
+                userId: 'u-1',
+                tokens: tokens,
+                role: role,
+                phoneNumber: '+251911234567',
+              );
+          const fresh =
+              AuthTokens(accessToken: 'a2', refreshToken: 'r2', idToken: 'i2');
+          bool? outcome;
+          when(() => authBloc.add(any())).thenAnswer((invocation) {
+            final event = invocation.positionalArguments.first;
+            if (event is AuthStepUpSucceeded) {
+              final next = signedIn(to, event.tokens);
+              when(() => authBloc.state).thenReturn(next);
+              scheduleMicrotask(() => auth.add(next));
+            }
+          });
+          useSize(tester, const Size(390, 844));
+          await tester.pumpWidget(
+            buildApp(
+              from,
+              tabBody: (tab) => tab != tabsForRole(from).first
+                  ? null
+                  : Builder(
+                      builder: (context) => TextButton(
+                        onPressed: () async => outcome = await showStepUpDialog(
+                          context,
+                          securityEvents: SecurityEvents.forTesting(),
+                          authenticate: (_, __) async =>
+                              AuthResult.success(fresh, userId: 'u-1'),
+                        ),
+                        child: const Text('pay'),
+                      ),
+                    ),
+            ),
+          );
+          when(() => authBloc.state).thenReturn(signedIn(from, _tokens));
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.text('pay'));
+          // The focused password field's cursor blinks for ever.
+          for (var i = 0; i < 5; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          await tester.enterText(
+            find.byKey(const Key('step_up_password_field')),
+            'Secret123',
+          );
+          await tester.pump();
+          await tester.tap(find.byKey(const Key('step_up_confirm_button')));
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          expect(find.byKey(const Key('step_up_password_field')), findsNothing);
+          expect(find.byType(MainNavigation), findsOneWidget);
+          expect(barLabels(tester), [
+            for (final tab in tabsForRole(to)) tabLabels[tab],
+          ]);
+          // Closed by the shell, not confirmed: the old role's caller is gone.
+          expect(outcome, isFalse);
+        });
+      }
+    });
   });
 }
+
+class _FakeAuthEvent extends Fake implements AuthEvent {}

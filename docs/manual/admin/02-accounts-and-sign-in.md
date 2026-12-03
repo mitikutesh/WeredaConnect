@@ -278,7 +278,7 @@ The offline lockout is separate from the server lockout of section 4.2. An offli
 
 Session restore: when the app starts with a stored session it signs the user in without a password, even if the tokens have expired, and refreshes lazily when the first request needs it.
 
-Role on the device: a session restore and an offline sign-in use the role in the stored ID token (`custom:role`) when it differs from the cached profile, and a token refresh that brings a token with another role switches the signed-in session to it (section 12). A token the app cannot read keeps the cached role.
+Role on the device: the app follows the role in the ID token (`custom:role`), which is the role the server's checks read. An online sign-in, a session restore and an offline sign-in use the token's role when it differs from the profile, and a token refresh or a password step-up that brings a token with another role switches the signed-in session to it (section 12). A token the app cannot read keeps the profile's role.
 
 App lock: when the user has turned on the app lock, the app covers itself with a device prompt (fingerprint or phone PIN) after a session restore and after more than 5 minutes in the background. The Fayda browser trip never triggers it.
 
@@ -595,9 +595,16 @@ All through `POST /admin/users/{id}/action` with an `action`. The console's user
 
 If the Cognito part fails, the profile change is kept and the answer says so: "User action 'suspend' recorded, but the sign-in service update failed for: disable, sign-out." In that case the profile flag still blocks login (`AUTH_025`), refresh and writes, but Cognito itself still accepts the password.
 
-For `change_role`, when only the sign-out failed, the user stays signed in and the next token refresh (within 15 minutes) brings the new role. The phone and web apps then switch to it by themselves: screens opened over the tabs and any dialog close, and the new role's tabs load fresh. Changes the old role queued offline are still sent and refused by the role checks (`ROLE_FORBIDDEN` fraud signals).
+For `change_role` a signed-in app can meet the new role before the user signs in again:
 
-`change_role` answers `500 ADMIN_500` when ratings arrived for the user during three tries in a row (each try reads again); nothing of the last try was written, so send it again.
+- when only the sign-out failed, the user stays signed in and the next token refresh (within 15 minutes) brings the new role;
+- when the user confirms a payment, a dispute or a deletion with their password (the "Confirm it's you" step-up) while their old token still lives (up to 15 minutes after the change). This needs no failure: the sign-out ends the refresh token, and the step-up is a fresh sign-in.
+
+The phone and web apps then switch to the new role by themselves: screens opened over the tabs and any dialog (the step-up's included) close, the new role's tabs load fresh, and the step-up counts as not confirmed, so the old role's payment or dispute is not sent. My Crops and My Trips show only the user's own listings or trips from the first moment. Changes the old role queued offline are still sent and refused by the role checks (`ROLE_FORBIDDEN` fraud signals).
+
+When the profile was written but `custom:role` could not be (the note names "role"), the app keeps the role in the user's token, which is the old one, until the action is sent again: the server's checks read the token, so the user is never shown a role every request refuses.
+
+`change_role` answers `500 ADMIN_500` when ratings arrived for the user during three tries in a row (each try reads again after a short wait); nothing of the last try was written, so send it again. With more than 99 ratings to re-flag, the ones past the first 99 are written after the role; if they keep losing races the role change still stands and the server logs `RATING_ROLE_FLAGS_LEFT` (chapter "08 Ratings and reputation", section 2.11).
 
 The reason `fraud_confirmed` is reserved for the Fraud Review "reject" action (`400 ADMIN_017` if typed here). That action suspends and signs out through the same code.
 
@@ -612,7 +619,7 @@ There is no admin action to reset a user's password, unlock a login lockout, or 
 | `ADMIN_011` | `newRole` not farmer, trucker or buyer |
 | `ADMIN_017` | reserved suspend reason |
 
-Sources: `server/src/Functions/AdminFunction.cs` (HandleUserActionAsync, ApplyUserActionAsync, ApplyAccountControlAsync), `server/src/Services/RatingRoleRebuild.cs`, `server/src/Services/CognitoAuthService.cs` (AdminDisableUserAsync, AdminEnableUserAsync, AdminGlobalSignOutAsync, AdminSetRoleAsync), `admin/src/pages/UserDetailPage.tsx`, `mobile/lib/features/auth/bloc/auth_bloc.dart` (_onTokensRefreshed), `mobile/lib/screens/main_navigation.dart`, `mobile/lib/core/routing/app_router.dart` (RoleScopedPage, closeOverPages)
+Sources: `server/src/Functions/AdminFunction.cs` (HandleUserActionAsync, ApplyUserActionAsync, ApplyAccountControlAsync), `server/src/Services/RatingRoleRebuild.cs`, `server/src/Services/CognitoAuthService.cs` (AdminDisableUserAsync, AdminEnableUserAsync, AdminGlobalSignOutAsync, AdminSetRoleAsync), `admin/src/pages/UserDetailPage.tsx`, `mobile/lib/features/auth/bloc/auth_bloc.dart` (_onTokensRefreshed), `mobile/lib/screens/main_navigation.dart`, `mobile/lib/core/routing/app_router.dart` (RoleScopedPage, closeOverPages), `mobile/lib/features/auth/widgets/step_up_dialog.dart`, `mobile/lib/core/auth/auth_service.dart` (jwtRole)
 
 ---
 

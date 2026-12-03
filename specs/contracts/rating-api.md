@@ -197,14 +197,23 @@ compute the summary, and browse called it once per farmer card (spec R3). Since
      `aggregateExclusion` never counts, and a row without valid stars is skipped.
    - each rating whose `inAggregate` differs from that gets `SET inAggregate`,
      conditioned on the flag it read (`= :was`, or `attribute_not_exists`).
-   - the last `TransactWriteItems` holds up to 99 of those flips and the users
-     row: `SET role, updatedAt, ratingSum, ratingCount, ratingsAggregatedAt`,
+   - the first `TransactWriteItems` holds the users row and up to 99 of those
+     flips: `SET role, updatedAt, ratingSum, ratingCount, ratingsAggregatedAt`,
      conditioned on `attribute_exists(userId)`, the role it read and the
-     `ratingCount` it read (or their absence). More flips go first in flip-only
-     transactions of 99.
+     `ratingCount` it read (or their absence). Nothing is written before it.
    - a cancelled transaction (a rating created meanwhile, a concurrent heal or
-     backfill) starts again from a fresh read, up to 3 attempts; the admin gets
-     `500 ADMIN_500` after that, with nothing of the last attempt written.
+     backfill) starts again from a fresh read after a jittered wait (250 ms
+     times the attempt plus up to 250 ms, as the ratee index lags), up to 3
+     attempts; the admin gets `500 ADMIN_500` after that, with nothing of the
+     last attempt written. So a change that gives up leaves a row without
+     `ratingsAggregatedAt` exactly as it was, flags included, for the backfill.
+   - more than 99 flips: the rest go after the users row, in flip-only
+     transactions of 99. The row already holds the new role's exact aggregate
+     and its stamp, so no heal or backfill counts those ratings again. A lost
+     race reads the flags again (after the same wait) and writes the ones still
+     differing, up to 3 attempts; after that, or on any other error, the role
+     change stands (`200`), the flags left keep their old value and the server
+     logs `RATING_ROLE_FLAGS_LEFT`. The next change of the user sets them.
    - A row without `ratingsAggregatedAt` is stamped by the change. A change to
      `buyer` writes `ratingSum: 0`, `ratingCount: 0` (buyers are never rated)
      and flips every rating out.
@@ -348,7 +357,7 @@ As built (1.4.0, `Functions/RatingFunction.cs`):
   the aggregate on purpose (with `inAggregate: false`). Never returned to clients.
 
 ## Changelog
-- **1.8.0** (2026-12-03): BUILT (FUP-196): "Stored aggregate" step 5. An admin `change_role` writes the new role with the aggregate of the ratings received in that role (linked-account ratings excluded) and flips `inAggregate` to match, in conditional transactions that start again from a fresh read when a create, heal or backfill races them (3 attempts). A row without `ratingsAggregatedAt` is stamped by it. The admin Lambda gains `RATINGS_TABLE` and the two grants. Create and read wire shapes unchanged.
+- **1.8.0** (2026-12-03): BUILT (FUP-196): "Stored aggregate" step 5. An admin `change_role` writes the new role with the aggregate of the ratings received in that role (linked-account ratings excluded) and flips `inAggregate` to match, in conditional transactions that start again from a fresh read after a short jittered wait when a create, heal or backfill races them (3 attempts). The users row goes in the first transaction with up to 99 flips and more flips follow it (a flip that keeps losing is logged as `RATING_ROLE_FLAGS_LEFT`, the change stands). A row without `ratingsAggregatedAt` is stamped by it. The admin Lambda gains `RATINGS_TABLE` and the two grants (the ratings UpdateItem limited to `ratingId` and `inAggregate` by `dynamodb:Attributes`). Create and read wire shapes unchanged.
 - **1.7.0** (2026-11-19): BUILT (persona simulation BUG-3, fraud spec 3.44.0 Rule 7): a rating between linked accounts (one identity, or one install in `knownDevices`) is stored with `inAggregate: false` and `aggregateExclusion: linked_accounts`, never added to the ratee's sum and count by the create, the backfill or the heal, and skipped by the summary walk. The answer is unchanged (`success`). Wire shapes unchanged.
 - **1.6.0** (2026-11-19): BUILT (persona simulation BUG-1): a rating create for a `delivered` order whose escrow is `disputed` or `dispute_resolved` is refused with `RATING_FORBIDDEN: This order is in dispute and cannot be rated.`; an escrow that cannot be read refuses for now without a code (retried). Create and read wire shapes unchanged.
 - **1.5.0** (2026-11-12): BUILT (FUP-162): the farmers and truckers without `ratingsAggregatedAt` (no `woreda`, so the ESC-28 backfill skipped them) get stamped. `reputation_backfill_ratings` Scans the users table once after the index walk (manual action only; time budget; `scanCursor` in the answer, `scanFrom` in the request to resume; new `unindexed` count), and a successful `/sync` rating create stamps an unstamped ratee's full aggregate (bounded, best effort, before the reputation refresh). Both count each rating once through the per-rating `inAggregate` condition. A create cancelled by `TransactionConflict` on the ratee's row is sent once more. Create and read wire shapes unchanged; the reads stay read-only.

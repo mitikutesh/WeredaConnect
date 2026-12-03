@@ -88,6 +88,11 @@ public partial class AdminFunction
     /// </summary>
     internal string RatingsTable { get; init; } = Environment.GetEnvironmentVariable("RATINGS_TABLE") ?? "";
 
+    /// <summary>The rebuild's wait between attempts (<see cref="RatingRoleRebuild.Delay"/>); null keeps its own. Tests set it.</summary>
+    internal Func<int, Task>? RoleRebuildDelayOverride { get; init; }
+
+    private Func<int, Task> RoleRebuildDelay => RoleRebuildDelayOverride ?? RatingRoleRebuild.DefaultDelay;
+
     private IEscrowLedgerRepository? LedgerRepository()
         => string.IsNullOrEmpty(LedgerTable) || string.IsNullOrEmpty(_escrowsTable) || string.IsNullOrEmpty(_escrowAuditTable)
             ? null
@@ -2485,11 +2490,18 @@ public partial class AdminFunction
         if (body.Action == "change_role" && !string.IsNullOrEmpty(RatingsTable))
         {
             // FUP-196: the role write also rebuilds the stored rating for the new role (rating-api.md "Stored
-            // aggregate" step 5). A race lost three times throws and answers 500 with nothing of it written.
-            var rebuild = new RatingRoleRebuild(_dynamoDb, _usersTable, RatingsTable);
-            if (!await rebuild.ChangeRoleAsync(userId, attrValues[":newRole"].S, now))
+            // aggregate" step 5). The users row losing its race three times throws and answers 500 with nothing
+            // of it written. Flags beyond its transaction that keep losing are logged; the change stands.
+            var rebuild = new RatingRoleRebuild(_dynamoDb, _usersTable, RatingsTable) { Delay = RoleRebuildDelay };
+            var changed = await rebuild.ChangeRoleAsync(userId, attrValues[":newRole"].S, now);
+            if (changed == RoleChangeOutcome.NoUser)
             {
                 return new UserActionOutcome(LambdaResponse.Error(404, "ADMIN_007", "User not found."), now, null);
+            }
+
+            if (changed == RoleChangeOutcome.ChangedFlagsLeft)
+            {
+                context.Logger.LogWarning($"{RatingRoleRebuild.FlagsLeftToken} user={MoneyAlarmLog.LogId(userId)}");
             }
         }
         else

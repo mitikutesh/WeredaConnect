@@ -3337,6 +3337,8 @@ export class ApiStack extends cdk.Stack {
     });
     // FUP-196: the rebuild reads the user's ratings on the ratee index (Query) and sets their inAggregate
     // flag (a conditional UpdateItem in the transaction with the users row). No GetItem, put or delete.
+    // The UpdateItem may name only the key (ratingId) and inAggregate, so the admin function can never
+    // rewrite a rating's stars, comment or parties.
     adminFn.function.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["dynamodb:Query"],
@@ -3347,6 +3349,11 @@ export class ApiStack extends cdk.Stack {
       new iam.PolicyStatement({
         actions: ["dynamodb:UpdateItem"],
         resources: [props.ratingsTable.tableArn],
+        conditions: {
+          "ForAllValues:StringEquals": {
+            "dynamodb:Attributes": ["ratingId", "inAggregate"],
+          },
+        },
       }),
     );
     // ESC-29: the heal marker is one UpdateItem on the user's reputation events.

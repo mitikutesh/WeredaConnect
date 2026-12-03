@@ -90,13 +90,7 @@ const Map<String, String> _legacyTabRoutes = {
 GoRouter createWebRouter(AuthBloc authBloc) {
   final pushedRoutes = ShellPushedRoutesObserver();
   late final GoRouter router;
-  final refresh = WebAuthRefreshNotifier(
-    authBloc,
-    onRoleChanged: () => closeOverPages([
-      pushedRoutes.navigator,
-      router.routerDelegate.navigatorKey.currentState,
-    ]),
-  );
+  final refresh = webRouterRefresh(authBloc, pushedRoutes, () => router);
   return router = GoRouter(
     refreshListenable: refresh,
     redirect: (context, state) =>
@@ -283,6 +277,23 @@ GoRouterPageBuilder _webPage(GoRouterWidgetBuilder builder) =>
             child: builder(context, state),
           ),
         );
+
+/// The web router's refresh: GoRouter hears each auth state, and a role
+/// change (FUP-608) closes what the shell navigator ([pushedRoutes]) and the
+/// root navigator of [router] show over their pages ([closeOverPages]).
+@visibleForTesting
+WebAuthRefreshNotifier webRouterRefresh(
+  AuthBloc authBloc,
+  ShellPushedRoutesObserver pushedRoutes,
+  GoRouter Function() router,
+) =>
+    WebAuthRefreshNotifier(
+      authBloc,
+      onRoleChanged: () => closeOverPages([
+        pushedRoutes.navigator,
+        router().routerDelegate.navigatorKey.currentState,
+      ]),
+    );
 
 /// FUP-608: closes what each of [navigators] shows over its go_router pages
 /// (screens pushed imperatively, dialogs, sheets). The pages stay.

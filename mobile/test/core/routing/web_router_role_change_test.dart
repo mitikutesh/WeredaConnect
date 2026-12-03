@@ -6,13 +6,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
+import 'package:wereda_connect/core/auth/models/auth_result.dart';
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/core/routing/app_router.dart';
+import 'package:wereda_connect/core/security/security_events.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
+import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
+import 'package:wereda_connect/features/auth/widgets/step_up_dialog.dart';
+import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/layout/adaptive_shell.dart';
+import 'package:wereda_connect/shared/navigation/role_navigation.dart';
 
 class _MockAuthBloc extends Mock implements AuthBloc {}
+
+class _FakeAuthEvent extends Fake implements AuthEvent {}
 
 const _tokens = AuthTokens(accessToken: 'a', refreshToken: 'r', idToken: 'i');
 
@@ -242,6 +251,154 @@ void main() {
       await emit(tester, const AuthUnauthenticated());
 
       expect(mounts, hasLength(1));
+    });
+  });
+
+  // A password step-up within the ID token's life after a change_role gets
+  // a token of the new role. The role change closes the step-up dialog while
+  // it waits for the bloc; the dialog must then not pop a page (go_router
+  // asserts on popping its last page). The router is wired as
+  // createWebRouter wires it (webRouterRefresh, the shell observer, the
+  // redirect, RoleScopedPage).
+  group('a step-up that brings another role', () {
+    setUpAll(() => registerFallbackValue(_FakeAuthEvent()));
+
+    const fresh =
+        AuthTokens(accessToken: 'a2', refreshToken: 'r2', idToken: 'i2');
+
+    AuthAuthenticated signedIn(UserRole role, AuthTokens tokens) =>
+        AuthAuthenticated(
+          userId: 'u-1',
+          tokens: tokens,
+          role: role,
+          phoneNumber: '+251911234567',
+        );
+
+    /// Signs in as [from] at [location], steps up into a token of [to], and
+    /// returns what the step-up answered.
+    Future<bool?> stepUp(
+      WidgetTester tester, {
+      required UserRole from,
+      required UserRole to,
+      required String location,
+    }) async {
+      when(() => auth.state).thenReturn(signedIn(from, _tokens));
+      when(() => auth.add(any())).thenAnswer((invocation) {
+        final event = invocation.positionalArguments.first;
+        if (event is AuthStepUpSucceeded) {
+          final next = signedIn(to, event.tokens);
+          when(() => auth.state).thenReturn(next);
+          scheduleMicrotask(() => states.add(next));
+        }
+      });
+      bool? outcome;
+      final pushedRoutes = ShellPushedRoutesObserver();
+      late final GoRouter router;
+      final refresh = webRouterRefresh(auth, pushedRoutes, () => router);
+      addTearDown(refresh.dispose);
+      router = GoRouter(
+        initialLocation: location,
+        refreshListenable: refresh,
+        redirect: (context, state) =>
+            webRedirect(auth.state, state.matchedLocation),
+        routes: [
+          ShellRoute(
+            observers: [pushedRoutes],
+            pageBuilder: (context, state, child) =>
+                webPageFor(state, Scaffold(body: child)),
+            routes: [
+              for (final path in {
+                for (final tab in RoleTab.values) tab.route,
+                '/profile',
+              })
+                GoRoute(
+                  path: path,
+                  pageBuilder: (context, state) => webPageFor(
+                    state,
+                    RoleScopedPage(
+                      location: state.matchedLocation,
+                      child: Builder(
+                        builder: (context) => TextButton(
+                          onPressed: () async =>
+                              outcome = await showStepUpDialog(
+                            context,
+                            securityEvents: SecurityEvents.forTesting(),
+                            authenticate: (_, __) async =>
+                                AuthResult.success(fresh, userId: 'u-1'),
+                          ),
+                          child: Text('page $path'),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        BlocProvider<AuthBloc>.value(
+          value: auth,
+          child: MaterialApp.router(
+            routerConfig: router,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('page $location'));
+      // The focused password field's cursor blinks for ever.
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.enterText(
+        find.byKey(const Key('step_up_password_field')),
+        'Secret123',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('step_up_confirm_button')));
+      await tester.pumpAndSettle();
+      return outcome;
+    }
+
+    for (final (from, to) in _roleChanges) {
+      testWidgets('${from.name} to ${to.name} on /profile: the page survives',
+          (tester) async {
+        final outcome = await stepUp(
+          tester,
+          from: from,
+          to: to,
+          location: '/profile',
+        );
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('step_up_password_field')), findsNothing);
+        expect(find.text('page /profile'), findsOneWidget);
+        // Closed by the role change, not confirmed.
+        expect(outcome, isFalse);
+      });
+    }
+
+    testWidgets(
+        'farmer to buyer on My crops: the dialog closes and the buyer lands '
+        'on its first tab', (tester) async {
+      await stepUp(
+        tester,
+        from: UserRole.farmer,
+        to: UserRole.buyer,
+        location: RoleTab.myCrops.route,
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('step_up_password_field')), findsNothing);
+      expect(find.text('page ${RoleTab.myCrops.route}'), findsNothing);
+      expect(
+        find.text('page ${landingRouteForRole(UserRole.buyer)}'),
+        findsOneWidget,
+      );
     });
   });
 }
