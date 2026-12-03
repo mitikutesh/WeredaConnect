@@ -7,14 +7,14 @@ namespace WeredaConnect.Server.Functions;
 /// <summary>
 /// FRD-19 (fraud-detection-architecture.md section 21): the hourly AI advisory run, an EventBridge rule's target.
 /// It picks the users the rules have just put at HIGH or CRITICAL, sends each one's redacted audit timeline to the
-/// separate non-AOT reviewer Lambda (the only code that calls Bedrock) and writes the answer as one capped
+/// separate non-AOT reviewer Lambda (the only code that calls the Claude API) and writes the answer as one capped
 /// <c>AI_ADVISORY</c> signal row. Its role reads the fraud-signals table and its status index, reads users rows and
 /// the transaction audit, puts fraud-signal rows and invokes the reviewer: it holds no grant on orders, escrows or
 /// any money table, so it cannot move money whatever the model says.
 /// <para>
 /// Kill switch: <c>FRAUD_AI_REVIEW_ENABLED</c> (CDK, off in every environment by default). Off, a run logs
 /// <c>FRAUD_AI_REVIEW_OFF</c> and reads nothing. The reviewer has its own switch, so turning either off stops every
-/// Bedrock call.
+/// Claude API call.
 /// </para>
 /// Responses: 200 with the run summary (outcome <c>off</c>, <c>unconfigured</c>, <c>ok</c> or <c>partial</c>). A
 /// failed candidate read is logged and rethrown: a Lambda error, which the <c>fraud-advisory-errors</c> alarm counts.

@@ -194,7 +194,7 @@ public sealed record FraudSignalDto
     /// </summary>
     public string? AiConcern { get; init; }
 
-    /// <summary>FRD-19: the Bedrock model that wrote the advice, on an <c>AI_ADVISORY</c> row.</summary>
+    /// <summary>FRD-19: the Claude model that wrote the advice, on an <c>AI_ADVISORY</c> row.</summary>
     public string? AiModel { get; init; }
 
     /// <summary>

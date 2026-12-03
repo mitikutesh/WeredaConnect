@@ -17,7 +17,7 @@ namespace WeredaConnect.Server.Tests.Services;
 
 /// <summary>
 /// FRD-19 (fraud-detection-architecture.md section 21): the hourly AI advisory run with a fake DynamoDB, a fake
-/// score and a fake reviewer (no Bedrock, no AWS). The kill switch, the candidate read on the status index, the
+/// score and a fake reviewer (no Claude API, no AWS). The kill switch, the candidate read on the status index, the
 /// HIGH gate, one review per user and day, the per-run cap, failures, and the one row it writes.
 /// </summary>
 public class FraudAdvisoryServiceTests
