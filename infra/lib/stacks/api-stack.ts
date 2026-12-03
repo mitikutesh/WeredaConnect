@@ -1851,7 +1851,11 @@ export class ApiStack extends cdk.Stack {
       ...escrowVpcProps,
     });
     props.escrowsTable.grantReadWriteData(escrowCronFn.function);
-    grantEscrowLedger(escrowCronFn.function, ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem"]);
+    // FUP-311: the payout reference backfill puts each ledger row's reference item in a transaction with a
+    // ConditionCheck that the row still carries the reference (ConditionCheckItem; no write to the row).
+    grantEscrowLedger(escrowCronFn.function, [
+      "dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:ConditionCheckItem",
+    ]);
     // Payout destinations and the release-time identity gate read profiles.
     props.usersTable.grantReadData(escrowCronFn.function);
     // FRD-04: the risk score is one Query of a party's fraud-signals partition. The cron writes no signal.

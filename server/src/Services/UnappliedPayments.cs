@@ -139,6 +139,13 @@ public static class UnappliedPayments
         => $"paymentOrderId={paymentOrderId};amount={FormatAmount(amount)}"
            + (string.IsNullOrEmpty(merchOrderId) ? "" : $";merchOrderId={merchOrderId}");
 
+    /// <summary>
+    /// FUP-216: the payment a refund row refunded, from its metadata (<see cref="RefundMetadata"/>); null when
+    /// the metadata does not name one.
+    /// </summary>
+    public static string? RefundedPaymentOrderId(string? metadata)
+        => NullIfEmpty(MetaOf(metadata ?? "").GetValueOrDefault("paymentOrderId"));
+
     /// <summary>An amount as it is written in audit metadata: invariant, at most two decimals.</summary>
     public static string FormatAmount(decimal amount)
         => Round(amount).ToString("0.##", CultureInfo.InvariantCulture);
@@ -223,10 +230,12 @@ public static class UnappliedPayments
     /// <c>key=value</c> pairs of an audit row's metadata. The webhook separates them with
     /// <c>,</c>, the refund row with <c>;</c>; no value written there contains either.
     /// </summary>
-    private static Dictionary<string, string> Meta(Dictionary<string, object> row)
+    private static Dictionary<string, string> Meta(Dictionary<string, object> row) => MetaOf(Get(row, "metadata"));
+
+    private static Dictionary<string, string> MetaOf(string metadata)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var part in Get(row, "metadata").Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+        foreach (var part in metadata.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
         {
             var eq = part.IndexOf('=');
             if (eq > 0)

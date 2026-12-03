@@ -1756,7 +1756,8 @@ paths:
             another leg of this escrow, the leg carries another reference than `oldExternalRef`, or the payout
             changed while being recorded (reload and try again).
             `ESCROW_046`: another admin holds a live claim on this leg.
-            `ESCROW_047`: the reference is already recorded on another leg or escrow.
+            `ESCROW_047`: the reference is already recorded on another leg or escrow, or on the manual refund of an
+            unapplied payment; the message names where in a fixed form.
             `ESCROW_029`: the payee is blocked or not verified, or no trucker could be found for a trucker leg.
             `ESCROW_INVALID_TRANSITION`: the escrow is not in a status from which the queued settlement may close.
           content:
@@ -1922,6 +1923,9 @@ paths:
             `ESCROW_043` (field `amount`): the amount differs from the captured amount.
             `ESCROW_045`: the payment is refunded through the escrow ledger; record it in the manual payout queue
             instead (or nothing to record).
+            `ESCROW_047` (field `telebirrRef`): the refund's reference is already recorded on a payout leg or on the
+            refund of another payment; the message names where (`... on escrow {escrowId}, leg {ref}.` or `... on the
+            manual refund of payment {paymentOrderId} of order {orderId}.`).
           content:
             application/json:
               schema:
