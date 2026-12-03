@@ -1,7 +1,7 @@
 # Delivery Verification API Contract
 
 ## Version
-2.22.1
+2.25.0
 
 ## Parties
 - **Mobile** (client) -- farmers, truckers, and buyers verifying delivery handoffs
@@ -77,6 +77,11 @@ Create guards (v1.3.0, SIM-09), each rejected with nothing written:
 | At most one active delivery per order: the server claims `activeDeliveryId` on the order and writes the delivery in one transaction (1.9.0, below); a retry of the same `deliveryId` re-claims, a `cancelled` delivery releases the slot (not one an admin cancelled after pickup, 2.9.0) | `DELIVERY_VALIDATION: The order already has an active delivery.` |
 | Trucker flow (1.9.0, ESC-08): the delivery's `tripId` and `listingId` must be the order's (an order with a trucker but no trip is refused too) | `DELIVERY_PARTICIPANT_MISMATCH: tripId does not match the order.` / `... listingId does not match the order.` |
 | Trucker flow (1.9.0): the trip must exist and belong to the caller. Its status is not checked yet (trips do not reach `matched` before ESC-17, and refusing a cancelled trip would strand the order) | `DELIVERY_VALIDATION: Referenced trip not found.` / `DELIVERY_PARTICIPANT_MISMATCH: The trip belongs to another trucker.` |
+
+The order these guards judge (its status and parties) is read strongly consistent, by the trucker create and
+the self-pickup create alike (2.25.0, FUP-581), as the slot claim below reads it. Before, an eventual read
+seconds after the farmer's accept could still show the order `funded` and refuse the create. Neither create
+writes with that read's version.
 
 Delivery slot (1.9.0, ESC-08). The order row carries `activeDeliveryId` and, since 1.9.0,
 `activeDeliveryClaimedAt` (both server-only: no client may set them and no order DTO maps them,
@@ -2098,8 +2103,10 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
   dispute on a delivered order (the buyer's escrow stamp then finds no `escrowed` row and stamps nothing); an
   admin decides it in Disputes (FUP-340).
 - **Not done by the cron**, unlike a buyer's confirm in sync: the buyer-side patterns of a confirm (FRD-09:
-  there is no buyer action to judge), the trip's completion when
-  its last delivery is done (ESC-17, FUP-337). The pushes are the order notifier's, from the cron's writes
+  there is no buyer action to judge). Since 2.25.0 (FUP-337) the cron does finish the trip: right after its
+  confirm (T9) or dispute (T8 or T9) of the trip's last delivery on the road, before the order follows, it
+  takes ESC-17's step "a trip becomes `delivered` when all its deliveries are done or cancelled"
+  (`trip-listing-api.md` 2.13.0, Trip lifecycle), the same step a party's confirm or dispute takes in sync. The pushes are the order notifier's, from the cron's writes
   (2.13.1, FUP-338, `notifications-api.md` 1.6.0): `delivery_arrived` when the check-in counts, the silent
   buyer's reminder (`dropoffReminderAt`, `reminder-lead-hours` before T9), and the judged outcomes in their
   own words (`auto_confirmed` to the buyer and the farmer, the system's disputes to all three parties).
@@ -2159,6 +2166,7 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.25.0 | 2026-12-03 | Server only, no client change. The create guards read the order strongly consistent (FUP-581, the trucker create and the self-pickup create): an eventual read seconds after the farmer's accept could still show it `funded` and refuse the create. The order cron's T9 confirm and T8 or T9 dispute of a trip's last delivery on the road now finish the trip as a party's confirm or dispute does in sync (FUP-337, P.4 "Not done by the cron", `trip-listing-api.md` 2.13.0). A replacement delivery's confirmation stamps the order escrow still linked to the cancelled delivery it replaced (FUP-191, `escrow-protocol.md` 2.35.0). 2.23.0 and 2.24.0 are other changes' numbers |
 | 2.22.1 | 2026-11-30 | Fraud signals on refused reads (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): `GET /deliveries/{id}` by a caller who is no party to the delivery, and `GET /deliveries` with a `farmerId` or `truckerId` that is not the caller, record `ROLE_FORBIDDEN` on the caller (the delivery, or the named id, as the entity). The apps read only the deliveries of the caller's own lists, send the caller's own id, and a delivery's parties never change. The answers are unchanged |
 | 2.22.0 | 2026-11-30 | A mocked fix on a handoff check-in (FUP-289, P.2 "A mocked fix", P.4; `sync-protocol.md` 1.75.0). `handoff_check_in` takes `mocked` with its fix, read as `location_ping` reads it (absent or `null` is false, a non-boolean is `CHECKIN_VALIDATION`, ignored without a fix). A mocked check-in is taken as before (the 5 km rule unchanged) but stored unmeasured (`distanceChecked: false`, `mocked: true` and the distance kept): a farmer no-show resting on a mocked arrival goes to the admin queue (`unchecked_check_in`) instead of `farmer_no_show` and its points, and a mocked drop-off check-in never lets T9 confirm (a `silent_buyer` dispute instead). Every stored mocked check-in writes `GPS_MOCKED` on its sender with the order as the entity (`fraud-detection-architecture.md` 3.49.0); a repeat or a refusal writes nothing; the audit row adds `;mocked=true`. Clients send `mocked: true` only when the platform flagged the fix (`Position.isMocked`; never on web). A server before 2.22.0 refuses the field as unknown, so the server ships first |
 | 2.21.0 | 2026-11-30 | Handoff soft signals (FUP-510, FUP-335; `sync-protocol.md` 1.74.0, fraud spec 3.48.0), server only: a dropped handoff field (Validation Rules 6) also writes the soft signal `HANDOFF_FIELD_DROPPED` on the sender; a `d.`-tagged drop-off scan that differs from the trucker's stored code waits 6 hours instead of 14 days and is then `DELIVERY_NONCE_MISMATCH` with `QR_HANDOFF_FAILURE` (QR Secret Storage, "Offline, and codes that changed"); the 14-day `DELIVERY_NONCE_MISSING` while no trucker's code is stored is unchanged. No client change |
@@ -2218,6 +2226,6 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 
 ---
 
-**Last Updated**: 2026-11-30
-**Version**: 2.22.1
+**Last Updated**: 2026-12-03
+**Version**: 2.25.0
 **Status**: Draft (Phase R4.2)

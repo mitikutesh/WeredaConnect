@@ -2838,9 +2838,9 @@ Sources: server/src/Functions/SyncFunction.cs (DeliveryTransitions, ProcessDeliv
 
 The order only moves forward, and the order follow is best effort: if it fails, the delivery write still stands. Every transition writes a transaction-audit row; a handoff's row carries `handoff=qr` or `handoff=code`.
 
-Trip completion: with `COMMITMENTS_ENABLED` on, after a delivery reaches `delivered`, `disputed` or `cancelled`, an `inTransit` trip becomes `delivered` when every delivery on it is done or cancelled, at least one is done, and no order on the trip still waits for the truck. Self-pickups never touch a trip. A failure is logged as `TRIP_COMPLETE_FAILED`; the trucker can still mark the trip delivered.
+Trip completion: with `COMMITMENTS_ENABLED` on, after a delivery reaches `delivered`, `disputed` or `cancelled`, an `inTransit` trip becomes `delivered` when every delivery on it is done or cancelled, at least one is done, and no order on the trip still waits for the truck. The same step runs after the order cron's own confirm (T9) or dispute (T8 or T9) of a delivery on the road (section 5.6). Self-pickups never touch a trip. A failure is logged as `TRIP_COMPLETE_FAILED`; the trucker can still mark the trip delivered.
 
-Sources: server/src/Functions/SyncFunction.cs (TryAdvanceOrderForDeliveryAsync, StampEscrowDeliveryConfirmedAsync, EmitTxAuditAsync calls), server/src/Functions/SyncFunction.TripLifecycle.cs (TryCompleteTripAsync)
+Sources: server/src/Functions/SyncFunction.cs (TryAdvanceOrderForDeliveryAsync, StampEscrowDeliveryConfirmedAsync, EmitTxAuditAsync calls), server/src/Functions/SyncFunction.TripLifecycle.cs (TryCompleteTripAsync), server/src/Helpers/TripCompletion.cs (TryCompleteAsync)
 
 ## 3. Pickup handoff
 
@@ -3049,9 +3049,11 @@ Run by the order cron's `commitment_deadlines` action, every 15 minutes, only wi
 | Money can be neither frozen nor confirmed | Nothing moves; the order enters the admin queue and is stamped `queued` |
 | A party confirmed or disputed first | The judgement is closed (`closed`) |
 
+After the system's confirm or dispute of the trip's last delivery on the road, the trip becomes `delivered` as after a party's (section 2, trip completion). It runs right after the delivery write, so a lost order write does not keep the trip `inTransit`.
+
 The buyer is told when the trucker checks in (`delivery_arrived`) and again 6 hours (`reminder-lead-hours`) before T9 (`delivery_confirm_reminder`). The hours are read from the order timings parameter (`ORDER_TIMINGS_PARAM_PATH`); `delivery-overdue-hours` and `silent-buyer-hours` are never below 24 hours.
 
-Sources: server/src/Functions/OrderCronFunction.DropoffJudgement.cs, server/src/Helpers/DropoffJudgement.cs (Decide, Due, ReminderDueAt), server/src/Helpers/OrderTimings.cs (defaults, DropoffFloor), server/src/Helpers/PickupJudgement.cs (SettleMargin), infra/lib/stacks/api-stack.ts (OrderCronCommitments rule)
+Sources: server/src/Functions/OrderCronFunction.DropoffJudgement.cs (CompleteTripAsync), server/src/Helpers/DropoffJudgement.cs (Decide, Due, ReminderDueAt), server/src/Helpers/OrderTimings.cs (defaults, DropoffFloor), server/src/Helpers/PickupJudgement.cs (SettleMargin), infra/lib/stacks/api-stack.ts (OrderCronCommitments rule)
 
 ## 6. Delivery photos
 
@@ -3908,7 +3910,9 @@ When the delivery is confirmed (the buyer confirms, or the system confirms in ca
 
 Only an `escrowed` escrow is stamped. If the stamp fails, the delivery stays confirmed, the alarm token for a missing stamp is logged, and the hourly order-money sweep stamps it later. The farmer and trucker get the notification `delivered_payout_pending`: "Delivered, payment coming. The order of {qty} {crop} was delivered. Your payment is sent after the buyer's 48 hour check."
 
-Sources: server/src/Functions/SyncFunction.cs (StampEscrowDeliveryConfirmedAsync), server/src/Helpers/PushText.cs.
+The order escrow is linked to its delivery when the delivery is created. If that link write failed (`ORDER_ESCROW_LINK_FAILED`), the escrow names no delivery, or still names an earlier delivery of the order that was cancelled. Such an escrow is checked through the order's active delivery (read strongly consistent, it must name the same order): when that delivery is confirmed, the escrow is stamped as above and is never refunded. The same check runs in the refund sweep, the stuck-order queue review and the order-money sweep. The stamp does not fix the link, so the hourly auto-release then blocks the escrow (trade block `no_delivery`, or `delivery_cancelled` for the earlier delivery) with an `ESCROW_SETTLEMENT_BLOCKED` alarm. Check that the active delivery is `delivered`, then release the escrow with an admin release (`POST /escrow/release`, admin group; the console has no button for it, section 11.7).
+
+Sources: server/src/Functions/SyncFunction.cs (StampEscrowDeliveryConfirmedAsync, FindUnlinkedOrderEscrowAsync), server/src/Functions/EscrowCronFunction.cs (StampThroughActiveDeliveryAsync), server/src/Helpers/PushText.cs.
 
 ### 6.2 The hourly auto-release
 
@@ -9978,8 +9982,8 @@ Checks, in order:
 2. Self-pickup: `buyerId` must be the caller (`DELIVERY_UNAUTHORIZED: buyerId must match authenticated user for self-pickup.`) and no trucker (`DELIVERY_VALIDATION: A self-pickup delivery must not have a trucker.`). Trucker delivery: `truckerId` must be the caller (`DELIVERY_UNAUTHORIZED: truckerId must match authenticated user.`).
 3. Listing: `DELIVERY_VALIDATION: Referenced listing not found.` / `... has been deleted.`; `DELIVERY_PARTICIPANT_MISMATCH: farmerId does not match listing owner.`.
 4. Buyer user: `DELIVERY_VALIDATION: buyerId does not reference a valid user.`; `DELIVERY_PARTICIPANT_MISMATCH: buyerId must reference a buyer.`.
-5. Self-pickup order checks: buyer and farmer differ; `orderId` present; order found, same buyer, listing and farmer; the order has no transport (`DELIVERY_VALIDATION: Self-pickup is not allowed for an order that already has transport or a trucker.`).
-6. Order: present (`DELIVERY_ORDER_REQUIRED`), found, and `accepted`, `pickup_confirmed` or `in_transit` (`DELIVERY_VALIDATION: Order is {status}; no delivery can be created until the farmer has accepted it ...`).
+5. Self-pickup order checks: buyer and farmer differ; `orderId` present; order found (read strongly consistent), same buyer, listing and farmer; the order has no transport (`DELIVERY_VALIDATION: Self-pickup is not allowed for an order that already has transport or a trucker.`).
+6. Order (read strongly consistent, like the self-pickup order of step 5): present (`DELIVERY_ORDER_REQUIRED`), found, and `accepted`, `pickup_confirmed` or `in_transit` (`DELIVERY_VALIDATION: Order is {status}; no delivery can be created until the farmer has accepted it ...`).
 7. Trucker delivery: order's buyer, farmer, trucker, trip and listing must match (`DELIVERY_PARTICIPANT_MISMATCH: ...`); the trip must exist and belong to the caller.
 8. Party names and phones stamped from profiles: `DELIVERY_PROFILE_UNAVAILABLE: The {party} profile could not be read. Please try again later.` or `DELIVERY_PROFILE_INCOMPLETE: The {party} has no name on their profile. ...`.
 9. Unknown fields; field rules (`DELIVERY_VALIDATION: ...`); photo refs (`DELIVERY_INVALID_FIELD: ...`). `gpsPickup`, `gpsDropoff` and `disputeReason` are dropped (signal `HANDOFF_FIELD_DROPPED`).

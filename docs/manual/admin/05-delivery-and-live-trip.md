@@ -125,9 +125,9 @@ Sources: server/src/Functions/SyncFunction.cs (DeliveryTransitions, ProcessDeliv
 
 The order only moves forward, and the order follow is best effort: if it fails, the delivery write still stands. Every transition writes a transaction-audit row; a handoff's row carries `handoff=qr` or `handoff=code`.
 
-Trip completion: with `COMMITMENTS_ENABLED` on, after a delivery reaches `delivered`, `disputed` or `cancelled`, an `inTransit` trip becomes `delivered` when every delivery on it is done or cancelled, at least one is done, and no order on the trip still waits for the truck. Self-pickups never touch a trip. A failure is logged as `TRIP_COMPLETE_FAILED`; the trucker can still mark the trip delivered.
+Trip completion: with `COMMITMENTS_ENABLED` on, after a delivery reaches `delivered`, `disputed` or `cancelled`, an `inTransit` trip becomes `delivered` when every delivery on it is done or cancelled, at least one is done, and no order on the trip still waits for the truck. The same step runs after the order cron's own confirm (T9) or dispute (T8 or T9) of a delivery on the road (section 5.6). Self-pickups never touch a trip. A failure is logged as `TRIP_COMPLETE_FAILED`; the trucker can still mark the trip delivered.
 
-Sources: server/src/Functions/SyncFunction.cs (TryAdvanceOrderForDeliveryAsync, StampEscrowDeliveryConfirmedAsync, EmitTxAuditAsync calls), server/src/Functions/SyncFunction.TripLifecycle.cs (TryCompleteTripAsync)
+Sources: server/src/Functions/SyncFunction.cs (TryAdvanceOrderForDeliveryAsync, StampEscrowDeliveryConfirmedAsync, EmitTxAuditAsync calls), server/src/Functions/SyncFunction.TripLifecycle.cs (TryCompleteTripAsync), server/src/Helpers/TripCompletion.cs (TryCompleteAsync)
 
 ## 3. Pickup handoff
 
@@ -336,9 +336,11 @@ Run by the order cron's `commitment_deadlines` action, every 15 minutes, only wi
 | Money can be neither frozen nor confirmed | Nothing moves; the order enters the admin queue and is stamped `queued` |
 | A party confirmed or disputed first | The judgement is closed (`closed`) |
 
+After the system's confirm or dispute of the trip's last delivery on the road, the trip becomes `delivered` as after a party's (section 2, trip completion). It runs right after the delivery write, so a lost order write does not keep the trip `inTransit`.
+
 The buyer is told when the trucker checks in (`delivery_arrived`) and again 6 hours (`reminder-lead-hours`) before T9 (`delivery_confirm_reminder`). The hours are read from the order timings parameter (`ORDER_TIMINGS_PARAM_PATH`); `delivery-overdue-hours` and `silent-buyer-hours` are never below 24 hours.
 
-Sources: server/src/Functions/OrderCronFunction.DropoffJudgement.cs, server/src/Helpers/DropoffJudgement.cs (Decide, Due, ReminderDueAt), server/src/Helpers/OrderTimings.cs (defaults, DropoffFloor), server/src/Helpers/PickupJudgement.cs (SettleMargin), infra/lib/stacks/api-stack.ts (OrderCronCommitments rule)
+Sources: server/src/Functions/OrderCronFunction.DropoffJudgement.cs (CompleteTripAsync), server/src/Helpers/DropoffJudgement.cs (Decide, Due, ReminderDueAt), server/src/Helpers/OrderTimings.cs (defaults, DropoffFloor), server/src/Helpers/PickupJudgement.cs (SettleMargin), infra/lib/stacks/api-stack.ts (OrderCronCommitments rule)
 
 ## 6. Delivery photos
 
