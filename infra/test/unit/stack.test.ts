@@ -395,7 +395,7 @@ describe('ApiStack', () => {
     // + order-notify-stream and the notifications inbox read (ESC-21) = 28,
     // + the crop photo processor and the two CDK helpers its buckets bring
     // (bucket notifications, dev auto-delete) (crop-listing-api 1.6.0) = 31,
-    // + the AI advisory cron and its Bedrock reviewer (FRD-19) = 33,
+    // + the AI advisory cron and its Claude API reviewer (FRD-19) = 33,
     // + reputation-stream (ESC-28) = 34,
     // + reputation, the GET /reputation/* reads and the appeal (ESC-29) = 35.
     template.resourceCountIs('AWS::Lambda::Function', 35);
@@ -2365,8 +2365,8 @@ describe('ApiStack (prod security)', () => {
     }
   });
 
-  test('prod: secrets stay in Secrets Manager (3 always-on, unchanged names)', () => {
-    template.resourceCountIs('AWS::SecretsManager::Secret', 3);
+  test('prod: secrets stay in Secrets Manager (4 always-on, unchanged names)', () => {
+    template.resourceCountIs('AWS::SecretsManager::Secret', 4);
     template.hasResourceProperties('AWS::SecretsManager::Secret', {
       Name: '/wereda-connect-prod/pagination-secret',
     });
@@ -2375,6 +2375,10 @@ describe('ApiStack (prod security)', () => {
     });
     template.hasResourceProperties('AWS::SecretsManager::Secret', {
       Name: '/wereda-connect-prod/fayda/signing-secret',
+    });
+    // FRD-19: the Claude API key of the AI reviewer, created even while the reviewer is off in prod.
+    template.hasResourceProperties('AWS::SecretsManager::Secret', {
+      Name: '/wereda-connect-prod/anthropic/api-key',
     });
   });
 });
@@ -4104,6 +4108,7 @@ describe('GithubActionsStack', () => {
               'arn:aws:ssm:*:123456789012:parameter/wereda-connect-dev/fayda/client-private-key',
               'arn:aws:ssm:*:123456789012:parameter/wereda-connect-dev/fayda/signing-secret',
               'arn:aws:ssm:*:123456789012:parameter/wereda-connect-dev/telebirr/credentials',
+              'arn:aws:ssm:*:123456789012:parameter/wereda-connect-dev/anthropic/api-key',
             ],
           }),
           Match.objectLike({
@@ -4114,6 +4119,7 @@ describe('GithubActionsStack', () => {
               'arn:aws:secretsmanager:*:123456789012:secret:/wereda-connect-dev/fayda/client-private-key-??????',
               'arn:aws:secretsmanager:*:123456789012:secret:/wereda-connect-dev/fayda/signing-secret-??????',
               'arn:aws:secretsmanager:*:123456789012:secret:/wereda-connect-dev/telebirr/credentials-??????',
+              'arn:aws:secretsmanager:*:123456789012:secret:/wereda-connect-dev/anthropic/api-key-??????',
             ],
           }),
         ]),

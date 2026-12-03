@@ -2,7 +2,7 @@
   "name": "weredaconnect-fraud-ai-reviewer",
   "version": "1.0.0",
   "private": true,
-  "description": "FRD-19 AI advisory reviewer: one Claude call on Amazon Bedrock per redacted fraud timeline (Lambda, Node.js 24).",
+  "description": "FRD-19 AI advisory reviewer: one Claude API call per redacted fraud timeline (Lambda, Node.js 24).",
   "main": "index.js",
   "scripts": {
     "build": "node --check index.js && for f in src/*.js; do node --check \"$f\" || exit 1; done",
@@ -10,5 +10,8 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0"
   }
 }

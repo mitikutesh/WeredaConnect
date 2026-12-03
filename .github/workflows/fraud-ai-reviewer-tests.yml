@@ -1,0 +1,52 @@
+# GitHub Actions Workflow: AI reviewer tests (FRD-19, FUP-145)
+# Purpose: run the fraud-ai-reviewer Lambda's node --test suite (fake Claude API and AWS reads, no network
+# call, no credentials). Its Dependabot bumps are merged by dependabot-auto-merge.yml only when every check is
+# green, so this job is what tests them.
+# Trigger: pull requests and pushes that touch server/fraud-ai-reviewer.
+
+name: AI Reviewer Tests (Node)
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - 'server/fraud-ai-reviewer/**'
+      - '.github/workflows/fraud-ai-reviewer-tests.yml'
+  push:
+    branches: [main, develop]
+    paths:
+      - 'server/fraud-ai-reviewer/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          # The Lambda runtime (NODEJS_24_X in api-stack.ts).
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: server/fraud-ai-reviewer/package-lock.json
+
+      - name: Install dependencies
+        working-directory: server/fraud-ai-reviewer
+        run: npm ci --ignore-scripts
+
+      - name: Syntax check
+        working-directory: server/fraud-ai-reviewer
+        run: npm run build
+
+      - name: Unit tests
+        working-directory: server/fraud-ai-reviewer
+        run: npm test
