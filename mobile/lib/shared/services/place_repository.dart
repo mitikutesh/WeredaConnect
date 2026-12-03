@@ -30,9 +30,8 @@ class PlaceRepository {
   Map<String, Place> _byId = const {};
   Map<String, Place> _byNormalizedName = const {};
 
-  /// [findByWoreda]'s index, built on its first use after a load; null
-  /// values are names shared by places of equal population.
-  Map<String, Place?>? _byWoredaKey;
+  /// [placesForWoreda]'s index, built once per load.
+  Map<String, List<Place>>? _byWoredaKey;
 
   /// The load in flight, so callers that ask at the same time share it.
   Future<void>? _loading;
@@ -54,7 +53,11 @@ class PlaceRepository {
   }
 
   Future<void> _load(AssetBundle? bundle) async {
-    final raw = await (bundle ?? rootBundle).loadString(assetPath);
+    // Not the bundle's string cache: it would keep a failed read (a dropped
+    // download on web) for the whole session, and a second copy of the raw
+    // text next to the decoded list on a 2 GB phone.
+    final raw =
+        await (bundle ?? rootBundle).loadString(assetPath, cache: false);
     if (_index == null) _loadFromString(raw);
   }
 
@@ -102,33 +105,38 @@ class PlaceRepository {
     _byWoredaKey = null;
   }
 
-  /// FUP-227: the place a free-text woreda name (a trip's `fromWoreda`, a
-  /// listing's `locationName`) stands for, to place it on the map for the
-  /// trip matching, or null when the list is not loaded or the name is not
-  /// one place.
+  /// FUP-227: every place a free-text woreda name (a trip's `fromWoreda`, a
+  /// listing's `locationName`) could stand for, with coordinates, in the
+  /// dataset's order, for the trip matching to place the name; empty when
+  /// the list is not loaded or no place has the name. Which one the name
+  /// means, if any, is the caller's choice (`placeListLocator`).
   ///
   /// The name goes through [normalizeWoreda], the rule every woreda
   /// comparison uses ("Adama, Oromia" is "Adama", "Mek’ī" is "Meki"), with
-  /// the spaces taken out ("Arba Minch" is "Arbaminch"), and is looked up
-  /// across en/display/am/om/alts. A name several places share goes to the
-  /// most populous one; when no one of them is more populous (most of the
-  /// list has no population, and "Jarso" is four places up to 766 km apart)
-  /// the name is not placed at all, so a trip is never paired by the
-  /// position of another place with the same name.
-  Place? findByWoreda(String name) {
-    if (!isLoaded) return null;
+  /// the spaces taken out ("Arba Minch" is "Arbaminch"), and is matched
+  /// across en/display/am/om/alts.
+  List<Place> placesForWoreda(String name) {
+    if (!isLoaded) return const [];
     final key = _woredaKey(name);
-    if (key.isEmpty) return null;
-    return (_byWoredaKey ??= _buildWoredaIndex())[key];
+    if (key.isEmpty) return const [];
+    return _woredaIndex()[key] ?? const [];
   }
+
+  /// Builds [placesForWoreda]'s index now if it is not built yet (about
+  /// 10,000 name normalisations), so the trip matching pays for it before
+  /// a paint instead of inside one. Does nothing until the list is loaded.
+  void prepareWoredaIndex() {
+    if (isLoaded) _woredaIndex();
+  }
+
+  Map<String, List<Place>> _woredaIndex() =>
+      _byWoredaKey ??= _buildWoredaIndex();
 
   static String _woredaKey(String name) =>
       normalizeWoreda(name).replaceAll(' ', '');
 
-  /// One pass in the dataset's order, so the result never depends on a sort.
-  Map<String, Place?> _buildWoredaIndex() {
-    final byKey = <String, Place?>{};
-    final population = <String, int>{};
+  Map<String, List<Place>> _buildWoredaIndex() {
+    final byKey = <String, List<Place>>{};
     for (final place in _places) {
       if (place.lat == null || place.lng == null) continue;
       final keys = <String>{
@@ -142,13 +150,7 @@ class PlaceRepository {
           _woredaKey(name),
       }..remove('');
       for (final key in keys) {
-        final best = population[key];
-        if (best == null || place.population > best) {
-          byKey[key] = place;
-          population[key] = place.population;
-        } else if (place.population == best) {
-          byKey[key] = null;
-        }
+        (byKey[key] ??= <Place>[]).add(place);
       }
     }
     return byKey;

@@ -252,30 +252,30 @@ void main() {
     });
 
     // FUP-227: with the place list, a rural woreda the centroid table does
-    // not know (a crop in Wonji, a trip from Mojo, 18.2 km).
+    // not know (a crop in Chiko, a trip from Dila, 18.6 km).
     group('with the place list locator', () {
       final places = PlaceRepository()..loadFromStringForTest('''[
-          {"id": "gn-mojo", "en": "Mojo", "lat": 8.5868, "lng": 39.1211,
-           "population": 61300},
-          {"id": "gn-wonji", "en": "Wonji", "lat": 8.4541, "lng": 39.2175,
-           "population": 29200}
+          {"id": "gn-dila", "en": "Dila", "lat": 6.4167, "lng": 38.3167,
+           "population": 158800},
+          {"id": "gn-chiko", "en": "Chiko", "lat": 6.5833, "lng": 38.3333,
+           "population": 49500}
         ]''');
-      final wonji = listing(from: 'Wonji');
-      final trips = [trip('mojo', from: 'Mojo')];
+      final chiko = listing(from: 'Chiko');
+      final trips = [trip('dila', from: 'Dila')];
 
       test('the pill and the sort see the trip; the table alone did not', () {
         final locate = placeListLocator(places);
         final found = tripsThisWeekFor(
-          wonji,
+          chiko,
           trips,
           'Addis Ababa',
           now,
           locate: locate,
         );
-        expect(ids(found), ['mojo']);
-        expect(tripsThisWeekFor(wonji, trips, 'Addis Ababa', now), isEmpty);
+        expect(ids(found), ['dila']);
+        expect(tripsThisWeekFor(chiko, trips, 'Addis Ababa', now), isEmpty);
         final sorted = sortedByTransportMatch(
-          [listing(from: 'Dessie')..listingId = 'a', wonji..listingId = 'b'],
+          [listing(from: 'Dessie')..listingId = 'a', chiko..listingId = 'b'],
           trips,
           'Addis Ababa',
           now,

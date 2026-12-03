@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -24,6 +25,21 @@ class _CountingBundle extends AssetBundle {
     await release.future;
     if (fail) throw StateError('asset missing');
     return json;
+  }
+}
+
+/// A [CachingAssetBundle] whose first read fails, counting the reads.
+class _FlakyCachingBundle extends CachingAssetBundle {
+  _FlakyCachingBundle(this.json);
+
+  final String json;
+  int loads = 0;
+
+  @override
+  Future<ByteData> load(String key) async {
+    loads++;
+    if (loads == 1) throw StateError('download dropped');
+    return ByteData.sublistView(utf8.encode(json));
   }
 }
 
@@ -123,8 +139,11 @@ void main() {
   });
 
   // FUP-227: the trip matching places a free-text woreda name with it.
-  group('findByWoreda', () {
-    test('resolves the stored spellings of one place', () {
+  group('placesForWoreda', () {
+    List<String> ids(String name) =>
+        [for (final place in repo.placesForWoreda(name)) place.id];
+
+    test('finds one place by its stored spellings', () {
       for (final name in [
         'Addis Ababa',
         'addis  ababa ',
@@ -133,50 +152,47 @@ void main() {
         'Ādīs Ābeba',
         'አዲስ አበባ',
       ]) {
-        expect(repo.findByWoreda(name)?.id, 'gn-addis', reason: name);
+        expect(ids(name), ['gn-addis'], reason: name);
       }
-      expect(repo.findByWoreda('Mek’ī')?.id, 'gn-meki');
-      expect(repo.findByWoreda('Meki')?.id, 'gn-meki');
-      expect(repo.findByWoreda('Batu')?.id, 'gn-ziway');
-      expect(repo.findByWoreda('Bishooftuu')?.id, 'gn-bishoftu');
+      expect(ids('Mek’ī'), ['gn-meki']);
+      expect(ids('Meki'), ['gn-meki']);
+      expect(ids('Batu'), ['gn-ziway']);
+      expect(ids('Bishooftuu'), ['gn-bishoftu']);
     });
 
-    test('a shared name goes to the most populous place', () {
-      expect(repo.findByWoreda('Bure')?.id, 'gn-bure-amhara');
+    test('a shared name gives every place, in the list order', () {
+      expect(ids('Bure'), ['gn-bure-amhara', 'gn-bure-oromia']);
     });
 
-    test('a name places of equal population share is not placed', () {
-      final tied = PlaceRepository()..loadFromStringForTest('''[
-          {"id": "gn-jarso-1", "en": "Jarso", "lat": 9.4, "lng": 41.9},
-          {"id": "gn-jarso-2", "en": "Jarso", "lat": 9.9, "lng": 38.6},
-          {"id": "gn-jarso-3", "en": "Jarso", "lat": 8.6, "lng": 35.1,
-           "population": 900},
-          {"id": "gn-gimbi-1", "en": "Gimbi", "lat": 9.2, "lng": 35.8,
-           "population": 500},
-          {"id": "gn-gimbi-2", "en": "Gimbi", "lat": 7.0, "lng": 36.0,
-           "population": 500},
-          {"id": "gn-gimbi-3", "en": "Gimbi", "lat": 8.0, "lng": 37.0}
-        ]''');
-      // A more populous place still wins over the tied ones.
-      expect(tied.findByWoreda('Jarso')?.id, 'gn-jarso-3');
-      // Two of equal population, a smaller third: which is meant is unknown.
-      expect(tied.findByWoreda('Gimbi'), isNull);
+    test('an off-list or blank name, or a list not loaded, gives none', () {
+      expect(ids('Nowhereville'), isEmpty);
+      expect(ids(''), isEmpty);
+      expect(ids(' , Oromia'), isEmpty);
+      expect(PlaceRepository().placesForWoreda('Addis Ababa'), isEmpty);
     });
 
-    test('an off-list or blank name, or a list not loaded, gives null', () {
-      expect(repo.findByWoreda('Nowhereville'), isNull);
-      expect(repo.findByWoreda(''), isNull);
-      expect(repo.findByWoreda(' , Oromia'), isNull);
-      expect(PlaceRepository().findByWoreda('Addis Ababa'), isNull);
+    test('a place without coordinates is left out', () {
+      final places = PlaceRepository()
+        ..loadFromStringForTest('[{"id": "gn-x", "en": "Gimbi"}]');
+      expect(places.placesForWoreda('Gimbi'), isEmpty);
     });
 
     test('a new list replaces the old index', () {
-      expect(repo.findByWoreda('Assosa')?.id, 'gn-assosa');
+      repo.prepareWoredaIndex();
+      expect(ids('Assosa'), ['gn-assosa']);
       repo.loadFromStringForTest(
         '[{"id": "gn-other", "en": "Assosa", "lat": 1, "lng": 1}]',
       );
-      expect(repo.findByWoreda('Assosa')?.id, 'gn-other');
-      expect(repo.findByWoreda('Adama'), isNull);
+      expect(ids('Assosa'), ['gn-other']);
+      expect(ids('Adama'), isEmpty);
+    });
+
+    test('preparing the index before a load does nothing', () {
+      final places = PlaceRepository()..prepareWoredaIndex();
+      places.loadFromStringForTest(
+        File('test/fixtures/woredas_sample.json').readAsStringSync(),
+      );
+      expect(places.placesForWoreda('Adama').single.id, 'gn-adama');
     });
   });
 
@@ -199,7 +215,7 @@ void main() {
       await places.ensureLoaded(bundle: bundle);
       expect(bundle.reads, 1);
       expect(places.isLoaded, isTrue);
-      expect(places.findByWoreda('Adama')?.id, 'gn-adama');
+      expect(places.placesForWoreda('Adama').single.id, 'gn-adama');
     });
 
     test('a failed read can be asked for again', () async {
@@ -210,6 +226,17 @@ void main() {
       bundle.fail = false;
       await places.ensureLoaded(bundle: bundle);
       expect(bundle.reads, 2);
+      expect(places.isLoaded, isTrue);
+    });
+
+    test('a caching bundle does not keep the failed read', () async {
+      // rootBundle caches loadString by default, a failed one included: one
+      // dropped download on web would leave the list unread all session.
+      final bundle = _FlakyCachingBundle(json);
+      final places = PlaceRepository();
+      await expectLater(places.ensureLoaded(bundle: bundle), throwsA(anything));
+      await places.ensureLoaded(bundle: bundle);
+      expect(bundle.loads, 2);
       expect(places.isLoaded, isTrue);
     });
   });
@@ -291,22 +318,18 @@ void main() {
       expect(bundled.byId('gn-332917')!.displayName('en'), 'Koka');
     });
 
-    test('places the rural woredas the trip matching needs (FUP-227)', () {
-      const expected = {
-        // Three places are called Mojo; the town of 61,300 is meant.
-        'Mojo': 'gn-330491',
-        'Modjo': 'gn-330491',
-        'ሞጆ': 'gn-330491',
-        'Mojo, Oromia': 'gn-330491',
-        'Wonji': 'gn-12640451',
-        'Adama': 'gn-330186', // the city, not the Amhara village
-        'Debre Zeyit': 'gn-339666', // Bishoftu
-      };
-      expected.forEach((name, id) {
-        expect(bundled.findByWoreda(name)?.id, id, reason: name);
-      });
-      // Four places called Jarso, up to 766 km apart, none more populous.
-      expect(bundled.findByWoreda('Jarso'), isNull);
+    test('finds the places the trip matching chooses from (FUP-227)', () {
+      List<String> ids(String name) =>
+          [for (final place in bundled.placesForWoreda(name)) place.id];
+      expect(ids('Dila'), ['gn-338998']);
+      expect(ids('Dīla'), ['gn-338998']);
+      expect(ids('Chiko'), ['gn-340787']);
+      expect(ids('Ch’iko, Sidama'), ['gn-340787']);
+      // Three places are called Mojo; only the town has the alt "Modjo".
+      expect(ids('Mojo').toSet(), {'gn-330491', 'gn-330489', 'gn-330490'});
+      expect(ids('Modjo'), ['gn-330491']);
+      expect(ids('ሞጆ'), ['gn-330491']);
+      expect(ids('Jarso'), hasLength(4));
     });
   });
 }

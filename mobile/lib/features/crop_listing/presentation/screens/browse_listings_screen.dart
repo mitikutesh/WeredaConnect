@@ -25,6 +25,7 @@ import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/buyer/domain/services/match_scorer.dart'
     show WoredaLocator;
+import 'package:wereda_connect/features/buyer/domain/woreda_centroids.dart';
 import 'package:wereda_connect/features/buyer/domain/woreda_locator.dart';
 import 'package:wereda_connect/features/crop_listing/domain/models/crop_type.dart';
 import 'package:wereda_connect/features/crop_listing/domain/transport_this_week.dart';
@@ -88,6 +89,10 @@ class BrowseListingsScreen extends StatefulWidget {
   /// opens Home); as a phone tab the button is left out.
   final VoidCallback? onBackToHome;
 
+  /// FUP-227: gives the buyer's transport line its [WoredaLocator];
+  /// [loadWoredaLocator] unless a test passes its own.
+  final WoredaLocatorLoader? woredaLocator;
+
   const BrowseListingsScreen({
     this.ownerMode = false,
     this.embedded = false,
@@ -95,6 +100,7 @@ class BrowseListingsScreen extends StatefulWidget {
     this.showFilters = true,
     this.originTrip,
     this.onBackToHome,
+    this.woredaLocator,
     super.key,
   });
 
@@ -320,17 +326,15 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
   List<Trip>? _openTrips;
 
   /// FUP-227: where the transport line places a woreda, the crop detail's
-  /// locator ([loadWoredaLocator]): the curated centroids until the bundled
-  /// place list is in memory, then both. Each name is placed once.
-  WoredaLocator _locate = placeListLocator(PlaceRepository.instance);
+  /// locator ([loadWoredaLocator]), set with [_openTrips].
+  WoredaLocator _locate = WoredaCentroids.lookup;
 
   /// The trips this week per listing wereda (the result depends on nothing
   /// else of the listing) and the sorted list, worked out once per trips
-  /// read, buyer place and locator, not on every rebuild (a filter
-  /// keystroke, a rating resolving): low-end phones.
+  /// read and buyer place, not on every rebuild (a filter keystroke, a
+  /// rating resolving): low-end phones.
   List<Trip>? _matchTrips;
   String? _matchWoreda;
-  WoredaLocator? _matchLocate;
   final Map<String, List<Trip>> _thisWeek = {};
   List<CropListing>? _sortedFrom;
   List<CropListing> _sorted = const [];
@@ -340,12 +344,9 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
     List<Trip> trips,
     String? woreda,
   ) {
-    if (!identical(trips, _matchTrips) ||
-        woreda != _matchWoreda ||
-        !identical(_locate, _matchLocate)) {
+    if (!identical(trips, _matchTrips) || woreda != _matchWoreda) {
       _matchTrips = trips;
       _matchWoreda = woreda;
-      _matchLocate = _locate;
       _thisWeek.clear();
       _sortedFrom = null;
     }
@@ -376,14 +377,18 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
       debugPrint('[FindCrops] trip read failed: $e');
       return;
     }
+    // FUP-227: the woredas are placed as the crop detail places them before
+    // the pills and the sort first paint, so no card flips or moves after.
+    // The place list is read once for the app; with no trip there is
+    // nothing to place.
+    final locate = trips.isEmpty
+        ? _locate
+        : await (widget.woredaLocator ?? loadWoredaLocator)();
     if (!mounted) return;
-    setState(() => _openTrips = trips);
-    // FUP-227: the pills then place the woredas as the crop detail does. The
-    // place list is read once for the app (already in memory, this lands
-    // before the next frame); with no trip there is nothing to place.
-    if (trips.isEmpty) return;
-    final locate = await loadWoredaLocator();
-    if (mounted) setState(() => _locate = locate);
+    setState(() {
+      _openTrips = trips;
+      _locate = locate;
+    });
   }
 
   /// "Transport Thu · 18 quintals free", "2 trips this week" or "No trip

@@ -107,7 +107,8 @@ mirrors it with the same golden vectors. See `specs/contracts/match-api.md`
 1.5.0. Not built: a trip that only passes through the crop's woreda on its way
 (needs road geometry, not a straight segment; follow-up in TASK.md).
 Since 2026-12-03 (match-api 1.7.0): a woreda the centroid table does not know
-is placed from the bundled place list (FUP-227), and the market board's
+is placed from the bundled place list (FUP-227; not when places far apart
+share the name), and the market board's
 transport line uses the same route rule as the crop detail (FUP-226).
 
 ## Decision 2026-10-17: no AI in the intent-matching engine

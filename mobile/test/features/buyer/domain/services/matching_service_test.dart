@@ -9,9 +9,15 @@ import 'package:wereda_connect/core/database/schemas/crop_listing.dart';
 import 'package:wereda_connect/core/database/schemas/trip.dart';
 import 'package:wereda_connect/core/sync/order_lead_store.dart';
 import 'package:wereda_connect/features/buyer/data/repositories/buyer_intent_repository.dart';
+import 'package:wereda_connect/features/buyer/domain/services/match_scorer.dart';
 import 'package:wereda_connect/features/buyer/domain/services/matching_service.dart';
+import 'package:wereda_connect/features/buyer/domain/woreda_centroids.dart';
 import 'package:wereda_connect/features/buyer/domain/woreda_locator.dart';
 import 'package:wereda_connect/shared/services/place_repository.dart';
+
+/// The centroid table only: these tests never read the bundled place list,
+/// so no load fails in the background (FUP-227).
+Future<WoredaLocator> _tableOnly() async => WoredaCentroids.lookup;
 
 /// Direct tests for the Isar-backed on-device [MatchingService] — the trip
 /// filtering, capacity boundary, tie-break ordering, and count/results
@@ -34,7 +40,7 @@ void main() {
         directory: tempDir.path,
         name: 'match_svc_${DateTime.now().microsecondsSinceEpoch}',
       );
-      service = MatchingService(isar: isar);
+      service = MatchingService(isar: isar, woredaLocator: _tableOnly);
       repository = BuyerIntentRepository(isar: isar);
     });
 
@@ -286,6 +292,7 @@ void main() {
             isar: isar,
             orderLeadHours: () async => hours,
             clock: () => now,
+            woredaLocator: _tableOnly,
           );
 
       Future<List<String>> suggestedIds(MatchingService svc) async {
@@ -337,7 +344,11 @@ void main() {
       test('by default it reads the lead the last trip pull cached', () async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
         await putLeadTrips();
-        final svc = MatchingService(isar: isar, clock: () => now);
+        final svc = MatchingService(
+          isar: isar,
+          clock: () => now,
+          woredaLocator: _tableOnly,
+        );
 
         expect(await suggestedIds(svc), allTrips, reason: 'nothing cached');
 
@@ -584,6 +595,7 @@ void main() {
             isar: isar,
             orderLeadHours: () async => null,
             clock: () => now,
+            woredaLocator: _tableOnly,
           );
 
       Future<void> putScenario() async {
@@ -696,12 +708,12 @@ void main() {
       });
 
       // FUP-227: the same scenario as the WebMatchingService test of this
-      // name. Wonji and Mojo (18.2 km apart) are not in the centroid table.
-      test('a trip from a rural woreda 18 km away is placed by the place list',
+      // name. Chiko and Dila (18.6 km apart) are not in the centroid table.
+      test('a trip from a rural woreda 19 km away is placed by the place list',
           () async {
         final places = PlaceRepository()..loadFromStringForTest('''[
-            {"id": "gn-mojo", "en": "Mojo", "lat": 8.5868, "lng": 39.1211},
-            {"id": "gn-wonji", "en": "Wonji", "lat": 8.4541, "lng": 39.2175}
+            {"id": "gn-dila", "en": "Dila", "lat": 6.4167, "lng": 38.3167},
+            {"id": "gn-chiko", "en": "Chiko", "lat": 6.5833, "lng": 38.3333}
           ]''');
         MatchingService withLocator(WoredaLocatorLoader locator) =>
             MatchingService(
@@ -710,10 +722,10 @@ void main() {
               clock: () => now,
               woredaLocator: locator,
             );
-        await putCrop(id: 'crop-wonji', locationName: 'Wonji');
+        await putCrop(id: 'crop-chiko', locationName: 'Chiko');
         await putTrip(
-          id: 'mojo',
-          fromWoreda: 'Mojo',
+          id: 'dila',
+          fromWoreda: 'Dila',
           toWoreda: 'Addis Ababa',
           pricePerQuintal: 12,
           departureDate: departs,
@@ -721,7 +733,7 @@ void main() {
         await putTrip(
           id: 'reverse',
           fromWoreda: 'Addis Ababa',
-          toWoreda: 'Mojo',
+          toWoreda: 'Dila',
           pricePerQuintal: 9,
           departureDate: departs,
         );
@@ -730,21 +742,19 @@ void main() {
         final results = await service.matchListingsForIntent(
           buildIntent(deliveryWoreda: 'Addis Ababa'),
         );
-        expect(results.single.suggestedTrips.map((t) => t.tripId), ['mojo']);
+        expect(results.single.suggestedTrips.map((t) => t.tripId), ['dila']);
         final listing = (await isar.cropListings.getByListingId(
-          'crop-wonji',
+          'crop-chiko',
         ))!;
         final direct = await service.findTripsForListing(
           listing,
           'Addis Ababa',
           5,
         );
-        expect(direct.map((t) => t.tripId), ['mojo']);
+        expect(direct.map((t) => t.tripId), ['dila']);
 
         // The centroid table alone only had the two names, which differ.
-        final tableOnly = withLocator(
-          () async => placeListLocator(PlaceRepository()),
-        );
+        final tableOnly = withLocator(() async => WoredaCentroids.lookup);
         expect(
           await tableOnly.findTripsForListing(listing, 'Addis Ababa', 5),
           isEmpty,
@@ -762,7 +772,7 @@ void main() {
             return placeListLocator(PlaceRepository());
           },
         );
-        await putCrop(id: 'crop-wonji', locationName: 'Wonji');
+        await putCrop(id: 'crop-chiko', locationName: 'Chiko');
 
         final results = await service.matchListingsForIntent(
           buildIntent(deliveryWoreda: 'Addis Ababa'),
