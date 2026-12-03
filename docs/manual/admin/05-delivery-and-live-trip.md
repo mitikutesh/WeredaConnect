@@ -596,7 +596,7 @@ Server preconditions, in order:
 | Every escrow of the order and of the delivery is `completed`, `cancelled` or `refunded` | `409 DELIVERY_ADMIN_CANCEL_MONEY_HELD` |
 | Nothing changed between the reads and the write | `409 DELIVERY_ADMIN_CANCEL_CHANGED` |
 
-Effects, in one transaction: the delivery becomes `cancelled` with `cancelReason: admin_cancelled`, `cancelledAt` and version plus one, and a transaction-audit row `admin_delivery_cancelled` with the admin, the order status, every escrow checked and the reason. Nothing else moves: no money, no order status, no trip booking, no listing stock. The order keeps the cancelled delivery in its slot, so it can never get a new delivery. After the cancel no handoff, check-in or drop-off code can act on the delivery. The buyer, the farmer and the trucker are told `delivery_cancelled`, once (chapter 10).
+Effects, in one transaction: the delivery becomes `cancelled` with `cancelReason: admin_cancelled`, `cancelledAt` and version plus one, and a transaction-audit row `admin_delivery_cancelled` with the admin, the order status, every escrow checked and the reason. Nothing else moves: no money, no order status, no trip booking, no listing stock. The order keeps the cancelled delivery in its slot, so it can never get a new delivery. After the cancel no handoff, check-in or drop-off code can act on the delivery. The buyer, the farmer and the trucker (no trucker on a self-pickup) are told `delivery_cancelled`, once (chapter 10).
 
 Sources: server/src/Functions/AdminFunction.DeliveryCancel.cs, server/src/Helpers/AdminDeliveryCancel.cs, admin/src/components/transactions/CancelDelivery.tsx, admin/src/lib/deliveryCancel.ts, admin/src/i18n/en.json (cancelDelivery.*, errors.DELIVERY_ADMIN_CANCEL_*)
 

@@ -1796,8 +1796,8 @@ taking a refund path. Not behind the flag: it only acts on orders the flag judge
 - **Reputation.** The two judgements that re-open carry no reputation event (`order-lifecycle.md`
   2.15.0, "none automatic"), so nothing is undone.
 - **Notifications (2.23.0, FUP-332).** A `pending` re-open tells the trucker (on a self-pickup the buyer
-  collecting), the farmer and the buyer `pickup_reopened` with the new deadline, once per re-open
-  (`notifications-api.md` 1.10.0); the order detail offers their check-in buttons again for the new window.
+  collecting) and the farmer `pickup_reopened` with the new deadline, and the buyer of a trip order
+  `pickup_reopened_info` (nothing to do, no deadline), once per re-open (`notifications-api.md` 1.10.0); the order detail offers their check-in buttons again for the new window.
   A `handoff_confirmed` re-open has no notice of its own: the order's move to `pickup_confirmed` tells the
   buyer `picked_up` and the farmer `handoff_recorded`.
 - **Admin app.** The transaction page shows the evidence card (the judgement, the deadline, the farm
@@ -1878,7 +1878,8 @@ carries `pickupJudgement`, and an order without it is refused.
   (TASK FUP-360). A second trucker no-show on the same order after a `pending` re-open meets the excused
   `NOSHOW#` slot and records nothing (TASK FUP-359).
 - **Notifications (2.23.0, FUP-361).** A `pending` re-open (`awaiting_transport → accepted`) tells the
-  trucker, the farmer and the buyer `pickup_reopened` with the new deadline, once per re-open, and no longer
+  trucker and the farmer `pickup_reopened` with the new deadline and the buyer `pickup_reopened_info`, once
+  per re-open, and no longer
   `order_confirmed` (`notifications-api.md` 1.10.0); the check-ins it cleared are asked for again on the
   order detail (the phone stops counting the ones it sent before, `sync-protocol.md` 1.77.0). A
   `handoff_confirmed` re-open (`awaiting_transport → pickup_confirmed`) tells the buyer `picked_up` and the
@@ -2167,7 +2168,7 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 
 | Version | Date | Change |
 |---------|------|--------|
-| 2.23.0 | 2026-12-03 | Notices for the admin's actions (`notifications-api.md` 1.10.0): a `pending` re-open of a judged pickup, from `reopen-pickup` (FUP-332) or `reopen-no-show` (FUP-361), tells the trucker (on a self-pickup the buyer collecting), the farmer and the buyer `pickup_reopened` with the new `pickupDeadlineAt`, once per re-open, and the no-show re-open no longer emits `order_confirmed`; an admin's cancel of a delivery after pickup (FUP-19) tells its buyer, farmer and trucker `delivery_cancelled`, once. The order detail asks for the check-ins again after a re-open (`sync-protocol.md` 1.77.0). No endpoint, request or answer change |
+| 2.23.0 | 2026-12-03 | Notices for the admin's actions (`notifications-api.md` 1.10.0): a `pending` re-open of a judged pickup, from `reopen-pickup` (FUP-332) or `reopen-no-show` (FUP-361), tells the trucker (on a self-pickup the buyer collecting) and the farmer `pickup_reopened` with the new `pickupDeadlineAt`, and the buyer of a trip order `pickup_reopened_info` without one, once per re-open, and the no-show re-open no longer emits `order_confirmed`; an admin's cancel of a delivery after pickup (FUP-19) tells its buyer, farmer and trucker `delivery_cancelled`, once. The order detail asks for the check-ins again after a re-open (`sync-protocol.md` 1.77.0). No endpoint, request or answer change |
 | 2.22.1 | 2026-11-30 | Fraud signals on refused reads (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): `GET /deliveries/{id}` by a caller who is no party to the delivery, and `GET /deliveries` with a `farmerId` or `truckerId` that is not the caller, record `ROLE_FORBIDDEN` on the caller (the delivery, or the named id, as the entity). The apps read only the deliveries of the caller's own lists, send the caller's own id, and a delivery's parties never change. The answers are unchanged |
 | 2.22.0 | 2026-11-30 | A mocked fix on a handoff check-in (FUP-289, P.2 "A mocked fix", P.4; `sync-protocol.md` 1.75.0). `handoff_check_in` takes `mocked` with its fix, read as `location_ping` reads it (absent or `null` is false, a non-boolean is `CHECKIN_VALIDATION`, ignored without a fix). A mocked check-in is taken as before (the 5 km rule unchanged) but stored unmeasured (`distanceChecked: false`, `mocked: true` and the distance kept): a farmer no-show resting on a mocked arrival goes to the admin queue (`unchecked_check_in`) instead of `farmer_no_show` and its points, and a mocked drop-off check-in never lets T9 confirm (a `silent_buyer` dispute instead). Every stored mocked check-in writes `GPS_MOCKED` on its sender with the order as the entity (`fraud-detection-architecture.md` 3.49.0); a repeat or a refusal writes nothing; the audit row adds `;mocked=true`. Clients send `mocked: true` only when the platform flagged the fix (`Position.isMocked`; never on web). A server before 2.22.0 refuses the field as unknown, so the server ships first |
 | 2.21.0 | 2026-11-30 | Handoff soft signals (FUP-510, FUP-335; `sync-protocol.md` 1.74.0, fraud spec 3.48.0), server only: a dropped handoff field (Validation Rules 6) also writes the soft signal `HANDOFF_FIELD_DROPPED` on the sender; a `d.`-tagged drop-off scan that differs from the trucker's stored code waits 6 hours instead of 14 days and is then `DELIVERY_NONCE_MISMATCH` with `QR_HANDOFF_FAILURE` (QR Secret Storage, "Offline, and codes that changed"); the 14-day `DELIVERY_NONCE_MISSING` while no trucker's code is stored is unchanged. No client change |

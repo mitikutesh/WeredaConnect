@@ -6333,6 +6333,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Our team opened the pickup again with a new deadline, shown below. Open the order to see what to do.';
 
   @override
+  String get notifPickupReopenedInfoTitle => 'Pickup open again';
+
+  @override
+  String get notifPickupReopenedInfoBody =>
+      'Our team opened the pickup again for the trucker and the farmer. You do not need to do anything.';
+
+  @override
   String get notifDeliveryCancelledTitle => 'Delivery cancelled';
 
   @override

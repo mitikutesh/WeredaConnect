@@ -10703,17 +10703,29 @@ abstract class AppLocalizations {
   /// **'Tell others how your order went.'**
   String get notifRateReminderBody;
 
-  /// FUP-332, FUP-361 and FUP-342 notifications (notifications-api.md 1.10.0). am and om machine drafted, native review owed (FUP-631). Inbox title of pickup_reopened: an admin re-opened the judged pickup with a new deadline, to the trucker (or the buyer collecting), the farmer and the buyer
+  /// FUP-332, FUP-361 and FUP-342 notifications (notifications-api.md 1.10.0). am and om machine drafted, native review owed (FUP-631). Inbox title of pickup_reopened: an admin re-opened the judged pickup with a new deadline, to the parties who check in again: the trucker (or the buyer collecting) and the farmer
   ///
   /// In en, this message translates to:
   /// **'Pickup open again'**
   String get notifPickupReopenedTitle;
 
-  /// FUP-332, FUP-361 and FUP-342 notifications (notifications-api.md 1.10.0). am and om machine drafted, native review owed (FUP-631). Inbox body of pickup_reopened; the detail line shows the new pickup deadline. Read by all three parties, so it does not tell the reader to check in
+  /// FUP-332, FUP-361 and FUP-342 notifications (notifications-api.md 1.10.0). am and om machine drafted, native review owed (FUP-631). Inbox body of pickup_reopened; the detail line shows the new pickup deadline. Read by the trucker (or the buyer collecting) and the farmer
   ///
   /// In en, this message translates to:
   /// **'Our team opened the pickup again with a new deadline, shown below. Open the order to see what to do.'**
   String get notifPickupReopenedBody;
+
+  /// FUP-332, FUP-361 and FUP-342 notifications (notifications-api.md 1.10.0). am and om machine drafted, native review owed (FUP-631). Inbox title of pickup_reopened_info: the same re-open, to the buyer of a trip order, who has nothing to do
+  ///
+  /// In en, this message translates to:
+  /// **'Pickup open again'**
+  String get notifPickupReopenedInfoTitle;
+
+  /// FUP-332, FUP-361 and FUP-342 notifications (notifications-api.md 1.10.0). am and om machine drafted, native review owed (FUP-631). Inbox body of pickup_reopened_info; no due time is shown
+  ///
+  /// In en, this message translates to:
+  /// **'Our team opened the pickup again for the trucker and the farmer. You do not need to do anything.'**
+  String get notifPickupReopenedInfoBody;
 
   /// FUP-332, FUP-361 and FUP-342 notifications (notifications-api.md 1.10.0). am and om machine drafted, native review owed (FUP-631). Inbox title of delivery_cancelled: an admin cancelled the delivery after pickup, to its buyer, farmer and trucker
   ///

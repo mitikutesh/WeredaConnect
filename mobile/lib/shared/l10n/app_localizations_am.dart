@@ -6176,6 +6176,13 @@ class AppLocalizationsAm extends AppLocalizations {
       'ቡድናችን መጫኛውን በአዲስ የመጨረሻ ጊዜ እንደገና ከፍቷል፤ ጊዜው ከታች ይታያል። ምን ማድረግ እንዳለብዎ ለማየት ትዕዛዙን ይክፈቱ።';
 
   @override
+  String get notifPickupReopenedInfoTitle => 'መጫኛው እንደገና ተከፍቷል';
+
+  @override
+  String get notifPickupReopenedInfoBody =>
+      'ቡድናችን መጫኛውን ለጭነት መኪና ሹፌሩና ለገበሬው እንደገና ከፍቷል። እርስዎ ምንም ማድረግ አያስፈልግዎትም።';
+
+  @override
   String get notifDeliveryCancelledTitle => 'ማጓጓዣው ተሰርዟል';
 
   @override

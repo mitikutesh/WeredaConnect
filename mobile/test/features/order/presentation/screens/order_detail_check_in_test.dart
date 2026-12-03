@@ -770,6 +770,51 @@ void main() {
       verify(() => sync.pullOrder('order-001')).called(greaterThanOrEqualTo(1));
     });
 
+    // FUP-332 review: a check-in waited on the phone while an admin re-opened
+    // the no-show, and a pull brought the new deadline and no check-ins
+    // before it was sent. Once sent it was made under the old deadline, so
+    // the local read leaves it out; the send's sync reads the server's copy,
+    // which has it, and the button goes again at once.
+    testWidgets(
+        'waiting through a re-open: the send reads the server copy, '
+        'which has it', (tester) async {
+      final now = DateTime.now().toUtc();
+      Order reopened() => _order(
+            pickupDate: now.subtract(const Duration(days: 3)),
+            deadline: now.add(const Duration(hours: 24)),
+          );
+      final waiting = reopened()
+        ..queuedCheckIns = {
+          'arrived_pickup': QueuedCheckIn(madeAt: now),
+        };
+      final serverCopy = reopened()
+        ..checkIns = [_entry(CheckInKind.arrivedPickup)];
+      // On open the waiting mark; after the send the local read without it
+      // (made under the old deadline); then the server's copy.
+      reads.addAll([waiting, reopened(), serverCopy]);
+      await show(
+        tester,
+        waiting,
+        UserRole.trucker,
+        'trucker-001',
+        bloc: makeBloc(),
+      );
+      expect(find.text(en.checkInArrivedButton), findsNothing);
+      clearInteractions(sync);
+      when(() => sync.pullOrder('order-001'))
+          .thenAnswer((_) async => serverCopy);
+
+      syncResults.add(const SyncBatchResult(total: 1, succeeded: 1));
+      await tester.pumpAndSettle();
+
+      verify(() => sync.pullOrder('order-001')).called(greaterThanOrEqualTo(1));
+      expect(find.text(en.checkInArrivedButton), findsNothing);
+      expect(
+        find.textContaining(RegExp(r'^Received'), findRichText: true),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('no check-in waiting: a sync reads nothing', (tester) async {
       reads.add(_order());
       await show(

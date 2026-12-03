@@ -66,8 +66,10 @@ const List<String> notificationTypes = [
   // GCR-12 (notifications-api.md 1.9.0): the buyer's rating reminder.
   'rating_reminder',
   // FUP-332 and FUP-361 (notifications-api.md 1.10.0): an admin re-opened
-  // the pickup; FUP-342: an admin cancelled the delivery after pickup.
+  // the pickup (to the trip order's buyer without a deadline); FUP-342: an
+  // admin cancelled the delivery after pickup.
   'pickup_reopened',
+  'pickup_reopened_info',
   'delivery_cancelled',
 ];
 
@@ -298,6 +300,11 @@ const Set<String> actionRequiredNotificationTypes = {
     'pickup_reopened' => (
         title: l10n.notifPickupReopenedTitle,
         body: l10n.notifPickupReopenedBody,
+      ),
+    // The trip order's buyer: nothing to do, no due time.
+    'pickup_reopened_info' => (
+        title: l10n.notifPickupReopenedInfoTitle,
+        body: l10n.notifPickupReopenedInfoBody,
       ),
     'delivery_cancelled' => (
         title: l10n.notifDeliveryCancelledTitle,

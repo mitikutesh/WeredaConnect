@@ -3517,6 +3517,8 @@
   "notifRateReminderBody": "ትዕዛዝዎ እንዴት እንደነበር ለሌሎች ያሳውቁ።",
   "notifPickupReopenedTitle": "መጫኛው እንደገና ተከፍቷል",
   "notifPickupReopenedBody": "ቡድናችን መጫኛውን በአዲስ የመጨረሻ ጊዜ እንደገና ከፍቷል፤ ጊዜው ከታች ይታያል። ምን ማድረግ እንዳለብዎ ለማየት ትዕዛዙን ይክፈቱ።",
+  "notifPickupReopenedInfoTitle": "መጫኛው እንደገና ተከፍቷል",
+  "notifPickupReopenedInfoBody": "ቡድናችን መጫኛውን ለጭነት መኪና ሹፌሩና ለገበሬው እንደገና ከፍቷል። እርስዎ ምንም ማድረግ አያስፈልግዎትም።",
   "notifDeliveryCancelledTitle": "ማጓጓዣው ተሰርዟል",
   "notifDeliveryCancelledBody": "ቡድናችን ይህን ማጓጓዣ ከተጫነ በኋላ ሰርዞታል። ገንዘቡ ቀደም ብሎ ተወስኗል። ዝርዝሩን ለማየት ትዕዛዙን ይክፈቱ።",
   "notifTruckerNoShowTitle": "የጭነት መኪና ሹፌሩ አላረጋገጠም",

@@ -81,10 +81,16 @@ public static class NotificationTypes
 
     /// <summary>
     /// FUP-332 and FUP-361: an admin re-opened the judged pickup with a new window (<c>pickupReopen</c> stamped with
-    /// <c>exit: pending</c>, after a pickup sent to the admin or a trucker no-show). To the trucker (or the self-pickup
-    /// buyer), the farmer and the buyer; carries the new <c>pickupDeadlineAt</c>.
+    /// <c>exit: pending</c>, after a pickup sent to the admin or a trucker no-show). To the parties who check in: the
+    /// trucker (or the self-pickup buyer) and the farmer; carries the new <c>pickupDeadlineAt</c>.
     /// </summary>
     public const string PickupReopened = "pickup_reopened";
+
+    /// <summary>
+    /// FUP-332 and FUP-361: the same re-open, to the buyer of a trip order, who has nothing to do in the new window:
+    /// no deadline, not action-required.
+    /// </summary>
+    public const string PickupReopenedInfo = "pickup_reopened_info";
 
     /// <summary>
     /// FUP-342: an admin cancelled the delivery after its pickup (<c>cancelReason: admin_cancelled</c>, FUP-19); to the
@@ -145,7 +151,7 @@ public static class NotificationTypes
         DisputeOpened, DisputeReceived, DisputeResolved, UnderReview,
         PenaltyRecorded, TierChanged, AppealDecided,
         PickupReminder, TruckerArrived, BuyerArrived, CropsReady, DeliveryArrived, DeliveryConfirmReminder,
-        RatingReminder, PickupReopened, DeliveryCancelled
+        RatingReminder, PickupReopened, PickupReopenedInfo, DeliveryCancelled
     };
 
     /// <summary>Types that ask the recipient to do something; their push carries a deadline-bound time to live.</summary>

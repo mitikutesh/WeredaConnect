@@ -319,15 +319,20 @@ public class NotificationRulesCheckInTests
     [Theory]
     [InlineData(PickupJudgement.Outcome.BothPresentNoScan)]
     [InlineData(PickupJudgement.Outcome.UncheckedCheckIn)]
-    public void APendingReopen_TellsAllThree_WithTheNewDeadline(string outcome)
+    public void APendingReopen_TellsAllThree_TheCheckInPartiesWithTheNewDeadline(string outcome)
     {
         var old = JudgedForAnAdmin(outcome);
 
         var events = OrderChange(old, ReopenedPending(old, outcome, ReopenedAt));
 
-        Tells(events, (Trucker, T.PickupReopened), (Farmer, T.PickupReopened), (Buyer, T.PickupReopened));
+        Tells(events, (Trucker, T.PickupReopened), (Farmer, T.PickupReopened), (Buyer, T.PickupReopenedInfo));
         events.Should().OnlyContain(e => e.Push && e.Entity == "order" && e.EntityId == "order-1" && e.OrderId == "order-1");
-        events.Should().OnlyContain(e => e.Params[P.DeadlineAt] == Iso(NewDeadline) && e.DeadlineUtc == NewDeadline);
+        events.Where(e => e.RecipientUserId != Buyer).Should()
+            .OnlyContain(e => e.Params[P.DeadlineAt] == Iso(NewDeadline) && e.DeadlineUtc == NewDeadline);
+        // The trip order's buyer has nothing to do: no deadline, no deadline-bound time to live.
+        For(events, Buyer).Params.Should().NotContainKey(P.DeadlineAt);
+        For(events, Buyer).DeadlineUtc.Should().BeNull();
+        T.ActionRequired.Should().Contain(T.PickupReopened).And.NotContain(T.PickupReopenedInfo);
         events.Should().OnlyContain(e => !e.Params.ContainsKey(P.Reason) && !e.Params.ContainsKey(P.PickupDate));
         // F-1: each party reads their own money.
         For(events, Buyer).Params[P.AmountEtb].Should().Be("42500.00");
@@ -343,6 +348,7 @@ public class NotificationRulesCheckInTests
 
         var events = OrderChange(old, ReopenedPending(old, PickupJudgement.Outcome.UncheckedCheckIn, ReopenedAt));
 
+        // The buyer collects: told once, as the collector, with the deadline.
         Tells(events, (Buyer, T.PickupReopened), (Farmer, T.PickupReopened));
         For(events, Buyer).DeadlineUtc.Should().Be(NewDeadline);
     }
@@ -384,7 +390,7 @@ public class NotificationRulesCheckInTests
         var second = With(ReopenedPending(judgedAgain, PickupJudgement.Outcome.UncheckedCheckIn, NewDeadline.AddHours(2)),
             (PickupReopen.Field, Stamp(PickupReopen.Exit.Pending, PickupJudgement.Outcome.UncheckedCheckIn, NewDeadline.AddHours(2), 9)));
 
-        Tells(OrderChange(judgedAgain, second), (Trucker, T.PickupReopened), (Farmer, T.PickupReopened), (Buyer, T.PickupReopened));
+        Tells(OrderChange(judgedAgain, second), (Trucker, T.PickupReopened), (Farmer, T.PickupReopened), (Buyer, T.PickupReopenedInfo));
     }
 
     /// <summary>A trucker no-show as the judgement left it (FUP-330): <c>awaiting_transport</c>, the buyer to choose.</summary>
@@ -413,11 +419,39 @@ public class NotificationRulesCheckInTests
 
         var events = OrderChange(old, row);
 
-        Tells(events, (Trucker, T.PickupReopened), (Farmer, T.PickupReopened), (Buyer, T.PickupReopened));
+        Tells(events, (Trucker, T.PickupReopened), (Farmer, T.PickupReopened), (Buyer, T.PickupReopenedInfo));
         events.Should().NotContain(e => e.Type == T.OrderConfirmed);
-        events.Should().OnlyContain(e => e.Params[P.DeadlineAt] == Iso(NewDeadline) && e.DeadlineUtc == NewDeadline,
+        events.Where(e => e.RecipientUserId != Buyer).Should().OnlyContain(
+            e => e.Params[P.DeadlineAt] == Iso(NewDeadline) && e.DeadlineUtc == NewDeadline,
             "the new window, never the trip's past pickupDate");
+        For(events, Buyer).DeadlineUtc.Should().BeNull();
         events.Should().OnlyContain(e => !e.Params.ContainsKey(P.PickupDate));
+    }
+
+    [Fact]
+    public void AStatusMove_AfterANoShowReopen_TellsItsOwnNotice_JudgedANoShowAgain()
+    {
+        var reopened = With(ReopenedPending(TruckerNoShow(), PickupJudgement.Outcome.TruckerNoShow, ReopenedAt),
+            ("status", "accepted"),
+            (OrderCommitment.TruckerResponseField, OrderCommitment.Response.Accepted),
+            (OrderCommitment.TransportFailureField, null),
+            (OrderCommitment.FaultPartyField, null),
+            (OrderCommitment.BuyerChoiceDeadlineAtField, null),
+            (PickupJudgement.CheckInsField, new Dictionary<string, object?>(StringComparer.Ordinal)));
+        // The new deadline passed with no arrival: judged a trucker no-show again; the stamp stays as the re-open left it.
+        var judgedAgain = With(reopened, Judged(PickupJudgement.Outcome.TruckerNoShow).Concat(new (string, object?)[]
+        {
+            ("status", OrderCommitment.AwaitingTransportStatus),
+            (OrderCommitment.TransportFailureField, PickupJudgement.TruckerNoShowFailure),
+            (OrderCommitment.TruckerResponseField, PickupJudgement.NoShowResponse),
+            (OrderCommitment.BuyerChoiceDeadlineAtField, Iso(NewDeadline.AddHours(48)))
+        }).ToArray());
+
+        var events = OrderChange(reopened, judgedAgain);
+
+        Tells(events, (Buyer, T.TransportFailed), (Farmer, T.TransportFailedKeepCrops), (Trucker, T.PickupMissed));
+        events.Should().NotContain(e => e.Type == T.PickupReopened || e.Type == T.PickupReopenedInfo);
+        For(events, Buyer).DeadlineUtc.Should().Be(NewDeadline.AddHours(48));
     }
 
     [Fact]

@@ -6400,6 +6400,13 @@ class AppLocalizationsOm extends AppLocalizations {
       'Gareen keenya fudhannaa yeroo dhumaa haaraa wajjin irra deebi\'ee baneera; yeroon isaa armaan gaditti mul\'ata. Maal akka gootan ilaaluuf ajaja banaa.';
 
   @override
+  String get notifPickupReopenedInfoTitle => 'Fudhannaan irra deebi\'ee baname';
+
+  @override
+  String get notifPickupReopenedInfoBody =>
+      'Gareen keenya fudhannaa konkolaataa fe\'aa fi qonnaan bulaaf irra deebi\'ee baneera. Isin homaa gochuu hin qabdan.';
+
+  @override
   String get notifDeliveryCancelledTitle => 'Geejjibni haqameera';
 
   @override

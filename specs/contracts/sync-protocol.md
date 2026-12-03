@@ -1678,7 +1678,11 @@ keeps the order's `pickupDeadlineAt` at the tap in the never-sent `_pickupDeadli
 made under another deadline no longer counts as given once the order's read has no check-in of its kind
 (an admin's no-show re-open, `order-lifecycle.md` 2.20.0, cleared them with a new deadline), so the
 button comes back for the new window; one still waiting counts until the server answers it, and one
-queued by an older build counts as before. A repeat tap sends nothing and says the check-in
+queued by an older build counts as before. A check-in that waited on the phone while the re-open's
+pull arrived is left out once sent, until the server's copy (which then has it) is read: the order
+screen reads that copy after the send, as for any waiting check-in, so its button goes again at once;
+Home shows the check-in as due until its next pull, and a second tap only gets the first one's answer
+(the server keeps the first check-in of a kind). A repeat tap sends nothing and says the check-in
 was already given; the buttons come and go at the window's edges while the screen is open, and the
 local guard refuses with the same texts as the server. Every `CHECKIN_*` refusal, and the unsupported-entity answer of a
 server with the flag off (`Unsupported entity type: 'handoff_check_in'.`, with or without the 1.72.0 `SYNC_VALIDATION: ` prefix), is permanent: mobile rejects

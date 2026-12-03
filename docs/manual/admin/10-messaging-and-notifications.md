@@ -251,9 +251,10 @@ A cancel of an unpaid order by anything other than the unpaid-order job tells no
 | `crops_ready` | The farmer's "Crops are ready" check-in is stored and is not late | The collector | Inbox + Device | No | `notifCropsReadyTitle` |
 | `picked_up` | Order becomes `pickup_confirmed` | Buyer | Inbox + Device | No | `notifPickedUpTitle` |
 | `handoff_recorded` | Order becomes `pickup_confirmed` | Farmer | Inbox + Device | No | `notifHandoffRecordedTitle` |
-| `pickup_reopened` | An admin re-opened a judged pickup back to pending with a new deadline (`reopen-pickup` or `reopen-no-show`, exit `pending`; the `pickupReopen` stamp) | The collector (trucker, or buyer on self-pickup), the farmer and the buyer, with the new pickup deadline. Once per re-open | Inbox + Device | Yes | `notifPickupReopenedTitle` |
+| `pickup_reopened` | An admin re-opened a judged pickup back to pending with a new deadline (`reopen-pickup` or `reopen-no-show`, exit `pending`; the `pickupReopen` stamp) | The collector (trucker, or buyer on self-pickup) and the farmer, with the new pickup deadline. Once per re-open | Inbox + Device | Yes | `notifPickupReopenedTitle` |
+| `pickup_reopened_info` | The same re-open, on a trip order | Buyer, without a deadline (nothing to do). Once per re-open | Inbox + Device | No | `notifPickupReopenedInfoTitle` |
 
-A re-open with exit `handoff_confirmed` has no notification of its own: the move to `pickup_confirmed` tells the buyer `picked_up` and the farmer `handoff_recorded`. A no-show re-open back to pending sends `pickup_reopened`, not `order_confirmed`.
+A re-open with exit `handoff_confirmed` has no notification of its own: the move to `pickup_confirmed` tells the buyer `picked_up` and the farmer `handoff_recorded`. A no-show re-open back to pending sends `pickup_reopened` and `pickup_reopened_info`, not `order_confirmed`.
 
 A pickup reminder stamped only after the deadline (the job was down) tells nobody. A late check-in is kept as evidence and tells nobody.
 

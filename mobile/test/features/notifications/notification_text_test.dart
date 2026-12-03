@@ -25,14 +25,15 @@ AppNotification _entry(String type, [Map<String, String> params = const {}]) =>
 void main() {
   const locales = [Locale('en'), Locale('am'), Locale('om')];
 
-  test('the type list matches the server (46 types, no repeats)', () {
+  test('the type list matches the server (47 types, no repeats)', () {
     // 33 order types, since ESC-31 the two reputation types, since FUP-286
     // and FUP-338 the six check-in types, the agreed commission, since
     // FUP-195 the admin's decision on a record, since GCR-12 the rating
-    // reminder, and since FUP-332 and FUP-342 the pickup re-open and the
-    // admin's delivery cancel.
-    expect(notificationTypes, hasLength(46));
-    expect(notificationTypes.toSet(), hasLength(46));
+    // reminder, and since FUP-332 and FUP-342 the pickup re-open (two: the
+    // parties who check in, the trip order's buyer) and the admin's delivery
+    // cancel.
+    expect(notificationTypes, hasLength(47));
+    expect(notificationTypes.toSet(), hasLength(47));
     expect(
       notificationTypes.toSet().containsAll(reputationNotificationTypes),
       isTrue,
@@ -414,7 +415,7 @@ void main() {
 
   // FUP-332, FUP-361 and FUP-342 (notifications-api.md 1.10.0): an admin
   // re-opened the pickup, or cancelled the delivery after pickup.
-  group('pickup_reopened and delivery_cancelled', () {
+  group('pickup_reopened, pickup_reopened_info and delivery_cancelled', () {
     for (final locale in locales) {
       final l10n = lookupAppLocalizations(locale);
       final code = locale.languageCode;
@@ -423,6 +424,10 @@ void main() {
         final reopened = notificationText(l10n, _entry('pickup_reopened'));
         expect(reopened.title, l10n.notifPickupReopenedTitle);
         expect(reopened.body, l10n.notifPickupReopenedBody);
+        final info = notificationText(l10n, _entry('pickup_reopened_info'));
+        expect(info.title, l10n.notifPickupReopenedInfoTitle);
+        expect(info.body, l10n.notifPickupReopenedInfoBody);
+        expect(info.body, isNot(reopened.body));
         final cancelled = notificationText(
           l10n,
           _entry('delivery_cancelled'),
@@ -461,6 +466,28 @@ void main() {
       expect(
         notificationStyle('pickup_reopened').color,
         AppTheme.statusWarning,
+      );
+    });
+
+    test("the trip order buyer's re-open asks for no action: no due time", () {
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(
+        actionRequiredNotificationTypes,
+        isNot(contains('pickup_reopened_info')),
+      );
+      final line = notificationDetailLine(
+        en,
+        ClockFormat.resolve(en, ClockPreference.auto),
+        _entry('pickup_reopened_info', {
+          'quantityKg': '500',
+          'deadlineAt': '2026-11-24T10:00:00Z',
+        }),
+      )!;
+      expect(line.toString(), en.quantityKg('500'));
+      expect(
+        notificationText(en, _entry('pickup_reopened_info')).body,
+        'Our team opened the pickup again for the trucker and the farmer. '
+        'You do not need to do anything.',
       );
     });
 

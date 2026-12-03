@@ -3502,6 +3502,8 @@
   "notifRateReminderBody": "Ajajni keessan akkam akka ture warra kaaniif himaa.",
   "notifPickupReopenedTitle": "Fudhannaan irra deebi'ee baname",
   "notifPickupReopenedBody": "Gareen keenya fudhannaa yeroo dhumaa haaraa wajjin irra deebi'ee baneera; yeroon isaa armaan gaditti mul'ata. Maal akka gootan ilaaluuf ajaja banaa.",
+  "notifPickupReopenedInfoTitle": "Fudhannaan irra deebi'ee baname",
+  "notifPickupReopenedInfoBody": "Gareen keenya fudhannaa konkolaataa fe'aa fi qonnaan bulaaf irra deebi'ee baneera. Isin homaa gochuu hin qabdan.",
   "notifDeliveryCancelledTitle": "Geejjibni haqameera",
   "notifDeliveryCancelledBody": "Gareen keenya geejjiba kana erga fe'amee booda haqeera. Maallaqni isaa duraan murteeffameera. Bal'ina isaa ilaaluuf ajaja banaa.",
   "notifTruckerNoShowTitle": "Konkolaataan hin mirkaneessine",

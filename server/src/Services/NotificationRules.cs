@@ -642,10 +642,11 @@ public static partial class NotificationRules
 
     /// <summary>
     /// FUP-332 and FUP-361: the pickup is open again until the new <c>pickupDeadlineAt</c>. The admin acted, so all the
-    /// order's parties are told, with that deadline: the one who collects (the trucker, or the buyer on a self-pickup),
-    /// the farmer and the buyer. After a trucker no-show (FUP-330) the same write moves the order
-    /// <c>awaiting_transport → accepted</c>; this notice replaces its <c>order_confirmed</c>, which would carry the
-    /// trip's past <c>pickupDate</c> and leave the trucker out.
+    /// order's parties are told. The ones who check in again get that deadline as their action: the one who collects
+    /// (the trucker, or the buyer on a self-pickup) and the farmer. The buyer of a trip order has nothing to do and is
+    /// told without a deadline (<c>pickup_reopened_info</c>). After a trucker no-show (FUP-330) the same write moves
+    /// the order <c>awaiting_transport → accepted</c>; this notice replaces its <c>order_confirmed</c>, which would
+    /// carry the trip's past <c>pickupDate</c> and leave the trucker out.
     /// </summary>
     private static void PickupReopened(EventSet events, StreamImage row)
     {
@@ -653,7 +654,8 @@ public static partial class NotificationRules
         var collector = selfPickup ? row.String("buyerId") : row.String("truckerId");
         events.AddWithDeadline(collector, NotificationTypes.PickupReopened, row, PickupDeadline.Field);
         events.AddWithDeadline(row.String("farmerId"), NotificationTypes.PickupReopened, row, PickupDeadline.Field);
-        events.AddWithDeadline(row.String("buyerId"), NotificationTypes.PickupReopened, row, PickupDeadline.Field);
+        // A self-pickup buyer was told above, as the collector.
+        events.Add(row.String("buyerId"), NotificationTypes.PickupReopenedInfo);
     }
 
     /// <summary>The check-in of <paramref name="kind"/> was stored by this write and is not late.</summary>
