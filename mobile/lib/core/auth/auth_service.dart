@@ -92,6 +92,26 @@ String? jwtSubject(String token) {
   }
 }
 
+/// The role in the `custom:role` claim of the ID token [idToken] (FUP-608),
+/// or null when the token cannot be decoded or names no known role. Only the
+/// ID token carries the claim, and the server's role gates read it from that
+/// bearer, so after an admin role change a newer ID token's role is the one
+/// the server enforces, whatever the cached profile still says.
+UserRole? jwtRole(String idToken) {
+  final parts = idToken.split('.');
+  if (parts.length != 3) return null;
+  try {
+    final payload = jsonDecode(
+      utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+    );
+    final claim =
+        payload is Map<String, dynamic> ? payload['custom:role'] : null;
+    return claim is String ? resolveServerRole(claim) : null;
+  } on Object {
+    return null;
+  }
+}
+
 /// Decode a response body that may arrive as a raw JSON String (web).
 Map<String, dynamic> _asMap(Object? data) =>
     requireJsonMap(data, what: 'auth response');
@@ -616,7 +636,9 @@ class AuthService {
       return AuthResult.success(
         tokens,
         userId: user.userId,
-        role: user.role,
+        // FUP-608: the cached ID token's role (it may be newer than the
+        // profile after an admin role change); the profile's when unreadable.
+        role: jwtRole(tokens.idToken) ?? user.role,
         userName: user.name,
         woreda: user.woreda,
         isOfflineAuth: true,

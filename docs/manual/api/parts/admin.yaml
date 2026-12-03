@@ -1158,12 +1158,18 @@ paths:
         | `suspend` | `suspended: true`; `suspendReason` = `reason` when given | user disabled, then global sign-out (refresh tokens revoked; live tokens end within 15 minutes) |
         | `unsuspend` | `suspended: false`; `suspendReason` removed | user enabled |
         | `verify` | `faydaVerified: true` | nothing |
-        | `change_role` | `role` = `newRole` (farmer, trucker or buyer, matched without case, stored lowercase) | `custom:role` rewritten, then global sign-out |
+        | `change_role` | `role` = `newRole` (farmer, trucker or buyer, matched without case, stored lowercase), with `ratingSum`, `ratingCount` and `ratingsAggregatedAt` rebuilt for the new role | `custom:role` rewritten, then global sign-out |
 
         Every action also sets `updatedAt`. `admin` can never be assigned. The reason `fraud_confirmed` is
         reserved for the Fraud Review reject (`400 ADMIN_017`). A suspend with a free-text reason on a user who is
         already suspended with `fraud_confirmed` keeps `fraud_confirmed` (the user is suspended again without the
         new reason) and the message says to unsuspend first to replace it.
+
+        `change_role` (FUP-196, rating-api 1.8.0 "Stored aggregate" step 5): the role is written in one
+        transaction with the stored rating of the new role (the stars of the ratings received in that role,
+        linked-account ratings excluded) and the ratings' `inAggregate` flips, conditioned on the role and
+        `ratingCount` read. A rating, heal or backfill that races it makes it read again, up to 3 tries; after
+        that it answers 500 with nothing of the last try written.
 
         Order of work: the profile write (only if the user exists), then a transaction-audit row
         `user_{action}` (entity `user`, metadata the new role, the reason, or `keptReason=fraud_confirmed;reason=...`),
@@ -1234,7 +1240,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
-          description: '`ADMIN_500`: unexpected failure; a failure after the profile write leaves the change stored.'
+          description: '`ADMIN_500`: unexpected failure; a failure after the profile write leaves the change stored. A `change_role` that lost its race 3 times wrote nothing.'
           content:
             application/json:
               schema:

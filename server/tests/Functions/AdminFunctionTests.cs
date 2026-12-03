@@ -90,6 +90,77 @@ public class AdminFunctionTests
             Arg.Any<CancellationToken>());
     }
 
+    // FUP-196: with the ratings table, the role write is the rebuild's transaction (role and rating together).
+    [Fact]
+    public async Task ChangeRole_WithTheRatingsTable_WritesTheRoleWithTheRebuiltRating()
+    {
+        _dynamoDb.GetItemAsync(Arg.Any<GetItemRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new GetItemResponse
+            {
+                Item = new Dictionary<string, AttributeValue>
+                {
+                    ["userId"] = new() { S = "user-1" },
+                    ["role"] = new() { S = "farmer" },
+                    ["ratingCount"] = new() { N = "1" }
+                }
+            });
+        _dynamoDb.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new QueryResponse
+            {
+                Items = new List<Dictionary<string, AttributeValue>>
+                {
+                    new()
+                    {
+                        ["ratingId"] = new() { S = "o1:user-1" },
+                        ["stars"] = new() { N = "5" },
+                        ["rateeRole"] = new() { S = "farmer" },
+                        ["inAggregate"] = new() { BOOL = true, IsBOOLSet = true }
+                    }
+                }
+            });
+        TransactWriteItemsRequest? write = null;
+        _dynamoDb.TransactWriteItemsAsync(Arg.Do<TransactWriteItemsRequest>(r => write = r), Arg.Any<CancellationToken>())
+            .Returns(new TransactWriteItemsResponse());
+        var fn = new AdminFunction(_dynamoDb, UsersTable) { RatingsTable = "ratings-test" };
+
+        var response = await fn.FunctionHandler(ChangeRoleRequest("user-1", "Trucker"), _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        await _dynamoDb.DidNotReceive().UpdateItemAsync(
+            Arg.Is<UpdateItemRequest>(r => r.TableName == UsersTable), Arg.Any<CancellationToken>());
+        var user = write!.TransactItems.Single(i => i.Update.TableName == UsersTable).Update;
+        user.ExpressionAttributeValues[":newRole"].S.Should().Be("trucker", "the canonical lowercase role");
+        user.ExpressionAttributeValues[":count"].N.Should().Be("0", "no rating was received as a trucker");
+        write.TransactItems.Single(i => i.Update.TableName == "ratings-test").Update
+            .ExpressionAttributeValues[":ia"].BOOL.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ChangeRole_WithTheRatingsTable_NoUsersRow_Is404()
+    {
+        _dynamoDb.GetItemAsync(Arg.Any<GetItemRequest>(), Arg.Any<CancellationToken>()).Returns(new GetItemResponse());
+        var fn = new AdminFunction(_dynamoDb, UsersTable) { RatingsTable = "ratings-test" };
+
+        var response = await fn.FunctionHandler(ChangeRoleRequest("user-1", "buyer"), _context);
+
+        response.StatusCode.Should().Be(404);
+        response.Body.Should().Contain("ADMIN_007");
+        await _dynamoDb.DidNotReceive().TransactWriteItemsAsync(Arg.Any<TransactWriteItemsRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ChangeRole_WithTheRatingsTable_ToAdmin_IsStillRejected400_AndReadsNothing()
+    {
+        var fn = new AdminFunction(_dynamoDb, UsersTable) { RatingsTable = "ratings-test" };
+
+        var response = await fn.FunctionHandler(ChangeRoleRequest("user-1", "admin"), _context);
+
+        response.StatusCode.Should().Be(400);
+        response.Body.Should().Contain("ADMIN_011");
+        await _dynamoDb.DidNotReceive().QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>());
+        await _dynamoDb.DidNotReceive().TransactWriteItemsAsync(Arg.Any<TransactWriteItemsRequest>(), Arg.Any<CancellationToken>());
+    }
+
     // ──────────────────────────────────────────────
     // Transaction monitor (GET /admin/transactions[/{orderId}])
     // ──────────────────────────────────────────────

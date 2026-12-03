@@ -75,6 +75,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   StreamSubscription<String>? _accountGoneSub;
   StreamSubscription<void>? _suspendedSub;
   StreamSubscription<void>? _otherAccountSub;
+  StreamSubscription<AuthTokens>? _tokensRefreshedSub;
   String? _currentPhoneNumber;
   String? _sessionSubject;
   bool _cancelled = false;
@@ -178,6 +179,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<AuthResendOtpRequested>(_onResendOtp);
     on<AuthStepUpSucceeded>(_onStepUpSucceeded);
     on<AuthProfileChanged>(_onProfileChanged);
+    on<AuthTokensRefreshed>(_onTokensRefreshed);
     on<AuthSessionExpired>(_onSessionExpired);
     on<AuthOtherAccountSignedIn>(_onOtherAccountSignedIn);
 
@@ -189,6 +191,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         .listen((_) => add(const AuthOtherAccountSignedIn()));
     _suspendedSub = _signals.onAccountSuspended
         .listen((_) => add(const AuthSessionExpired(suspended: true)));
+    _tokensRefreshedSub = _signals.onTokensRefreshed
+        .listen((tokens) => add(AuthTokensRefreshed(tokens: tokens)));
   }
 
   /// The account this app instance is signed in as, as the `sub` of its
@@ -248,6 +252,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     await _accountGoneSub?.cancel();
     await _suspendedSub?.cancel();
     await _otherAccountSub?.cancel();
+    await _tokensRefreshedSub?.cancel();
     return super.close();
   }
 
@@ -462,12 +467,19 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       // Ensure current_user_id is set for per-user sync filtering
       // (may be missing on upgrade from older version without this key).
       await _secureStorage.write(key: currentUserIdKey, value: user.userId);
+      // FUP-608: the stored ID token's role wins over the cached profile's
+      // (an admin role change reached this device through a token refresh).
+      // A token that cannot be read keeps the cached role.
+      final role = jwtRole(tokens.idToken) ?? user.role;
+      if (role != user.role) {
+        await _cacheRole(user.userId, phone, role);
+      }
       emit(
         AuthAuthenticated(
           userId: user.userId,
           tokens: tokens,
           isOfflineAuth: tokens.isExpired,
-          role: user.role,
+          role: role,
           userName: user.name,
           phoneNumber: phone,
           woreda: user.woreda,
@@ -811,12 +823,18 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
           );
         }
 
+        // FUP-608: the new ID token's role (an admin role change).
+        final role = jwtRole(result.tokens!.idToken) ?? currentState.role;
+        if (role != currentState.role && _currentPhoneNumber != null) {
+          await _cacheRole(currentState.userId, _currentPhoneNumber!, role);
+        }
+
         emit(
           AuthAuthenticated(
             userId: currentState.userId,
             tokens: result.tokens!,
             isOfflineAuth: currentState.isOfflineAuth,
-            role: currentState.role,
+            role: role,
             userName: currentState.userName,
             phoneNumber: currentState.phoneNumber,
             woreda: currentState.woreda,
@@ -1218,7 +1236,48 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     final current = state;
     if (current is! AuthAuthenticated) return;
     await _saveActiveTokens(event.tokens);
-    emit(current.withTokens(event.tokens));
+    // FUP-608: the new ID token's role (the login call already wrote the
+    // server's role to the offline cache).
+    emit(current.withTokens(event.tokens, role: jwtRole(event.tokens.idToken)));
+  }
+
+  /// FUP-608: the interceptor refreshed the tokens. When the new ID token
+  /// names another role for the same account (an admin role change), the
+  /// session takes it: the shell reloads with the new role's screens and the
+  /// cached user is updated for offline restore. Anything else changes
+  /// nothing, so an hourly refresh does not rebuild the app.
+  Future<void> _onTokensRefreshed(
+    AuthTokensRefreshed event,
+    Emitter<AuthState> emit,
+  ) async {
+    final current = state;
+    if (current is! AuthAuthenticated) return;
+    final subject = jwtSubject(event.tokens.idToken);
+    if (subject == null || subject != _subjectOf(current)) return;
+    final role = jwtRole(event.tokens.idToken);
+    if (role == null || role == current.role) return;
+    final phone = _currentPhoneNumber ?? current.phoneNumber;
+    if (phone != null && phone.isNotEmpty) {
+      await _cacheRole(current.userId, phone, role);
+    }
+    // The session may have ended while the cache was written.
+    final now = state;
+    if (now is! AuthAuthenticated || now.userId != current.userId) return;
+    emit(now.withTokens(event.tokens, role: role));
+  }
+
+  /// Best effort: the cached user takes [role] (FUP-608). A failed write
+  /// only means the next restore reads the role from the stored ID token.
+  Future<void> _cacheRole(String userId, String phone, UserRole role) async {
+    try {
+      await _offlineCache.updateRole(
+        userId: userId,
+        phoneNumber: phone,
+        role: role,
+      );
+    } on Object catch (e) {
+      debugPrint('[AuthBloc] caching the new role failed: $e');
+    }
   }
 
   /// SIM-56: the session shows the edited name and woreda (account sheet,

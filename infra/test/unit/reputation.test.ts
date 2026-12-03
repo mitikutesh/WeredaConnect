@@ -386,7 +386,7 @@ describe('ESC-28 reputation core (ApiStack)', () => {
     const env = envOf(api, REPUTATION_FN);
     expect(env.REPUTATION_PENALTIES_ENABLED).toBe('false');
     expect(env.REPUTATION_PUBLIC_TAGS_ENABLED).toBe('false');
-    for (const name of ['REPUTATION_EVENTS_TABLE', 'USERS_TABLE', 'TRANSACTION_AUDIT_TABLE', 'UPLOADS_BUCKET', 'PAGINATION_SECRET_ARN', 'REPUTATION_POLICY_PARAM']) {
+    for (const name of ['REPUTATION_EVENTS_TABLE', 'USERS_TABLE', 'TRANSACTION_AUDIT_TABLE', 'UPLOADS_BUCKET', 'PAGINATION_SECRET_ARN', 'REPUTATION_POLICY_PARAM', 'RATINGS_TABLE']) {
       expect([name, env[name]]).toEqual([name, expect.anything()]);
     }
     api.hasResourceProperties('AWS::Lambda::Function', {
@@ -399,10 +399,15 @@ describe('ESC-28 reputation core (ApiStack)', () => {
     const events = statementsOn(api, REPUTATION_FN, 'ReputationEventsTable');
     expect([...new Set(events.flatMap(actionsOf))].sort()).toEqual(['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:UpdateItem']);
     expect(actionsOn(api, REPUTATION_FN, 'ReputationEventsTable')).not.toContain('dynamodb:Scan');
-    // Nothing on the listings, the orders or the ratings.
-    for (const hint of ['CropsTable', 'TripsTable', 'OrdersTable', 'RatingsTable']) {
+    // Nothing on the listings or the orders.
+    for (const hint of ['CropsTable', 'TripsTable', 'OrdersTable']) {
       expect([hint, statementsOn(api, REPUTATION_FN, hint)]).toEqual([hint, []]);
     }
+    // FUP-208: on the ratings, only a Query of the ratee index (the walk of a row without ratingsAggregatedAt).
+    const onRatings = statementsOn(api, REPUTATION_FN, 'RatingsTable');
+    expect(onRatings).toHaveLength(1);
+    expect(actionsOf(onRatings[0])).toEqual(['dynamodb:Query']);
+    expect(JSON.stringify(onRatings[0].Resource)).toContain('/index/RateeIdCreatedAtIndex');
     // S3: only objects under the appeal prefix.
     const s3 = statementsOn(api, REPUTATION_FN, 'uploads/appeals/*');
     expect(s3.length).toBeGreaterThan(0);
@@ -505,6 +510,22 @@ describe('ESC-28 reputation core (ApiStack)', () => {
     // The policy parameter, read only while the flag is on.
     expect(envOf(api, adminFn).REPUTATION_POLICY_PARAM).toBeDefined();
     expect(actionsOn(api, adminFn, 'ReputationPolicy')).toEqual(expect.arrayContaining(['ssm:GetParameter']));
+  });
+
+  test('FUP-196 admin role change: the ratee index Query and the inAggregate UpdateItem on the ratings, nothing more', () => {
+    const adminFn = 'wereda-connect-dev-admin';
+    expect(envOf(api, adminFn).RATINGS_TABLE).toBeDefined();
+    const ratings = statementsOn(api, adminFn, 'RatingsTable');
+    expect([...new Set(ratings.flatMap(actionsOf))].sort()).toEqual(['dynamodb:Query', 'dynamodb:UpdateItem']);
+    for (const statement of ratings) {
+      const onIndex = JSON.stringify(statement.Resource).includes('/index/');
+      expect([actionsOf(statement), onIndex]).toEqual(
+        onIndex ? [['dynamodb:Query'], true] : [['dynamodb:UpdateItem'], false],
+      );
+      if (onIndex) {
+        expect(JSON.stringify(statement.Resource)).toContain('/index/RateeIdCreatedAtIndex');
+      }
+    }
   });
 
   test('ESC-29 suspension and deletion: the admin flag is off; account deletion removes appeal photos only', () => {

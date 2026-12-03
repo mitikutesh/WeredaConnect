@@ -1,7 +1,7 @@
 # User Entity Contract
 
 ## Version
-2.3.0
+2.4.0
 
 ## Parties
 - **Mobile** (client): caches the signed-in user in Isar (`core/database/schemas/user.dart`) for offline sign-in and display
@@ -103,7 +103,7 @@ Server-only. Never returned in the `user` object: the party reads them through
 | `reputation` | M | `ReputationService` (the stream Lambda, the daily job, the admin reputation actions) | The aggregate below; absent until the user's first event (an absent map reads as 0 points, `good`, no reliability) |
 | `ratingSum` | N | the rating create transaction (`ADD`) and its heal of an unstamped ratee, the backfill, the role-change rebuild | Sum of the stars of the ratings received in the current role (`rating-api.md` 1.2.0) |
 | `ratingCount` | N | the same | Their count |
-| `ratingsAggregatedAt` | S | registration (new rows start at 0 with it), the one-time backfill, the rating create's heal of an unstamped ratee (`rating-api.md` 1.5.0) | Present once `ratingSum` and `ratingCount` are exact; until then reads fall back to the ratings index |
+| `ratingsAggregatedAt` | S | registration (new rows start at 0 with it), the one-time backfill, the rating create's heal of an unstamped ratee (`rating-api.md` 1.5.0), the role-change rebuild (`rating-api.md` 1.8.0) | Present once `ratingSum` and `ratingCount` are exact; until then reads fall back to the ratings index |
 
 `ratingSum` and `ratingCount` sit at the top level, not inside `reputation` (the spec put them in
 the map): `ADD` creates a missing top-level number, and a rating write then never races the
@@ -152,6 +152,11 @@ Write rules (invariants 11 to 13):
   one of the three marketplace roles (`ADMIN_011` otherwise, never `admin`), together with the
   Cognito `custom:role` claim, and signs the user out (`auth-api.md`). Spec H5 says a role change
   waits until the user has no open orders; that check is not built (follow-up).
+- Since 2.4.0 (FUP-196) the same write sets `ratingSum`, `ratingCount` and `ratingsAggregatedAt`
+  to the aggregate of the ratings received in the new role (`rating-api.md` 1.8.0 "Stored
+  aggregate" step 5), in one transaction conditioned on the role and `ratingCount` it read.
+- The phone and the web take the role of the session's current ID token on a refresh, a restore
+  and an offline login, and write it to their copy of the user (`auth-api.md` 2.17.0, FUP-608).
 - Admin accounts live in the separate admin user pool and have no users row.
 
 ### woreda, displayName, companyName
@@ -309,10 +314,10 @@ ESC-28 additions on the same row (built in 2.1.0):
 | `LoginFunction`, a new install | `knownDevices` | `UpdateUserAsync`; a failure is logged and the login goes on | +1 |
 | `FaydaVerifyFunction` (`/user/fayda-link`) | `faydaId`, `faydaVerified`, `faydaVerifiedAt`, `faydaAuthenticatedAt`, `fullName` when empty, `isPhoneVerified` | `UpdateUserAsync` (one retry) | +1 |
 | `SyncFunction`, `user` entity | `preferredLanguage`; since 2.2.0 `displayName`, `woreda` and a company buyer's `companyName` (only the fields that change; no write when nothing does) | `UpdateUserAsync`; since 2.3.0 a change of the profile text is `UpdateUserWithAuditAsync`: the same update and its transaction-audit `profile_edited` row in one `TransactWriteItems` (section 14) | +1 |
-| `AdminFunction` user action | `suspend`: `suspended`, `suspendReason`; `unsuspend`: `suspended: false`, removes `suspendReason`; `verify`: `faydaVerified`; `change_role`: `role`; each with `updatedAt` | `UpdateItem`, `attribute_exists(userId)`; audited (transaction-audit `user_{action}`) | not bumped |
+| `AdminFunction` user action | `suspend`: `suspended`, `suspendReason`; `unsuspend`: `suspended: false`, removes `suspendReason`; `verify`: `faydaVerified`; `change_role`: `role` (since 2.4.0 with `ratingSum`, `ratingCount`, `ratingsAggregatedAt`); each with `updatedAt` | `UpdateItem`, `attribute_exists(userId)`; `change_role` since 2.4.0 a `TransactWriteItems` with the rating flags, also conditioned on the role and `ratingCount` it read (`rating-api.md` 1.8.0); audited (transaction-audit `user_{action}`) | not bumped |
 | Account deletion | section 7 | `UpdateItem` | +1 on the tombstone |
 | `ReputationService` (ESC-28) | `reputation` | section 2 | not bumped |
-| Rating create, backfill (ESC-28); the create's heal of an unstamped ratee and the backfill's users Scan (FUP-162); role-change rebuild (PLANNED, ESC-32) | `ratingSum`, `ratingCount`, `ratingsAggregatedAt` | `rating-api.md` 1.5.0 | not bumped |
+| Rating create, backfill (ESC-28); the create's heal of an unstamped ratee and the backfill's users Scan (FUP-162); role-change rebuild (FUP-196, the admin `change_role` above) | `ratingSum`, `ratingCount`, `ratingsAggregatedAt` | `rating-api.md` 1.8.0 | not bumped |
 
 `UpdateUserAsync` is a read-modify-write: it `SET`s `phoneNumber`, `displayName`, `fullName`,
 `role`, `preferredLanguage`, `isPhoneVerified`, `profilePhotoRef`,
@@ -665,6 +670,7 @@ transaction-audit row, and a name changed around a disputed order or a fraud cas
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.4.0 | 2026-12-03 | FUP-196: the admin `change_role` also writes `ratingSum`, `ratingCount` and `ratingsAggregatedAt` for the new role (`rating-api.md` 1.8.0 step 5), in a transaction with the ratings' `inAggregate` flips, conditioned on the role and count it read. FUP-608: the phone and web copies of the user take the role of the current ID token (`auth-api.md` 2.17.0). Shape unchanged |
 | 2.3.0 | 2026-11-13 | FUP-317 (section 14, "Audit row and admin history"): an accepted change of `displayName`, `woreda` or `companyName` writes one transaction-audit `profile_edited` row (partition `profile-{userId}`, the old and new values of the changed fields in `metadata`, actor, role, IP, correlation id) in the same `TransactWriteItems` as the users update; a refused, unchanged or language-only edit writes none; a failed condition on either row is `USER_PROFILE_CONFLICT`. `GET /admin/users/{id}` adds `profileHistory` (newest first, at most 50) and `profileHistoryMore`, left out when the table is unconfigured, the read fails or the account has `deletionState` (then `profileHistoryHidden: true`). `GET /admin/audit` sends `profile_edited` rows without `metadata`. Invariant 14. The values are never logged; account deletion keeps the rows (open: TASK FUP-419). No change for the apps |
 | 2.2.0 | 2026-11-12 | Profile read and edit (SIM-56, section 14): `GET /user/profile` returns the caller's profile view (`userId`, `displayName`, `fullName`, `role`, `woreda`, `preferredLanguage`, `buyerType`, `companyName`, `version`; never `faydaId`, `knownDevices` or the phone) (`401`, `404 AUTH_013`, `410 ACCOUNT_004`, `403 AUTH_025`, `503 USER_PROFILE_UNAVAILABLE`); the `/sync` `user` entity also edits `displayName`, `woreda` and a company buyer's `companyName` (trimmed, unchanged echoes skipped, not empty, at most 100 characters, not the deleted-account name, then the FUP-52 screen with the registration's `AUTH_027` code and text; a refusal writes nothing); copies on listings, trips, orders, deliveries and messages are not rewritten. `UpdateUserAsync` writes `companyName` from the copy when present and `REMOVE`s `faydaId` and an empty `woreda` when the row has none (a `NULL` `FaydaIdIndex` key and an empty `RoleWaredaIndex` key were refused, answering the 2.0.0 open question) |
 | 2.1.2 | 2026-11-12 | FUP-162: two more writers of `ratingSum`, `ratingCount` and `ratingsAggregatedAt` for the farmers and truckers the ESC-28 backfill skipped (no `woreda`): the rating create's heal of an unstamped ratee and the backfill's one-off users `Scan` (`rating-api.md` 1.5.0). Shape unchanged |
@@ -681,5 +687,5 @@ transaction-audit row, and a name changed around a disputed order or a fraud cas
 
 ---
 
-**Last Updated**: 2026-11-13
-**Version**: 2.3.0
+**Last Updated**: 2026-12-03
+**Version**: 2.4.0

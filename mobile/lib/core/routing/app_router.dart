@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/core/routing/route_names.dart';
 import 'package:wereda_connect/core/utils/entity_id.dart';
 import 'package:wereda_connect/features/account/presentation/widgets/finish_deletion_listener.dart';
@@ -30,6 +31,7 @@ import 'package:wereda_connect/screens/profile_screen.dart';
 import 'package:wereda_connect/screens/settings_screen.dart';
 import 'package:wereda_connect/shared/layout/adaptive_shell.dart';
 import 'package:wereda_connect/shared/navigation/role_navigation.dart';
+import 'package:wereda_connect/shared/theme/signed_in_role.dart';
 import 'package:wereda_connect/shared/widgets/app_update_banner.dart';
 
 const _authRoutes = {
@@ -80,10 +82,23 @@ const Map<String, String> _legacyTabRoutes = {
 ///
 /// On mobile, the existing AuthGate + MainNavigation pattern handles routing.
 /// On web, go_router provides URL-based navigation with browser back/forward.
+///
+/// FUP-608: a new role for the same session (an admin role change) closes
+/// the screens pushed over the pages and any dialog ([closeOverPages]). The
+/// redirect then sends a page the new role may not open to its landing, and
+/// a page it may open mounts afresh ([RoleScopedPage]).
 GoRouter createWebRouter(AuthBloc authBloc) {
   final pushedRoutes = ShellPushedRoutesObserver();
-  return GoRouter(
-    refreshListenable: _AuthRefreshNotifier(authBloc),
+  late final GoRouter router;
+  final refresh = WebAuthRefreshNotifier(
+    authBloc,
+    onRoleChanged: () => closeOverPages([
+      pushedRoutes.navigator,
+      router.routerDelegate.navigatorKey.currentState,
+    ]),
+  );
+  return router = GoRouter(
+    refreshListenable: refresh,
     redirect: (context, state) =>
         webRedirect(authBloc.state, state.matchedLocation),
     routes: [
@@ -258,17 +273,90 @@ Page<void> webPageFor(GoRouterState state, Widget child) => MaterialPage<void>(
       child: child,
     );
 
-/// A [GoRoute.pageBuilder] that shows [builder]'s screen in [webPageFor].
+/// A [GoRoute.pageBuilder] that shows [builder]'s screen in [webPageFor],
+/// mounted afresh for a new role ([RoleScopedPage]).
 GoRouterPageBuilder _webPage(GoRouterWidgetBuilder builder) =>
-    (context, state) => webPageFor(state, builder(context, state));
+    (context, state) => webPageFor(
+          state,
+          RoleScopedPage(
+            location: state.matchedLocation,
+            child: builder(context, state),
+          ),
+        );
 
-/// Notifies GoRouter when auth state changes.
-class _AuthRefreshNotifier extends ChangeNotifier {
-  _AuthRefreshNotifier(AuthBloc authBloc) {
-    _subscription = authBloc.stream.listen((_) => notifyListeners());
+/// FUP-608: closes what each of [navigators] shows over its go_router pages
+/// (screens pushed imperatively, dialogs, sheets). The pages stay.
+@visibleForTesting
+void closeOverPages(Iterable<NavigatorState?> navigators) {
+  for (final navigator in navigators) {
+    navigator?.popUntil((route) => route.settings is Page);
+  }
+}
+
+/// FUP-608: the page at [location] mounts [child] afresh when the signed-in
+/// role changes from one role to another (an admin role change) and the new
+/// role may still open it, so no state or load of the old role's screen
+/// lives on. A page the new role may not open is left as it is: the
+/// redirect is taking it away, and mounting it again would load it for the
+/// wrong role. A sign-in or a sign-out (no role on one side) keeps it too: a
+/// screen mounted again with no session would load for nobody.
+@visibleForTesting
+class RoleScopedPage extends StatefulWidget {
+  const RoleScopedPage({
+    required this.location,
+    required this.child,
+    super.key,
+  });
+
+  final String location;
+  final Widget child;
+
+  @override
+  State<RoleScopedPage> createState() => _RoleScopedPageState();
+}
+
+class _RoleScopedPageState extends State<RoleScopedPage> {
+  UserRole? _role;
+  int _mount = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final role = watchSignedInRole(context);
+    if (role != null) {
+      if (_role != null &&
+          role != _role &&
+          webRedirect(context.read<AuthBloc>().state, widget.location) ==
+              null) {
+        _mount++;
+      }
+      _role = role;
+    }
+    return KeyedSubtree(key: ValueKey(_mount), child: widget.child);
+  }
+}
+
+/// Notifies GoRouter when auth state changes, and calls [onRoleChanged]
+/// when the signed-in session takes another role ([isRoleChangeOf]; an
+/// [AuthLoading] in between does not count as a state).
+@visibleForTesting
+class WebAuthRefreshNotifier extends ChangeNotifier {
+  WebAuthRefreshNotifier(AuthBloc authBloc, {this.onRoleChanged})
+      : _settled = authBloc.state {
+    _subscription = authBloc.stream.listen((state) {
+      notifyListeners();
+      if (state is AuthLoading) return;
+      final previous = _settled;
+      _settled = state;
+      if (isRoleChangeOf(previous, state)) onRoleChanged?.call();
+    });
   }
 
   late final StreamSubscription<AuthState> _subscription;
+
+  /// The last auth state that was not [AuthLoading].
+  AuthState _settled;
+
+  final VoidCallback? onRoleChanged;
 
   @override
   void dispose() {

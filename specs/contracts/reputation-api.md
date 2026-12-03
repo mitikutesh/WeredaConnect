@@ -1,10 +1,10 @@
 # Reputation API Contract
 
 ## Version
-1.14.0
+1.15.0
 
 ## Status
-PARTLY BUILT (1.14.0). BUILT in FUP-200 (1.14.0, server, behind `reputationPenalties`, off everywhere; no wire change): the repeat restriction signal of sections 1.5 and 1.7. BUILT in GCR-10 (1.13.0, server and infra, behind `conductRewards`, off everywhere; no wire change): banked credit (section 1.6). BUILT in GCR-07 and FUP-576 (1.12.0, server, admin app and infra, no new grant): the verified handoffs figure on the admin read (9.1, whatever `conductRewards` says), the conduct stamps of the order's parties on the admin transaction view (9.5), and the alarm on `CONDUCT_READ_FAILED` (1.9). BUILT in FUP-195 and FUP-199 (1.11.0, server and app): the `appeal_decided` notice of an admin's decision (section 10) and the admin audit row a replay writes when the first write failed (section 9). BUILT in GCR-04 (1.10.0, server, behind `conductRewards`, off everywhere): the verified handoffs figure of section 1.9, `verifiedPct` and `verifiedOrders90d` on the reads of sections 2 and 3. BUILT in GCR-03 (1.9.0, server, not flagged): the conduct stamp of section 1.8 (no read returns a stamp; GCR-04 reads them into the figure). BUILT in FUP-162 (1.8.0): the rating aggregate stamp of the rows without `ratingsAggregatedAt` (section 2 "As built"). BUILT in FUP-160 (1.7.0): the one-off owner stamp of section 7. BUILT in ESC-28: the events, the policy and the aggregate (section 1),
+PARTLY BUILT (1.15.0). BUILT in FUP-208 and FUP-196 (1.15.0, server and infra; no wire change): the reads of sections 2 and 3 give a row without `ratingsAggregatedAt` its walked rating (section 2 "As built"), and an admin `change_role` rebuilds the stored rating for the new role (`rating-api.md` 1.8.0 step 5). BUILT in FUP-200 (1.14.0, server, behind `reputationPenalties`, off everywhere; no wire change): the repeat restriction signal of sections 1.5 and 1.7. BUILT in GCR-10 (1.13.0, server and infra, behind `conductRewards`, off everywhere; no wire change): banked credit (section 1.6). BUILT in GCR-07 and FUP-576 (1.12.0, server, admin app and infra, no new grant): the verified handoffs figure on the admin read (9.1, whatever `conductRewards` says), the conduct stamps of the order's parties on the admin transaction view (9.5), and the alarm on `CONDUCT_READ_FAILED` (1.9). BUILT in FUP-195 and FUP-199 (1.11.0, server and app): the `appeal_decided` notice of an admin's decision (section 10) and the admin audit row a replay writes when the first write failed (section 9). BUILT in GCR-04 (1.10.0, server, behind `conductRewards`, off everywhere): the verified handoffs figure of section 1.9, `verifiedPct` and `verifiedOrders90d` on the reads of sections 2 and 3. BUILT in GCR-03 (1.9.0, server, not flagged): the conduct stamp of section 1.8 (no read returns a stamp; GCR-04 reads them into the figure). BUILT in FUP-162 (1.8.0): the rating aggregate stamp of the rows without `ratingsAggregatedAt` (section 2 "As built"). BUILT in FUP-160 (1.7.0): the one-off owner stamp of section 7. BUILT in ESC-28: the events, the policy and the aggregate (section 1),
 the server side of the two notifications (section 10) and the flags and policy parameter
 (section 11). BUILT in ESC-29 (server): the reads (sections 2 to 4), the appeal photo and the appeal
 (5, 6), the copied owner fields (7) and the gates (8). BUILT in ESC-32: the admin endpoints
@@ -479,6 +479,17 @@ rating created for an unstamped ratee stamps their full aggregate right after th
 (`rating-api.md` 1.5.0 "Stored aggregate" step 4). These reads stay read-only: they never stamp a
 row, so a user with no new rating keeps the rule above until the action runs in their environment.
 
+**As built (1.15.0, FUP-208)**: for such a row this read no longer answers `ratingCount: 0`. It
+takes `ratingAverage` and `ratingCount` from the summary walk `GET /ratings` uses for it
+(`rating-api.md` 1.4.0: a Query of `RateeIdCreatedAtIndex` for the user's ratings of their current
+role, up to 50 pages, ratings with `aggregateExclusion` skipped), so My reputation, the Profile tile
+and `GET /ratings` show the same numbers. `ratingDeduction` and `effectiveRating` stay out until the
+row is stamped (the effective rating is computed from the stored aggregate). No ratings in the walk
+answers as before. Best effort: a walk that fails is logged (`REPUTATION_RATING_WALK_FAILED`, no
+alarm) and the answer goes out without a rating, as before. A stamped row is never walked. Still
+read-only: the read never stamps the row. The reputation Lambda gains `RATINGS_TABLE` and a Query
+grant on that index only.
+
 ---
 
 ## 3. GET /reputation/{userId} (ESC-29)
@@ -531,7 +542,7 @@ they read section 9.1. `userId` `me` is section 2 (the static route wins).
 **As built (1.2.0)**: the `403` for a farmer or trucker asking about anyone else is decided from the
 caller's claim before any read, so it never tells whether the id exists. The events are read only
 when `now` has passed `nextChangeAt`. The rating fields follow the rule of section 2 for a row
-without `ratingsAggregatedAt`.
+without `ratingsAggregatedAt` (1.15.0: the walked average and count).
 
 ---
 
@@ -1370,7 +1381,10 @@ platform pair).
   `GET /ratings?rateeId={self}&limit=1` aggregate and shows that. This read treats any failure
   (offline, a timeout, a 5xx, a 429, an answer without a readable `summary`) as a failure, never
   as "no ratings". Only an answer the server gave is saved, and asked again after 30 minutes; the
-  neutral "None yet" is shown only when the server answered `summary.count: 0`. When the read
+  neutral "None yet" is shown only when the server answered `summary.count: 0`. Since 1.15.0
+  (FUP-208) a server answers the walked rating for a row without `ratingsAggregatedAt` itself, so
+  the extra read only matters against an older server; it stays until every environment runs
+  1.15.0 (TASK FUP-621). When the read
   fails, or the reputation answer is the offline copy, nothing is saved: a saved rating still
   shows as the last known one, a saved 0 older than 30 minutes does not, and otherwise the tile
   keeps the dash. When `/reputation/me` cannot be read and nothing is saved, the same aggregate
@@ -1407,6 +1421,7 @@ platform pair).
 
 | Version | Date | Change |
 |---|---|---|
+| 1.15.0 | 2026-12-03 | FUP-208 and FUP-196 BUILT (server and infra, not flagged, no wire change). Sections 2 and 3: for a farmer or trucker whose row has no `ratingsAggregatedAt`, `ratingAverage` and `ratingCount` come from the `GET /ratings` summary walk (current role, linked-account ratings skipped) instead of `ratingCount: 0`; `ratingDeduction` and `effectiveRating` stay out until the row is stamped; a failed walk logs `REPUTATION_RATING_WALK_FAILED` and answers without a rating. The reputation Lambda gains `RATINGS_TABLE` and Query on `RateeIdCreatedAtIndex`. An admin `change_role` now rebuilds the stored rating for the new role (`rating-api.md` 1.8.0 step 5), so these reads show only the ratings received in it. The app's Profile fallback to `GET /ratings` (section 13) stays for servers without this change (TASK FUP-621). Footer version fixed (it said 1.13.0) |
 | 1.14.0 | 2026-11-30 | FUP-200 BUILT (server, no wire change, no new grant): the repeat restriction of 1.5. A recorded event that starts a points restriction while an earlier points restriction of the party began within `repeatWindowDays` (365) writes `REPUTATION_REPEAT_RESTRICTION` on the party (weight 0, hard, review only), the new restriction as the entity, one row per restriction, behind `reputationPenalties` (new row in 1.7; `fraud-detection-architecture.md` 3.53.0). Fraud Review shows it like any pending signal (approve, or reject to suspend) |
 | 1.13.0 | 2026-11-29 | GCR-10 BUILT (server and infra, behind `conductRewards`, off in dev, staging and prod; no wire change, no new grant). Section 1.6: banked credit replaces "With no active points nothing is banked". A fully earned, counted, clean completion of 500 ETB or more with no active points banks a credit (`creditBanked` on the completion row) when the party holds fewer than 2; banks count against the earn-back limits; a credit lasts 90 days from its order. A penalty of exactly 1 point after the caps (never `NO_SHOW` or `DELIVERY_OVERDUE`) spends the oldest credit: `points: 1`, `earnedBack: 1`, `creditEventId`, so no active point, no restriction and no `penalty_recorded` (section 10). An admin excuse of that penalty gives the credit back. Section 1.1: the `ORDER_COMPLETED` row. Section 11: `conductRewards` also reaches reputation-stream and order-cron. Footer version fixed (it said 1.11.0) |
 | 1.12.0 | 2026-11-27 | GCR-07 and FUP-576 BUILT (server, admin app, infra; no new grant, no party route changed). Section 9.1: the admin read (and the `reputation` of the 9.3 and 9.4 answers) adds `verifiedPct` and `verifiedOrders90d` as section 1.9 computes them, whatever `conductRewards` says, for any role. New section 9.5: `GET /admin/transactions/{orderId}` adds `conduct`, each party's stamp of 1.8 (`offered`, `earned`, `counted`, `notCountedReason`, the steps with their results and left-out reasons, `occurredAt`, `recordedAt`, `reevaluatedAt`), one Query on the full key per party, and `readFailed` when a party's read failed (`ADMIN_CONDUCT_READ_FAILED`). Section 1.9: the alarm `{prefix}-conduct-read-failed` (5 `CONDUCT_READ_FAILED` lines in an hour on the reputation and admin log groups) and the `ConductReadTruncated` count with no alarm |
@@ -1427,5 +1442,5 @@ platform pair).
 
 ---
 
-**Last Updated**: 2026-11-29
-**Version**: 1.13.0
+**Last Updated**: 2026-12-03
+**Version**: 1.15.0

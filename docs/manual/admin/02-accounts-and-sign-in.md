@@ -278,6 +278,8 @@ The offline lockout is separate from the server lockout of section 4.2. An offli
 
 Session restore: when the app starts with a stored session it signs the user in without a password, even if the tokens have expired, and refreshes lazily when the first request needs it.
 
+Role on the device: a session restore and an offline sign-in use the role in the stored ID token (`custom:role`) when it differs from the cached profile, and a token refresh that brings a token with another role switches the signed-in session to it (section 12). A token the app cannot read keeps the cached role.
+
 App lock: when the user has turned on the app lock, the app covers itself with a device prompt (fingerprint or phone PIN) after a session restore and after more than 5 minutes in the background. The Fayda browser trip never triggers it.
 
 Sources: `mobile/lib/core/auth/offline_auth_cache.dart`, `mobile/lib/core/auth/auth_service.dart` (login, loginOffline), `mobile/lib/features/auth/bloc/auth_bloc.dart`, `mobile/lib/features/auth/widgets/app_lock_gate.dart`, `mobile/lib/core/security/app_lock_service.dart` (backgroundTimeout)
@@ -589,9 +591,13 @@ All through `POST /admin/users/{id}/action` with an `action`. The console's user
 | `suspend` (optional `reason`) | `suspended` true, `suspendReason` | user disabled, all refresh tokens revoked (global sign-out) | Section 4.6. Live ID tokens die within 15 minutes. |
 | `unsuspend` | `suspended` false, reason removed | user enabled | User can sign in again. The login lockout counter is not cleared. |
 | `verify` | `faydaVerified` true | none | Passes the KYC gate above 10,000 ETB. Does **not** set a Fayda ID or `faydaAuthenticatedAt`, so the Fayda step-up on large payments still needs a real Fayda login. |
-| `change_role` (`newRole` farmer, trucker or buyer) | `role` | `custom:role` rewritten, global sign-out | User must sign in again; the new token carries the new role. `admin` is refused (`ADMIN_011`). |
+| `change_role` (`newRole` farmer, trucker or buyer) | `role`, and the stored rating rebuilt for the new role (chapter "08 Ratings and reputation", section 2.11) | `custom:role` rewritten, global sign-out | User must sign in again; the new token carries the new role. `admin` is refused (`ADMIN_011`). |
 
 If the Cognito part fails, the profile change is kept and the answer says so: "User action 'suspend' recorded, but the sign-in service update failed for: disable, sign-out." In that case the profile flag still blocks login (`AUTH_025`), refresh and writes, but Cognito itself still accepts the password.
+
+For `change_role`, when only the sign-out failed, the user stays signed in and the next token refresh (within 15 minutes) brings the new role. The phone and web apps then switch to it by themselves: screens opened over the tabs and any dialog close, and the new role's tabs load fresh. Changes the old role queued offline are still sent and refused by the role checks (`ROLE_FORBIDDEN` fraud signals).
+
+`change_role` answers `500 ADMIN_500` when ratings arrived for the user during three tries in a row (each try reads again); nothing of the last try was written, so send it again.
 
 The reason `fraud_confirmed` is reserved for the Fraud Review "reject" action (`400 ADMIN_017` if typed here). That action suspends and signs out through the same code.
 
@@ -606,7 +612,7 @@ There is no admin action to reset a user's password, unlock a login lockout, or 
 | `ADMIN_011` | `newRole` not farmer, trucker or buyer |
 | `ADMIN_017` | reserved suspend reason |
 
-Sources: `server/src/Functions/AdminFunction.cs` (HandleUserActionAsync, ApplyUserActionAsync, ApplyAccountControlAsync), `server/src/Services/CognitoAuthService.cs` (AdminDisableUserAsync, AdminEnableUserAsync, AdminGlobalSignOutAsync, AdminSetRoleAsync), `admin/src/pages/UserDetailPage.tsx`
+Sources: `server/src/Functions/AdminFunction.cs` (HandleUserActionAsync, ApplyUserActionAsync, ApplyAccountControlAsync), `server/src/Services/RatingRoleRebuild.cs`, `server/src/Services/CognitoAuthService.cs` (AdminDisableUserAsync, AdminEnableUserAsync, AdminGlobalSignOutAsync, AdminSetRoleAsync), `admin/src/pages/UserDetailPage.tsx`, `mobile/lib/features/auth/bloc/auth_bloc.dart` (_onTokensRefreshed), `mobile/lib/screens/main_navigation.dart`, `mobile/lib/core/routing/app_router.dart` (RoleScopedPage, closeOverPages)
 
 ---
 
