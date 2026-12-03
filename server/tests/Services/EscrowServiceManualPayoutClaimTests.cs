@@ -348,6 +348,36 @@ public class EscrowServiceManualPayoutClaimTests
     }
 
     [Fact]
+    public async Task Complete_AReferenceRecordedOnAnUnappliedRefund_IsRefused_NamingThePaymentAndOrder()
+    {
+        // FUP-216: the FUP-02 refund of an unapplied payment holds the item since escrow-protocol 2.34.0.
+        _claims.References[PayoutReferenceFields.Key("TB-REF-0001")] = new PayoutReferenceHolder(
+            "escrow-order-ord-9", PayoutReferenceFields.UnappliedRefundRef("TB-PAY-7"), AdminB, "2026-11-11T08:00:00.0000000Z");
+        _escrowRepo.TryCloseManualPayoutAsync(
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<string>(),
+                Arg.Any<Dictionary<string, object>>(), Arg.Any<PayoutReferenceRecord?>())
+            .ThrowsAsync(new PayoutReferenceTakenException("TB-REF-0001"));
+
+        var result = await Service().CompleteManualPayoutAsync(EscrowId, "buyer", "TB-REF-0001", AdminA, adminGroupVerified: true);
+
+        result.Error!.Code.Should().Be("ESCROW_047");
+        result.Error.Message.Should().Be("This reference is already recorded on the manual refund of payment TB-PAY-7 of order ord-9.");
+        AuditMetadata("manual_payout_refused").Should()
+            .Be("leg=buyer;code=ESCROW_047;attemptedRef=TB-REF-0001;usedOn=escrow-order-ord-9/unapplied-refund#TB-PAY-7");
+    }
+
+    [Theory]
+    [InlineData("escrow-order-ord-9", "farmer", "This reference is already recorded on escrow escrow-order-ord-9, leg farmer.")]
+    [InlineData("escrow-order-ord-9", "release#farmer", "This reference is already recorded on escrow escrow-order-ord-9, leg release#farmer.")]
+    [InlineData("escrow-order-ord-9", "unapplied-refund#TB.P/1", "This reference is already recorded on the manual refund of payment TB.P/1 of order ord-9.")]
+    // A refund item always sits under an order's escrow key; anything else is named in the leg form.
+    [InlineData("escrow-x", "unapplied-refund#TB-P", "This reference is already recorded on escrow escrow-x, leg unapplied-refund#TB-P.")]
+    [InlineData("", "farmer", "This reference is already recorded on another payout leg.")]
+    public void TheRefusalNamesThePlaceInAFixedForm(string escrowId, string reference, string message)
+        => PayoutReferenceFields.TakenMessage(new PayoutReferenceHolder(escrowId, reference, null, null)).Should().Be(message);
+
+    [Fact]
     public async Task Complete_AReferenceThisVeryLegTookInBetween_IsAnsweredAsTheReplay()
     {
         // Another tab of the same admin recorded the leg with this reference between the read and the write.

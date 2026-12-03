@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { useLocale } from "@/hooks/useLocale";
 import { useCorrectPayoutReference } from "@/hooks/useQuery";
-import { isValidCorrectionReason, isValidExternalRef, referenceUsedOn, sameExternalRef } from "@/lib/payoutRef";
+import { isValidCorrectionReason, isValidExternalRef, referenceRefundedOn, referenceUsedOn, sameExternalRef } from "@/lib/payoutRef";
 
 /* FUP-218 (escrow-protocol.md 2.18.0): replace the Telebirr transaction ID of a payout leg an admin recorded by
  * mistake, so the leg whose payment that ID really is can be recorded. Three steps: the action, a form with the
@@ -47,6 +47,8 @@ export function CorrectReference({
     const { code, message } = err as { code?: string; message?: string };
     const usedOn = code === "ESCROW_047" ? referenceUsedOn(message) : null;
     if (usedOn) return fill(t("payouts.duplicateRef"), usedOn);
+    const refundedOn = code === "ESCROW_047" ? referenceRefundedOn(message) : null;
+    if (refundedOn) return fill(t("payouts.duplicateRefRefund"), refundedOn);
     if (code === "ESCROW_036") return t("correctRef.changed");
     if (code === "ESCROW_035") return t("correctRef.notCorrectable");
     if (code) {
