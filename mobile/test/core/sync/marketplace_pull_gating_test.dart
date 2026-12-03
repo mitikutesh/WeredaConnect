@@ -157,6 +157,8 @@ void main() {
       addTearDown(bloc.close);
       bloc.add(const LoadTrips(truckerId: 'trucker-1'));
       await waitFor(() => bloc.state is TripsLoaded);
+      // FUP-414: the stored trips paint first, the pull runs after them.
+      await waitFor(() => spy.ownTrips.isNotEmpty);
       expect(spy.trips, 0, reason: 'a Trucker must not pull the whole market');
       expect(spy.all, 0);
       expect(spy.ownTrips, ['trucker-1']);
@@ -169,6 +171,7 @@ void main() {
       addTearDown(bloc.close);
       bloc.add(const FilterTrips(truckerId: 'trucker-1', fromWoreda: 'Adama'));
       await waitFor(() => bloc.state is TripsLoaded);
+      await waitFor(() => spy.ownTrips.isNotEmpty);
       expect(spy.trips, 0);
       expect(spy.ownTrips, ['trucker-1']);
     });
