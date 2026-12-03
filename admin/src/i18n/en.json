@@ -414,6 +414,7 @@
     "notMeasured": "Not measured",
     "late": "Late: received after the deadline, kept as evidence, not counted",
     "outOfRange": "More than 5 km away: kept, counted as not measured",
+    "mocked": "The phone flagged this fix as a mock location: kept, counted as not measured",
     "by": "Sent by",
     "lastReopen": "Re-opened",
     "exit_pending": "Back to pending with a new deadline",
@@ -459,6 +460,13 @@
     "noShowEvent_upheld": "The trucker's no-show was upheld earlier and stays. Check it on the trucker's reputation page.",
     "noShowEvent_off": "Reputation penalties are off here, so no no-show was recorded.",
     "noShowEvent_failed": "The trucker's no-show could not be excused. Excuse it on the trucker's reputation page."
+  },
+  "dropoff": {
+    "title": "Drop-off check-in",
+    "kind_checkIn": "Arrival at the drop-off (trucker)",
+    "kind_attempt": "Attempt more than 5 km from every drop-off point (trucker)",
+    "distance": "Distance to the nearest drop-off point",
+    "outOfRange": "More than 5 km from every drop-off point: kept as evidence, never counted as a check-in"
   },
   "conduct": {
     "title": "Handoff conduct",
@@ -717,7 +725,8 @@
     "profileHistoryEmpty": "No profile edits.",
     "profileHistoryUnavailable": "Profile history could not be loaded.",
     "profileHistoryDeleted": "Not shown for a deleted account.",
-    "profileHistoryMore": "Only the latest 50 edits are shown.",
+    "profileHistoryLoadOlder": "Load older edits",
+    "profileHistoryOlderFailed": "Older edits could not be loaded.",
     "profileHistoryNoDetail": "Details not available.",
     "profileHistoryNone": "(none)"
   },

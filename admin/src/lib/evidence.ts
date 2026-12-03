@@ -1,3 +1,5 @@
+import type { DropoffEvidence } from "@/lib/pickup";
+
 /**
  * FRD-14: the dispute evidence package (GET /admin/disputes/{escrowId}/evidence, escrow-protocol.md
  * 1.40.0). The escrow, order and delivery stay loose rows, as on the transaction view; the parts the
@@ -96,6 +98,8 @@ export interface DisputeEvidence {
   delivery?: Row;
   timeline: TimelineEvent[];
   handoffs: Handoff[];
+  /** FUP-604: the drop-off check-in and attempt as stored; absent when neither is */
+  dropoffEvidence?: DropoffEvidence;
   /** only with include=messages */
   messages?: EvidenceMessage[];
   messagesTruncated?: boolean;

@@ -1,13 +1,13 @@
 # User Entity Contract
 
 ## Version
-2.4.0
+2.5.0
 
 ## Parties
 - **Mobile** (client): caches the signed-in user in Isar (`core/database/schemas/user.dart`) for offline sign-in and display
 - **Web** (client): keeps the same fields in memory (`core/models/web/user.dart`)
 - **Backend** (server): owns the authoritative row in the DynamoDB users table (`server/src/Data/UserRepository.cs`, `Models/UserDto.cs`)
-- **Admin**: reads users and applies the admin user actions; since 2.3.0 shows a user's profile edit history
+- **Admin**: reads users and applies the admin user actions; since 2.3.0 shows a user's profile edit history, since 2.5.0 back to its first edit
 - **Infrastructure** (CDK): provisions the users table and its three indexes (`infra/lib/stacks/database-stack.ts`)
 
 ---
@@ -649,7 +649,20 @@ transaction-audit row, and a name changed around a disputed order or a fraud cas
   ```
 
   One `Query` of `profile-{userId}`, newest first, at most 50 edits; `profileHistoryMore` is true
-  when older ones exist (the route does not page further). An empty list means no edits. Both
+  when older ones exist. An empty list means no edits.
+
+  **Older pages (2.5.0, FUP-420).** `GET /admin/users/{id}?profileHistoryBefore={time}` answers the
+  same response with the 50 newest edits saved before `{time}`, and `profileHistoryMore` for that
+  page: the admin app sends the `editedAt` of the oldest edit it shows and repeats until
+  `profileHistoryMore` is false, which reaches the first edit of an account with any number of
+  edits. Each page is one `Query` (key condition `transactionId = :id AND timestamp < :before`,
+  newest first, `Limit` 51), so a read is bounded however long the history is. The cursor is a
+  timestamp, not an opaque token: it names a sort key and nothing else, and reveals nothing the
+  page does not already show. It must be an ISO 8601 time of at most 40 characters (`400 ADMIN_005`,
+  `field: profileHistoryBefore`, before any read: an empty, overlong or unparseable value); the
+  server writes it back as UTC in the round-trip form the rows are keyed with
+  (`2026-11-13T09:00:00.0000000Z`), so the edit it names is not listed again. The route stays admin
+  group only, and the rules below (absent fields, `profileHistoryHidden`) apply to every page. Both
   fields are absent when the audit table is not configured, when the read fails (a warning with
   the exception type only; the user detail still answers) and for an account with
   `deletionState` (the ACC-05 rule: a deleted account's names are not shown). In that last case
@@ -661,8 +674,10 @@ transaction-audit row, and a name changed around a disputed order or a fraud cas
   state. Every other row keeps its `metadata`.
 - **Admin app.** User detail > "Profile history": each edit's time and, per field, the old value,
   an arrow and the new value (`(none)` for a missing one); texts for no edits, a history that
-  could not be loaded, a deleted or deleting account (an empty phone or `profileHistoryHidden`)
-  and the 50-edit cap, in en, am and om. The audit log labels the `profile_edited` action
+  could not be loaded, a deleted or deleting account (an empty phone or `profileHistoryHidden`),
+  in en, am and om. Since 2.5.0 a "Load older edits" button (while `profileHistoryMore`) appends the
+  next older page, and says when an older page could not be loaded (the button then tries again);
+  it replaces the 2.3.0 line "Only the latest 50 edits are shown". The audit log labels the `profile_edited` action
   ("Profile edited") without the values.
 
 ---
@@ -671,6 +686,7 @@ transaction-audit row, and a name changed around a disputed order or a fraud cas
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.5.0 | 2026-12-03 | FUP-420 (section 14, "Older pages"): `GET /admin/users/{id}` takes `profileHistoryBefore`, an ISO 8601 time (at most 40 characters, `400 ADMIN_005` otherwise, before any read), and answers the 50 newest edits saved before it with `profileHistoryMore` for that page; one bounded `Query` a page (`timestamp < :before`, `Limit` 51). The admin app's "Load older edits" pages back to the first edit (en, am, om), replacing the 50-edit cap line. Admin group only as before; no change for the apps |
 | 2.4.0 | 2026-12-03 | FUP-196: the admin `change_role` also writes `ratingSum`, `ratingCount` and `ratingsAggregatedAt` for the new role (`rating-api.md` 1.8.0 step 5), in a transaction with the ratings' `inAggregate` flips, conditioned on the role and count it read. FUP-608: the phone and web copies of the user take the role of the current ID token (`auth-api.md` 2.17.0). Shape unchanged |
 | 2.3.0 | 2026-11-13 | FUP-317 (section 14, "Audit row and admin history"): an accepted change of `displayName`, `woreda` or `companyName` writes one transaction-audit `profile_edited` row (partition `profile-{userId}`, the old and new values of the changed fields in `metadata`, actor, role, IP, correlation id) in the same `TransactWriteItems` as the users update; a refused, unchanged or language-only edit writes none; a failed condition on either row is `USER_PROFILE_CONFLICT`. `GET /admin/users/{id}` adds `profileHistory` (newest first, at most 50) and `profileHistoryMore`, left out when the table is unconfigured, the read fails or the account has `deletionState` (then `profileHistoryHidden: true`). `GET /admin/audit` sends `profile_edited` rows without `metadata`. Invariant 14. The values are never logged; account deletion keeps the rows (open: TASK FUP-419). No change for the apps |
 | 2.2.0 | 2026-11-12 | Profile read and edit (SIM-56, section 14): `GET /user/profile` returns the caller's profile view (`userId`, `displayName`, `fullName`, `role`, `woreda`, `preferredLanguage`, `buyerType`, `companyName`, `version`; never `faydaId`, `knownDevices` or the phone) (`401`, `404 AUTH_013`, `410 ACCOUNT_004`, `403 AUTH_025`, `503 USER_PROFILE_UNAVAILABLE`); the `/sync` `user` entity also edits `displayName`, `woreda` and a company buyer's `companyName` (trimmed, unchanged echoes skipped, not empty, at most 100 characters, not the deleted-account name, then the FUP-52 screen with the registration's `AUTH_027` code and text; a refusal writes nothing); copies on listings, trips, orders, deliveries and messages are not rewritten. `UpdateUserAsync` writes `companyName` from the copy when present and `REMOVE`s `faydaId` and an empty `woreda` when the row has none (a `NULL` `FaydaIdIndex` key and an empty `RoleWaredaIndex` key were refused, answering the 2.0.0 open question) |
@@ -689,4 +705,4 @@ transaction-audit row, and a name changed around a disputed order or a fraud cas
 ---
 
 **Last Updated**: 2026-12-03
-**Version**: 2.4.0
+**Version**: 2.5.0

@@ -610,6 +610,7 @@ public class AdminPickupReopenRouteTests
         arrived.GetProperty("distanceKm").GetDouble().Should().Be(0.87);
         arrived.GetProperty("by").GetString().Should().Be("trucker-9");
         arrived.GetProperty("distanceChecked").GetBoolean().Should().BeTrue();
+        arrived.GetProperty("mocked").GetBoolean().Should().BeFalse();
         evidence.GetProperty("reopenExits").EnumerateArray().Select(e => e.GetString())
             .Should().Equal(PickupReopen.Exit.Pending, PickupReopen.Exit.HandoffConfirmed);
 
@@ -631,5 +632,79 @@ public class AdminPickupReopenRouteTests
 
         response.StatusCode.Should().Be(200, response.Body);
         response.Body.Should().NotContain("pickupEvidence");
+        response.Body.Should().NotContain("dropoffEvidence");
+    }
+
+    /// <summary>A stored check-in entry as <see cref="PickupJudgement.Entry"/> writes it for a mocked fix.</summary>
+    private static AttributeValue MockedEntry(string receivedAt, string distanceKm, bool outOfRange = false)
+    {
+        var entry = new Dictionary<string, AttributeValue>
+        {
+            [PickupJudgement.EntryReceivedAt] = S(receivedAt),
+            [PickupJudgement.EntryBy] = S("trucker-9"),
+            [PickupJudgement.EntryLatitude] = N("9.0101"),
+            [PickupJudgement.EntryLongitude] = N("38.7612"),
+            [PickupJudgement.EntryDistanceKm] = N(distanceKm),
+            [PickupJudgement.EntryDistanceChecked] = new AttributeValue { BOOL = false },
+            [PickupJudgement.EntryLate] = new AttributeValue { BOOL = false },
+            [PickupJudgement.EntryMocked] = new AttributeValue { BOOL = true }
+        };
+        if (outOfRange)
+        {
+            entry[PickupJudgement.EntryOutOfRange] = new AttributeValue { BOOL = true };
+        }
+
+        return new AttributeValue { M = entry };
+    }
+
+    [Fact]
+    public async Task FUP604_AMockedArrival_SaysSoOnTheEvidence_AndNeverOnThePartiesView()
+    {
+        _order = Judged(PickupJudgement.Outcome.UncheckedCheckIn);
+        _order[PickupJudgement.CheckInsField].M[PickupJudgement.Kind.ArrivedPickup] =
+            MockedEntry("2026-11-21T07:00:00.0000000Z", "0.87");
+
+        var response = await Function().FunctionHandler(Get(), _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        using var doc = JsonDocument.Parse(response.Body);
+        var arrived = doc.RootElement.GetProperty("pickupEvidence").GetProperty("checkIns").GetProperty(PickupJudgement.Kind.ArrivedPickup);
+        arrived.GetProperty("mocked").GetBoolean().Should().BeTrue();
+        arrived.GetProperty("distanceChecked").GetBoolean().Should().BeFalse();
+        arrived.GetProperty("distanceKm").GetDouble().Should().Be(0.87);
+        var partyView = doc.RootElement.GetProperty("order").GetProperty("checkIns").GetProperty(PickupJudgement.Kind.ArrivedPickup);
+        partyView.TryGetProperty("mocked", out _).Should().BeFalse();
+        partyView.GetProperty("distanceChecked").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task FUP604_TheDropoffCheckInAndAttempt_AreEvidenceOnTheTransactionView_WithMocked()
+    {
+        _order[DropoffJudgement.Field] = S(DropoffJudgement.Outcome.Pending);
+        _order[DropoffJudgement.CheckInField] = MockedEntry("2026-11-24T10:00:00.0000000Z", "1.2");
+        _order[DropoffJudgement.AttemptField] = MockedEntry("2026-11-24T09:00:00.0000000Z", "12.4", outOfRange: true);
+
+        var response = await Function().FunctionHandler(Get(), _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        using var doc = JsonDocument.Parse(response.Body);
+        var dropoff = doc.RootElement.GetProperty("dropoffEvidence");
+        var checkIn = dropoff.GetProperty("checkIn");
+        checkIn.GetProperty("receivedAt").GetString().Should().Be("2026-11-24T10:00:00.0000000Z");
+        checkIn.GetProperty("latitude").GetDouble().Should().Be(9.0101);
+        checkIn.GetProperty("distanceKm").GetDouble().Should().Be(1.2);
+        checkIn.GetProperty("by").GetString().Should().Be("trucker-9");
+        checkIn.GetProperty("distanceChecked").GetBoolean().Should().BeFalse();
+        checkIn.GetProperty("mocked").GetBoolean().Should().BeTrue();
+        var attempt = dropoff.GetProperty("attempt");
+        attempt.GetProperty("outOfRange").GetBoolean().Should().BeTrue();
+        attempt.GetProperty("mocked").GetBoolean().Should().BeTrue();
+
+        // The parties' order keeps its view: times, distanceChecked and late only.
+        var partyView = doc.RootElement.GetProperty("order").GetProperty("checkIns").GetProperty(PickupJudgement.Kind.ArrivedDropoff);
+        partyView.TryGetProperty("mocked", out _).Should().BeFalse();
+        partyView.TryGetProperty("latitude", out _).Should().BeFalse();
+        doc.RootElement.GetProperty("order").TryGetProperty(DropoffJudgement.AttemptField, out _).Should().BeFalse();
+        doc.RootElement.GetProperty("order").TryGetProperty(DropoffJudgement.CheckInField, out _).Should().BeFalse();
     }
 }

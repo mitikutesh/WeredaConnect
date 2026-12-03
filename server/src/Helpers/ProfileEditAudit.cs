@@ -1,3 +1,4 @@
+using System.Globalization;
 using WeredaConnect.Server.Models;
 
 namespace WeredaConnect.Server.Helpers;
@@ -16,8 +17,34 @@ internal static class ProfileEditAudit
     public const string Action = "profile_edited";
     public const string EntityType = "user";
 
-    /// <summary>The newest edits the admin user detail lists.</summary>
+    /// <summary>The newest edits the admin user detail lists, and the size of every older page (FUP-420).</summary>
     public const int HistoryPageSize = 50;
+
+    /// <summary>FUP-420: the query parameter of an older page, the <c>editedAt</c> of the oldest edit shown.</summary>
+    public const string BeforeParam = "profileHistoryBefore";
+
+    /// <summary>The longest <see cref="BeforeParam"/> taken (an ISO 8601 time with an offset has 33 characters).</summary>
+    private const int MaxBeforeLength = 40;
+
+    /// <summary>
+    /// FUP-420: <paramref name="raw"/> as the sort key an older page is read before. An ISO 8601 time, written back in
+    /// the form the rows are keyed with (round trip, UTC), so the edit it names is not listed again. False for
+    /// anything else: empty, longer than 40 characters, or not a time.
+    /// </summary>
+    public static bool TryBefore(string? raw, out string before)
+    {
+        before = "";
+        if (string.IsNullOrWhiteSpace(raw)
+            || raw.Length > MaxBeforeLength
+            || !DateTime.TryParse(raw, CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var at))
+        {
+            return false;
+        }
+
+        before = DateTime.SpecifyKind(at, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture);
+        return true;
+    }
 
     /// <summary>The partition of a user's profile edit rows.</summary>
     public static string TransactionId(string userId) => $"profile-{userId}";

@@ -443,6 +443,7 @@ A "mocked" fix is one the phone's platform flagged (`Position.isMocked`; always 
 | Arrival check-in at pickup | Kept unmeasured; a farmer no-show resting on it goes to the admin queue; `GPS_MOCKED` on the sender |
 | Drop-off check-in | Kept unmeasured, so T9 never auto-confirms on it (a `silent_buyer` dispute instead); `GPS_MOCKED` on the trucker |
 | Admin trail | Shown with the "Mock location" flag and counted in the summary |
+| Admin pickup and drop-off check-in cards | The check-in says "The phone flagged this fix as a mock location: kept, counted as not measured" (chapter 12, section 13.4) |
 
 A "coarse" fix has accuracy worse than 1,000 m (a cell tower guess). It is stored and drawn on the track, but it never moves a delivery, never stamps truck nearby, is skipped for jump checks and for leg speeds, and does not count as GPS evidence.
 
@@ -549,7 +550,7 @@ All three tools require the admin group (Cognito group claim). Anyone else gets 
 
 Page: Transactions, then a transaction (`GET /admin/transactions/{orderId}`). The delivery card shows the delivery status, the pickup location and time, the drop-off location and time, and the Pickup photo, Drop-off photo and (when present) Arrival photo, each openable full size. The admin sees phone numbers here, unlike the parties. Photo links are signed for 15 minutes; a signing failure leaves them off without failing the page. A late-attached arrival photo appears in the timeline as "Arrival photo attached late (evidence)".
 
-The dispute page has a Photos tab and a Timeline tab with the handoffs (QR scan or typed code, who, when).
+The dispute page has a Photos tab and a Timeline tab with the handoffs (QR scan or typed code, who, when) and, when the trucker checked in at the drop-off or an attempt was kept, the "Drop-off check-in" card, also on the transaction page (the fix, the distance to the nearest drop-off point, the sender, and whether it was late, out of range or mocked).
 
 Sources: server/src/Functions/AdminFunction.DeliveryPhotos.cs, admin/src/pages/TransactionDetailPage.tsx, admin/src/components/disputes/EvidenceTabs.tsx, admin/src/i18n/en.json (transactions.*)
 

@@ -10,6 +10,7 @@ import {
   useHeldEscrows,
   useManualPayoutClaim,
   useManualPayouts,
+  useOlderProfileHistory,
   useSettleHeldEscrow,
 } from "./useQuery";
 
@@ -171,4 +172,49 @@ describe("Commission change hook", () => {
       ]);
     },
   );
+});
+
+/* FUP-420 (user-entity.md 2.5.0): the profile edits older than the user detail's first page, on demand. */
+describe("Older profile history hook", () => {
+  const edit = (editedAt: string) => ({ editedAt, actor: "user-1", changes: [] });
+
+  beforeEach(() => {
+    api.get.mockReset();
+  });
+
+  it("reads nothing until asked", () => {
+    renderHook(() => useOlderProfileHistory("user-1", "2026-11-13T09:00:00.0000000Z", false), { wrapper: wrapper() });
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it("reads each page before the oldest edit shown, until the server says there are no more", async () => {
+    api.get
+      .mockResolvedValueOnce({ user: {}, profileHistory: [edit("2026-11-12T09:00:00.0000000Z"), edit("2026-11-11T09:00:00.0000000Z")], profileHistoryMore: true })
+      .mockResolvedValueOnce({ user: {}, profileHistory: [edit("2026-11-10T09:00:00.0000000Z")], profileHistoryMore: false });
+    const { result } = renderHook(() => useOlderProfileHistory("user 1", "2026-11-13T09:00:00.0000000Z", true), {
+      wrapper: wrapper(),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.get).toHaveBeenLastCalledWith("/admin/users/user%201?profileHistoryBefore=2026-11-13T09%3A00%3A00.0000000Z");
+    expect(result.current.hasNextPage).toBe(true);
+
+    await result.current.fetchNextPage();
+    expect(api.get).toHaveBeenLastCalledWith("/admin/users/user%201?profileHistoryBefore=2026-11-11T09%3A00%3A00.0000000Z");
+    await waitFor(() => expect(result.current.hasNextPage).toBe(false));
+    expect(result.current.data?.pages.flatMap((page) => page.edits.map((e) => e.editedAt))).toEqual([
+      "2026-11-12T09:00:00.0000000Z",
+      "2026-11-11T09:00:00.0000000Z",
+      "2026-11-10T09:00:00.0000000Z",
+    ]);
+  });
+
+  it("takes a page the server answered without the history as a failed read", async () => {
+    api.get.mockResolvedValueOnce({ user: {} });
+    const { result } = renderHook(() => useOlderProfileHistory("user-1", "2026-11-13T09:00:00.0000000Z", true), {
+      wrapper: wrapper(),
+    });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+  });
 });

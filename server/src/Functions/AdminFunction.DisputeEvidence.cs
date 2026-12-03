@@ -157,6 +157,7 @@ public partial class AdminFunction
             Delivery = delivery,
             Timeline = BuildTimeline(order, delivery, escrow, auditEntries, unifiedEvents),
             Handoffs = await HandoffsAsync(deliveryRow, delivery, orderRow, unifiedEvents, context),
+            DropoffEvidence = orderRow == null ? null : DropoffJudgement.EvidenceOf(orderRow),
             Messages = messages,
             MessagesTruncated = messagesTruncated
         };

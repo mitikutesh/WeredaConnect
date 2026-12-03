@@ -16,7 +16,8 @@ namespace WeredaConnect.Server.Tests.Functions;
 /// <summary>
 /// FUP-317 (user-entity.md 2.3.0 section 14): <c>GET /admin/users/{id}</c> lists the user's profile edits from their
 /// <c>profile-{userId}</c> transaction-audit rows, newest first, at most 50, with whether older ones exist. A failed
-/// read leaves the history out and still answers the user.
+/// read leaves the history out and still answers the user. FUP-420 (2.5.0): <c>profileHistoryBefore</c> reads the next
+/// older page with one bounded Query.
 /// </summary>
 public class AdminUserProfileHistoryTests
 {
@@ -79,11 +80,13 @@ public class AdminUserProfileHistoryTests
                 });
             });
 
-    private Task<APIGatewayProxyResponse> GetAsync(string userId, string transactionAuditTable = TxAuditTable) =>
+    private Task<APIGatewayProxyResponse> GetAsync(
+        string userId, string transactionAuditTable = TxAuditTable, Dictionary<string, string>? query = null) =>
         new AdminFunction(_ddb, UsersTable, transactionAuditTable: transactionAuditTable).FunctionHandler(new APIGatewayProxyRequest
         {
             HttpMethod = "GET",
             Path = $"/admin/users/{userId}",
+            QueryStringParameters = query,
             RequestContext = new APIGatewayProxyRequest.ProxyRequestContext
             {
                 Authorizer = new APIGatewayCustomAuthorizerContext { { "sub", "admin-1" }, { "role", "admin" } }
@@ -149,6 +152,96 @@ public class AdminUserProfileHistoryTests
         var body = Json(response);
         body.GetProperty("profileHistory").GetArrayLength().Should().Be(50);
         body.GetProperty("profileHistoryMore").GetBoolean().Should().BeTrue();
+    }
+
+    private static Dictionary<string, string> Before(string value) => new() { [ProfileEditAudit.BeforeParam] = value };
+
+    [Fact]
+    public async Task UserDetail_WithProfileHistoryBefore_ReadsOnlyTheOlderEdits_InOneBoundedQuery()
+    {
+        HistoryRows(
+            EditRow("2026-11-01T09:00:00.0000000Z", Meta(new ProfileFieldChange { Field = "displayName", From = "Abebe", To = "Abebe K." })),
+            EditRow("2026-10-01T09:00:00.0000000Z", Meta(new ProfileFieldChange { Field = "displayName", To = "Abebe" })));
+
+        var response = await GetAsync("farmer-1", query: Before("2026-11-13T09:00:00.0000000Z"));
+
+        response.StatusCode.Should().Be(200, response.Body);
+        var query = Queries.Should().ContainSingle().Subject;
+        query.TableName.Should().Be(TxAuditTable);
+        query.IndexName.Should().BeNull();
+        query.KeyConditionExpression.Should().Be("transactionId = :id AND #ts < :before");
+        query.ExpressionAttributeNames.Should().Equal(new Dictionary<string, string> { ["#ts"] = "timestamp" });
+        query.ExpressionAttributeValues[":id"].S.Should().Be("profile-farmer-1");
+        query.ExpressionAttributeValues[":before"].S.Should().Be("2026-11-13T09:00:00.0000000Z");
+        query.ScanIndexForward.Should().BeFalse();
+        query.Limit.Should().Be(51);
+
+        var body = Json(response);
+        body.GetProperty("profileHistory").EnumerateArray().Select(e => e.GetProperty("editedAt").GetString())
+            .Should().Equal("2026-11-01T09:00:00.0000000Z", "2026-10-01T09:00:00.0000000Z");
+        body.GetProperty("profileHistoryMore").GetBoolean().Should().BeFalse();
+        body.GetProperty("user").GetProperty("userId").GetString().Should().Be("farmer-1");
+    }
+
+    [Fact]
+    public async Task AnOlderPage_OfAnAccountWithMore_SaysThereAreMore()
+    {
+        HistoryRows(Enumerable.Range(0, 51)
+            .Select(i => EditRow(
+                new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(-i).ToString("o"),
+                Meta(new ProfileFieldChange { Field = "displayName", From = $"Name {i + 1}", To = $"Name {i}" })))
+            .ToArray());
+
+        var body = Json(await GetAsync("farmer-1", query: Before("2026-11-01T00:00:00.0000000Z")));
+
+        body.GetProperty("profileHistory").GetArrayLength().Should().Be(50);
+        body.GetProperty("profileHistoryMore").GetBoolean().Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("2026-11-13T12:00:00+03:00", "2026-11-13T09:00:00.0000000Z")]
+    [InlineData("2026-11-13T09:00:00Z", "2026-11-13T09:00:00.0000000Z")]
+    [InlineData("2026-11-13T09:00:00.1234567Z", "2026-11-13T09:00:00.1234567Z")]
+    public async Task TheBeforeTime_IsKeyedAsTheRowsAre_InUtcRoundTripForm(string sent, string keyed)
+    {
+        await GetAsync("farmer-1", query: Before(sent));
+
+        Queries.Should().ContainSingle().Subject.ExpressionAttributeValues[":before"].S.Should().Be(keyed);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("yesterday")]
+    [InlineData("2026-13-45T00:00:00Z")]
+    [InlineData("2026-11-13T09:00:00.0000000Z-and-some-more-text")]
+    public async Task ABeforeThatIsNotATime_Is400_AndReadsNothing(string sent)
+    {
+        var response = await GetAsync("farmer-1", query: Before(sent));
+
+        response.StatusCode.Should().Be(400);
+        var error = Json(response).GetProperty("error");
+        error.GetProperty("code").GetString().Should().Be("ADMIN_005");
+        error.GetProperty("field").GetString().Should().Be("profileHistoryBefore");
+        Queries.Should().BeEmpty();
+        await _ddb.DidNotReceive().GetItemAsync(Arg.Any<GetItemRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AnOlderPage_OfADeletingAccount_ShowsNoOldNames_EitherWay()
+    {
+        _ddb.GetItemAsync(Arg.Any<GetItemRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new GetItemResponse
+            {
+                Item = new Dictionary<string, AttributeValue>(UserRow()) { ["deletionState"] = new AttributeValue { S = "in_progress" } }
+            });
+
+        var response = await GetAsync("farmer-1", query: Before("2026-11-13T09:00:00.0000000Z"));
+
+        response.StatusCode.Should().Be(200, response.Body);
+        Json(response).TryGetProperty("profileHistory", out _).Should().BeFalse();
+        Json(response).GetProperty("profileHistoryHidden").GetBoolean().Should().BeTrue();
+        Queries.Should().BeEmpty();
     }
 
     [Fact]

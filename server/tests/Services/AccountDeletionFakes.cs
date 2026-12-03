@@ -580,9 +580,11 @@ internal sealed class FakeTransactionAuditRepository : ITransactionAuditReposito
     public Task<List<Dictionary<string, object>>> GetByEntityAsync(string entityId)
         => Task.FromResult(Rows.Where(r => r["entityId"].ToString() == entityId).ToList());
 
-    public Task<(List<Dictionary<string, object>> Items, bool More)> GetLatestByTransactionAsync(string transactionId, int limit)
+    public Task<(List<Dictionary<string, object>> Items, bool More)> GetLatestByTransactionAsync(
+        string transactionId, int limit, string? before = null)
     {
         var rows = Rows.Where(r => r["transactionId"].ToString() == transactionId)
+            .Where(r => before == null || string.CompareOrdinal(r["timestamp"].ToString(), before) < 0)
             .OrderByDescending(r => r["timestamp"].ToString(), StringComparer.Ordinal).ToList();
         return Task.FromResult((rows.Take(limit).ToList(), rows.Count > limit));
     }

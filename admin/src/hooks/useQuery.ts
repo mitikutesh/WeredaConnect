@@ -5,6 +5,7 @@ import { countOpenDisputes } from "@/lib/disputes";
 import type { DisputeEvidence } from "@/lib/evidence";
 import type { LedgerPage, StuckOrderPage, StuckSource } from "@/lib/legs";
 import { MANUAL_INDEX_SLUG, type ManualChapter, type ManualChapterList } from "@/lib/manual";
+import { PROFILE_HISTORY_BEFORE, olderCursorOf, profileHistoryPageOf } from "@/lib/profileHistory";
 import type { DeliveryTrail } from "@/lib/trail";
 
 // Dashboard
@@ -332,6 +333,29 @@ export function useUserDetail(id: string) {
     queryKey: ["admin", "users", id],
     queryFn: () => api.get(`/admin/users/${id}`),
     enabled: !!id,
+  });
+}
+
+/**
+ * FUP-420 (user-entity.md 2.5.0): the user's profile edits older than the user detail's first page, 50 a page, each
+ * read before the oldest edit shown. Starts only when the admin asks (`enabled`), from the first page's cursor; a
+ * page the server answers without the history (a failed read) is an error, so the page offers the retry.
+ */
+export function useOlderProfileHistory(id: string, before: string | null, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: ["admin", "users", id, "profileHistory", before],
+    initialPageParam: before,
+    queryFn: async ({ pageParam }) => {
+      const page = profileHistoryPageOf(
+        await api.get(
+          `/admin/users/${encodeURIComponent(id)}?${PROFILE_HISTORY_BEFORE}=${encodeURIComponent(pageParam ?? "")}`,
+        ),
+      );
+      if (!page) throw new Error("profile history unavailable");
+      return page;
+    },
+    getNextPageParam: (lastPage) => olderCursorOf(lastPage),
+    enabled: enabled && !!id && !!before,
   });
 }
 

@@ -7,6 +7,7 @@ using FluentAssertions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using WeredaConnect.Server.Functions;
+using WeredaConnect.Server.Helpers;
 using Xunit;
 
 namespace WeredaConnect.Server.Tests.Functions;
@@ -289,6 +290,39 @@ public sealed class AdminFunctionDisputeEvidenceTests
         var dropoff = body.GetProperty("handoffs")[1];
         dropoff.GetProperty("planned").GetProperty("latitude").GetDouble().Should().Be(9.0);
         dropoff.GetProperty("distanceKm").GetDouble().Should().Be(0.22);
+    }
+
+    [Fact]
+    public async Task FUP604_TheDropoffCheckIn_IsEvidence_WithItsMockedFlag_AndAbsentWithoutOne()
+    {
+        (await EvidenceAsync()).TryGetProperty("dropoffEvidence", out _).Should().BeFalse();
+
+        _order![DropoffJudgement.CheckInField] = new AttributeValue
+        {
+            M = new Dictionary<string, AttributeValue>
+            {
+                [PickupJudgement.EntryReceivedAt] = S("2026-11-05T11:00:00.0000000Z"),
+                [PickupJudgement.EntryBy] = S(Trucker),
+                [PickupJudgement.EntryLatitude] = N("9.0101"),
+                [PickupJudgement.EntryLongitude] = N("38.7612"),
+                [PickupJudgement.EntryDistanceKm] = N("1.2"),
+                [PickupJudgement.EntryDistanceChecked] = new AttributeValue { BOOL = false },
+                [PickupJudgement.EntryLate] = new AttributeValue { BOOL = false },
+                [PickupJudgement.EntryMocked] = new AttributeValue { BOOL = true }
+            }
+        };
+
+        var body = await EvidenceAsync();
+
+        var checkIn = body.GetProperty("dropoffEvidence").GetProperty("checkIn");
+        checkIn.GetProperty("mocked").GetBoolean().Should().BeTrue();
+        checkIn.GetProperty("distanceChecked").GetBoolean().Should().BeFalse();
+        checkIn.GetProperty("by").GetString().Should().Be(Trucker);
+        body.GetProperty("dropoffEvidence").TryGetProperty("attempt", out _).Should().BeFalse();
+        // The order in the same answer stays the parties' view.
+        body.GetProperty("order").TryGetProperty(DropoffJudgement.CheckInField, out _).Should().BeFalse();
+        body.GetProperty("order").GetProperty("checkIns").GetProperty(PickupJudgement.Kind.ArrivedDropoff)
+            .TryGetProperty("mocked", out _).Should().BeFalse();
     }
 
     [Fact]
