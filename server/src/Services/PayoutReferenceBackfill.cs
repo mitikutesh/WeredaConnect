@@ -26,8 +26,8 @@ namespace WeredaConnect.Server.Services;
 /// goes in a transaction with a ConditionCheck that the leg still carries the reference it was read with, so a
 /// correction (FUP-218) that commits after the run read the leg never leaves an item naming the leg under its old
 /// reference (<see cref="ChangedToken"/>). The reverse order (the correction read no item, then this put commits,
-/// then the correction) is not closed here: that needs a check in the correction's transaction (FUP-638). A refund row is append-only and never corrected, so its item is a plain conditional
-/// put. An item already held by the same place is a no-op; one held by another place is never overwritten: it logs
+/// then the correction) is not closed here: that needs a check in the correction's transaction (FUP-638). A refund
+/// row is append-only and never corrected, so its item is a plain conditional put. An item already held by the same place is a no-op; one held by another place is never overwritten: it logs
 /// <see cref="ConflictToken"/> with both places for a person. Reads the escrows table and then the escrow-audit
 /// table with one filtered Scan each (no index lists recorded legs or refunds) and the ledger rows of each ledger
 /// escrow with a Query. Nothing about money, a status or an amount changes. Manual only (no schedule, no deploy

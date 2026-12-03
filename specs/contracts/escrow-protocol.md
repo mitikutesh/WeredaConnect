@@ -6787,8 +6787,9 @@ filtered `Scan` (`action = order_payment_refunded_manual`; projection of the key
 corrected. A key held by the same place is `present`; one held by another place is never overwritten and logs
 the `PAYOUT_REF_BACKFILL_CONFLICT` line of 2.14.0 with both places (a refund reads
 `escrow-order-<orderId>/unapplied-refund:<paymentOrderId>`; the line now ends "one portal reference recorded
-twice; a person checks the portal", since one of the two can be a refund). The legs are read first, so a leg
-holds the item over a refund recorded with the same reference. A refund row without a reference, an admin or its payment
+twice; a person checks the portal", since one of the two can be a refund). A leg or refund recorded since its
+rule exists (2.12.0 for a leg, 2.34.0 for a refund) already holds its item and keeps it. Among the older records
+the legs are read first, so such a leg holds the item over an older refund recorded with the same reference. A refund row without a reference, an admin or its payment
 logs `PAYOUT_REF_BACKFILL_SKIPPED escrowId=<id> ref=unapplied-refund reason=incomplete_refund_row` and gets no
 item (bad data only). Cost: the Scan reads every escrow-audit row once (eventually consistent), plus one
 conditional put per refund.
@@ -6807,7 +6808,9 @@ reference it was read with (corrected during the run); nothing written` (a warni
 the line). The correction wrote the item of its new reference itself, so a `changed` leg does not hold the marker.
 A check that fails while the key is also taken counts as `changed`, not as a conflict. A `TransactionConflict`
 (another write on the row or the key at that moment) is a failure (`step=put`, marker `retry`): the next run tries
-again. The ConditionCheck writes nothing to the row: no version, no attribute.
+again. The ConditionCheck writes nothing to the row: no version, no attribute. For the moment of the check, a
+concurrent write on the same escrow or ledger row (a sweep's marker, a record) can be refused the same way; that
+writer repeats on its own next run or retry.
 
 This closes the order "the backfill reads the leg, a correction commits, the backfill puts". The reverse order is
 not closed: a correction that reads no item under the old reference (a leg recorded before 2.12.0 and not yet

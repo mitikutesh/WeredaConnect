@@ -323,8 +323,9 @@ Read the answer's body:
   (`PAYOUT_REF_BACKFILL_CHANGED`). Nothing was written for it, and the correction wrote
   the item of its new reference itself. Nothing to do.
 - `conflicts` above 0: one portal reference was recorded on two legs before 2.12.0, or on a
-  leg and an unapplied refund (or two refunds) before 2.34.0. The first one the run met
-  keeps the item (legs are read before refunds); nothing is overwritten. List them:
+  leg and an unapplied refund (or two refunds) before 2.34.0. A record written since its rule
+  existed already holds the item and keeps it; among the older records the first one the run met
+  keeps it (legs are read before refunds). Nothing is overwritten. List them:
 
 ```bash
 aws logs filter-log-events --log-group-name /aws/lambda/wereda-connect-<env>-escrow-cron \
