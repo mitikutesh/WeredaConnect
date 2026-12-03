@@ -2589,7 +2589,7 @@ Effects, in one transaction:
 | `pending` | stays `accepted`, `version` + 1; `pickupJudgement: pending`; `pickupDeadlineAt` = now + `deadlineHours`; `pickupJudgedAt`, `pickupOverdueNotifiedAt`, `pickupReminderAt` removed; check-ins kept | unchanged | judged again 1 minute after the new deadline; a check-in reminder first if a check-in is missing |
 | `handoff_confirmed` | `pickup_confirmed`, `version` + 1, `pickupJudgement: scanned`; with the drop-off flag on, the drop-off judgement is stamped | `pending` to `pickedUp` | T8 with the drop-off flag on |
 
-Both remove the judgement's admin queue entry. Exception: if the escrow reached its 21 day hold cap while that entry stood, the entry is kept and becomes `hold_cap`. An entry for another reason stays. Both stamp `pickupReopen` (`at`, `exit`, `fromJudgement`, `fromVersion`, `deadlineAt`), audit `admin_pickup_reopened` with the reason, and log `PICKUP_REOPENED`. No money moves; no reputation event.
+Both remove the judgement's admin queue entry. Exception: if the escrow reached its 21 day hold cap while that entry stood, the entry is kept and becomes `hold_cap`. An entry for another reason stays. Both stamp `pickupReopen` (`at`, `exit`, `fromJudgement`, `fromVersion`, `deadlineAt`), audit `admin_pickup_reopened` with the reason, and log `PICKUP_REOPENED`. No money moves; no reputation event. The `pending` exit tells the collector (trucker, or buyer on self-pickup) and the farmer `pickup_reopened` with the new deadline, and the buyer of a trip order `pickup_reopened_info` (nothing to do); `handoff_confirmed` tells them through the status change (`picked_up`, `handoff_recorded`).
 
 Answers: `400 PICKUP_REOPEN_INVALID` (with `field`), `409 PICKUP_REOPEN_NOT_ALLOWED`, `409 PICKUP_REOPEN_CHANGED` (the order, delivery or escrow changed since the page read it; reload), `409 PICKUP_REOPEN_MONEY_NOT_HELD`. Sending the same request again answers `alreadyApplied` and writes nothing.
 
@@ -2614,7 +2614,7 @@ Effects, in one transaction: `truckerResponse: accepted` restored; `transportFai
 | `pending` | `awaiting_transport` to `accepted`; `pickupJudgement: pending`, new `pickupDeadlineAt`; check-ins cleared (kept in the audit row) | none: the trucker creates a new delivery |
 | `handoff_confirmed` | `awaiting_transport` to `pickup_confirmed`, judged `scanned` | the judged delivery `cancelled` to `pickedUp`, slot claimed |
 
-Then the trucker's `NO_SHOW` is excused with the note "Excused: support re-opened this pickup after checking a scan that reached the server late." The answer's `noShowEvent` says what happened: `excused`, `already_excused`, `not_recorded` (none recorded, always the case while penalties are off), `not_counted`, `upheld` (an upheld event stays), `off`, `failed` (send again to retry). No money moves. The parties are notified by the status change (`order_confirmed`, or `picked_up` and `handoff_recorded`).
+Then the trucker's `NO_SHOW` is excused with the note "Excused: support re-opened this pickup after checking a scan that reached the server late." The answer's `noShowEvent` says what happened: `excused`, `already_excused`, `not_recorded` (none recorded, always the case while penalties are off), `not_counted`, `upheld` (an upheld event stays), `off`, `failed` (send again to retry). No money moves. The `pending` exit tells the trucker and the farmer `pickup_reopened` with the new deadline and the buyer `pickup_reopened_info` (not `order_confirmed`); `handoff_confirmed` tells them through the status change (`picked_up` and `handoff_recorded`).
 
 ### 15.5 Change the commission of an unpaid order (`commission`)
 
@@ -3322,7 +3322,7 @@ Server preconditions, in order:
 | Every escrow of the order and of the delivery is `completed`, `cancelled` or `refunded` | `409 DELIVERY_ADMIN_CANCEL_MONEY_HELD` |
 | Nothing changed between the reads and the write | `409 DELIVERY_ADMIN_CANCEL_CHANGED` |
 
-Effects, in one transaction: the delivery becomes `cancelled` with `cancelReason: admin_cancelled`, `cancelledAt` and version plus one, and a transaction-audit row `admin_delivery_cancelled` with the admin, the order status, every escrow checked and the reason. Nothing else moves: no money, no order status, no trip booking, no listing stock. The order keeps the cancelled delivery in its slot, so it can never get a new delivery. After the cancel no handoff, check-in or drop-off code can act on the delivery.
+Effects, in one transaction: the delivery becomes `cancelled` with `cancelReason: admin_cancelled`, `cancelledAt` and version plus one, and a transaction-audit row `admin_delivery_cancelled` with the admin, the order status, every escrow checked and the reason. Nothing else moves: no money, no order status, no trip booking, no listing stock. The order keeps the cancelled delivery in its slot, so it can never get a new delivery. After the cancel no handoff, check-in or drop-off code can act on the delivery. The buyer, the farmer and the trucker (no trucker on a self-pickup) are told `delivery_cancelled`, once (chapter 10).
 
 Sources: server/src/Functions/AdminFunction.DeliveryCancel.cs, server/src/Helpers/AdminDeliveryCancel.cs, admin/src/components/transactions/CancelDelivery.tsx, admin/src/lib/deliveryCancel.ts, admin/src/i18n/en.json (cancelDelivery.*, errors.DELIVERY_ADMIN_CANCEL_*)
 
@@ -6787,7 +6787,7 @@ Every order, delivery, escrow and reputation change is turned into notifications
 | Source table | Events read | Filter applied before the function runs |
 |---|---|---|
 | `{prefix}-orders` | Updates (`MODIFY`) | Any update |
-| `{prefix}-deliveries` | New rows (`INSERT`) and the one update that stamps `nearbyNotifiedAt` | As described |
+| `{prefix}-deliveries` | New rows (`INSERT`), the one update that stamps `nearbyNotifiedAt`, and an admin's cancel after pickup (status becomes `cancelled` with `cancelReason: admin_cancelled`, from any other status) | As described |
 | `{prefix}-escrows` | Updates (`MODIFY`) | Any update |
 | `{prefix}-reputation-events` | New penalty rows with codes `DECLINED_REQUEST`, `RESPONSE_EXPIRED`, `CANCELLED_AFTER_ACCEPT`, `LATE_CANCEL`, `TRIP_CANCELLED_WITH_BOOKINGS`, `NO_SHOW`, `DELIVERY_OVERDUE`, and `TIER_CHANGED` rows; plus updates that carry an admin decision (`decidedVersion` set, no open appeal) | As described |
 
@@ -6803,7 +6803,7 @@ Each notification becomes:
 1. An inbox row, always. The write is conditional on its key `{createdAt}#{type}#{entityId}`, so a retried change never writes a second row.
 2. A device notification, unless the type is inbox-only (`dispute_received`, `under_review`).
 
-Sources: server/src/Services/NotificationRules.cs (class doc, Derive, EventSet, Names, PayeeLegs, DecisionNote), server/src/Functions/OrderNotifyStreamFunction.cs (ProcessBatchAsync, WriteInboxAsync), infra/lib/stacks/api-stack.ts (OrderNotifyStreamFunction, reputationNotified, appealDecided, nearbyStamped)
+Sources: server/src/Services/NotificationRules.cs (class doc, Derive, EventSet, Names, PayeeLegs, DecisionNote), server/src/Functions/OrderNotifyStreamFunction.cs (ProcessBatchAsync, WriteInboxAsync), infra/lib/stacks/api-stack.ts (OrderNotifyStreamFunction, reputationNotified, appealDecided, nearbyStamped, adminCancelled)
 
 ## 4. The complete list of notification events
 
@@ -6851,6 +6851,10 @@ A cancel of an unpaid order by anything other than the unpaid-order job tells no
 | `crops_ready` | The farmer's "Crops are ready" check-in is stored and is not late | The collector | Inbox + Device | No | `notifCropsReadyTitle` |
 | `picked_up` | Order becomes `pickup_confirmed` | Buyer | Inbox + Device | No | `notifPickedUpTitle` |
 | `handoff_recorded` | Order becomes `pickup_confirmed` | Farmer | Inbox + Device | No | `notifHandoffRecordedTitle` |
+| `pickup_reopened` | An admin re-opened a judged pickup back to pending with a new deadline (`reopen-pickup` or `reopen-no-show`, exit `pending`; the `pickupReopen` stamp) | The collector (trucker, or buyer on self-pickup) and the farmer, with the new pickup deadline. Once per re-open | Inbox + Device | Yes | `notifPickupReopenedTitle` |
+| `pickup_reopened_info` | The same re-open, on a trip order | Buyer, without a deadline (nothing to do). Once per re-open | Inbox + Device | No | `notifPickupReopenedInfoTitle` |
+
+A re-open with exit `handoff_confirmed` has no notification of its own: the move to `pickup_confirmed` tells the buyer `picked_up` and the farmer `handoff_recorded`. A no-show re-open back to pending sends `pickup_reopened` and `pickup_reopened_info`, not `order_confirmed`.
 
 A pickup reminder stamped only after the deadline (the job was down) tells nobody. A late check-in is kept as evidence and tells nobody.
 
@@ -6869,6 +6873,7 @@ When the pickup outcome is one an admin decides (both checked in and nothing sca
 | `delivered` | Order becomes `delivered` | Buyer, with a deadline 48 hours after the change; reason `auto_confirmed` if the system confirmed it for a silent buyer | Inbox + Device | Yes | `notifDeliveredTitle` (or `notifAutoConfirmedTitle`) |
 | `delivered_payout_pending` | Order becomes `delivered` | Farmer (crop cost); trucker (transport cost) if committed | Inbox + Device | No | `notifDeliveredPayoutPendingTitle` |
 | `rating_reminder` | The order job stamps `ratingReminderAt` (48 hours after delivery confirmation, while a party is unrated and nothing is disputed) | Buyer | Inbox + Device | No | `notifRateReminderTitle` |
+| `delivery_cancelled` | An admin cancelled the delivery after pickup ("Cancel delivery", `cancelReason: admin_cancelled`) | Buyer, farmer and trucker of the delivery (no trucker on a self-pickup). Once per delivery | Inbox + Device | No | `notifDeliveryCancelledTitle` |
 
 ### 4.4 Money and disputes
 
@@ -6900,7 +6905,7 @@ A tap on a reputation notification opens My reputation, not an order. Buyers nev
 
 A type the app does not know renders the generic "Order update" text (`notifGenericTitle`), in all three languages, on the device and in the inbox.
 
-Sources: server/src/Services/NotificationEvent.cs (NotificationTypes, ActionRequired, NotificationParams), server/src/Services/NotificationRules.cs (OrderStatusChanged, FarmerAccepted, OrderCancelled, CommissionChanged, OrderMarkers, PickupCheckIns, DropoffCheckIn, DeriveDelivery, DeriveDeliveryMarkers, EscrowStatusChanged, EscrowMarkers, DeriveReputation, DeriveAppealDecided), server/src/Helpers/PushText.cs (En, EnByReason, EnByDecision, Generic, FallbackLanguage), mobile/lib/features/notifications/presentation/notification_text.dart (notificationTypes, notificationText), mobile/lib/shared/l10n/app_en.arb
+Sources: server/src/Services/NotificationEvent.cs (NotificationTypes, ActionRequired, NotificationParams), server/src/Services/NotificationRules.cs (OrderStatusChanged, FarmerAccepted, OrderCancelled, CommissionChanged, OrderMarkers, PickupCheckIns, IsPendingReopen, PickupReopened, DropoffCheckIn, DeriveDelivery, DeriveDeliveryMarkers, EscrowStatusChanged, EscrowMarkers, DeriveReputation, DeriveAppealDecided), server/src/Helpers/PushText.cs (En, EnByReason, EnByDecision, Generic, FallbackLanguage), mobile/lib/features/notifications/presentation/notification_text.dart (notificationTypes, notificationText), mobile/lib/shared/l10n/app_en.arb
 
 ## 5. The notification inbox (the bell)
 
@@ -6951,7 +6956,7 @@ Sources: mobile/lib/features/notifications/data/notification_repository.dart (ma
 
 | Type | Time to live |
 |---|---|
-| Types that ask the recipient to act (`order_request`, `transport_request`, `transport_failed`, `payment_failed`, `delivered`, `pickup_overdue`, `payout_blocked`, `request_reminder`, `pickup_reminder`, `delivery_arrived`, `delivery_confirm_reminder`) | Until the deadline, at least 60 seconds, at most 28 days |
+| Types that ask the recipient to act (`order_request`, `transport_request`, `transport_failed`, `payment_failed`, `delivered`, `pickup_overdue`, `payout_blocked`, `request_reminder`, `pickup_reminder`, `delivery_arrived`, `delivery_confirm_reminder`, `pickup_reopened`) | Until the deadline, at least 60 seconds, at most 28 days |
 | `truck_nearby` | 1 hour |
 | Everything else | 24 hours |
 
@@ -8317,7 +8322,7 @@ Sources: admin/src/components/transactions/ChangeCommission.tsx, admin/src/lib/c
 Cancel delivery (shown when the delivery is `pickedUp` or `inTransit`):
 
 - If the escrow still holds the money (any status other than `completed`, `cancelled` or `refunded`), the console only explains: decide the money first, through a dispute verdict (which cancels the delivery itself) or the override refund, which is "API only for now".
-- Otherwise type a reason (10 to 500), "Review", confirm "Cancel this delivery? This cannot be undone." Only the delivery is cancelled: no money moves, the order keeps its status, and the order cannot get a new delivery afterwards. Endpoint: `POST /admin/deliveries/{id}/cancel`.
+- Otherwise type a reason (10 to 500), "Review", confirm "Cancel this delivery? This cannot be undone." Only the delivery is cancelled: no money moves, the order keeps its status, and the order cannot get a new delivery afterwards. The buyer, the farmer and the trucker get the notification "Delivery cancelled". Endpoint: `POST /admin/deliveries/{id}/cancel`.
 - Codes: `DELIVERY_ADMIN_CANCEL_INVALID` (reason), `DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (not on the road, or the order says the goods arrived), `DELIVERY_ADMIN_CANCEL_MONEY_HELD`, `DELIVERY_ADMIN_CANCEL_CHANGED`, `ADMIN_018` delivery not found.
 
 Pickup judgement card: the judgement (Waiting for the pickup deadline, Picked up, The trucker did not show up, The farmer did not show up, The buyer did not come to collect, Both checked in nothing scanned, The arrival could not be measured), judged at, deadline, farm point, and each arrival check-in with its GPS fix, distance to the farm point (measured within 5 km), lateness, and the last re-open.
@@ -8328,7 +8333,7 @@ Re-open (after you reconciled what happened with the parties, for example a scan
 2. Choose what happened: "Back to pending with a new deadline" (24, 48 or 72 hours from now; the server takes 1 to 168) or "Handoff confirmed".
 3. Type how you reconciled it (10 to 500), "Review", confirm.
 
-No money moves. A no-show re-open also takes the trip booking back and excuses the trucker's NO_SHOW reputation event; the console then says what happened to that event. Other no-show judgements (farmer or buyer no-show) cannot be re-opened here. Endpoints: `POST /admin/orders/{orderId}/reopen-pickup`, `POST /admin/orders/{orderId}/reopen-no-show`. Codes: `PICKUP_REOPEN_INVALID`, `PICKUP_REOPEN_NOT_ALLOWED`, `PICKUP_REOPEN_CHANGED`, `PICKUP_REOPEN_MONEY_NOT_HELD`, `PICKUP_REOPEN_TRIP_UNAVAILABLE`. Rules: chapter 05 (Delivery).
+No money moves. Back to pending, the trucker (or the buyer collecting) and the farmer get the notification "Pickup open again" with the new deadline; the buyer of a trip order gets it without a deadline. A no-show re-open also takes the trip booking back and excuses the trucker's NO_SHOW reputation event; the console then says what happened to that event. Other no-show judgements (farmer or buyer no-show) cannot be re-opened here. Endpoints: `POST /admin/orders/{orderId}/reopen-pickup`, `POST /admin/orders/{orderId}/reopen-no-show`. Codes: `PICKUP_REOPEN_INVALID`, `PICKUP_REOPEN_NOT_ALLOWED`, `PICKUP_REOPEN_CHANGED`, `PICKUP_REOPEN_MONEY_NOT_HELD`, `PICKUP_REOPEN_TRIP_UNAVAILABLE`. Rules: chapter 05 (Delivery).
 
 Sources: admin/src/components/transactions/CancelDelivery.tsx, ReopenPickup.tsx, PickupEvidenceCard.tsx, admin/src/lib/deliveryCancel.ts, admin/src/lib/pickup.ts (DEADLINE_HOURS), server/src/Functions/AdminFunction.DeliveryCancel.cs, AdminFunction.PickupReopen.cs, AdminFunction.NoShowReopen.cs, server/src/Helpers/PickupReopen.cs (MinDeadlineHours, MaxDeadlineHours)
 

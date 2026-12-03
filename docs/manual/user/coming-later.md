@@ -37,7 +37,7 @@ Notifications that only exist with this switch: **Farmer accepted**, **Transport
 
 - **Arrival check-ins** on the order: the farmer taps **Crops are ready**, the trucker (or a buyer who collects) taps **I have arrived** at the farm. Check-ins open 24 hours before the pickup day and must be within 5 km of the farm.
 - If the QR code is not scanned by the pickup deadline, the check-ins decide what happens: a trucker who did not come sends the order back to the buyer to decide, a farmer whose crops were not ready or a buyer who did not come to collect has the order cancelled with a full refund, and when both were there without a scan the team looks into it.
-- Notifications: **Check in for the pickup**, **The trucker has arrived**, **The buyer has arrived**, **The crops are ready**, **Pickup is late**, **Pickup missed**, **Pickup under review**, **Pickup check-in missed**.
+- Notifications: **Check in for the pickup**, **The trucker has arrived**, **The buyer has arrived**, **The crops are ready**, **Pickup is late**, **Pickup missed**, **Pickup under review**, **Pickup check-in missed**, and **Pickup open again** when the team opens a judged pickup again with a new deadline (the trucker or the buyer who collects and the farmer get it with the new deadline, and their check-in buttons show again until then; the buyer of a truck order gets it too, with nothing to do).
 - Home shows **Check in when you reach the farm** and **Check in when the crops are ready** under **Action needed**.
 
 ## DROPOFF_CLASSIFICATION_ENABLED (chapters 03, 07)
