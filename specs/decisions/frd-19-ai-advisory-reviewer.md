@@ -1,9 +1,47 @@
-# ADR: AI advisory reviewer on Amazon Bedrock (FRD-19)
+# ADR: AI advisory reviewer (FRD-19), on the Claude API since 2026-12-03 (first built on Amazon Bedrock)
 
-**Date**: 2026-11-07
-**Status**: Accepted and built. ON in dev since 2026-11-11 on Haiku 5.5 (`eu.anthropic.claude-haiku-5-5`, the owner's choice); OFF in staging and prod. Turning it on there and the production Region route are the owner's decisions (section "Open decisions").
+**Date**: 2026-11-07, amended 2026-12-03
+**Status**: Accepted and built. ON in dev since 2026-11-11 on Haiku 5.5, through the Claude API (`claude-haiku-5-5`) since the 2026-12-03 amendment; OFF in staging and prod. Turning it on there, and the data route that goes with it, are the owner's decisions (sections "Amendment 2026-12-03" and "Open decisions").
 **Ticket**: FRD-19 (EPIC FRD, story S6, P3)
-**Spec**: `specs/architecture/fraud-detection-architecture.md` section 21 (3.20.0)
+**Spec**: `specs/architecture/fraud-detection-architecture.md` section 21 (3.20.0; 3.55.0 for the amendment)
+
+## Amendment 2026-12-03: the Claude API instead of Bedrock
+
+The owner could not use Amazon Bedrock and chose option 4 of "Production route" below: the reviewer calls the Claude API (api.anthropic.com) directly. This section supersedes, where they differ, "Model availability", the dev and production routes, the reviewer's IAM grant in "Decision", the Bedrock paragraph of "Privacy", the Bedrock rows of "Failure modes" and steps 1 and 3 of "Rollout". The split of work, the trigger, the timeline, the redaction, the weight, the caps and the kill switch are unchanged.
+
+**What changed**
+
+- The reviewer (`server/fraud-ai-reviewer`) uses the official SDK `@anthropic-ai/sdk` (1.16, CommonJS, pinned by `package-lock.json`). One `client.messages.create` request a review: no SDK retry (the hourly run is the retry, as before, and a retry could bill twice) and a 25 second timeout inside the Lambda's 30 seconds. The body is the one built before, without the Bedrock `anthropic_version` field. The SDK sends API version `2026-10-21`; the body has no sampling parameter, so nothing in it is affected.
+- The model id is the Claude API id: `claude-haiku-5-5` in dev, `claude-opus-5-5` in staging and prod (still off). `BEDROCK_MODEL_ID` became `AI_REVIEW_MODEL_ID`; `aiReviewBedrockRegion` and `BEDROCK_REGION` are gone; the synth refuses any id that is not `claude-...`.
+- The API key lives at `/wereda-connect-<env>/anthropic/api-key`: an SSM SecureString in dev and staging (seeded as `PLACEHOLDER` by `scripts/seed-ssm-secrets.sh`, the deploy role may seed it), a Secrets Manager secret in prod (`envScopedSecret`). It is created whatever `aiReviewEnabled` says, so the kill switch never deletes it (CloudFormation deletes a removed secret with no recovery window). The reviewer gets `ANTHROPIC_API_KEY_ARN` (a name or an ARN, never the key), reads the value once per container, and throws `api_key_unconfigured` before any request when it is missing, the placeholder, or anything that does not start with `sk-ant-` (prod's generated value). A 401 drops the cached key, so a rotated key is read on the next call.
+- IAM: the reviewer may only read that key. The per-model limit the Bedrock grant gave is gone; the key can call any model the Console organization allows. Its replacement is a Console workspace of its own for this key, with a spend limit.
+- The Lambda runs outside any VPC and reaches the API over the internet (no NAT, as before).
+- Packaging: the asset is the folder with its `node_modules`, `package.json` and lockfile (so a dependency bump changes the asset hash). `deploy-server.yml` runs `npm ci --omit=dev --ignore-scripts` there before the AWS credentials exist (the FUP-13 rule); `scripts/deploy.sh` and the manual runbook do the same; the synth fails when they are missing, except in unit tests and CI synths.
+- Tests: the reviewer's `node --test` suite runs in CI (`.github/workflows/fraud-ai-reviewer-tests.yml`), which also covers its Dependabot bumps (the auto-merge waits for every check). The known advisory in the SDK's tree (`@stablelib/ed25519` under `standardwebhooks`, moderate) is in webhook signature code the reviewer never calls; no fix exists in range.
+
+**Failure modes added**
+
+| Failure | Effect |
+|---------|--------|
+| Key still `PLACEHOLDER`, empty or not a Claude key | `api_key_unconfigured` thrown before any request: a function error, `FRAUD_AI_REVIEW_FAILED` in the cron, the `fraud-advisory-errors` alarm. Dev fails this way, loudly, until the owner puts the key |
+| 401 (key revoked or wrong) | Thrown, alarm; the cached key is dropped, so the next call reads the parameter again |
+| 429 rate limit, 529 overload, 5xx, a timeout | Thrown, alarm; no retry inside the run, the next hourly run retries while the signal is in the lookback |
+| SSM or Secrets Manager read fails | Thrown, alarm; nothing cached, read again on the next call |
+
+**Privacy, replacing the Bedrock paragraph.** The redacted timeline (unchanged: no ids, names, phone numbers, Fayda numbers, GPS, amounts or free text; label map kept on our side) is now processed by Anthropic under its commercial API terms, outside AWS. The direct API offers `inference_geo` `global` (the default, used here) or `us`; it has no EU-only option, so the EU-route premise of the original decision no longer holds, also for dev (the owner's decision of 2026-12-03, made knowing this). Anthropic's retention of API inputs and outputs must be read against the Personal Data Protection Proclamation (No. 1321/2024) before staging or prod is turned on. The SDK and the reviewer log no request or answer text.
+
+**Cost.** Claude API list prices, the same figures as the "Cost" table less the 10 percent EU-profile premium (Haiku 5.5: about $0.0008 a typical review). Billing moves from AWS to the Claude Console. Prod gains one Secrets Manager secret (about $0.40 a month) even while off.
+
+**Rollout, replacing steps 1 and 3.**
+
+1. In the Claude Console (platform.claude.com), create a workspace for this key with a spend limit, and an API key in it.
+2. Put the key, from a file so it stays out of the shell history, with the default KMS key (no `--key-id`: the reviewer has no `kms:Decrypt` on a customer-managed key): `aws ssm put-parameter --name /wereda-connect-dev/anthropic/api-key --type SecureString --overwrite --value file://<key file> --region eu-north-1`. In prod it is the Secrets Manager secret of the same name.
+3. Deploy (the seed step creates the parameter as `PLACEHOLDER` first if it does not exist; it never overwrites a value). Then step 2 of "Rollout" below, reading `FRAUD_AI_REVIEWER outcome=ok` in the reviewer's log.
+4. Staging and prod: only after the data protection decision above; set `aiReviewEnabled` and, if wanted, another `aiReviewModelId`.
+
+**Alternative kept.** Claude Platform on AWS (Anthropic-operated, AWS IAM and Marketplace billing, bare model ids, `@anthropic-ai/aws-sdk`) would bring back IAM auth without a stored key. It helps only if what blocked Bedrock was Bedrock itself and not the AWS account or Marketplace; not built.
+
+**Rollback.** `aiReviewEnabled` false and deploy (the key stays), or revert the change. Going back to Bedrock means restoring the grants and the old body field from git.
 
 ## Question
 

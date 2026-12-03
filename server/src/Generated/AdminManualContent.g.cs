@@ -6394,11 +6394,11 @@ Sources: server/src/Functions/AdminFunction.cs (HandleListHeldEscrowsAsync), ser
 
 ### 8.1 What it is
 
-An hourly job that asks a Claude model on Amazon Bedrock to read a redacted timeline of each user the rules just put at HIGH or CRITICAL and give advice. It is advice only: its single write is one `AI_ADVISORY` signal row. It cannot move, hold, release or refund money, and its weight is capped at 10 and excluded from CRITICAL. It is not machine-learned scoring.
+An hourly job that asks a Claude model on the Claude API (api.anthropic.com) to read a redacted timeline of each user the rules just put at HIGH or CRITICAL and give advice. It is advice only: its single write is one `AI_ADVISORY` signal row. It cannot move, hold, release or refund money, and its weight is capped at 10 and excluded from CRITICAL. It is not machine-learned scoring.
 
 ### 8.2 How a run works
 
-Lambda `{prefix}-fraud-advisory` (rule `{prefix}-fraud-advisory-hourly`, every hour, enabled only where `aiReviewEnabled` is true), plus a separate Node.js Lambda `{prefix}-fraud-ai-reviewer`, the only code that calls Bedrock.
+Lambda `{prefix}-fraud-advisory` (rule `{prefix}-fraud-advisory-hourly`, every hour, enabled only where `aiReviewEnabled` is true), plus a separate Node.js Lambda `{prefix}-fraud-ai-reviewer`, the only code that calls the Claude API. It reads its API key from `/{prefix}/anthropic/api-key`; until that holds a real Claude API key (it is seeded as `PLACEHOLDER`), every review fails with `api_key_unconfigured` and the `fraud-advisory-errors` alarm fires.
 
 1. Kill switch `FRAUD_AI_REVIEW_ENABLED` off: logs `FRAUD_AI_REVIEW_OFF` and reads nothing. No reviewer function configured: `FRAUD_AI_REVIEW_UNCONFIGURED`.
 2. Candidates: distinct users with a pending signal created in the last 2 hours (`FRAUD_AI_REVIEW_LOOKBACK_HOURS`, 1 to 24), at most 3 index pages of 100 and 50 users. Advisory rows do not make a user a candidate.
@@ -6409,11 +6409,13 @@ Lambda `{prefix}-fraud-advisory` (rule `{prefix}-fraud-advisory-hourly`, every h
 7. The row is written as a pending signal with the weight, the explanation as description, `aiConcern`, `aiModel` and the label map (shown only to admins).
 8. At most 5 reviews per run (`FRAUD_AI_REVIEW_MAX_PER_RUN`, 1 to 20). Reviews start only in the first 2 minutes of the 3 minute Lambda. One failing user is counted and skipped.
 
-| Environment | Enabled | Model | Bedrock region |
-|-------------|---------|-------|----------------|
-| dev | yes | `eu.anthropic.claude-haiku-5-5` | stack region |
-| staging | no | `eu.anthropic.claude-opus-5-5` | `eu-central-1` |
-| prod | no | `eu.anthropic.claude-opus-5-5` | `eu-central-1` |
+| Environment | Enabled | Model |
+|-------------|---------|-------|
+| dev | yes | `claude-haiku-5-5` |
+| staging | no | `claude-opus-5-5` |
+| prod | no | `claude-opus-5-5` |
+
+The timeline is processed by Anthropic (global routing; the Claude API has no EU-only option). Turning the reviewer on in staging or prod waits on the data protection decision in `specs/decisions/frd-19-ai-advisory-reviewer.md`.
 
 `aiReviewMaxPerRun` is not set in any environment, so the server default of 5 applies.
 
@@ -6421,7 +6423,7 @@ Lambda `{prefix}-fraud-advisory` (rule `{prefix}-fraud-advisory-hourly`, every h
 
 Every Fraud Review decision writes an outcome label. Before the decision's side effects, `LabelFeatureSnapshotReader` reads a snapshot of the user: counted units per signal type over the score window, credit rows and points, whether the read was truncated, the user's role and account details, and the count of completed escrows in that role. A failed read logs `LABEL_SNAPSHOT_FAILED` and the label is written without a snapshot. This is groundwork only: no learned score exists and nothing reads these labels to make a decision. The decision record marks ML scoring as deferred until enough labelled cases exist.
 
-Sources: server/src/Functions/FraudAdvisoryCronFunction.cs, server/src/Services/FraudAdvisoryService.cs (RunAsync, ReviewUserAsync), server/src/Services/FraudAdvisory.cs (FraudAdvisorySettings, RulesPutAtHighOrAbove, WeightFor, DayKey, MaxExplanationLength), server/fraud-ai-reviewer/README.md, infra/lib/stacks/api-stack.ts (FraudAdvisoryCronFunction, FraudAdvisoryHourly), infra/lib/config/environments.ts, server/src/Services/LabelFeatureSnapshotReader.cs, specs/decisions/frd-20-ml-risk-scoring.md
+Sources: server/src/Functions/FraudAdvisoryCronFunction.cs, server/src/Services/FraudAdvisoryService.cs (RunAsync, ReviewUserAsync), server/src/Services/FraudAdvisory.cs (FraudAdvisorySettings, RulesPutAtHighOrAbove, WeightFor, DayKey, MaxExplanationLength), server/fraud-ai-reviewer/README.md, server/fraud-ai-reviewer/src/claude.js, infra/lib/stacks/api-stack.ts (FraudAdvisoryCronFunction, FraudAdvisoryHourly, AnthropicApiKey), infra/lib/config/environments.ts, specs/decisions/frd-19-ai-advisory-reviewer.md (Amendment 2026-12-03), server/src/Services/LabelFeatureSnapshotReader.cs, specs/decisions/frd-20-ml-risk-scoring.md
 
 ---
 
@@ -8601,7 +8603,7 @@ There are five places a setting can come from. Each table in this chapter says w
 | `infra/lib/config/environments.ts` | One block per environment (dev, staging, prod): region, domains, feature flags, alarm emails, Telebirr and Fayda settings. | Edit the file in a reviewed pull request and deploy that environment. The CI deploy passes only `environment`, so this file is the durable place for a setting. |
 | CDK context (`-c name=value` on `cdk deploy`) | One-deploy overrides: `environment`, `monitoringEnabled`, `enableTelebirrLive`, `telebirrNatEipAllocationId`, `faydaMode` (dev only), `telebirrRequirePayerMatch`. | Pass it on a manual `cdk deploy`. The next CI deploy does not pass it, so the value is lost then. |
 | SSM Parameter Store (plain String) | Tunable values the server reads at run time: commission rate, order timings, reputation policy, Fayda client id and issuer. | Edit the parameter in the AWS console or with `aws ssm put-parameter --overwrite`. A Lambda reads it once per container (see each row), so the change applies as containers recycle. A later CDK deploy writes the value in the code back. |
-| Secrets (Secrets Manager in prod, SSM SecureString in dev and staging) | Pagination signing key, Fayda keys, Telebirr merchant credentials. | Prod: `aws secretsmanager put-secret-value`. Dev and staging: `aws ssm put-parameter --type SecureString --overwrite`, using the default `aws/ssm` key (never `--key-id`: the Lambdas can only decrypt with the default key). |
+| Secrets (Secrets Manager in prod, SSM SecureString in dev and staging) | Pagination signing key, Fayda keys, Telebirr merchant credentials, the Claude API key of the AI reviewer. | Prod: `aws secretsmanager put-secret-value`. Dev and staging: `aws ssm put-parameter --type SecureString --overwrite`, using the default `aws/ssm` key (never `--key-id`: the Lambdas can only decrypt with the default key). |
 | Lambda environment variables | Set by the CDK stack from the places above. A few server settings have code defaults and no CDK value (section 4). | Change the code or config and deploy. A value typed into the Lambda console is replaced by the next deploy. |
 
 The server picks the secret backend from the shape of the value: a Secrets Manager ARN in prod, an SSM parameter name in dev and staging.
@@ -8635,8 +8637,7 @@ Values are as committed today. "Not set" means the key is absent in that environ
 | `deliveryPhotoUploadExpiry` | None. Enables the uploads bucket rule `DeliveryPhotoUploadsExpiry`. | Expires `uploads/photos/` objects 30 days after upload (noncurrent versions after 1 day). Turn on only after the photo copy backfill answered `outcome: ok` in that environment (section 11). | false | false | false | false |
 | `escrowLedgerEnabled` | `ESCROW_LEDGER_ENABLED` on sync and telebirr-webhook | New order escrows are created on the escrow ledger (one row per money movement). Escrows already on the ledger keep settling there after the flag goes off. | false | true | not set (false) | not set (false) |
 | `aiReviewEnabled` | `FRAUD_AI_REVIEW_ENABLED` on fraud-advisory, `AI_REVIEW_ENABLED` on fraud-ai-reviewer; also enables the hourly rule | Hourly AI advisory review of users the fraud rules just put at HIGH or CRITICAL; writes one `AI_ADVISORY` signal row. Advice only. | false | true | false | false |
-| `aiReviewModelId` | `BEDROCK_MODEL_ID` on fraud-ai-reviewer | The Bedrock model or inference profile. The reviewer's IAM grant is scoped to it. | `eu.anthropic.claude-opus-5-5` | `eu.anthropic.claude-haiku-5-5` | `eu.anthropic.claude-opus-5-5` | `eu.anthropic.claude-opus-5-5` |
-| `aiReviewBedrockRegion` | `BEDROCK_REGION` on fraud-ai-reviewer | The Bedrock endpoint region. | the stack region | not set (`eu-north-1`) | `eu-central-1` | `eu-central-1` |
+| `aiReviewModelId` | `AI_REVIEW_MODEL_ID` on fraud-ai-reviewer | The Claude API model id (`claude-...`; the synth fails on anything else, such as a Bedrock id). | `claude-opus-5-5` | `claude-haiku-5-5` | `claude-opus-5-5` | `claude-opus-5-5` |
 | `aiReviewMaxPerRun` | `FRAUD_AI_REVIEW_MAX_PER_RUN` on fraud-advisory (only when set) | Most reviews one hourly run may send. Whole number 1 to 20, else the synth fails. Unset: server default 5. | unset (5) | not set | not set | not set |
 | `extraCorsOrigins` | None. Added to the API and bucket CORS lists (non-prod only). | Extra browser origins. | empty | `https://d32f0lzad1ens5.cloudfront.net` | not set | not set |
 | (environment name) | `DEV_OTP_BYPASS=true`, `SMS_ENABLED=false` on auth-register and auth-verify-otp; `DEV_FAYDA_BYPASS=true` on auth-fayda-verify | Dev only: no SMS is sent and the code `123456` is accepted; the Fayda bypass. | Not applicable | set | not set | not set |
@@ -8711,13 +8712,14 @@ Chapter 8 explains what each key does.
 | `/{prefix}/pagination-secret` | HMAC key that signs the paging tokens of list answers | crops, trips, deliveries, escrow, orders, ratings, reputation, messages, notifications, admin (`PAGINATION_SECRET_ARN`) | Prod: generated by CloudFormation (64 characters). Dev and staging: `scripts/seed-ssm-secrets.sh` writes a random value. |
 | `/{prefix}/fayda/signing-secret` | HMAC key for Fayda verification tokens; also the OTP HMAC key | auth-register, auth-verify-otp, auth-fayda-verify (`FAYDA_SIGNING_SECRET_ARN`) | Same as above. |
 | `/{prefix}/fayda/client-private-key` | The relying party private key for Fayda `private_key_jwt` (base64 JWK, JWK or PEM) | auth-fayda-verify (`FAYDA_CLIENT_PRIVATE_KEY_ARN`) | Seeded as `PLACEHOLDER` (non-prod) or a generated value (prod). The dev mock fills it on first use; for live Fayda, put the key registered at the Fayda partner portal. |
+| `/{prefix}/anthropic/api-key` | The Claude API key of the AI advisory reviewer (FRD-19), from a Claude Console workspace with a spend limit | fraud-ai-reviewer (`ANTHROPIC_API_KEY_ARN`) | Prod: a Secrets Manager secret CloudFormation creates with a random value; put the real key with `aws secretsmanager put-secret-value`. Dev and staging: seeded as `PLACEHOLDER`; put the key with `aws ssm put-parameter --type SecureString --overwrite --value file://<key file>`. Any value that does not start with `sk-ant-` makes every review fail with `api_key_unconfigured`. A running reviewer keeps the key it read until a 401. |
 | `/{prefix}/telebirr/credentials` (live only) | Merchant credentials JSON: `fabricAppId`, `appSecret`, `merchantAppId`, `merchantCode`, `shortCode`, `baseUrl`, `webUrl`, `merchantPrivateKeyPem`, `telebirrPublicKeyPem`, `returnUrl`, `signPadding`, `httpProxy` | escrow, escrow-cron, telebirr-webhook (`TELEBIRR_SECRET_ARN`) | Seeded with placeholders; fill it by hand (section 1). SSM standard tier caps values at 4 KB, so use an RSA-2048 merchant key. `httpProxy` is the Ethiopian egress proxy for outbound calls (the `TELEBIRR_HTTP_PROXY` variable wins over it). |
 
 In dev and staging the secrets must exist before the API stack deploys. CloudFormation cannot create SecureString parameters, so CI runs `scripts/seed-ssm-secrets.sh {env}` before every non-prod deploy. A missing parameter makes every Lambda that reads it fail at start with `ParameterNotFound`.
 
 Out-of-band resource: the SNS platform application for Firebase push, `{prefix}-fcm` (platform `GCM`), is created by hand with the FCM v1 service account key, because CloudFormation has no resource for it. Runbook: `.ai/push-notifications-setup.md` section 2a.
 
-Sources: `infra/lib/stacks/api-stack.ts` (CommissionRate, DisputeWindow, EscrowTimeout, orderTimings, REPUTATION_POLICY_JSON, FaydaClientId, FaydaIssuerUrl, PaginationSecret, FaydaClientPrivateKey, FaydaSigningSecret, TelebirrCredentials, readsOrderTimings, fcmPlatformAppArn), `server/src/Functions/SyncFunction.cs` (GetCommissionRate, CommissionRateCacheTtl, DefaultCommissionRate), `server/src/Services/EscrowService.cs` (DisputeWindowHours, EscrowExpiryDays), `server/src/Helpers/OrderTimings.cs`, `scripts/seed-ssm-secrets.sh`, `.ai/telebirr-testing.md`
+Sources: `infra/lib/stacks/api-stack.ts` (CommissionRate, DisputeWindow, EscrowTimeout, orderTimings, REPUTATION_POLICY_JSON, FaydaClientId, FaydaIssuerUrl, PaginationSecret, FaydaClientPrivateKey, FaydaSigningSecret, TelebirrCredentials, AnthropicApiKey, readsOrderTimings, fcmPlatformAppArn), `server/src/Functions/SyncFunction.cs` (GetCommissionRate, CommissionRateCacheTtl, DefaultCommissionRate), `server/src/Services/EscrowService.cs` (DisputeWindowHours, EscrowExpiryDays), `server/src/Helpers/OrderTimings.cs`, `scripts/seed-ssm-secrets.sh`, `.ai/telebirr-testing.md`
 
 ## 4. Server settings with code defaults and no CDK value
 
@@ -8899,7 +8901,7 @@ All .NET functions run one AOT binary on `provided.al2023`, ARM64. Which handler
 | `messages` | `GET /messages` | 256 | 10 s | 10 | 3 months |
 | `notifications` | `GET /notifications` | 256 | 10 s | 10 | 3 months |
 | `order-cron` | Scheduled order and reputation jobs | 256 | 5 min | 7 | 3 months |
-| `fraud-ai-reviewer` (Node.js 24) | The only caller of Bedrock | 256 | 30 s | 2 | 1 month |
+| `fraud-ai-reviewer` (Node.js 24) | The only caller of the Claude API | 256 | 30 s | 2 | 1 month |
 | `fraud-advisory` | Hourly AI advisory run | 256 | 3 min | 1 | 1 month |
 | `account-deletion` | `DELETE /user/account` | 512 | 30 s | 5 | 3 months |
 | `account-deletion-sweep` | Finishes or aborts deletions | 512 | 5 min | 1 | 3 months |
@@ -8998,7 +9000,7 @@ Platform alarms:
 | `reputation-stream-errors` | Any reputation-stream invocation error | Read its log group |
 | `delivery-photo-keep-failed` | More than 2 `DELIVERY_PHOTO keep failed` lines in 15 minutes (sync) | Check the sync Lambda's S3 grants on the uploads bucket |
 | `fraud-signal-volume-spike` (composite) | Fraud signals in 15 minutes above the anomaly band (3 standard deviations) and at least 10 | Find the type in the dashboard; one type from many users after a release suggests a client bug |
-| `fraud-advisory-errors` | Any fraud-advisory or fraud-ai-reviewer error in 1 hour | `AccessDeniedException` means Bedrock model access is not granted; to stop at once set the reviewer's reserved concurrency to 0 or turn `aiReviewEnabled` off |
+| `fraud-advisory-errors` | Any fraud-advisory or fraud-ai-reviewer error in 1 hour | `api_key_unconfigured` or a 401 `authentication_error` in the reviewer's log means `/{prefix}/anthropic/api-key` holds no valid Claude API key; a 429 or 529 is the API's rate limit or overload (the next hourly run retries); to stop at once set the reviewer's reserved concurrency to 0 or turn `aiReviewEnabled` off |
 
 The two children of the composite, `fraud-signal-volume-anomaly` and `fraud-signal-volume-floor`, have no actions.
 

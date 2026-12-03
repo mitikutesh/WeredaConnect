@@ -2839,8 +2839,9 @@ export class MonitoringStack extends cdk.Stack {
     );
 
     // ─── FRD-19: AI advisory reviewer errors ─────────────────────────
-    // The hourly cron (fraud-advisory) and the Bedrock caller (fraud-ai-reviewer) in one alarm: a crashed or
-    // timed-out run, or a review Bedrock refused at the API level (throttling, no model access, a wrong model id).
+    // The hourly cron (fraud-advisory) and the Claude API caller (fraud-ai-reviewer) in one alarm: a crashed or
+    // timed-out run, a review the API refused at the HTTP level (401 key, 429 rate limit, 529 overload, a wrong
+    // model id), or a key that is still the PLACEHOLDER (api_key_unconfigured).
     // Model refusals and answers outside the schema are not errors (FRAUD_AI_REVIEW_FAILED in the cron's log).
     // Both are idle while the kill switch is off, so the alarm only speaks once aiReviewEnabled is on.
     const lambdaErrorsOf = (name: string, label: string) =>
@@ -2857,7 +2858,8 @@ export class MonitoringStack extends cdk.Stack {
       alarmDescription:
         'The AI advisory reviewer failed (fraud-advisory cron or fraud-ai-reviewer, FRD-19). Advice only: no money ' +
         'or gate depends on it. Read FRAUD_AI_REVIEW_FAILED in /aws/lambda/' + prefix + '-fraud-advisory; an ' +
-        'AccessDeniedException means model access is not granted in the Bedrock console. To stop it at once, set ' +
+        'api_key_unconfigured or a 401 authentication_error in /aws/lambda/' + prefix + '-fraud-ai-reviewer means ' +
+        '/' + prefix + '/anthropic/api-key holds no valid Claude API key. To stop it at once, set ' +
         'the reviewer\'s reserved concurrency to 0 or turn aiReviewEnabled off (specs/decisions/frd-19-ai-advisory-reviewer.md).',
       metric: new cloudwatch.MathExpression({
         expression: 'cron + reviewer',

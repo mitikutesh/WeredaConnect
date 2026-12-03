@@ -80,6 +80,28 @@ updates:
     versioning-strategy: increase
 
   # ============================================================================
+  # FRD-19 AI reviewer Lambda (npm, the Claude API SDK); tested by
+  # fraud-ai-reviewer-tests.yml
+  # ============================================================================
+  - package-ecosystem: "npm"
+    directory: "/server/fraud-ai-reviewer"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Africa/Addis_Ababa"
+    open-pull-requests-limit: 2
+    reviewers:
+      - "mitikutesh"
+    labels:
+      - "dependencies"
+      - "server"
+    commit-message:
+      prefix: "chore(server)"
+      include: "scope"
+    versioning-strategy: increase
+
+  # ============================================================================
   # Server (.NET/NuGet)
   # ============================================================================
   - package-ecosystem: "nuget"

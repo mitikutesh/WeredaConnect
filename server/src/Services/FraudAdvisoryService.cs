@@ -11,7 +11,7 @@ namespace WeredaConnect.Server.Services;
 
 /// <summary>
 /// FRD-19: the AI reviewer, as the advisory cron sees it. The production implementation invokes the separate
-/// non-AOT reviewer Lambda (<c>server/fraud-ai-reviewer</c>), the only code that talks to Bedrock.
+/// non-AOT reviewer Lambda (<c>server/fraud-ai-reviewer</c>), the only code that talks to the Claude API.
 /// </summary>
 internal interface IAdvisoryReviewer
 {
@@ -21,7 +21,7 @@ internal interface IAdvisoryReviewer
 
 /// <summary>
 /// FRD-19: invokes the reviewer Lambda synchronously (<c>RequestResponse</c>) with the redacted timeline and reads
-/// its JSON answer. No SDK retry: a retried invocation would call Bedrock, and bill, twice; the next hourly run
+/// its JSON answer. No SDK retry: a retried invocation would call the Claude API, and bill, twice; the next hourly run
 /// retries a user whose signals are still in the lookback.
 /// </summary>
 internal sealed class LambdaAdvisoryReviewer : IAdvisoryReviewer
