@@ -1,6 +1,6 @@
 'use strict';
 
-// FRD-19: the reviewer with a fake Bedrock (no AWS call). Run: npm test (node --test).
+// FRD-19: the reviewer with a fake Claude API (no network, no AWS call). Run: npm test (node --test).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -9,7 +9,7 @@ const {
 } = require('../src/review');
 const { SYSTEM_PROMPT, VERDICT_SCHEMA } = require('../src/prompt');
 
-const ENV = { AI_REVIEW_ENABLED: 'true', BEDROCK_MODEL_ID: 'eu.anthropic.claude-opus-5-5' };
+const ENV = { AI_REVIEW_ENABLED: 'true', AI_REVIEW_MODEL_ID: 'claude-haiku-5-5' };
 
 function timeline(overrides = {}) {
   return {
@@ -38,7 +38,7 @@ function modelAnswer(verdict, extra = {}) {
   };
 }
 
-function fakeBedrock(answer) {
+function fakeApi(answer) {
   const calls = [];
   return {
     calls,
@@ -51,15 +51,15 @@ function fakeBedrock(answer) {
 }
 
 async function run(event, { env = ENV, answer = modelAnswer({ concern: 'high', explanation: 'Probes order-1, then splits order-2.' }) } = {}) {
-  const bedrock = fakeBedrock(answer);
+  const api = fakeApi(answer);
   const lines = [];
-  const reply = await review(event, { env, invoke: bedrock.invoke, log: (line) => lines.push(line) });
-  return { reply, calls: bedrock.calls, lines };
+  const reply = await review(event, { env, invoke: api.invoke, log: (line) => lines.push(line) });
+  return { reply, calls: api.calls, lines };
 }
 
 // ── kill switch and configuration ─────────────────────────
 
-test('kill switch off: no Bedrock call, answer disabled', async () => {
+test('kill switch off: no API call, answer disabled', async () => {
   for (const value of [undefined, '', 'false', '1', 'yes']) {
     const { reply, calls } = await run(timeline(), { env: { ...ENV, AI_REVIEW_ENABLED: value } });
     assert.deepEqual(reply, { ok: false, error: 'disabled' });
@@ -67,7 +67,7 @@ test('kill switch off: no Bedrock call, answer disabled', async () => {
   }
 });
 
-test('no model configured: no Bedrock call, answer unconfigured', async () => {
+test('no model configured: no API call, answer unconfigured', async () => {
   const { reply, calls } = await run(timeline(), { env: { AI_REVIEW_ENABLED: 'true' } });
   assert.deepEqual(reply, { ok: false, error: 'unconfigured' });
   assert.equal(calls.length, 0);
@@ -84,12 +84,12 @@ test('a verdict in the schema is answered with the model and the token counts', 
     explanation: 'Probes order-1, then splits order-2.',
     inputTokens: 1800,
     outputTokens: 240,
-    model: 'eu.anthropic.claude-opus-5-5',
+    model: 'claude-haiku-5-5',
   });
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].modelId, 'eu.anthropic.claude-opus-5-5');
+  assert.equal(calls[0].modelId, 'claude-haiku-5-5');
   assert.deepEqual(JSON.parse(lines[0]), {
-    event: 'FRAUD_AI_REVIEWER', outcome: 'ok', model: 'eu.anthropic.claude-opus-5-5', concern: 'high', inputTokens: 1800, outputTokens: 240,
+    event: 'FRAUD_AI_REVIEWER', outcome: 'ok', model: 'claude-haiku-5-5', concern: 'high', inputTokens: 1800, outputTokens: 240,
   });
 });
 
@@ -117,9 +117,9 @@ for (const [name, answer, error] of [
   });
 }
 
-test('a Bedrock error is thrown, so the Lambda reports a function error', async () => {
-  const throttled = Object.assign(new Error('Too many requests'), { name: 'ThrottlingException' });
-  await assert.rejects(() => run(timeline(), { answer: throttled }), /Too many requests/);
+test('an API error is thrown, so the Lambda reports a function error', async () => {
+  const throttled = Object.assign(new Error('429 rate_limit_error'), { name: 'RateLimitError', status: 429 });
+  await assert.rejects(() => run(timeline(), { answer: throttled }), /rate_limit_error/);
 });
 
 test('the explanation is cleaned: control and bidi characters, spaces, long numbers, length', () => {
@@ -127,13 +127,14 @@ test('the explanation is cleaned: control and bidi characters, spaces, long numb
   assert.equal(cleanExplanation('a'.repeat(2000)).length, 600);
 });
 
-// ── the request to Bedrock ────────────────────────────────
+// ── the request to the Claude API ─────────────────────────
 
 test('the body asks for the verdict schema at low effort, with the system prompt cached', async () => {
   const { calls } = await run(timeline());
   const body = calls[0].body;
 
-  assert.equal(body.anthropic_version, 'bedrock-2023-05-31');
+  assert.equal('anthropic_version' in body, false);
+  assert.equal('model' in body, false);
   assert.equal(body.max_tokens, 4096);
   assert.deepEqual(body.system, [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }]);
   assert.deepEqual(body.output_config, { format: { type: 'json_schema', schema: VERDICT_SCHEMA }, effort: 'low' });

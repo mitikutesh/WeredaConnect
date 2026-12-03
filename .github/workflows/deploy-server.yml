@@ -128,6 +128,13 @@ jobs:
         working-directory: infra
         run: npm ci --ignore-scripts
 
+      # FRD-19: the AI reviewer Lambda's asset is its folder with node_modules (the Claude
+      # API SDK). Same FUP-13 rule: before the credentials, install scripts off. The synth
+      # fails if this step is missing (api-stack.ts, FraudAiReviewerFunction).
+      - name: Install AI reviewer dependencies
+        working-directory: server/fraud-ai-reviewer
+        run: npm ci --omit=dev --ignore-scripts
+
       - name: Set AWS region
         id: region
         run: |
