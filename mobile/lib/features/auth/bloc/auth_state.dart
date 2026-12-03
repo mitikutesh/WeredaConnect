@@ -47,11 +47,14 @@ class AuthAuthenticated extends AuthState {
     this.isRestoredSession = false,
   });
 
-  /// Same session with fresh tokens (step-up re-authentication).
-  AuthAuthenticated withTokens(AuthTokens newTokens) => AuthAuthenticated(
+  /// Same session with fresh tokens (step-up re-authentication, or a token
+  /// refresh). [role] is the new ID token's role when it carries one
+  /// (FUP-608: an admin role change).
+  AuthAuthenticated withTokens(AuthTokens newTokens, {UserRole? role}) =>
+      AuthAuthenticated(
         userId: userId,
         tokens: newTokens,
-        role: role,
+        role: role ?? this.role,
         userName: userName,
         phoneNumber: phoneNumber,
         woreda: woreda,
@@ -160,3 +163,13 @@ class AuthPasswordResetCodeSent extends AuthState {
 class AuthPasswordResetSuccess extends AuthState {
   const AuthPasswordResetSuccess();
 }
+
+/// FUP-608: whether [next] is the session of [previous] with another role
+/// (an admin role change that reached the app through a token refresh or a
+/// step-up). The shells then drop the old role's screens and open the new
+/// role's landing. A sign-in, a sign-out or another account is never one.
+bool isRoleChangeOf(AuthState? previous, AuthState next) =>
+    previous is AuthAuthenticated &&
+    next is AuthAuthenticated &&
+    previous.userId == next.userId &&
+    previous.role != next.role;

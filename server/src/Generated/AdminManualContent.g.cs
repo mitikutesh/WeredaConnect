@@ -502,6 +502,8 @@ The offline lockout is separate from the server lockout of section 4.2. An offli
 
 Session restore: when the app starts with a stored session it signs the user in without a password, even if the tokens have expired, and refreshes lazily when the first request needs it.
 
+Role on the device: the app follows the role in the ID token (`custom:role`), which is the role the server's checks read. An online sign-in, a session restore and an offline sign-in use the token's role when it differs from the profile, and a token refresh or a password step-up that brings a token with another role switches the signed-in session to it (section 12). A token the app cannot read keeps the profile's role.
+
 App lock: when the user has turned on the app lock, the app covers itself with a device prompt (fingerprint or phone PIN) after a session restore and after more than 5 minutes in the background. The Fayda browser trip never triggers it.
 
 Sources: `mobile/lib/core/auth/offline_auth_cache.dart`, `mobile/lib/core/auth/auth_service.dart` (login, loginOffline), `mobile/lib/features/auth/bloc/auth_bloc.dart`, `mobile/lib/features/auth/widgets/app_lock_gate.dart`, `mobile/lib/core/security/app_lock_service.dart` (backgroundTimeout)
@@ -813,9 +815,20 @@ All through `POST /admin/users/{id}/action` with an `action`. The console's user
 | `suspend` (optional `reason`) | `suspended` true, `suspendReason` | user disabled, all refresh tokens revoked (global sign-out) | Section 4.6. Live ID tokens die within 15 minutes. |
 | `unsuspend` | `suspended` false, reason removed | user enabled | User can sign in again. The login lockout counter is not cleared. |
 | `verify` | `faydaVerified` true | none | Passes the KYC gate above 10,000 ETB. Does **not** set a Fayda ID or `faydaAuthenticatedAt`, so the Fayda step-up on large payments still needs a real Fayda login. |
-| `change_role` (`newRole` farmer, trucker or buyer) | `role` | `custom:role` rewritten, global sign-out | User must sign in again; the new token carries the new role. `admin` is refused (`ADMIN_011`). |
+| `change_role` (`newRole` farmer, trucker or buyer) | `role`, and the stored rating rebuilt for the new role (chapter "08 Ratings and reputation", section 2.11) | `custom:role` rewritten, global sign-out | User must sign in again; the new token carries the new role. `admin` is refused (`ADMIN_011`). |
 
 If the Cognito part fails, the profile change is kept and the answer says so: "User action 'suspend' recorded, but the sign-in service update failed for: disable, sign-out." In that case the profile flag still blocks login (`AUTH_025`), refresh and writes, but Cognito itself still accepts the password.
+
+For `change_role` a signed-in app can meet the new role before the user signs in again:
+
+- when only the sign-out failed, the user stays signed in and the next token refresh (within 15 minutes) brings the new role;
+- when the user confirms a payment, a dispute or a deletion with their password (the "Confirm it's you" step-up) while their old token still lives (up to 15 minutes after the change). This needs no failure: the sign-out ends the refresh token, and the step-up is a fresh sign-in.
+
+The phone and web apps then switch to the new role by themselves: screens opened over the tabs and any dialog (the step-up's included) close, the new role's tabs load fresh, and the step-up counts as not confirmed, so the old role's payment or dispute is not sent. My Crops and My Trips show only the user's own listings or trips from the first moment. Changes the old role queued offline are still sent and refused by the role checks (`ROLE_FORBIDDEN` fraud signals).
+
+When the profile was written but `custom:role` could not be (the note names "role"), the app keeps the role in the user's token, which is the old one, until the action is sent again: the server's checks read the token, so the user is never shown a role every request refuses.
+
+`change_role` answers `500 ADMIN_500` when ratings arrived for the user during three tries in a row (each try reads again after a short wait); nothing of the last try was written, so send it again. With more than 99 ratings to re-flag, the ones past the first 99 are written after the role; if they keep losing races the role change still stands and the server logs `RATING_ROLE_FLAGS_LEFT` (chapter "08 Ratings and reputation", section 2.11).
 
 The reason `fraud_confirmed` is reserved for the Fraud Review "reject" action (`400 ADMIN_017` if typed here). That action suspends and signs out through the same code.
 
@@ -830,7 +843,7 @@ There is no admin action to reset a user's password, unlock a login lockout, or 
 | `ADMIN_011` | `newRole` not farmer, trucker or buyer |
 | `ADMIN_017` | reserved suspend reason |
 
-Sources: `server/src/Functions/AdminFunction.cs` (HandleUserActionAsync, ApplyUserActionAsync, ApplyAccountControlAsync), `server/src/Services/CognitoAuthService.cs` (AdminDisableUserAsync, AdminEnableUserAsync, AdminGlobalSignOutAsync, AdminSetRoleAsync), `admin/src/pages/UserDetailPage.tsx`
+Sources: `server/src/Functions/AdminFunction.cs` (HandleUserActionAsync, ApplyUserActionAsync, ApplyAccountControlAsync), `server/src/Services/RatingRoleRebuild.cs`, `server/src/Services/CognitoAuthService.cs` (AdminDisableUserAsync, AdminEnableUserAsync, AdminGlobalSignOutAsync, AdminSetRoleAsync), `admin/src/pages/UserDetailPage.tsx`, `mobile/lib/features/auth/bloc/auth_bloc.dart` (_onTokensRefreshed), `mobile/lib/screens/main_navigation.dart`, `mobile/lib/core/routing/app_router.dart` (RoleScopedPage, closeOverPages), `mobile/lib/features/auth/widgets/step_up_dialog.dart`, `mobile/lib/core/auth/auth_service.dart` (jwtRole)
 
 ---
 
@@ -5253,7 +5266,7 @@ There is no weighting, no recency factor and no minimum count. Every rating in t
 
 With the defaults the deduction is 0.1 per active penalty point, at most 1.0, and the result never goes below 1.0. While penalties are off every user has 0 active points, so the effective rating equals the average.
 
-The stored sum and count are used only once the users row carries `ratingsAggregatedAt`. A row without it holds only ratings created since the stored aggregate was deployed, which would understate the history, so it is treated as "no stored ratings". For `GET /ratings` the server then walks the ratings table instead (up to 50 pages, skipping rows with `aggregateExclusion`).
+The stored sum and count are used only once the users row carries `ratingsAggregatedAt`. A row without it holds only ratings created since the stored aggregate was deployed, which would understate the history, so it is treated as "no stored ratings". For `GET /ratings` the server then walks the ratings table instead (up to 50 pages, skipping rows with `aggregateExclusion`). The reputation reads (section 8) take the rating average and count from the same walk for such a row, but leave out the effective rating and the deduction until the row is stamped. If that walk fails the read answers without a rating and logs `REPUTATION_RATING_WALK_FAILED`.
 
 ### 2.6 Who can read ratings
 
@@ -5299,7 +5312,21 @@ Not behind a flag. Every hour the order-cron action `rating_reminders` reads the
 
 Limits per run: 50 deliveries per page, at most 20 pages, 4 minutes. The marker never says which ratee is missing, because the farmer and the trucker also read the order.
 
-Sources: server/src/Functions/SyncFunction.cs (ProcessRatingAsync, ValidateRatingFields, RefuseRatingOfDisputedEscrowAsync, AllowedRatingFields), server/src/Functions/SyncFunction.AbuseFlags.cs (RatingLinkedAccountsReasonAsync), server/src/Data/RatingRepository.cs (CreateWithAggregateAsync, CreateOutsideAggregateAsync, GetSummaryAsync), server/src/Helpers/RatingRules.cs, server/src/Functions/RatingFunction.cs, server/src/Helpers/ReputationPolicy.cs (EffectiveRating), server/src/Helpers/ReputationReadModels.cs (Average), server/src/Helpers/ReputationGate.cs (StoredRatings), server/src/Functions/SyncFunction.RatingHeal.cs, server/src/Services/RatingAggregateHeal.cs, server/src/Services/ReputationJobs.cs (RatingAggregateBackfill), server/src/Functions/OrderCronFunction.RatingReminders.cs, mobile/lib/features/rating/data/repositories/rating_repository.dart, mobile/lib/features/rating/data/repositories/web_rating_repository.dart, mobile/lib/features/rating/presentation/widgets/rate_counterparty_dialog.dart, mobile/lib/features/rating/presentation/widgets/rate_counterparties_section.dart
+### 2.11 An admin role change
+
+`change_role` (chapter "02 Accounts and sign-in", section 12) writes the new role together with the stored rating of that role, so the user's average shows only the ratings received in the new role:
+
+1. Reads the users row (role and `ratingCount`) and every rating the user received.
+2. Counts the stars of the ratings whose `rateeRole` is the new role. Ratings between linked accounts never count. A change to `buyer` leaves 0 ratings, because buyers are never rated.
+3. Writes the role, `ratingSum`, `ratingCount` and `ratingsAggregatedAt` on the users row, and flips `inAggregate` on each rating whose flag must change (up to 99 of them), in one transaction. The users row is written only if its role and count are still the ones read.
+4. If a rating, a heal or the backfill got there first, the transaction is cancelled and, after a short wait (a quarter to three quarters of a second, longer each time), the change starts again from step 1, up to three times. After that the admin gets `500 ADMIN_500` and nothing of the last try is written.
+5. More than 99 flags to change: the rest are written after step 3, in their own transactions. The row then already holds the new role's exact rating and its stamp, so nothing can count those ratings twice. A flag that keeps losing its race (three tries, reading the flags again each time) is left as it was: the role change still stands, the server logs `RATING_ROLE_FLAGS_LEFT`, and the next role change of that user sets it. No flag is ever written before the users row, so a change that gives up leaves an unstamped row exactly as it was for the backfill.
+
+Changing the role back later recounts the ratings of that role, old ones included. A user who was never stamped (no `ratingsAggregatedAt`) is stamped by the change. Points, tier and restriction follow the person, not the role. Listings and trips created before the change keep the owner fields they had (section 8.3).
+
+A rating created in the second before the change can be left out of the count (the ratings index lags by about a second); the next role change of that user recounts every rating.
+
+Sources: server/src/Functions/SyncFunction.cs (ProcessRatingAsync, ValidateRatingFields, RefuseRatingOfDisputedEscrowAsync, AllowedRatingFields), server/src/Functions/SyncFunction.AbuseFlags.cs (RatingLinkedAccountsReasonAsync), server/src/Data/RatingRepository.cs (CreateWithAggregateAsync, CreateOutsideAggregateAsync, GetSummaryAsync), server/src/Helpers/RatingRules.cs, server/src/Functions/RatingFunction.cs, server/src/Helpers/ReputationPolicy.cs (EffectiveRating), server/src/Helpers/ReputationReadModels.cs (Average), server/src/Helpers/ReputationGate.cs (StoredRatings), server/src/Functions/SyncFunction.RatingHeal.cs, server/src/Services/RatingAggregateHeal.cs, server/src/Services/ReputationJobs.cs (RatingAggregateBackfill), server/src/Functions/OrderCronFunction.RatingReminders.cs, mobile/lib/features/rating/data/repositories/rating_repository.dart, mobile/lib/features/rating/data/repositories/web_rating_repository.dart, mobile/lib/features/rating/presentation/widgets/rate_counterparty_dialog.dart, mobile/lib/features/rating/presentation/widgets/rate_counterparties_section.dart, server/src/Services/RatingRoleRebuild.cs, server/src/Functions/AdminFunction.cs (ApplyUserActionAsync)
 
 ## 3. Reputation points
 
@@ -5737,7 +5764,7 @@ Five fields are copied onto the owner's crop and trip rows: `ownerTier` (the int
 - Readers get the fields only with `reputationPublicTags` on; `/sync` drops all five otherwise.
 - The buyer app shows the "Low reputation" label when the public tier is `low`, and asks the buyer to confirm (go back or order anyway) before ordering from a low-reputation farmer or trucker.
 
-Sources: server/src/Functions/ReputationFunction.cs (GetOwnAsync, GetOwnEventsAsync, GetPublicAsync), server/src/Helpers/ReputationReadModels.cs (Own, Public, IsListed, Event), server/src/Helpers/OwnerReputationView.cs, server/src/Models/ReputationDtos.cs (OwnerReputationFields), server/src/Data/ReputationCopyRepository.cs (ActiveCropStatuses, ActiveTripStatuses), server/src/Functions/SyncFunction.Reputation.cs (StampOwnerReputation), mobile/lib/features/reputation/data/reputation_cache.dart, mobile/lib/features/reputation/domain/owner_reputation.dart, mobile/lib/features/reputation/presentation/widgets/low_reputation_order_dialog.dart
+Sources: server/src/Functions/ReputationFunction.cs (GetOwnAsync, GetOwnEventsAsync, GetPublicAsync, WithWalkedRatingsAsync), server/src/Helpers/ReputationReadModels.cs (Own, Public, IsListed, Event), server/src/Helpers/OwnerReputationView.cs, server/src/Models/ReputationDtos.cs (OwnerReputationFields), server/src/Data/ReputationCopyRepository.cs (ActiveCropStatuses, ActiveTripStatuses), server/src/Functions/SyncFunction.Reputation.cs (StampOwnerReputation), mobile/lib/features/reputation/data/reputation_cache.dart, mobile/lib/features/reputation/domain/owner_reputation.dart, mobile/lib/features/reputation/presentation/widgets/low_reputation_order_dialog.dart
 
 ## 9. Scheduled and manual jobs
 
@@ -5837,7 +5864,7 @@ The app keeps the text as a draft until it reaches the server; they may have bee
 It means a second points restriction within a year. It does not change the risk score. Look at the user's reputation history. Approve closes the row with no other effect. Reject suspends the account and signs the user out.
 
 **A rating does not seem to count in the average.**
-It may be stored outside the aggregate: rater and ratee are linked accounts, or the ratee's role changed since the order. Or the ratee's row has no `ratingsAggregatedAt` yet (run `reputation_backfill_ratings`).
+It may be stored outside the aggregate: rater and ratee are linked accounts, or the ratee's role changed since the order (after a role change only the ratings received in the new role count, section 2.11). Or the ratee's row has no `ratingsAggregatedAt` yet (run `reputation_backfill_ratings`); `GET /ratings` and the reputation reads then show the walked average.
 
 **Can a buyer change or delete a rating? Can I?**
 No. Ratings are immutable and there is no admin endpoint to change one.

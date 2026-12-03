@@ -335,9 +335,20 @@ class _BrowseTripsScreenState extends State<BrowseTripsScreen> {
     );
   }
 
-  Widget _buildList(AppLocalizations l10n, List<Trip> loaded) {
-    if (loaded.isEmpty) return _buildEmpty(l10n);
+  Widget _buildList(AppLocalizations l10n, List<Trip> read) {
     final isOwner = _isOwnerMode;
+    // FUP-608: My Trips shows only the signed-in trucker's own trips. The
+    // list bloc is app-wide, so right after an admin changed a buyer to a
+    // trucker it can still hold the buyer's list of every trucker's trips
+    // until My Trips' own load lands.
+    final truckerId = _getTruckerId();
+    final loaded = isOwner
+        ? [
+            for (final trip in read)
+              if (truckerId != null && trip.truckerId == truckerId) trip,
+          ]
+        : read;
+    if (loaded.isEmpty) return _buildEmpty(l10n);
     // L-7: My Trips keeps the trips whose day passed, after the ones still
     // ahead and marked "Date passed"; buyers are never sent them.
     final now = DateTime.now();
