@@ -10,6 +10,7 @@ import 'package:wereda_connect/features/delivery_verification/presentation/bloc/
 import 'package:wereda_connect/features/delivery_verification/presentation/bloc/delivery_state.dart';
 import 'package:wereda_connect/features/delivery_verification/presentation/delivery_error_l10n.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/clock_text.dart';
 import 'package:wereda_connect/shared/widgets/fieldway.dart';
@@ -164,7 +165,7 @@ class _DisputeScreenState extends State<DisputeScreen> {
               ),
             ),
           );
-          Navigator.of(context).pop();
+          popIfCurrent(context);
         } else if (state is DeliveryError &&
             state.code == DeliveryErrorCode.stepUpRequired) {
           _retryAfterStepUp();

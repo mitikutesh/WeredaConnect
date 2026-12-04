@@ -7,6 +7,7 @@ import 'package:wereda_connect/features/rating/presentation/bloc/rating_event.da
 import 'package:wereda_connect/features/rating/presentation/bloc/rating_state.dart';
 import 'package:wereda_connect/features/rating/presentation/widgets/star_rating.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 
 /// Dialog for a buyer to rate a counterparty (farmer or trucker) after a
@@ -57,7 +58,7 @@ class _RateCounterpartyDialogState extends State<RateCounterpartyDialog> {
           current is RatingSubmitted || current is RatingError,
       listener: (context, state) {
         if (state is RatingSubmitted) {
-          Navigator.of(context).pop(true);
+          popIfCurrent(context, true);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(l10n.ratingThankYou)),
           );
@@ -65,7 +66,7 @@ class _RateCounterpartyDialogState extends State<RateCounterpartyDialog> {
           // Rated already (from another device): close so the order screen
           // reloads and shows it as rated.
           if (state.code == AppErrorCode.alreadyRated) {
-            Navigator.of(context).pop(true);
+            popIfCurrent(context, true);
           }
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(localizeErrorCode(state.code, l10n))),

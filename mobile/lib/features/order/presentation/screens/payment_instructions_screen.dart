@@ -15,6 +15,7 @@ import 'package:wereda_connect/features/order/presentation/open_order_detail.dar
 import 'package:wereda_connect/features/order/presentation/screens/order_checkout_screen.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/payment_cards.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/fieldway.dart';
 import 'package:wereda_connect/shared/widgets/fw_detail_header.dart';
@@ -251,8 +252,9 @@ class _PaymentInstructionsScreenState extends State<PaymentInstructionsScreen> {
           }
           if (state is PaymentSubmitted && _live) {
             // The checkout screen opens Telebirr once the payment is on the
-            // server.
-            Navigator.of(context).pushReplacement(
+            // server. FUP-687: in this screen's place only while it is open.
+            pushReplacementIfCurrent(
+              context,
               MaterialPageRoute<void>(
                 builder: (_) => OrderCheckoutScreen(
                   order: widget.order,
@@ -270,7 +272,7 @@ class _PaymentInstructionsScreenState extends State<PaymentInstructionsScreen> {
             // second pop: an order opened by its address has no page under
             // its detail (BUG-17).
             if (widget.fromOrderDetail) {
-              Navigator.of(context).pop();
+              popIfCurrent(context);
             } else {
               replaceWithOrderDetail(context, widget.order.orderId);
             }

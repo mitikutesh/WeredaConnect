@@ -16,6 +16,7 @@ import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/auth/fayda/bloc/fayda_verification_bloc.dart';
 import 'package:wereda_connect/features/auth/screens/registration/fayida_id_screen.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/fieldway.dart';
 import 'package:wereda_connect/shared/widgets/join_chrome.dart';
@@ -257,7 +258,7 @@ class _FaydaVerificationViewState extends State<_FaydaVerificationView>
             ),
           );
           // Payment mode: hand straight back so the payment is sent again.
-          if (widget.forPayment) Navigator.of(context).pop(true);
+          if (widget.forPayment) popIfCurrent(context, true);
         }
       },
       builder: (context, state) {

@@ -383,4 +383,30 @@ void main() {
 
     expect(popped, [true]);
   });
+
+  // FUP-687: a role change of the session closes the payment's Fayda screen
+  // while the link is under way; the verified answer comes during its
+  // closing animation and must not close the page under it.
+  testWidgets(
+      'payment mode: verified after a role change closed it, the page under '
+      'it stays', (tester) async {
+    final popped = await startPaymentFlow(tester);
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+
+    navigator.popUntil((route) => route.isFirst);
+    await tester.pump();
+    expect(find.byType(FaydaVerificationScreen), findsOneWidget);
+    links.add(Uri.parse('weredaconnect://fayda-callback?code=c-1&state=st-1'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(FaydaVerificationScreen), findsNothing);
+    expect(find.text('host'), findsOneWidget);
+    expect(navigator.canPop(), isFalse);
+    // Closed by the role change, not verified for the payment.
+    expect(popped, [null]);
+  });
 }

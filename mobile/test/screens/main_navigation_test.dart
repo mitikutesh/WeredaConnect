@@ -44,6 +44,7 @@ import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/fieldway_lists.dart';
 
 import '../helpers/self_closing_after_await.dart';
+import '../helpers/self_closing_on_answer.dart';
 
 class MockAuthBloc extends Mock implements AuthBloc {}
 
@@ -871,6 +872,54 @@ void main() {
 
           expect(tester.takeException(), isNull);
           expect(closing.shown, findsNothing);
+          expect(find.byType(MainNavigation), findsOneWidget);
+          expect(barLabels(tester), [
+            for (final tab in tabsForRole(to)) tabLabels[tab],
+          ]);
+        });
+      }
+    });
+
+    // FUP-687: a screen that closes itself, or puts another in its place,
+    // from a bloc listener on its answer, closed by the role change while
+    // the answer is under way, must neither pop the shell under it nor put
+    // a screen of the old role in the shell's place.
+    group('a screen that closes itself on its answer', () {
+      for (final (from, to) in const [
+        (UserRole.farmer, UserRole.trucker),
+        (UserRole.farmer, UserRole.buyer),
+        (UserRole.trucker, UserRole.farmer),
+        (UserRole.trucker, UserRole.buyer),
+        (UserRole.buyer, UserRole.farmer),
+        (UserRole.buyer, UserRole.trucker),
+      ]) {
+        testWidgets('${from.name} to ${to.name}: the shell survives',
+            (tester) async {
+          final closing = SelfClosingOnAnswer(from);
+          useSize(tester, const Size(390, 844));
+          await tester.pumpWidget(
+            buildApp(
+              from,
+              tabBody: (tab) => tab == tabsForRole(from).first
+                  ? closing.opener('open')
+                  : null,
+            ),
+          );
+          await tester.pumpAndSettle();
+          await closing.open(tester, 'open');
+
+          // The role change closes it; its answer comes while it animates.
+          when(() => authBloc.state).thenReturn(session(to));
+          auth.add(session(to));
+          await tester.pump();
+          expect(closing.shown, findsOneWidget);
+          closing.answer();
+          await tester.pump();
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          expect(closing.shown, findsNothing);
+          expect(closing.replacement, findsNothing);
           expect(find.byType(MainNavigation), findsOneWidget);
           expect(barLabels(tester), [
             for (final tab in tabsForRole(to)) tabLabels[tab],

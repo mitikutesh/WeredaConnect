@@ -14,6 +14,7 @@ import 'package:wereda_connect/features/escrow_payment/presentation/escrow_error
 import 'package:wereda_connect/features/escrow_payment/presentation/screens/escrow_status_screen.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/payment_cards.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/fieldway.dart';
 import 'package:wereda_connect/shared/widgets/fw_detail_header.dart';
@@ -90,7 +91,8 @@ class InitiatePaymentScreen extends StatelessWidget {
             // Async (real Telebirr) gateway: hand off to the status screen,
             // which opens the Telebirr H5 checkout and polls GET /escrow/{id}
             // until the webhook flips it to `escrowed`.
-            Navigator.of(context).pushReplacement(
+            pushReplacementIfCurrent(
+              context,
               MaterialPageRoute<void>(
                 builder: (_) => EscrowStatusScreen(
                   escrowId: state.payment.paymentId,
@@ -106,7 +108,8 @@ class InitiatePaymentScreen extends StatelessWidget {
                 content: Text(l10n.escrowPaymentSuccess),
               ),
             );
-            Navigator.of(context).pushReplacement(
+            pushReplacementIfCurrent(
+              context,
               MaterialPageRoute<void>(
                 builder: (_) => EscrowStatusScreen(
                   escrowId: state.payment.paymentId,
@@ -120,7 +123,7 @@ class InitiatePaymentScreen extends StatelessWidget {
               content: Text(l10n.escrowPaymentQueued),
             ),
           );
-          Navigator.of(context).pop();
+          popIfCurrent(context);
         } else if (state is EscrowError && state.code == stepUpRequiredCode) {
           // Payment with an old session: confirm the password, then send the
           // same payment again.
