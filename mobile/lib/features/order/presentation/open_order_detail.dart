@@ -57,13 +57,15 @@ MaterialPageRoute<void> orderDetailRoute(
 /// cancelled). One that comes after a role change closed the detail does
 /// nothing: a pop then would close the shell, the Orders tab would open
 /// for the new role. Under another route it leaves as [popIfCurrent] does.
-void leaveOrderDetail(BuildContext context) {
-  if (!routeIsOpen(context)) return;
-  if (Navigator.of(context).canPop()) {
-    popIfCurrent(context);
-    return;
-  }
-  GoRouter.maybeOf(context)?.go('/orders');
+///
+/// Returns false when the detail stays open: the web's order page under a
+/// route pushed over it, which [popIfCurrent] leaves to its router.
+bool leaveOrderDetail(BuildContext context) {
+  if (!routeIsOpen(context)) return true;
+  if (Navigator.of(context).canPop()) return popIfCurrent(context);
+  final router = GoRouter.maybeOf(context);
+  router?.go('/orders');
+  return router != null;
 }
 
 /// Closes the current screen (the payment) and shows [orderId]'s detail in

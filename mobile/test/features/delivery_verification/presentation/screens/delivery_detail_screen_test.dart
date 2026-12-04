@@ -689,6 +689,18 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// How many snack bars saying [text] show, one after the other.
+    Future<int> snackBarsShown(WidgetTester tester, String text) async {
+      var shown = 0;
+      while (shown < 5 &&
+          find.widgetWithText(SnackBar, text).evaluate().isNotEmpty) {
+        shown++;
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+      }
+      return shown;
+    }
+
     void expectOnlyThePageUnder(WidgetTester tester) {
       expect(tester.takeException(), isNull);
       expect(find.byType(DeliveryDetailScreen), findsNothing);
@@ -724,6 +736,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expectOnlyThePageUnder(tester);
+      // Said once, by the dispute screen: not again by the detail under it,
+      // nor on the deliveries load after it.
+      expect(await snackBarsShown(tester, 'Submit Dispute'), 1);
     });
 
     testWidgets(

@@ -72,7 +72,7 @@ void main() {
         (tester) async {
       await pumpScreen(tester);
 
-      popIfCurrent(screen, 'saved');
+      expect(popIfCurrent(screen, 'saved'), isTrue);
       await tester.pumpAndSettle();
 
       expect(find.text('screen'), findsNothing);
@@ -86,7 +86,7 @@ void main() {
       await pumpScreen(tester);
       await pushThread(tester);
 
-      popIfCurrent(screen, 'saved');
+      expect(popIfCurrent(screen, 'saved'), isTrue);
       await tester.pumpAndSettle();
 
       expect(find.text('thread'), findsOneWidget);
@@ -104,7 +104,7 @@ void main() {
       await pumpScreen(tester);
       await closeByRoleChange(tester);
 
-      popIfCurrent(screen, 'saved');
+      expect(popIfCurrent(screen, 'saved'), isFalse);
       await tester.pumpAndSettle();
 
       expect(find.text('home'), findsOneWidget);
@@ -268,7 +268,7 @@ void main() {
     testWidgets('popIfCurrent leaves it to the router', (tester) async {
       await pumpPage(tester);
 
-      popIfCurrent(page);
+      expect(popIfCurrent(page), isFalse);
       await tester.pumpAndSettle();
       await refresh(tester);
 

@@ -14,15 +14,20 @@ import 'package:flutter/widgets.dart';
 /// place, so it does not stay open behind it, and the one over it stays. A
 /// page of the web's router under another route is left to its router:
 /// removed in place, it comes back on the router's next build.
-void popIfCurrent<T extends Object?>(BuildContext context, [T? result]) {
+///
+/// Returns whether it closed the route (popped or removed in place); false
+/// when it was closed already or is a router page left open.
+bool popIfCurrent<T extends Object?>(BuildContext context, [T? result]) {
   final route = _openRoute(context);
-  if (route == null) return;
+  if (route == null) return false;
   final navigator = Navigator.of(context);
   if (route.isCurrent) {
     navigator.pop<T>(result);
-  } else if (route.settings is! Page) {
-    navigator.removeRoute(route, result);
+    return true;
   }
+  if (route.settings is Page) return false;
+  navigator.removeRoute(route, result);
+  return true;
 }
 
 /// FUP-624: puts [newRoute] in the place of the route of [context], as

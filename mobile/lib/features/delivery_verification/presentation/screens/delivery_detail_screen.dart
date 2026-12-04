@@ -99,9 +99,8 @@ class DeliveryDetailScreen extends StatelessWidget {
           );
           popIfCurrent(context);
         } else if (state is DisputeRaised) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(l10n.deliveryDisputeSubmit)),
-          );
+          // A dispute is raised from the dispute screen only, which says so
+          // once (FUP-687): this one closes without a second message.
           popIfCurrent(context);
         } else if (state is DeliveryCancelled) {
           ScaffoldMessenger.of(context).showSnackBar(

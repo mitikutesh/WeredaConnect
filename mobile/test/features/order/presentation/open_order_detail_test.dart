@@ -51,7 +51,7 @@ void main() {
     testWidgets('back to the page under it', (tester) async {
       await pumpScreen(tester);
 
-      leaveOrderDetail(screen);
+      expect(leaveOrderDetail(screen), isTrue);
       await tester.pumpAndSettle();
 
       expect(find.text('the order'), findsNothing);
@@ -69,7 +69,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      leaveOrderDetail(screen);
+      expect(leaveOrderDetail(screen), isTrue);
       await tester.pumpAndSettle();
 
       expect(find.text('thread'), findsOneWidget);
@@ -84,7 +84,7 @@ void main() {
       await pumpScreen(tester);
       await closeByRoleChange(tester);
 
-      leaveOrderDetail(screen);
+      expect(leaveOrderDetail(screen), isTrue);
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
@@ -138,11 +138,33 @@ void main() {
       testWidgets('no page under it: the Orders tab', (tester) async {
         await pumpPage(tester);
 
-        leaveOrderDetail(screen);
+        expect(leaveOrderDetail(screen), isTrue);
         await tester.pumpAndSettle();
 
         expect(find.text('orders'), findsOneWidget);
         expect(router.state.matchedLocation, '/orders');
+      });
+
+      testWidgets(
+          'under a route pushed over it: it stays, for its screen to read '
+          'the order again', (tester) async {
+        await pumpPage(tester);
+        unawaited(
+          Navigator.of(screen).push(
+            MaterialPageRoute<void>(builder: (_) => const Text('thread')),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(leaveOrderDetail(screen), isFalse);
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('thread'), findsOneWidget);
+        Navigator.of(screen).pop();
+        await tester.pumpAndSettle();
+        expect(find.text('the order'), findsOneWidget);
+        expect(router.state.matchedLocation, '/orders/o-1');
       });
 
       testWidgets(
