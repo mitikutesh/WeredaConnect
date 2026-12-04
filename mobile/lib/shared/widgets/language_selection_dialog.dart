@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/providers/language_provider.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 
@@ -40,9 +41,7 @@ class LanguageSelectionDialog extends StatelessWidget {
                 // Capture messenger before popping dialog
                 final messenger = ScaffoldMessenger.of(context);
                 await languageProvider.setLocale(newLocale);
-                if (context.mounted) {
-                  Navigator.of(context).pop();
-                }
+                if (context.mounted) popIfCurrent(context);
 
                 // Show confirmation after locale rebuild so the label
                 // uses the TARGET language, not the previous one.

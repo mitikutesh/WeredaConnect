@@ -4,6 +4,7 @@ import 'package:wereda_connect/features/live_trip/domain/check_in_engine.dart';
 import 'package:wereda_connect/features/live_trip/domain/sharing_state.dart';
 import 'package:wereda_connect/features/live_trip/presentation/check_in_engine_of.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 
 /// The label of a Trip location setting choice.
@@ -137,7 +138,7 @@ class SharingDefaultDialog extends StatelessWidget {
               onChanged: (value) async {
                 if (value == null) return;
                 await engine.setSharingDefault(value);
-                if (context.mounted) Navigator.of(context).pop();
+                if (context.mounted) popIfCurrent(context);
               },
               child: Column(
                 mainAxisSize: MainAxisSize.min,

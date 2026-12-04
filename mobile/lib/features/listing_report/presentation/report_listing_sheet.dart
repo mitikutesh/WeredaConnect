@@ -8,6 +8,7 @@ import 'package:wereda_connect/features/listing_report/domain/base_listing_repor
 import 'package:wereda_connect/features/live_trip/presentation/widgets/pause_sheet.dart'
     show SheetHandle;
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 
 /// FUP-67: the low-key "Report this listing" button at the end of a crop or
@@ -146,7 +147,7 @@ class _ReportListingSheetState extends State<ReportListingSheet> {
         listingId: widget.listingId,
         reason: reason,
       );
-      if (mounted) Navigator.of(context).pop(outcome);
+      if (mounted) popIfCurrent(context, outcome);
     } on Object catch (e) {
       if (!mounted) return;
       setState(() {
