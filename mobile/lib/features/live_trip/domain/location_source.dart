@@ -1,3 +1,5 @@
+import 'package:wereda_connect/features/delivery_verification/data/services/gps_capture_service.dart';
+
 /// One position from the platform.
 class CheckInFix {
   const CheckInFix({
@@ -39,6 +41,18 @@ abstract interface class LocationSource {
   /// decided yet: only for an action of the driver, in the foreground. On
   /// web a prompt nobody answers also ends within the time limit (null).
   Future<CheckInFix?> currentFix({bool askPermission = false});
+
+  /// Why there is no fix now (FUP-447): location switched off, the
+  /// permission refused (this time, or for good: on Android only the last
+  /// [currentFix] request can tell, so ask right after it), else no signal.
+  /// Never asks for the permission. Never throws: an unknown answer reads
+  /// as [GpsUnavailableCause.noSignal].
+  Future<GpsUnavailableCause> unavailableCause();
+
+  /// Open this app's page in the phone's settings, where a location
+  /// permission denied for good is allowed again (FUP-447). False when it
+  /// did not open; web has none (the browser's site settings hold it).
+  Future<bool> openAppSettings();
 
   /// Run the foreground service with [notice] while sharing is on, and call
   /// [onWake] each time it delivers a (low power) position: on Android that

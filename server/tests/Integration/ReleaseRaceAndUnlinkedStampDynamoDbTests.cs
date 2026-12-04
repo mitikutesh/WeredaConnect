@@ -505,4 +505,96 @@ public sealed class ReleaseRaceAndUnlinkedStampDynamoDbTests
         Calls($"refund:{trade.EscrowId}").Should().Be(0);
         Str(await EscrowAsync(trade.EscrowId), "deliveryConfirmedAt").Should().BeNullOrEmpty();
     }
+
+    // ──────────────────────────────────────────────
+    // FUP-191: an order escrow still linked to the cancelled delivery the order's active one replaced
+    // ──────────────────────────────────────────────
+
+    /// <summary>
+    /// The trade's delivery becomes the replacement: an earlier delivery of the same order, now
+    /// <c>cancelled</c>, is the one the escrow is still linked to (the re-link to the replacement failed).
+    /// </summary>
+    private async Task<string> LinkToACancelledEarlierDeliveryAsync(Trade trade)
+    {
+        var earlierId = $"delivery-earlier-{Guid.NewGuid():N}";
+        await Ddb.PutItemAsync(new PutItemRequest
+        {
+            TableName = _db.Deliveries,
+            Item = new Dictionary<string, AttributeValue>
+            {
+                ["deliveryId"] = S(earlierId),
+                ["tripId"] = S("trip-it"),
+                ["orderId"] = S(trade.OrderId),
+                ["buyerId"] = S(_buyerId),
+                ["farmerId"] = S(_farmerId),
+                ["truckerId"] = S(_truckerId),
+                ["status"] = S("cancelled"),
+                ["createdAt"] = S(CreatedAt),
+                ["updatedAt"] = S(CreatedAt),
+                ["version"] = N("2")
+            }
+        });
+        await EscrowRepo.UpdateStatusAsync(trade.EscrowId, CreatedAt, "escrowed", "escrowed",
+            new Dictionary<string, object> { { "deliveryId", earlierId } });
+        return earlierId;
+    }
+
+    [LocalDynamoDbFact]
+    public async Task DeliveryConfirmed_OrderEscrowStillLinkedToTheCancelledDeliveryItReplaced_IsStamped()
+    {
+        var trade = await SeedUnlinkedTradeAsync("in_transit", "pickedUp", expired: false);
+        var earlierId = await LinkToACancelledEarlierDeliveryAsync(trade);
+        (await EscrowRepo.GetByDeliveryIdAsync(trade.DeliveryId)).Should().BeNull("the escrow is linked to the earlier delivery");
+
+        var result = await ConfirmDeliveredAsync(trade.DeliveryId);
+
+        result.GetProperty("status").GetString().Should().Be("success", result.ToString());
+        var row = await EscrowAsync(trade.EscrowId);
+        Str(row, "status").Should().Be("escrowed");
+        Str(row, "deliveryConfirmedAt").Should().NotBeNullOrEmpty();
+        Str(row, "disputeWindowEndsAt").Should().NotBeNullOrEmpty();
+        Str(row, "deliveryId").Should().Be(earlierId, "the stamp does not re-link");
+    }
+
+    [LocalDynamoDbFact]
+    public async Task DeliveryConfirmed_OrderEscrowLinkedToALiveEarlierDelivery_IsLeftAlone()
+    {
+        var trade = await SeedUnlinkedTradeAsync("in_transit", "pickedUp", expired: false);
+        var earlierId = await LinkToACancelledEarlierDeliveryAsync(trade);
+        await Ddb.UpdateItemAsync(new UpdateItemRequest
+        {
+            TableName = _db.Deliveries,
+            Key = new Dictionary<string, AttributeValue> { ["deliveryId"] = S(earlierId), ["tripId"] = S("trip-it") },
+            UpdateExpression = "SET #s = :s",
+            ExpressionAttributeNames = new Dictionary<string, string> { ["#s"] = "status" },
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue> { [":s"] = S("inTransit") }
+        });
+
+        var result = await ConfirmDeliveredAsync(trade.DeliveryId);
+
+        result.GetProperty("status").GetString().Should().Be("success", result.ToString());
+        Str(await EscrowAsync(trade.EscrowId), "deliveryConfirmedAt").Should().BeNullOrEmpty();
+    }
+
+    [LocalDynamoDbTheory]
+    [InlineData("cancelled")]
+    [InlineData("funded")]
+    public async Task RefundSweep_OrderEscrowStillLinkedToACancelledDelivery_DeliveredReplacement_IsStamped_NeverRefunded(
+        string orderStatus)
+    {
+        var confirmedAt = Ago(60 * 3);
+        var trade = await SeedUnlinkedTradeAsync(orderStatus, "delivered", expired: true, confirmedAt: confirmedAt);
+        var earlierId = await LinkToACancelledEarlierDeliveryAsync(trade);
+
+        await SweepAsync(Cron());
+        await SweepAsync(Cron());
+
+        Calls($"refund:{trade.EscrowId}").Should().Be(0, "a confirmed delivery is never refunded");
+        var row = await EscrowAsync(trade.EscrowId);
+        Str(row, "status").Should().Be("escrowed");
+        Str(row, "deliveryConfirmedAt").Should().Be(confirmedAt);
+        Str(row, "disputeWindowEndsAt").Should().NotBeNullOrEmpty();
+        Str(row, "settlementLock").Should().BeNullOrEmpty();
+        Str(row, "deliveryId").Should().Be(earlierId);
+    }
 }

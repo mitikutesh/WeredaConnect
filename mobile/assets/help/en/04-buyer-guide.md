@@ -44,6 +44,8 @@ Each card shows the crop, the price in **ETB/kg**, how much is left, the farmer 
 - A number of trips this week: more than one truck can carry it.
 - **No trip yet**: no trucker has posted a fitting trip. You can still order and collect the crops yourself.
 
+A trip fits when it leaves from the farm's wereda or one nearby (up to about 40 km away in a straight line) and goes to your wereda or one nearby. A trip going the other way does not fit. **Suggested Transport** on the crop listing uses the same route rule. There a truck must also have room for the amount you want, and a truck leaving very soon may not be shown, so the two can differ.
+
 The list is sorted by the best match for your place.
 
 The listings are saved on your phone, so you can browse without a network. You then see the list as it was the last time your phone was online.
@@ -241,7 +243,7 @@ Use this when you ordered without a truck.
 6. On your phone, open the delivery and tap **Scan farmer's QR to collect**. Point the camera at the farmer's QR code.
 7. Confirm with your fingerprint or phone PIN, then tap **Confirm Delivery**.
 
-Your phone must be at the farm for this to work: the app checks that your location is within 5 km of the farm. Without a location the confirmation is refused, and the farmer is not paid yet. Tap **Try location again** if the app cannot read your location.
+Your phone must be at the farm for this to work: the app checks that your location is within 5 km of the listing's pickup point. Farther away the confirmation is refused: **Pickup not confirmed: the scan was more than 5 km from the listing's pickup point, and the farmer is not paid yet. Scan the farmer's QR code again at the farm. If you are at the farm already, contact support.** Without a location the confirmation is refused too, and the farmer is not paid yet. Tap **Try location again** if the app cannot read your location.
 
 One scan finishes a self-pickup order. There is no truck and no live trip.
 
@@ -260,7 +262,7 @@ Then:
 1. Ask the trucker to tap **Show drop-off QR** on their phone.
 2. On your phone, open the live trip and tap **Scan driver's QR**. You can also open the delivery and tap **Confirm Delivery**.
 3. Point the camera at the QR code.
-4. The app records your location. You can also add one photo of the goods. The photo is optional and cannot be replaced later.
+4. The app records your location. Without one it says **No location added. You can still confirm without it.** and why, with **Try location again** (and **Open settings** when location is blocked for the app). You can also add one photo of the goods. The photo is optional and cannot be replaced later.
 5. Tap **Confirm Delivery**.
 6. Confirm with your fingerprint or phone PIN. The app asks for it because this step releases money.
 
@@ -272,7 +274,7 @@ Scanning works without a network. The confirmation is saved on your phone and th
 2. Ask the trucker to open the drop-off QR and tap **Camera not working?**. The trucker's phone shows 9 digits.
 3. Type the 9 digits and tap **Check code**.
 
-A typed code needs your location, so turn location on. After 5 wrong codes, typed codes are locked for this delivery. Scan the QR code instead, or ask the trucker to tap **New drop-off code** and try again with the new code.
+A typed code needs your location, so turn location on. The app says why it has none and offers **Try location again**. After 5 wrong codes, typed codes are locked for this delivery. Scan the QR code instead, or ask the trucker to tap **New drop-off code** and try again with the new code.
 
 ### If the scan is refused
 

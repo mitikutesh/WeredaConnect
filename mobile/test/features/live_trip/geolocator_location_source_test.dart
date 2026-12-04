@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
+import 'package:wereda_connect/features/delivery_verification/data/services/gps_capture_service.dart';
 import 'package:wereda_connect/features/live_trip/data/geolocator_location_source.dart';
 import 'package:wereda_connect/features/live_trip/domain/location_source.dart';
 
@@ -33,8 +34,21 @@ class _FakeGeolocator extends GeolocatorPlatform
   LocationSettings? fixSettings;
   int requests = 0;
 
+  /// Location switched on in the phone (the web plugin always says so).
+  bool servicesOn = true;
+
+  /// What opening the app settings answers; null throws, as on web.
+  bool? settingsOpen = true;
+
   @override
-  Future<bool> isLocationServiceEnabled() async => true;
+  Future<bool> isLocationServiceEnabled() async => servicesOn;
+
+  @override
+  Future<bool> openAppSettings() async {
+    final open = settingsOpen;
+    if (open == null) throw UnsupportedError('openAppSettings');
+    return open;
+  }
 
   @override
   Future<LocationPermission> checkPermission() async => state;
@@ -138,6 +152,99 @@ void main() {
     await source.stopBackground();
     expect(source.isBackgroundRunning, isFalse);
     expect(platform.cancelled, isTrue);
+  });
+
+  /// FUP-447: why a driver's check-in has no fix, read without asking.
+  group('unavailableCause', () {
+    test('location switched off', () async {
+      platform.servicesOn = false;
+      expect(await source.unavailableCause(), GpsUnavailableCause.locationOff);
+    });
+
+    for (final (permission, cause) in [
+      // Web: a blocked site reads deniedForever on the check itself.
+      (LocationPermission.deniedForever, GpsUnavailableCause.deniedForever),
+      // Not asked yet: refused this time, the next action asks.
+      (LocationPermission.denied, GpsUnavailableCause.permissionDenied),
+      (LocationPermission.whileInUse, GpsUnavailableCause.noSignal),
+      (LocationPermission.unableToDetermine, GpsUnavailableCause.noSignal),
+    ]) {
+      test('$permission reads as $cause, never asking', () async {
+        platform.state = permission;
+
+        expect(await source.unavailableCause(), cause);
+        expect(platform.requests, 0);
+      });
+    }
+
+    // Android (geolocator_android): checkPermission answers denied for any
+    // permission not granted, also one denied for good; only the request
+    // answers deniedForever, and the check stays denied after it.
+    test('Android: denied for good, as the driver\'s request answered',
+        () async {
+      platform
+        ..state = LocationPermission.denied
+        ..answer = LocationPermission.deniedForever;
+
+      expect(await source.currentFix(askPermission: true), isNull);
+      expect(platform.state, LocationPermission.denied);
+
+      expect(
+        await source.unavailableCause(),
+        GpsUnavailableCause.deniedForever,
+      );
+      expect(platform.requests, 1, reason: 'the cause asks nothing more');
+    });
+
+    test('Android: refused this time, as the request answered', () async {
+      platform
+        ..state = LocationPermission.denied
+        ..answer = LocationPermission.denied;
+
+      expect(await source.currentFix(askPermission: true), isNull);
+
+      expect(
+        await source.unavailableCause(),
+        GpsUnavailableCause.permissionDenied,
+      );
+      expect(platform.requests, 1);
+    });
+
+    test('Android: a later answer replaces the earlier one', () async {
+      platform
+        ..state = LocationPermission.denied
+        ..answer = LocationPermission.deniedForever;
+      await source.currentFix(askPermission: true);
+      // Reset in the phone's settings, then refused once more.
+      platform.answer = LocationPermission.denied;
+      await source.currentFix(askPermission: true);
+
+      expect(
+        await source.unavailableCause(),
+        GpsUnavailableCause.permissionDenied,
+      );
+    });
+
+    test('Android: a grant after a refusal for good reads as no signal',
+        () async {
+      platform
+        ..state = LocationPermission.denied
+        ..answer = LocationPermission.deniedForever;
+      await source.currentFix(askPermission: true);
+      // Allowed in the app settings: the check says so, no request runs.
+      platform.state = LocationPermission.whileInUse;
+
+      expect(
+        await source.unavailableCause(),
+        GpsUnavailableCause.noSignal,
+      );
+    });
+
+    test('the app settings open; a platform without them says false', () async {
+      expect(await source.openAppSettings(), isTrue);
+      platform.settingsOpen = null;
+      expect(await source.openAppSettings(), isFalse);
+    });
   });
 
   /// FUP-441: on web the plugin's own limits do not hold, and the web

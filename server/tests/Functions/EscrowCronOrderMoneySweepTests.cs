@@ -185,6 +185,58 @@ public class EscrowCronOrderMoneySweepTests
         await _gateway.DidNotReceive().ReleaseFundsAsync(Arg.Any<ReleaseFundsRequest>());
     }
 
+    /// <summary>FUP-191: the delivered order's row names <paramref name="activeDeliveryId"/> as its active delivery.</summary>
+    private void DeliveredOrderNamesItsActiveDelivery(string orderId, string activeDeliveryId)
+        => _orders.QueryMoneySweepPageAsync("delivered", Arg.Any<int>(), Arg.Any<Dictionary<string, AttributeValue>?>())
+            .Returns((new List<Dictionary<string, object>>
+            {
+                new() { { "orderId", orderId }, { "status", "delivered" }, { "createdAt", "2026-10-01T09:00:00.0000000Z" },
+                    { "activeDeliveryId", activeDeliveryId } }
+            }, (Dictionary<string, AttributeValue>?)null));
+
+    // FUP-191: the escrow is still linked to the delivery the order's active one replaced (the re-link failed).
+    [Fact]
+    public async Task DeliveredOrder_EscrowStillLinkedToACancelledDelivery_IsStampedThroughTheReplacement()
+    {
+        PartitionsHold();
+        var escrow = SeedUnstampedDelivered("ord-1", "cancelled");
+        DeliveredOrderNamesItsActiveDelivery("ord-1", "del-new");
+        _deliveries.GetByIdAsync("del-new", true).Returns(new Dictionary<string, object>
+        {
+            { "deliveryId", "del-new" }, { "orderId", "ord-1" }, { "status", "delivered" },
+            { "confirmedAt", "2026-11-07T08:00:00.0000000Z" }
+        });
+
+        var summary = await RunAsync(MakeFunction(deliveries: _deliveries));
+
+        summary["deliveryStampsRepaired"].Should().Be("1");
+        escrow["deliveryConfirmedAt"].Should().Be("2026-11-07T08:00:00.0000000Z");
+        // The stamp does not re-link the escrow.
+        escrow["deliveryId"].Should().Be("del-ord-1");
+        await _gateway.DidNotReceive().ReleaseFundsAsync(Arg.Any<ReleaseFundsRequest>());
+    }
+
+    [Theory]
+    [InlineData("del-ord-1", "delivered")]
+    [InlineData("del-new", "inTransit")]
+    public async Task DeliveredOrder_EscrowStillLinkedToACancelledDelivery_NoDeliveredReplacement_NothingIsStamped(
+        string activeDeliveryId, string activeStatus)
+    {
+        PartitionsHold();
+        SeedUnstampedDelivered("ord-1", "cancelled");
+        DeliveredOrderNamesItsActiveDelivery("ord-1", activeDeliveryId);
+        _deliveries.GetByIdAsync("del-new", true).Returns(new Dictionary<string, object>
+        {
+            { "deliveryId", "del-new" }, { "orderId", "ord-1" }, { "status", activeStatus }
+        });
+
+        var summary = await RunAsync(MakeFunction(deliveries: _deliveries));
+
+        summary["deliveryStampsRepaired"].Should().Be("0");
+        await _escrows.DidNotReceive().UpdateStatusAsync("escrow-order-ord-1", Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<string?>(), Arg.Any<Dictionary<string, object>?>());
+    }
+
     [Fact]
     public async Task DeliveredOrder_DeliveryNotDelivered_NothingIsStamped()
     {

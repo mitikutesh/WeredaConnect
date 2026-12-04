@@ -12,6 +12,8 @@ import 'package:wereda_connect/features/buyer/domain/models/match_result.dart';
 import 'package:wereda_connect/features/buyer/domain/repositories/base_buyer_intent_repository.dart';
 import 'package:wereda_connect/features/buyer/domain/services/base_matching_service.dart';
 import 'package:wereda_connect/features/buyer/domain/services/match_scorer.dart';
+import 'package:wereda_connect/features/buyer/domain/woreda_centroids.dart';
+import 'package:wereda_connect/features/buyer/domain/woreda_locator.dart';
 
 /// Web / online matching service — client-side matching over API data.
 ///
@@ -34,7 +36,8 @@ import 'package:wereda_connect/features/buyer/domain/services/match_scorer.dart'
 ///   same as mobile.
 /// - Trip pairing is [MatchScorer.suggestTrips] (MATCH-01), identical to the
 ///   mobile [MatchingService]: the exact route or a neighbouring woreda by
-///   centroid distance or by a whole-word name match, never the reverse way.
+///   centroid distance or by a whole-word name match, never the reverse way,
+///   the woredas placed by the same [loadWoredaLocator] (FUP-227).
 class WebMatchingService extends BaseMatchingService {
   final ApiClient _api;
 
@@ -44,9 +47,17 @@ class WebMatchingService extends BaseMatchingService {
 
   final DateTime Function() _clock;
 
-  WebMatchingService({required ApiClient api, DateTime Function()? clock})
-      : _api = api,
-        _clock = clock ?? DateTime.now;
+  /// FUP-227: where the trip pairing places a woreda name, [loadWoredaLocator]
+  /// unless a test passes its own.
+  final WoredaLocatorLoader _woredaLocator;
+
+  WebMatchingService({
+    required ApiClient api,
+    DateTime Function()? clock,
+    WoredaLocatorLoader? woredaLocator,
+  })  : _api = api,
+        _clock = clock ?? DateTime.now,
+        _woredaLocator = woredaLocator ?? loadWoredaLocator;
 
   @override
   Future<List<CropMatchResult>> matchListingsForIntent(
@@ -75,6 +86,7 @@ class WebMatchingService extends BaseMatchingService {
       // Pair each candidate crop with suggested trips (fetched once), with
       // the order lead the same response reported (FUP-122).
       final (allTrips, orderLeadHours) = await _fetchOpenTrips();
+      final locate = await _locatorFor(allTrips);
 
       final results = <CropMatchResult>[];
       for (final listing in candidates) {
@@ -86,6 +98,7 @@ class WebMatchingService extends BaseMatchingService {
           now: now,
           orderLeadHours: orderLeadHours,
           neededByDate: intent.neededByDate,
+          locate: locate,
         );
 
         // Compute estimated total with the cheapest trip if available, with
@@ -232,8 +245,14 @@ class WebMatchingService extends BaseMatchingService {
       now: _clock().toUtc(),
       orderLeadHours: orderLeadHours,
       neededByDate: neededByDate,
+      locate: await _locatorFor(allTrips),
     );
   }
+
+  /// The locator for pairing [trips]; the place list is read only when there
+  /// is a trip to place (on web it is a download).
+  Future<WoredaLocator> _locatorFor(List<Trip> trips) async =>
+      trips.isEmpty ? WoredaCentroids.lookup : await _woredaLocator();
 
   /// The open trips that serve the origin → destination route, best first:
   /// [MatchScorer.suggestTrips] (MATCH-01), the rule the mobile
@@ -244,8 +263,9 @@ class WebMatchingService extends BaseMatchingService {
   ///   less the server's 0.01 quintal tolerance (ESC-15)
   /// - departing on or before the buyer's deadline when one is set
   /// - starting at [fromLocation] or within 40 km of it, ending at
-  ///   [toLocation] or within 40 km of it (centroid distance), the whole-word
-  ///   name match also counting; a trip running the other way is dropped
+  ///   [toLocation] or within 40 km of it (centroid distance, the woredas
+  ///   placed by [locate]), the whole-word name match also counting; a trip
+  ///   running the other way is dropped
   /// - cheapest first, then the exact route before a neighbouring woreda,
   ///   then the more reliable trucker, the earlier departure, the trip id
   List<Trip> _filterTripsForRoute(
@@ -255,6 +275,7 @@ class WebMatchingService extends BaseMatchingService {
     double quantityNeeded, {
     required DateTime now,
     required int? orderLeadHours,
+    required WoredaLocator locate,
     DateTime? neededByDate,
   }) {
     return _scorer.suggestTrips(
@@ -265,6 +286,7 @@ class WebMatchingService extends BaseMatchingService {
       now: now,
       orderLeadHours: orderLeadHours,
       neededByDate: neededByDate,
+      locate: locate,
     );
   }
 

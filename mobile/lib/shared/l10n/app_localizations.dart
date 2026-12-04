@@ -1072,6 +1072,30 @@ abstract class AppLocalizations {
   /// **'GPS is unavailable. Pick your location from the list or turn on GPS.'**
   String get cropLocationCoordinatesRequired;
 
+  /// FUP-447 (SPK-01 1.5). am and om machine drafted, native review owed. Create listing, under the location and as the snackbar on Save without a position: no GPS fix because location is switched off on the phone
+  ///
+  /// In en, this message translates to:
+  /// **'Location is off. Turn it on and try again, or pick your wereda from the list.'**
+  String get cropLocationOff;
+
+  /// FUP-447 (SPK-01 1.5). am and om machine drafted, native review owed. Create listing, under the location and as the snackbar on Save without a position: the location permission was refused this time (on web also a dismissed prompt); the retry asks again
+  ///
+  /// In en, this message translates to:
+  /// **'Location was not allowed. Try again and allow it, or pick your wereda from the list.'**
+  String get cropLocationNotAllowed;
+
+  /// FUP-447 (SPK-01 1.5). am and om machine drafted, native review owed. Create listing on the phone, under the location (with Open settings) and as the snackbar on Save without a position: the location permission was denied for good
+  ///
+  /// In en, this message translates to:
+  /// **'Location is blocked for this app. Allow it in the app settings, or pick your wereda from the list.'**
+  String get cropLocationBlocked;
+
+  /// FUP-447 (SPK-01 1.5). am and om machine drafted, native review owed. Create listing on web, under the location and as the snackbar on Save without a position: the browser blocks location for the site (no settings button on web)
+  ///
+  /// In en, this message translates to:
+  /// **'Location is blocked for this site. Allow it in the browser\'s site settings, or pick your wereda from the list.'**
+  String get cropLocationBlockedWeb;
+
   /// Validation error for missing crop type
   ///
   /// In en, this message translates to:
@@ -1726,7 +1750,7 @@ abstract class AppLocalizations {
   /// **'Not captured'**
   String get deliveryGpsNotCaptured;
 
-  /// FUP-138. am and om machine drafted, native review owed. QR scan, self-pickup: the location permission was refused this time; Try location again asks again
+  /// FUP-138. am and om machine drafted, native review owed. QR scan, self-pickup: the location permission was refused this time; Try location again asks again. FUP-447: also on the QR scan of every other leg
   ///
   /// In en, this message translates to:
   /// **'Location was not allowed. Tap Try location again and allow it.'**
@@ -7378,6 +7402,30 @@ abstract class AppLocalizations {
   /// **'No location right now. Check that location is on, then try again.'**
   String get tripModeNoFix;
 
+  /// FUP-447 (SPK-01 1.5). am and om machine drafted, native review owed. Trip mode snackbar (Check in now, I've arrived, Share trip location): no fix because location is switched off on the phone
+  ///
+  /// In en, this message translates to:
+  /// **'Location is off. Turn it on, then try again.'**
+  String get tripModeLocationOff;
+
+  /// FUP-447 (SPK-01 1.5). am and om machine drafted, native review owed. Trip mode snackbar: the location permission was refused this time (on web also a dismissed prompt); the next try asks again
+  ///
+  /// In en, this message translates to:
+  /// **'Location was not allowed. Try again and allow it.'**
+  String get tripModeLocationNotAllowed;
+
+  /// FUP-447 (SPK-01 1.5). am and om machine drafted, native review owed. Trip mode snackbar on the phone, with the Open settings action: the location permission was denied for good
+  ///
+  /// In en, this message translates to:
+  /// **'Location is blocked for this app. Allow it in the app settings, then try again.'**
+  String get tripModeLocationBlocked;
+
+  /// FUP-447 (SPK-01 1.5). am and om machine drafted, native review owed. Trip mode snackbar on web: the browser blocks location for the site (no settings action on web)
+  ///
+  /// In en, this message translates to:
+  /// **'Location is blocked for this site. Allow it in the browser\'s site settings, then try again.'**
+  String get tripModeLocationBlockedWeb;
+
   /// Snackbar: the trip does not share now (scans only or ended)
   ///
   /// In en, this message translates to:
@@ -9689,10 +9737,10 @@ abstract class AppLocalizations {
   /// **'Code typed. The server checks it when your phone is online.'**
   String get deliveryCodeTypedCheckedOnline;
 
-  /// QR scan (T-1): no GPS fix, and a typed code cannot be confirmed without one
+  /// QR scan (T-1): no GPS fix, and a typed code cannot be confirmed without one. FUP-447: the headline only (am and om cut to their first sentence); the reason (location off, not allowed, blocked, no signal), Try location again and on the phone Open settings follow
   ///
   /// In en, this message translates to:
-  /// **'A typed code needs your location. Turn on location, then tap Try location again.'**
+  /// **'A typed code needs your location.'**
   String get qrTypedCodeNeedsGps;
 
   /// QR scan (T-1): button that asks for a GPS fix again
@@ -9707,11 +9755,17 @@ abstract class AppLocalizations {
   /// **'Confirming a pickup at the farm needs your location.'**
   String get qrSelfPickupNeedsGps;
 
-  /// FUP-138. am and om machine drafted, native review owed. QR scan, self-pickup: no fix came in time, or the browser gave no position (web cannot tell that location is off)
+  /// FUP-138. am and om machine drafted, native review owed. QR scan, self-pickup: no fix came in time, or the browser gave no position (web cannot tell that location is off). FUP-447: also on the QR scan of every other leg
   ///
   /// In en, this message translates to:
   /// **'No location signal yet. Check that location is on, move to an open spot outside, then tap Try location again.'**
   String get qrLocationNoSignal;
+
+  /// FUP-447 (SPK-01 1.5). am and om machine drafted, native review owed. QR scan, a scanned trucker pickup or a buyer at a trucker's drop-off: no usable fix, and Confirm still works without one. The reason, Try location again and (phone, denied for good) Open settings follow
+  ///
+  /// In en, this message translates to:
+  /// **'No location added. You can still confirm without it.'**
+  String get qrLocationOptionalMissing;
 
   /// QR scan (T-1), mobile: snackbar after a pickup confirmed with a typed code was queued
   ///
@@ -10979,7 +11033,7 @@ abstract class AppLocalizations {
   /// **'Finding your location'**
   String get checkInLocating;
 
-  /// ESC-34 arrival check-ins, client part (FUP-285, delivery-verification-api.md 2.6.0, sync-protocol.md 1.55.0). am and om machine drafted, native review owed. Snackbar: the arrival needs a GPS fix and none could be read. Also shown on the QR scan self-pickup panel (FUP-138)
+  /// ESC-34 arrival check-ins, client part (FUP-285, delivery-verification-api.md 2.6.0, sync-protocol.md 1.55.0). am and om machine drafted, native review owed. Snackbar: the arrival needs a GPS fix and none could be read. Also shown on the QR scan self-pickup panel (FUP-138). FUP-447: also on the QR scan at a trucker's pickup (a typed code, or a scan without a fix)
   ///
   /// In en, this message translates to:
   /// **'We could not read your location. Turn on location and try again at the farm.'**
@@ -11069,10 +11123,10 @@ abstract class AppLocalizations {
   /// **'Too early: check-ins open 24 hours before the pickup day. Your check-in was not saved, so check in again then.'**
   String get errorCheckInTooEarly;
 
-  /// ESC-34 arrival check-ins, client part (FUP-285, delivery-verification-api.md 2.6.0, sync-protocol.md 1.55.0). am and om machine drafted, native review owed. Refusal CHECKIN_TOO_FAR: an arrival more than 5 km from the farm
+  /// ESC-34 arrival check-ins, client part (FUP-285, delivery-verification-api.md 2.6.0, sync-protocol.md 1.55.0). am and om machine drafted, native review owed. Refusal CHECKIN_TOO_FAR: an arrival more than 5 km from the farm. FUP-390: says the check-in was far from the listing's pickup point, not that the user was far from the farm (the point is the farmer's own listing pin, which may be wrong), as FUP-373 did for the drop-off. am and om redrafted, native review owed.
   ///
   /// In en, this message translates to:
-  /// **'You are more than 5 km from the farm. Your check-in was not saved, so check in again when you get there.'**
+  /// **'Your check-in was more than 5 km from the listing\'s pickup point, so it was not saved. Check in again nearer that point.'**
   String get errorCheckInTooFar;
 
   /// ESC-34 arrival check-ins, client part (FUP-285, delivery-verification-api.md 2.6.0, sync-protocol.md 1.55.0). am and om machine drafted, native review owed. Refusal CHECKIN_TOO_LATE: kept on the order as late evidence, never counted
@@ -11093,19 +11147,19 @@ abstract class AppLocalizations {
   /// **'The pickup deadline has passed, so check-ins are closed. Your check-in was not saved.'**
   String get errorCheckInClosed;
 
-  /// ESC-34 arrival check-ins, client part (FUP-285, delivery-verification-api.md 2.6.0, sync-protocol.md 1.55.0). am and om machine drafted, native review owed. Snackbar on the phone: the arrival needs a GPS fix and the location permission was denied for good. Also shown on the QR scan self-pickup panel (FUP-138)
+  /// ESC-34 arrival check-ins, client part (FUP-285, delivery-verification-api.md 2.6.0, sync-protocol.md 1.55.0). am and om machine drafted, native review owed. Snackbar on the phone: the arrival needs a GPS fix and the location permission was denied for good. Also shown on the QR scan self-pickup panel (FUP-138). FUP-447: also on the QR scan at a trucker's pickup (a typed code, or a scan without a fix)
   ///
   /// In en, this message translates to:
   /// **'Location is blocked for this app. Allow it in the app settings, then try again at the farm.'**
   String get checkInLocationBlocked;
 
-  /// ESC-34 arrival check-ins, client part (FUP-285, delivery-verification-api.md 2.6.0, sync-protocol.md 1.55.0). am and om machine drafted, native review owed. Snackbar on web: the arrival needs a GPS fix and the browser blocks location for the site. Also shown on the QR scan self-pickup panel (FUP-138)
+  /// ESC-34 arrival check-ins, client part (FUP-285, delivery-verification-api.md 2.6.0, sync-protocol.md 1.55.0). am and om machine drafted, native review owed. Snackbar on web: the arrival needs a GPS fix and the browser blocks location for the site. Also shown on the QR scan self-pickup panel (FUP-138). FUP-447: also on the QR scan at a trucker's pickup (a typed code, or a scan without a fix)
   ///
   /// In en, this message translates to:
   /// **'Location is blocked for this site. Allow it in the browser\'s site settings, then try again at the farm.'**
   String get checkInLocationBlockedWeb;
 
-  /// ESC-34 arrival check-ins, client part (FUP-285, delivery-verification-api.md 2.6.0, sync-protocol.md 1.55.0). am and om machine drafted, native review owed. Snackbar action: opens the app's page in the phone settings to allow location. Also shown on the QR scan self-pickup panel (FUP-138)
+  /// ESC-34 arrival check-ins, client part (FUP-285, delivery-verification-api.md 2.6.0, sync-protocol.md 1.55.0). am and om machine drafted, native review owed. Snackbar action: opens the app's page in the phone settings to allow location. Also shown on the QR scan self-pickup panel (FUP-138). FUP-447: also on the QR scan of every leg, on create listing and in trip mode
   ///
   /// In en, this message translates to:
   /// **'Open settings'**
@@ -11183,19 +11237,19 @@ abstract class AppLocalizations {
   /// **'The deadline has passed. The outcome follows soon.'**
   String get dropoffCheckInOutcomeSoon;
 
-  /// ESC-36 drop-off check-in, client part (FUP-336, delivery-verification-api.md 2.10.0 P.4, sync-protocol.md 1.59.0). am and om machine drafted, native review owed. Snackbar: the drop-off check-in needs a GPS fix and none could be read
+  /// ESC-36 drop-off check-in, client part (FUP-336, delivery-verification-api.md 2.10.0 P.4, sync-protocol.md 1.59.0). am and om machine drafted, native review owed. Snackbar: the drop-off check-in needs a GPS fix and none could be read. FUP-447: also on the QR scan of a buyer at a trucker's drop-off (a typed code, or a scan without a fix)
   ///
   /// In en, this message translates to:
   /// **'We could not read your location. Turn on location and try again at the drop-off.'**
   String get dropoffCheckInNeedsLocation;
 
-  /// ESC-36 drop-off check-in, client part (FUP-336, delivery-verification-api.md 2.10.0 P.4, sync-protocol.md 1.59.0). am and om machine drafted, native review owed. Snackbar on the phone: the location permission was denied for good
+  /// ESC-36 drop-off check-in, client part (FUP-336, delivery-verification-api.md 2.10.0 P.4, sync-protocol.md 1.59.0). am and om machine drafted, native review owed. Snackbar on the phone: the location permission was denied for good. FUP-447: also on the QR scan of a buyer at a trucker's drop-off (a typed code, or a scan without a fix)
   ///
   /// In en, this message translates to:
   /// **'Location is blocked for this app. Allow it in the app settings, then try again at the drop-off.'**
   String get dropoffCheckInLocationBlocked;
 
-  /// ESC-36 drop-off check-in, client part (FUP-336, delivery-verification-api.md 2.10.0 P.4, sync-protocol.md 1.59.0). am and om machine drafted, native review owed. Snackbar on web: the browser blocks location for the site
+  /// ESC-36 drop-off check-in, client part (FUP-336, delivery-verification-api.md 2.10.0 P.4, sync-protocol.md 1.59.0). am and om machine drafted, native review owed. Snackbar on web: the browser blocks location for the site. FUP-447: also on the QR scan of a buyer at a trucker's drop-off (a typed code, or a scan without a fix)
   ///
   /// In en, this message translates to:
   /// **'Location is blocked for this site. Allow it in the browser\'s site settings, then try again at the drop-off.'**
@@ -11285,10 +11339,10 @@ abstract class AppLocalizations {
   /// **'The delivery deadline has passed, so check-ins are closed. Your check-in was not saved.'**
   String get errorDropoffCheckInClosed;
 
-  /// FUP-439 (sync-protocol.md 1.62.0, delivery-verification-api.md 2.15.0). am and om machine drafted, native review owed. Trucker: the server refused the pickup for good (DELIVERY_GPS_PROXIMITY pickup_far, more than 5 km from the listing's point); the local pickup was undone, so the goods still count as waiting at the farm
+  /// FUP-439 (sync-protocol.md 1.62.0, delivery-verification-api.md 2.15.0). am and om machine drafted, native review owed. Trucker: the server refused the pickup for good (DELIVERY_GPS_PROXIMITY pickup_far, more than 5 km from the listing's point); the local pickup was undone, so the goods still count as waiting at the farm. FUP-667 (in FUP-447): says the scan was far from the listing's pickup point, not that the user was far from the farm (the point is the farmer's own listing pin, which may be wrong), and gives support as the way out because the refusal is permanent and a wrong pin fails every rescan. am and om redrafted, native review owed (FUP-666).
   ///
   /// In en, this message translates to:
-  /// **'Pickup not saved: your location was more than 5 km from the farm. Scan the farmer\'s QR code again at the farm before you leave with the goods.'**
+  /// **'Pickup not saved: the scan was more than 5 km from the listing\'s pickup point. Scan the farmer\'s QR code again at the farm before you leave with the goods. If you are at the farm already, contact support.'**
   String get deliveryErrorGpsPickupFar;
 
   /// FUP-439 (sync-protocol.md 1.62.0, delivery-verification-api.md 2.15.0). am and om machine drafted, native review owed. Self-pickup buyer: the server refused the confirm for good (DELIVERY_GPS_PROXIMITY self_pickup_no_fix, no GPS fix); the local confirm was undone and the payment stays held
@@ -11303,10 +11357,10 @@ abstract class AppLocalizations {
   /// **'Pickup not confirmed: this listing has no farm location to check yours against, and the farmer is not paid yet. Contact support.'**
   String get deliveryErrorGpsSelfPickupNoFarmPoint;
 
-  /// FUP-439 (sync-protocol.md 1.62.0, delivery-verification-api.md 2.15.0). am and om machine drafted, native review owed. Self-pickup buyer: the server refused the confirm for good (DELIVERY_GPS_PROXIMITY self_pickup_far, more than 5 km from the listing's point); the local confirm was undone and the payment stays held
+  /// FUP-439 (sync-protocol.md 1.62.0, delivery-verification-api.md 2.15.0). am and om machine drafted, native review owed. Self-pickup buyer: the server refused the confirm for good (DELIVERY_GPS_PROXIMITY self_pickup_far, more than 5 km from the listing's point); the local confirm was undone and the payment stays held. FUP-667 (in FUP-447): says the scan was far from the listing's pickup point, not that the user was far from the farm (the point is the farmer's own listing pin, which may be wrong), and gives support as the way out because the refusal is permanent and a wrong pin fails every rescan. am and om redrafted, native review owed (FUP-666).
   ///
   /// In en, this message translates to:
-  /// **'Pickup not confirmed: your location was more than 5 km from the farm, and the farmer is not paid yet. Scan the farmer\'s QR code again at the farm.'**
+  /// **'Pickup not confirmed: the scan was more than 5 km from the listing\'s pickup point, and the farmer is not paid yet. Scan the farmer\'s QR code again at the farm. If you are at the farm already, contact support.'**
   String get deliveryErrorGpsSelfPickupFar;
 
   /// FUP-439 (sync-protocol.md 1.62.0, delivery-verification-api.md 2.15.0). am and om machine drafted, native review owed. Buyer at a trucker's drop-off: the server refused the confirm for good (DELIVERY_GPS_PROXIMITY dropoff_far, more than 5 km from both the trip's destination and the order's drop-off point); the local confirm was undone. Support is the way out when both stored points are wrong (a wrong pin, FUP-204), since every scan at the right place is refused then

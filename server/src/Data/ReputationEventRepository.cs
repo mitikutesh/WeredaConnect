@@ -352,6 +352,7 @@ public sealed partial class ReputationEventRepository : IReputationEventReposito
         Set("note", "decisionNote", update.DecisionNote);
         Set("liftedAt", "liftedAt", update.LiftedAt);
         Set("liftedBy", "liftedBy", update.LiftedBy);
+        Set("liftReason", "liftReason", update.LiftReason);
 
         if (update.CloseAppeal)
         {
@@ -808,6 +809,7 @@ public sealed partial class ReputationEventRepository : IReputationEventReposito
         Put(item, "decidedBy", e.DecidedBy);
         Put(item, "liftedAt", e.LiftedAt);
         Put(item, "liftedBy", e.LiftedBy);
+        Put(item, "liftReason", e.LiftReason);
         Put(item, "dueDay", e.DueDay);
         Put(item, "dueAt", e.DueAt);
         Put(item, "sourceSeq", e.SourceSeq);
@@ -874,6 +876,7 @@ public sealed partial class ReputationEventRepository : IReputationEventReposito
         DecidedBy = Str(item, "decidedBy"),
         LiftedAt = Str(item, "liftedAt"),
         LiftedBy = Str(item, "liftedBy"),
+        LiftReason = Str(item, "liftReason"),
         DueDay = Str(item, "dueDay"),
         DueAt = Str(item, "dueAt"),
         Version = Int(item, "version") ?? 1,

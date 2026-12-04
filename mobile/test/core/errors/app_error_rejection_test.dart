@@ -396,6 +396,30 @@ void main() {
           }
         }
       });
+
+      // FUP-667: about the scan and the listing's pickup point, never that
+      // the user was far from the farm (the farmer's own pin may be wrong),
+      // with support as the way out of a refusal every rescan repeats.
+      test('a far pickup names the listing point and support', () async {
+        final en = await AppLocalizations.delegate.load(const Locale('en'));
+        for (final code in [
+          AppErrorCode.deliveryGpsPickupFar,
+          AppErrorCode.deliveryGpsSelfPickupFar,
+        ]) {
+          final text = localizeErrorCode(code, en);
+          expect(
+            text,
+            contains("the scan was more than 5 km from the listing's pickup "
+                'point'),
+          );
+          expect(
+            text,
+            contains('If you are at the farm already, contact support.'),
+          );
+          expect(text, isNot(contains('your location was')));
+          expect(text, isNot(contains('from the farm')));
+        }
+      });
     });
 
     test('any other refused change was not saved', () {

@@ -1,7 +1,7 @@
 # Reputation Architecture
 
 ## Version
-1.15.0 | 2026-12-03 (FUP-196, FUP-208)
+1.16.0 | 2026-12-03 (FUP-591)
 
 ## Status
 PARTLY BUILT. ESC-28 (the core write side) is built and ships dark: sections 3 (the table and
@@ -130,7 +130,7 @@ only needed inside the 90 day windows, and purging them bounds the partition a b
 
 | `eventId` | `code` | Attributes |
 |---|---|---|
-| `RESTRICTION#{since}` | `RESTRICTION` | `cause` (`points`, `delivery_overdue`, `admin`), `since`, `until` (absent while an admin review is open), `status` (`active`, `ended`, `lifted`), `reason` and `by` (admin), `liftedAt`, `liftedBy`, `dueDay`/`dueAt` = `until` |
+| `RESTRICTION#{since}` | `RESTRICTION` | `cause` (`points`, `delivery_overdue`, `admin`), `since`, `until` (absent while an admin review is open), `status` (`active`, `ended`, `lifted`), `reason` and `by` (admin), `liftedAt`, `liftedBy`, `liftReason` (an admin `lift`'s reason, 1.16.0), `dueDay`/`dueAt` = `until` |
 | `OVERRIDE#{at}` | `ADMIN_TAG` or `ADMIN_UNTAG` | `tag` (`low` or `clear`), `until`, `reason`, `by`, `status` (`active`, `ended`, `replaced`), `dueDay`/`dueAt` = `until` |
 | `TIER#{at}#{cause}` | `TIER_CHANGED` | `fromTier`, `toTier`, `restrictedUntil`; feeds `tier_changed`. `{cause}` is the slot that changed it, or `daily` and `refresh` (as built: unique when several orders of one write share a time) |
 | `HEAL#{yyyy-mm-dd}` | `HEAL` | `dueDay` = that day, `dueAt` = first write; upserted by any writer that leaves a best-effort step behind; deleted by the daily job |
@@ -1196,7 +1196,7 @@ How the build reads points the design left open:
    below `restrictAt`, and the restriction of the excused `DELIVERY_OVERDUE` event (matched by
    `since` = the event's `recordedAt`, both written by one transaction). An uphold of such a review
    sets that row's `until` and puts it on `DueIndex`. A lifted row has status `lifted`, `liftedAt`
-   and `liftedBy` and leaves `DueIndex`. An admin `restrict` is refused while any restriction is in
+   and `liftedBy` (and, lifted by an admin `lift`, `liftReason`, FUP-591) and leaves `DueIndex`. An admin `restrict` is refused while any restriction is in
    force (`REPUTATION_ALREADY_RESTRICTED`); `lift` ends all of them.
 4. **Overrides** (5.3): the new `OVERRIDE#` row is the one in force; every earlier row still
    `active` becomes `replaced` in the same transaction.
@@ -1239,6 +1239,7 @@ How the build reads points the design left open:
 
 | Version | Date | Change |
 |---|---|---|
+| 1.16.0 | 2026-12-03 | FUP-591: an admin `lift` stores its reason on each row it lifts (`liftReason`, 3.2 and section 22), so a second `lift`, refused, can write the last lift's lost audit row at its key (`reputation-api.md` 1.16.0, section 9); an excuse's lift stores none and is never audited as a lift |
 | 1.15.0 | 2026-12-03 | FUP-196: R19 built (the admin `change_role` rebuilds the rating aggregate for the new role in the role write, `rating-api.md` 1.8.0 step 5); section 22 point 11 updated. FUP-208: the reputation reads give an unstamped row the walked rating (section 12.2 note, `reputation-api.md` 1.15.0) |
 | 1.14.0 | 2026-11-30 | FUP-200: 13.1 repeat restriction built (R18): a second `points` restriction within `repeatWindowDays` writes one `REPUTATION_REPEAT_RESTRICTION` row (weight 0, hard, the new restriction as the entity) on the party, read from the events the record holds; Fraud Review shows it like any pending signal (approve, or reject to suspend), decided with ESC-32 (`reputation-api.md` 1.14.0, `fraud-detection-architecture.md` 3.53.0) |
 | 1.13.0 | 2026-11-29 | GCR-10 built (behind `conductRewards`): 3.2 adds `creditBanked` and `creditEventId` to penalty and completion rows; 5.8 adds banked credit (bank on a fully earned, counted stamp with no active points; banks count as earners for rules 2 and 3; 2 held, 90 days; a 1 point penalty other than `NO_SHOW` and `DELIVERY_OVERDUE` spends the oldest with `earnedBack: 1`, so no active point and no restriction; an excuse gives it back); R9 updated |

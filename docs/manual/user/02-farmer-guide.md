@@ -61,7 +61,13 @@ Home shows, from top to bottom:
 3. Under **Photos of your crop** add 2 to 4 photos. Tap **Take photo** to use the camera or **From gallery** to choose photos you already have. The app advises: **Add 2 to 4 clear photos in daylight: the whole pile and a close-up of the grain.** The first photo is the **Cover**, the one buyers see first.
 4. Type the **Quantity (kg)**: how many kilograms you want to sell. 100 kg is 1 quintal. The app shows the quintals beside it.
 5. Type the **Price (ETB/kg)**: the price for 1 kilogram, not for a quintal. Under the fields the app shows the total and the price per quintal so you can check.
-6. **Location**. The app reads your GPS position and shows **GPS Captured**. If you see **GPS unavailable**, tap the retry button, or pick your wereda from the list (**No GPS? Pick your wereda from the list instead.**).
+6. **Location**. The app reads your GPS position and shows **GPS Captured**. If you see **GPS unavailable**, the line under it says why:
+   - **Location is off. Turn it on and try again, or pick your wereda from the list.**
+   - **Location was not allowed. Try again and allow it, or pick your wereda from the list.**
+   - **Location is blocked for this app. Allow it in the app settings, or pick your wereda from the list.** Tap **Open settings**, allow location for WeredaConnect and come back. On the website the text names the browser's site settings instead, and there is no button.
+   - **No GPS? Pick your wereda from the list instead.** when the phone found no signal.
+
+   Then tap the retry button next to **GPS unavailable**, or pick your wereda from the list.
 7. **Description** (optional). Write what a buyer should know: the variety, the quality, how it is stored.
 8. Tap **Save**.
 
@@ -98,7 +104,7 @@ More rules:
 - **That photo is too large. Choose a smaller one.**
 - **Could not open the camera or gallery. Check the app's permissions and try again.** Allow the camera and photos for WeredaConnect in your phone settings.
 - **The photos did not upload. Check your connection and save again.**
-- **GPS is unavailable. Pick your location from the list or turn on GPS.**
+- **GPS is unavailable. Pick your location from the list or turn on GPS.** You have no GPS position and picked no place from the list. If the app knows why there is no position, Save says that instead, with the same words as under **Location** (and **Open settings** when location is blocked for the app).
 - **Not sent yet: your profile has no name. Add your name in Profile, Edit profile. This change is kept on your phone and is sent after that.** The listing goes by itself once your name is saved. In a web browser the message is **Your profile has no name yet, so this was not saved. Add your name in Profile, Edit profile, then try again.**
 - **Your account is under review, so this action is paused. Contact support.** See [Trust, ratings and safety](./06-trust-and-safety.md).
 

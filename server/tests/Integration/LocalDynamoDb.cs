@@ -147,6 +147,8 @@ public sealed class LocalDynamoDbFixture : IAsyncLifetime
             // FUP-363: the order cron's departed trip walk reads a trip's orders (ESC-17).
             ("TripIdIndex", "tripId", "createdAt"));
         await CreateAsync(Deliveries, ("deliveryId", "tripId"),
+            // FUP-337: the last delivery done finishes its trip (ESC-17) reads the trip's deliveries.
+            ("TripIdIndex", "tripId", "createdAt"),
             ("ListingIndex", "listingId", "createdAt"),
             ("ParticipantIndex", "participantId", "createdAt"),
             ("FarmerIdCreatedAtIndex", "farmerId", "createdAt"),

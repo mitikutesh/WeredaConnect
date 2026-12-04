@@ -422,6 +422,17 @@ void main() {
         ),
         AppErrorCode.checkInTooFar,
       );
+      // FUP-390: about the check-in and the listing's pickup point, never
+      // that the user was far from the farm (the farm point is the farmer's
+      // own listing pin, which may be wrong), as FUP-373 for the drop-off.
+      final tooFar = localizeErrorCode(AppErrorCode.checkInTooFar, en);
+      expect(
+        tooFar,
+        "Your check-in was more than 5 km from the listing's pickup point, "
+        'so it was not saved. Check in again nearer that point.',
+      );
+      expect(tooFar, isNot(contains('You are')));
+      expect(tooFar, isNot(contains('from the farm')));
       expect(
         syncRejectionErrorCode(
           entityType: handoffCheckInEntityType,
