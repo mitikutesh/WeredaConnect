@@ -260,7 +260,7 @@ repeated logins don't stack listeners.
 pushes carry `data.type == "message"` plus `conversationId`/`messageId`/`senderId`/
 `contextType`/`contextId`; buyer-match pushes carry `{intentId, cropId}` and no
 `type`. The client filter is `PushNotificationService.isMessagePush`. Order pushes
-(ESC-21, §5a) carry `data.type == "order"` plus `event`/`orderId`/`notificationId`;
+(ESC-21, §5a) carry `data.type == "order"` plus `event`/`orderId`/`recipientId`/`notificationId`;
 see `specs/contracts/notifications-api.md` section 2.
 
 Tap-to-open routing: IMPLEMENTED for order pushes (ESC-21) and chat pushes (FUP-90).
@@ -270,7 +270,10 @@ call `onOpenOrder(orderId)`, which reads an order the device has not pulled yet 
 detail screen, or `onOpenConversation(conversation)` (`conversationToOpen` parses the chat
 payload). The thread opens only for its recipient (`NotifiedConversation.isFor`: the
 `conversationId` must be the deterministic id for the context, the sender and the signed-in user),
-so a notification left for another account on a shared phone opens nothing.
+so a notification left for another account on a shared phone opens nothing. An order or
+reputation push names its recipient (`recipientId`, FUP-609): one for another account than the
+one signed in now pulls nothing in the foreground and opens nothing on a tap
+(`PushNotificationService.isOrderPushFor`).
 `notifiedConversationScreen` opens a thread the device holds at once and asks the inbox to pull;
 a thread it holds nothing of is pulled first (8 s bound), and if it is still empty (offline) the
 messages list opens. A match push still only opens the app. For a match alert, still

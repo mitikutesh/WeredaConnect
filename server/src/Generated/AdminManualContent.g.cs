@@ -1059,7 +1059,7 @@ Look at the reason. `buyer_fayda`: the buyer must verify with Fayda. `farmer_fay
 The password proof lasts 300 seconds. A payment queued offline and sent later, or several payments spread out, will each ask again. MEDIUM and HIGH risk buyers are asked at every amount.
 
 **A shared phone received another user's notification.**
-The first user's logout did not reach the server. The next registration on that phone moves the push endpoint to the new user and removes the old row.
+The first user's logout did not reach the server. The next registration on that phone moves the push endpoint to the new user and removes the old row. One that still arrives (held while the phone was offline) may show in the tray, but the app ignores an order or reputation notification meant for another account: it fetches nothing and a tap opens nothing. A chat notification opens only for its recipient too.
 
 **The user is locked out of offline sign-in on their phone.**
 That is the phone's own counter (1, 5, 15, 60 minutes, then cache wiped after 5 failures). Connecting to the internet and signing in online always works if the server account is fine.
@@ -6983,9 +6983,10 @@ Sources: mobile/lib/features/notifications/data/notification_repository.dart (ma
 - At most 10 devices per user receive one notification.
 - Notifications about one order share a tag (`order-{orderId}`), so a newer one replaces the older one in the tray.
 - A tap opens the order (or My reputation for reputation types).
+- Each notification names the user it was sent to. On a shared phone the app ignores one meant for the account signed in before: it fetches nothing and a tap opens nothing. A notification from a server version before this field is handled as before.
 - If the function is within 5 seconds of its time limit, it stops sending device notifications for the rest of that batch. Inbox rows are still written.
 
-Sources: server/src/Functions/OrderNotifyStreamFunction.cs (DefaultPushTtlSeconds, TruckNearbyPushTtlSeconds, MinPushTtlSeconds, MaxPushTtlSeconds, MaxEndpointsPerUser, PushTimeReserve, PushTtlSeconds, BuildFcmMessage, LookupLanguagesAsync), server/src/Helpers/PushText.cs (MaxTitleLength, MaxBodyLength, MaxNameLength, EthiopiaOffset)
+Sources: server/src/Functions/OrderNotifyStreamFunction.cs (DefaultPushTtlSeconds, TruckNearbyPushTtlSeconds, MinPushTtlSeconds, MaxPushTtlSeconds, MaxEndpointsPerUser, PushTimeReserve, PushTtlSeconds, BuildFcmMessage, LookupLanguagesAsync), server/src/Helpers/PushText.cs (MaxTitleLength, MaxBodyLength, MaxNameLength, EthiopiaOffset), mobile/lib/core/notifications/push_notification_service.dart (isOrderPushFor)
 
 ### 6.2 New chat message notifications
 

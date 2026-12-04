@@ -12,6 +12,7 @@ import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/auth/fayda/screens/fayda_verification_screen.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 
 /// Re-authenticates the signed-in user with their password.
 typedef StepUpAuthenticator = Future<AuthResult> Function(
@@ -207,13 +208,10 @@ class _StepUpDialogState extends State<_StepUpDialog> {
     bloc.add(AuthStepUpSucceeded(tokens: tokens));
     await applied;
     // FUP-608: a token of another role (an admin role change) makes the
-    // shell close every dialog, this one included, while it waited. It is
-    // still mounted for its closing animation, and a pop now would close the
-    // route under it (the shell itself). Closed that way, the caller gets
-    // false: its screen belongs to the old role and has closed too.
-    if (mounted && (ModalRoute.isCurrentOf(context) ?? false)) {
-      Navigator.of(context).pop(true);
-    }
+    // shell close every dialog, this one included, while it waited. Closed
+    // that way, the caller gets false: its screen belongs to the old role
+    // and has closed too.
+    if (mounted) popIfCurrent(context, true);
   }
 
   @override

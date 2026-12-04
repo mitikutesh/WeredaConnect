@@ -42,6 +42,7 @@ import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_list
 import 'package:wereda_connect/features/trip_listing/presentation/widgets/route_preview_card.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/widgets/trip_status_kind.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/services/place_normalizer.dart';
 import 'package:wereda_connect/shared/services/place_repository.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
@@ -849,7 +850,7 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
     }
     if (!mounted) return;
     showSavedOrSent(context, sent: l10n.listingDeleted).ignore();
-    Navigator.of(context).pop();
+    popIfCurrent(context);
   }
 
   /// Whether an order this device knows still needs the listing
