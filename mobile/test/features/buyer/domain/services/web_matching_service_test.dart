@@ -431,6 +431,48 @@ void main() {
     expect(persisted?.matchCount, 2);
   });
 
+  test('refreshMatchCounts with intentIds counts only those (FUP-306)',
+      () async {
+    stubCrops([cropDto(cropId: 'wheat-1')]);
+    final repo = WebBuyerIntentRepository();
+    Future<String> request() async => (await repo.createIntent(
+          buyerId: 'b1',
+          cropType: 'wheat',
+          quantityNeeded: 5,
+          maxPricePerKg: 150,
+          deliveryWoreda: 'Adama',
+        ))
+            .intentId;
+    final restored = await request();
+    final other = await request();
+
+    await service.refreshMatchCounts('b1', repo, intentIds: {restored});
+
+    expect((await repo.getIntentById(restored))!.matchCount, 1);
+    expect((await repo.getIntentById(other))!.matchCount, 0);
+  });
+
+  test('refreshMatchCounts reads no catalogue when none of intentIds is active',
+      () async {
+    final repo = WebBuyerIntentRepository();
+    await repo.createIntent(
+      buyerId: 'b1',
+      cropType: 'wheat',
+      quantityNeeded: 5,
+      maxPricePerKg: 150,
+      deliveryWoreda: 'Adama',
+    );
+
+    await service.refreshMatchCounts('b1', repo, intentIds: {'gone'});
+
+    verifyNever(
+      () => api.get<Map<String, dynamic>>(
+        any(),
+        queryParameters: any(named: 'queryParameters'),
+      ),
+    );
+  });
+
   test('estimated total charges commission on the crop only (SIM-53)',
       () async {
     // 5 quintals at 100 ETB/kg on a 100 ETB/quintal trip: crop 50000,

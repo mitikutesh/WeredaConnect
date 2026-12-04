@@ -474,6 +474,30 @@ void main() {
       );
     });
 
+    test('refreshMatchCounts with intentIds counts only those (FUP-306)',
+        () async {
+      await putCrop(id: 'cand-1');
+      Future<String> request() async => (await repository.createIntent(
+            buyerId: 'buyer-1',
+            cropType: 'wheat',
+            quantityNeeded: 5,
+            maxPricePerKg: 100,
+            deliveryWoreda: 'AddisAbeba',
+          ))
+              .intentId;
+      final restored = await request();
+      final other = await request();
+
+      await service.refreshMatchCounts(
+        'buyer-1',
+        repository,
+        intentIds: {restored},
+      );
+
+      expect((await repository.getIntentById(restored))!.matchCount, 1);
+      expect((await repository.getIntentById(other))!.matchCount, 0);
+    });
+
     group('ESC-30: reliability from the cached rows', () {
       test('a more reliable farmer outranks an equal listing, offline',
           () async {
