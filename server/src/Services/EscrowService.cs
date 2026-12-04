@@ -3632,6 +3632,13 @@ public sealed partial class EscrowService
             if (waited == null || waited >= WaitForDeliveryAlarmAfter)
             {
                 AlarmLog(MoneyAlarmLog.DisputeVerdictWaitOverdue(escrowId, op, waited, result.FailedLegs));
+                // FUP-467: the sweep's first report of the wait, so a standing dispute-verdict-wait-overdue cannot
+                // mask it. Only the system's call: an admin's release or refund runs here too, in the escrow
+                // Lambda (no filter), and its marker would swallow the sweep's announcement.
+                if (actor == SystemActor && await IsDisputeWaitNewlyOverdueAsync(escrow, escrowId))
+                {
+                    AlarmLog(MoneyAlarmLog.DisputeVerdictWaitNewlyOverdue(escrowId, op, waited, result.FailedLegs));
+                }
             }
             else
             {
@@ -3684,10 +3691,48 @@ public sealed partial class EscrowService
     /// </summary>
     private static TimeSpan? WaitedFor(Dictionary<string, object> escrow)
     {
-        var since = GetStringOrNull(escrow, DisputeDispositionFields.At) ?? GetStringOrNull(escrow, "disputeResolvedAt");
+        var since = WaitSince(escrow);
         return DateTime.TryParse(since, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at)
             ? DateTime.UtcNow - at.ToUniversalTime()
             : null;
+    }
+
+    /// <summary>FUP-64: the stored time a recorded wait counts from: <c>disputeDispositionAt</c>, else <c>disputeResolvedAt</c>.</summary>
+    private static string? WaitSince(Dictionary<string, object> escrow)
+        => GetStringOrNull(escrow, DisputeDispositionFields.At) ?? GetStringOrNull(escrow, "disputeResolvedAt");
+
+    /// <summary>
+    /// FUP-467: true once per recorded wait, keyed on the stored time it counts from (<see cref="WaitSince"/>, as
+    /// text, so an unreadable time is still a key): when the marker read with <paramref name="escrow"/> does not name it
+    /// and the conditional write that sets it lands (false: another run marked it, or the escrow was settled or
+    /// another choice recorded since the read). The same wait sent again is a replay and keeps its time. A row without either time or without its <c>createdAt</c>, or a write that
+    /// fails for another reason, announces anyway: the next run may announce it again (the FUP-06 rules).
+    /// </summary>
+    private async Task<bool> IsDisputeWaitNewlyOverdueAsync(Dictionary<string, object> escrow, string escrowId)
+    {
+        var since = WaitSince(escrow);
+        if (since != null && GetStringOrNull(escrow, DisputeDispositionFields.WaitOverdueLoggedFor) == since)
+        {
+            return false;
+        }
+
+        var createdAt = GetStringOrNull(escrow, "createdAt");
+        if (since == null || createdAt == null)
+        {
+            return true;
+        }
+
+        try
+        {
+            return await _escrowRepo.TryMarkDisputeWaitOverdueLoggedAsync(escrowId, createdAt, since);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(
+                $"Dispute wait report: the newly overdue marker of {MoneyAlarmLog.LogId(escrowId)} was not written: "
+                + $"[{ex.GetType().Name}]. Announced anyway; the next run may announce it again.");
+            return true;
+        }
     }
 
     /// <summary>

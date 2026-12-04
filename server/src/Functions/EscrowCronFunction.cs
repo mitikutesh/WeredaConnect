@@ -139,6 +139,9 @@ public class EscrowCronFunction
     private int _adminQueueEntered;
     private int _adminQueueOverdue;
 
+    /// <summary>FUP-466: <c>ADMIN_QUEUE_NEWLY_OVERDUE</c> lines this run logged, from all three producers.</summary>
+    private int _adminQueueNewlyOverdue;
+
     /// <summary>
     /// ESC-10: settlements this run left alone because a gate blocked them (the farmer payout gate, or
     /// the order and delivery check), disputed trades it froze, pending deliveries it cancelled before a
@@ -581,6 +584,7 @@ public class EscrowCronFunction
         _manualPayoutsWaiting = 0;
         _adminQueueEntered = 0;
         _adminQueueOverdue = 0;
+        _adminQueueNewlyOverdue = 0;
         _releaseBlocked = 0;
         _refundBlocked = 0;
         _disputesFrozen = 0;
@@ -641,6 +645,7 @@ public class EscrowCronFunction
             { "ledgerTransportLegsNewlyOverdue", ledgerTransport.NewlyOverdue.ToString() },
             { "adminQueueEntered", _adminQueueEntered.ToString() },
             { "adminQueueOverdue", (queueOverdue + _adminQueueOverdue).ToString() },
+            { "adminQueueNewlyOverdue", _adminQueueNewlyOverdue.ToString() },
             { "adminQueueCleared", queueCleared.ToString() },
             { "releaseBlocked", _releaseBlocked.ToString() },
             { "refundBlocked", _refundBlocked.ToString() },
@@ -668,7 +673,7 @@ public class EscrowCronFunction
             + $"{trucker.Blocked} blocked, {trucker.Failed} failed, {trucker.Deferred} deferred, {trucker.Overdue} overdue "
             + $"({trucker.NewlyOverdue} newly), "
             + $"{_adminQueueEntered} orders entered the admin queue, "
-            + $"{queueOverdue + _adminQueueOverdue} admin queue entries overdue, {queueCleared} cleared, "
+            + $"{queueOverdue + _adminQueueOverdue} admin queue entries overdue ({_adminQueueNewlyOverdue} newly), {queueCleared} cleared, "
             + $"{_releaseBlocked} releases and {_refundBlocked} refunds blocked, {_disputesFrozen} disputed trades frozen, "
             + $"{_pendingDeliveriesCancelled} pending deliveries cancelled before a refund, "
             + $"{_fraudHolds} escrows held for review, {_riskSkips} settlements skipped by the risk gate, "
@@ -1767,6 +1772,13 @@ public class EscrowCronFunction
                 context.Logger.LogWarning(MoneyAlarmLog.AdminQueueOverdue(
                     orderId, AdminQueueFields.ReasonOrderMissing, (int)overdueFor.TotalHours));
                 _adminQueueOverdue++;
+                // FUP-466: keyed on the hold cap, so a standing admin-queue-overdue cannot mask it.
+                if (await IsAdminQueueNewlyOverdueAsync(escrow, escrowId, capAt?.ToString("o"), context))
+                {
+                    context.Logger.LogWarning(MoneyAlarmLog.AdminQueueNewlyOverdue(
+                        orderId, AdminQueueFields.ReasonOrderMissing, (int)overdueFor.TotalHours));
+                    _adminQueueNewlyOverdue++;
+                }
             }
 
             return;
@@ -1959,7 +1971,8 @@ public class EscrowCronFunction
                     {
                         context.Logger.LogWarning(
                             $"Admin queue entry {MoneyAlarmLog.LogId(GetStringOrNull(item, "orderId"))} could not be reviewed: [{ex.GetType().Name}]");
-                        review = LogIfOverdue(item, ParseUtc(GetStringOrNull(item, AdminQueueFields.QueuedAt)), now, context);
+                        review = await LogIfOverdueAsync(
+                            item, ParseUtc(GetStringOrNull(item, AdminQueueFields.QueuedAt)), null, now, context);
                     }
 
                     if (review == AdminQueueReview.Overdue)
@@ -2011,7 +2024,7 @@ public class EscrowCronFunction
     {
         var orderId = GetString(item, "orderId");
         var queuedAt = GetStringOrNull(item, AdminQueueFields.QueuedAt);
-        var escrowId = GetStringOrNull(item, AdminQueueFields.EscrowId) ?? $"escrow-order-{orderId}";
+        var escrowId = QueueEntryEscrowId(item);
         var escrow = await _escrowRepo.GetByIdAsync(escrowId, consistentRead: true);
 
         if (escrow == null
@@ -2065,16 +2078,25 @@ public class EscrowCronFunction
             dueAt = pickupBy;
         }
 
-        return LogIfOverdue(item, dueAt, now, context);
+        return await LogIfOverdueAsync(item, dueAt, escrow, now, context);
     }
+
+    /// <summary>The escrow an admin queue entry is about: its <c>adminQueueEscrowId</c>, else the order's own escrow.</summary>
+    private static string QueueEntryEscrowId(Dictionary<string, object> item)
+        => GetStringOrNull(item, AdminQueueFields.EscrowId) ?? $"escrow-order-{GetString(item, "orderId")}";
 
     /// <summary>
     /// ESC-06: log <c>ADMIN_QUEUE_OVERDUE</c> for an entry due since <paramref name="dueAt"/> once that is
     /// 24 hours ago; <c>ageHours</c> counts whole hours since it became due. An unreadable time counts
-    /// as overdue.
+    /// as overdue. FUP-466: the first run that reports the entry overdue from this due time also logs
+    /// <c>ADMIN_QUEUE_NEWLY_OVERDUE</c>, keyed on <paramref name="dueAt"/> in round-trip form, so an entry whose pickup
+    /// deadline moved (an admin's pickup reopen) and that goes overdue again is announced again; the raw
+    /// <c>adminQueuedAt</c> when no due time could be read. The marker is on the entry's escrow
+    /// (<paramref name="escrow"/> as the review read it, or null when the review failed).
     /// </summary>
-    private static AdminQueueReview LogIfOverdue(
-        Dictionary<string, object> item, DateTime? dueAt, DateTime now, ILambdaContext context)
+    private async Task<AdminQueueReview> LogIfOverdueAsync(
+        Dictionary<string, object> item, DateTime? dueAt, Dictionary<string, object>? escrow, DateTime now,
+        ILambdaContext context)
     {
         var dueFor = dueAt == null ? MoneyAlarmLog.QueueAlarmAfter : now - dueAt.Value;
         if (dueFor < MoneyAlarmLog.QueueAlarmAfter)
@@ -2082,9 +2104,53 @@ public class EscrowCronFunction
             return AdminQueueReview.Waiting;
         }
 
-        context.Logger.LogWarning(MoneyAlarmLog.AdminQueueOverdue(
-            GetStringOrNull(item, "orderId"), GetStringOrNull(item, AdminQueueFields.Reason), (int)dueFor.TotalHours));
+        var orderId = GetStringOrNull(item, "orderId");
+        var reason = GetStringOrNull(item, AdminQueueFields.Reason);
+        context.Logger.LogWarning(MoneyAlarmLog.AdminQueueOverdue(orderId, reason, (int)dueFor.TotalHours));
+        var since = dueAt?.ToString("o", CultureInfo.InvariantCulture) ?? GetStringOrNull(item, AdminQueueFields.QueuedAt);
+        if (await IsAdminQueueNewlyOverdueAsync(escrow, QueueEntryEscrowId(item), since, context))
+        {
+            context.Logger.LogWarning(MoneyAlarmLog.AdminQueueNewlyOverdue(orderId, reason, (int)dueFor.TotalHours));
+            _adminQueueNewlyOverdue++;
+        }
+
         return AdminQueueReview.Overdue;
+    }
+
+    /// <summary>
+    /// FUP-466: true once per escrow and since-time (a queue entry's due time, or the hold cap of an order-less
+    /// capped escrow), with the rules of <see cref="IsNewlyOverdueAsync"/>: a marker that already names it
+    /// answers false without a write; otherwise the conditional write on the escrow row decides (false: another run
+    /// marked it, or the escrow moved on). The marker is on the escrow row, never on the order row: the parties read
+    /// the order and two streams watch it. A since-time that cannot be read, an escrow that cannot be found, or a
+    /// write that fails for another reason announces anyway (the next run may announce it again).
+    /// <paramref name="escrow"/> null (the review failed) reads the escrow first.
+    /// </summary>
+    private async Task<bool> IsAdminQueueNewlyOverdueAsync(
+        Dictionary<string, object>? escrow, string escrowId, string? since, ILambdaContext context)
+    {
+        if (since == null)
+        {
+            return true;
+        }
+
+        if (escrow != null && GetStringOrNull(escrow, AdminQueueFields.OverdueLoggedFor) == since)
+        {
+            return false;
+        }
+
+        return await MarkNewlyOverdueAsync(async () =>
+        {
+            var row = escrow ?? await _escrowRepo.GetByIdAsync(escrowId, consistentRead: true);
+            var createdAt = row == null ? null : GetStringOrNull(row, "createdAt");
+            if (createdAt == null)
+            {
+                return true; // no row to mark
+            }
+
+            return GetStringOrNull(row!, AdminQueueFields.OverdueLoggedFor) != since
+                   && await _escrowRepo.TryMarkAdminQueueOverdueLoggedAsync(escrowId, createdAt, since);
+        }, "Admin queue report", escrowId, context);
     }
 
     /// <summary>
@@ -3778,6 +3844,13 @@ public class EscrowCronFunction
                 context.Logger.LogWarning(MoneyAlarmLog.AdminQueueOverdue(
                     null, AdminQueueFields.ReasonNoOrder, (int)overdueFor.TotalHours, escrowId));
                 _adminQueueOverdue++;
+                // FUP-466: keyed on the hold cap, as a missing order's.
+                if (await IsAdminQueueNewlyOverdueAsync(escrow, escrowId, capAt?.ToString("o"), context))
+                {
+                    context.Logger.LogWarning(MoneyAlarmLog.AdminQueueNewlyOverdue(
+                        null, AdminQueueFields.ReasonNoOrder, (int)overdueFor.TotalHours, escrowId));
+                    _adminQueueNewlyOverdue++;
+                }
             }
 
             return await BlockSettlementAsync(escrow, "refund", "hold_cap_no_order", null, context, alarm: false);

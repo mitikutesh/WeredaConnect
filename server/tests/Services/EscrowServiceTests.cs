@@ -771,6 +771,8 @@ public class EscrowServiceTests
         await _mockTelebirrGateway.DidNotReceive().ReleaseFundsAsync(Arg.Any<ReleaseFundsRequest>());
         Assert.Equal(alarmed, alarms.Any(l => l.StartsWith("DISPUTE_VERDICT_ORDER_MISMATCH escrowId=escrow-001 op=release")));
         Assert.DoesNotContain(alarms, l => l.StartsWith("DISPUTE_VERDICT_WAIT_OVERDUE"));
+        await _mockEscrowRepo.DidNotReceive().TryMarkDisputeWaitOverdueLoggedAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
         // Audited once either way, so the admin timeline shows why the money waits.
         await _mockAuditRepo.Received(1).AppendIfAbsentAsync(Arg.Is<Dictionary<string, object>>(e =>
             e["action"].ToString() == "dispute_verdict_mismatch"));
@@ -816,6 +818,132 @@ public class EscrowServiceTests
         Assert.Equal(
             $"DISPUTE_VERDICT_WAIT_OVERDUE escrowId=escrow-001 op=release ageDays={ageDays} legs=order:mismatch:in-transit",
             Assert.Single(alarms));
+    }
+
+    // ===== FUP-467: the edge-triggered DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE line, once per recorded wait =====
+
+    private (EscrowService Service, List<string> Alarms, Dictionary<string, object> Escrow) OverdueWaitService(
+        string resolution, string? dispositionAt)
+    {
+        var orderRepo = Substitute.For<IOrderRepository>();
+        orderRepo.GetByIdAsync("order-1", true).Returns(new Dictionary<string, object>
+        {
+            { "orderId", "order-1" }, { "status", "in_transit" }, { "version", 4 }
+        });
+        var userRepo = Substitute.For<IUserRepository>();
+        userRepo.GetUserByIdAsync("resolver").Returns(MakeAdminUser("resolver"));
+        userRepo.GetUserByIdAsync(FarmerId).Returns(MakeVerifiedUser(FarmerId, "farmer"));
+        userRepo.GetUserByIdAsync(BuyerId).Returns(MakeVerifiedUser(BuyerId, "buyer"));
+        var alarms = new List<string>();
+        var service = new EscrowService(_mockEscrowRepo, _mockAuditRepo, _mockIdempotencyRepo, _mockTelebirrGateway,
+            userRepo, orderRepo)
+        { AlarmLog = alarms.Add };
+        var escrow = MakeResolvedDispute(resolution);
+        escrow["orderId"] = "order-1";
+        escrow.Remove("deliveryId");
+        escrow["disputeDisposition"] = "wait_for_delivery";
+        if (dispositionAt != null)
+        {
+            escrow["disputeDispositionAt"] = dispositionAt;
+        }
+
+        _mockEscrowRepo.GetByIdAsync("escrow-001").Returns(escrow);
+        return (service, alarms, escrow);
+    }
+
+    [Fact]
+    public async Task ResolvedDispute_TheSweepsFirstReportOfAnOverdueWait_MarksTheEscrow_AndLogsTheNewlyOverdueLine()
+    {
+        // A recorded wait is only ever a farmer_wins verdict (IsRecordedWaitAsync), so only a release reaches it.
+        var dispositionAt = DateTime.UtcNow.AddDays(-8).AddMinutes(-5).ToString("o");
+        var (service, alarms, escrow) = OverdueWaitService("farmer_wins", dispositionAt);
+        _mockEscrowRepo.TryMarkDisputeWaitOverdueLoggedAsync("escrow-001", (string)escrow["createdAt"], dispositionAt)
+            .Returns(true);
+
+        var error = (await service.ReleaseAsync(DisputeReleaseRequest(), "system")).Error;
+
+        Assert.Equal(422, error!.HttpStatus);
+        Assert.Equal(2, alarms.Count);
+        Assert.Equal("DISPUTE_VERDICT_WAIT_OVERDUE escrowId=escrow-001 op=release ageDays=8 legs=order:mismatch:in-transit",
+            alarms[0]);
+        // The same fields as the level line, on the edge token.
+        Assert.Equal(alarms[0].Replace("DISPUTE_VERDICT_WAIT_OVERDUE", "DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE"), alarms[1]);
+        await _mockEscrowRepo.Received(1).TryMarkDisputeWaitOverdueLoggedAsync("escrow-001", Arg.Any<string>(), dispositionAt);
+    }
+
+    [Fact]
+    public async Task ResolvedDispute_AnAdminsCallOnAnOverdueWait_KeepsTheLevelLine_ButNeverWritesTheMarker()
+    {
+        // FUP-467: the admin's call runs in the escrow Lambda, where no filter reads the line. Its marker would
+        // swallow the sweep's announcement, so only the system's call writes it.
+        var (service, alarms, _) = OverdueWaitService("farmer_wins", DateTime.UtcNow.AddDays(-9).ToString("o"));
+        _mockEscrowRepo.TryMarkDisputeWaitOverdueLoggedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>())
+            .Returns(true);
+
+        var error = (await service.ReleaseAsync(DisputeReleaseRequest(), "resolver", role: "admin")).Error;
+
+        Assert.Equal(422, error!.HttpStatus);
+        Assert.StartsWith("DISPUTE_VERDICT_WAIT_OVERDUE escrowId=escrow-001 op=release ageDays=9", Assert.Single(alarms));
+        await _mockEscrowRepo.DidNotReceive().TryMarkDisputeWaitOverdueLoggedAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task ResolvedDispute_AnOverdueWaitAlreadyMarked_KeepsTheLevelLine_WithoutAWriteOrAnEdgeLine()
+    {
+        var dispositionAt = DateTime.UtcNow.AddDays(-10).ToString("o");
+        var (service, alarms, escrow) = OverdueWaitService("farmer_wins", dispositionAt);
+        escrow["disputeWaitOverdueLoggedFor"] = dispositionAt;
+
+        await service.ReleaseAsync(DisputeReleaseRequest(), "system");
+
+        Assert.StartsWith("DISPUTE_VERDICT_WAIT_OVERDUE escrowId=escrow-001", Assert.Single(alarms));
+        await _mockEscrowRepo.DidNotReceive().TryMarkDisputeWaitOverdueLoggedAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task ResolvedDispute_AWaitRecordedAfterAnotherChoice_IsAnnouncedAgain()
+    {
+        // The marker names an earlier wait; the admin recorded another choice and then the wait again (a new
+        // disputeDispositionAt), so this wait is new. Sending the same wait again is a replay and keeps its time.
+        var dispositionAt = DateTime.UtcNow.AddDays(-8).ToString("o");
+        var (service, alarms, escrow) = OverdueWaitService("farmer_wins", dispositionAt);
+        escrow["disputeWaitOverdueLoggedFor"] = DateTime.UtcNow.AddDays(-20).ToString("o");
+        _mockEscrowRepo.TryMarkDisputeWaitOverdueLoggedAsync("escrow-001", Arg.Any<string>(), dispositionAt).Returns(true);
+
+        await service.ReleaseAsync(DisputeReleaseRequest(), "system");
+
+        Assert.Equal(2, alarms.Count);
+        Assert.StartsWith("DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE escrowId=escrow-001", alarms[1]);
+    }
+
+    [Fact]
+    public async Task ResolvedDispute_AWaitWithoutAChoiceTime_IsKeyedOnTheVerdictTime()
+    {
+        var (service, alarms, escrow) = OverdueWaitService("farmer_wins", dispositionAt: null);
+        _mockEscrowRepo.TryMarkDisputeWaitOverdueLoggedAsync(
+                "escrow-001", (string)escrow["createdAt"], "2026-02-19T10:00:00.0000000Z")
+            .Returns(true);
+
+        await service.ReleaseAsync(DisputeReleaseRequest(), "system");
+
+        Assert.Equal(2, alarms.Count);
+        Assert.StartsWith("DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE escrowId=escrow-001 op=release", alarms[1]);
+    }
+
+    [Fact]
+    public async Task ResolvedDispute_AWaitMarkerWriteThatFails_AnnouncesAnyway()
+    {
+        var (service, alarms, _) = OverdueWaitService("farmer_wins", DateTime.UtcNow.AddDays(-8).ToString("o"));
+        _mockEscrowRepo.TryMarkDisputeWaitOverdueLoggedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>())
+            .ThrowsAsync(new InvalidOperationException("throttled"));
+
+        var error = (await service.ReleaseAsync(DisputeReleaseRequest(), "system")).Error;
+
+        Assert.Equal(422, error!.HttpStatus);
+        Assert.Equal(2, alarms.Count);
+        Assert.StartsWith("DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE escrowId=escrow-001", alarms[1]);
     }
 
     private (EscrowService Service, List<string> Alarms, IOrderRepository Orders) SettleAsIsService(

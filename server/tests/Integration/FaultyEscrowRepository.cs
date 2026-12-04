@@ -140,6 +140,12 @@ internal sealed class FaultyEscrowRepository : IEscrowRepository
         => _inner.TryClearSettlementBlockReasonAsync(escrowId, createdAt, storedReason);
     public Task<bool> TryMarkSettlementBlockOverdueLoggedAsync(string escrowId, string createdAt, string reason, string reasonAt)
         => _inner.TryMarkSettlementBlockOverdueLoggedAsync(escrowId, createdAt, reason, reasonAt);
+
+    public Task<bool> TryMarkAdminQueueOverdueLoggedAsync(string escrowId, string createdAt, string since)
+        => _inner.TryMarkAdminQueueOverdueLoggedAsync(escrowId, createdAt, since);
+
+    public Task<bool> TryMarkDisputeWaitOverdueLoggedAsync(string escrowId, string createdAt, string since)
+        => _inner.TryMarkDisputeWaitOverdueLoggedAsync(escrowId, createdAt, since);
     public Task<bool> TryRecordDoubleEscrowRefundAsync(
         string escrowId, string createdAt, string orderId, string by, string reason, string at, string orderEscrowStatus)
         => _inner.TryRecordDoubleEscrowRefundAsync(escrowId, createdAt, orderId, by, reason, at, orderEscrowStatus);
