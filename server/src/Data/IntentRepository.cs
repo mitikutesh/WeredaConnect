@@ -219,20 +219,23 @@ public class IntentRepository : IIntentRepository
     }
 
     /// <inheritdoc />
-    public async Task<List<Dictionary<string, object>>> QueryByBuyerAsync(string buyerId)
+    public async Task<(List<Dictionary<string, object>> Rows, bool Complete)> QueryByBuyerAsync(string buyerId)
     {
         var results = new List<Dictionary<string, object>>();
         Dictionary<string, AttributeValue>? exclusiveStartKey = null;
         var pages = 0;
 
         // One partition, a few rows in practice; the pages are walked anyway (capped) so a
-        // buyer with many requests still gets them all.
+        // buyer with many requests still gets them all. Strongly consistent (FUP-305): an app
+        // drops a request the answer lacks, so a create the server acknowledged before this
+        // read must be in it.
         do
         {
             var response = await _dynamoDb.QueryAsync(new QueryRequest
             {
                 TableName = _tableName,
                 KeyConditionExpression = "buyerId = :b",
+                ConsistentRead = true,
                 ExpressionAttributeValues = new Dictionary<string, AttributeValue>
                 {
                     { ":b", new AttributeValue { S = buyerId } },
@@ -247,6 +250,7 @@ public class IntentRepository : IIntentRepository
         }
         while (exclusiveStartKey != null && ++pages < MaxQueryPages);
 
-        return results;
+        // A key left means the cap stopped the walk before the last page.
+        return (results, exclusiveStartKey == null);
     }
 }

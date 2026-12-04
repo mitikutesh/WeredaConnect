@@ -50,7 +50,7 @@ Home shows, from top to bottom:
 
 ## Before your first listing
 
-- Your profile must have a name. Without a name the listing is refused.
+- Your profile must have a name. Without a name the listing is not sent.
 - Have your crop ready to photograph in daylight.
 - Switch on location (GPS) on your phone if you can. It records where the farm is.
 
@@ -105,7 +105,7 @@ More rules:
 - **Could not open the camera or gallery. Check the app's permissions and try again.** Allow the camera and photos for WeredaConnect in your phone settings.
 - **The photos did not upload. Check your connection and save again.**
 - **GPS is unavailable. Pick your location from the list or turn on GPS.** You have no GPS position and picked no place from the list. If the app knows why there is no position, Save says that instead, with the same words as under **Location** (and **Open settings** when location is blocked for the app).
-- A message that asks you to add your name to your profile. Open Profile, **Edit profile**, add your name, and save the listing again.
+- **Not sent yet: your profile has no name. Add your name in Profile, Edit profile. This change is kept on your phone and is sent after that.** The listing goes by itself once your name is saved. In a web browser the message is **Your profile has no name yet, so this was not saved. Add your name in Profile, Edit profile, then try again.**
 - **Your account is under review, so this action is paused. Contact support.** See [Trust, ratings and safety](./06-trust-and-safety.md).
 
 ## Who can see your listings

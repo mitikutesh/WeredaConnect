@@ -1,20 +1,15 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/delivery.dart';
 import 'package:wereda_connect/core/models/order.dart';
-import 'package:wereda_connect/core/models/order_check_in.dart';
-import 'package:wereda_connect/core/sync/marketplace_sync.dart';
-import 'package:wereda_connect/core/sync/sync_executor.dart'
-    if (dart.library.html) 'package:wereda_connect/core/sync/sync_executor_web.dart';
 import 'package:wereda_connect/features/delivery_verification/data/services/gps_capture_service.dart';
 import 'package:wereda_connect/features/order/domain/repositories/base_order_repository.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_bloc.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_event.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_state.dart';
+import 'package:wereda_connect/features/order/presentation/order_sync_follow.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/dropoff_check_in_card.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/pickup_check_in_card.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
@@ -87,75 +82,27 @@ class _DeliveryCheckInsBody extends StatefulWidget {
   State<_DeliveryCheckInsBody> createState() => _DeliveryCheckInsBodyState();
 }
 
-class _DeliveryCheckInsBodyState extends State<_DeliveryCheckInsBody> {
+class _DeliveryCheckInsBodyState extends State<_DeliveryCheckInsBody>
+    with OrderSyncFollow<_DeliveryCheckInsBody> {
   /// The order last read. A reload or an action keeps it on screen.
   Order? _shown;
-
-  /// The phone's sync results ([_onSyncResult]). Null where there is no
-  /// sync executor (web).
-  StreamSubscription<SyncBatchResult>? _syncResults;
-
-  /// A read of the server's copy runs; a second one is not sent.
-  bool _serverReadRunning = false;
 
   DeliveryCheckIns get _config => widget.config;
 
   String get _orderId => widget.orderId;
 
   @override
+  String get followedOrderId => _orderId;
+
+  @override
+  Order? get shownOrder => _shown;
+
+  @override
   void initState() {
     super.initState();
     context.read<OrderBloc>().add(LoadOrderById(orderId: _orderId));
-    try {
-      _syncResults =
-          context.read<SyncExecutor>().onSyncResult.listen(_onSyncResult);
-    } on Object {
-      // No sync executor here (web, tests): nothing is queued to follow.
-    }
-  }
-
-  @override
-  void dispose() {
-    _syncResults?.cancel();
-    super.dispose();
-  }
-
-  /// As on the order detail (FUP-285): a sync ran while a check-in made on
-  /// this phone waits for the server's copy. The order is read again, so a
-  /// refused one gives the button back at once, and after a sync that sent
-  /// something the server's copy, with its receipt time, is read too.
-  void _onSyncResult(SyncBatchResult result) {
-    final order = _shown;
-    if (!mounted || order == null || !hasCheckInAwaitingServer(order)) return;
-    final bloc = context.read<OrderBloc>();
-    if (bloc.isClosed) return;
-    bloc.add(LoadOrderById(orderId: _orderId, quiet: true));
-    if (result.succeeded > 0) _readFromServer().ignore();
-  }
-
-  /// The server's copy of the order into the phone (`GET /orders/{id}`),
-  /// then the stored row. Mobile only (web reads the server already); best
-  /// effort and silent: offline or refused, the phone's copy stays.
-  Future<void> _readFromServer() async {
-    final MarketplaceSync? sync;
-    try {
-      sync = context.read<MarketplaceSync?>();
-    } on Object {
-      return;
-    }
-    if (sync == null || _serverReadRunning) return;
-    _serverReadRunning = true;
-    final bloc = context.read<OrderBloc>();
-    try {
-      final server = await sync.pullOrder(_orderId);
-      if (server != null && mounted && !bloc.isClosed) {
-        bloc.add(LoadOrderById(orderId: _orderId, quiet: true));
-      }
-    } on Object {
-      // Offline, or the server refused the read: the phone's copy stays.
-    } finally {
-      _serverReadRunning = false;
-    }
+    // As on the order detail (FUP-285, FUP-411).
+    followSyncResults();
   }
 
   @override

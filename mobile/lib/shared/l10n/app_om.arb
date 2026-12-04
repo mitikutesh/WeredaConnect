@@ -3617,5 +3617,11 @@
   "helpMoreChapters": "Boqonnaalee dabalataa",
   "helpEmpty": "Qajeelfamni kun gosa appii kanaa keessa ammaaf hin jiru. Asitti dubbisuuf appii haaromsaa.",
   "helpEnglishOnly": "Qajeelfamni yeroof Afaan Ingiliffaa qofaan jira.",
-  "helpChapterUnavailable": "Boqonnaan kun banamuu hin dandeenye."
+  "helpChapterUnavailable": "Boqonnaan kun banamuu hin dandeenye.",
+  "errorProfileNameMissing": "Ibsi keessan ammaaf maqaa hin qabu, kanaaf kun hin olkaa'amne. Ibsa, Piroofaayilii gulaali keessatti maqaa keessan itti dabalaatii irra deebi'aa yaalaa.",
+  "errorProfileNameMissingKept": "Ammaaf hin ergamne: ibsi keessan maqaa hin qabu. Ibsa, Piroofaayilii gulaali keessatti maqaa keessan itti dabalaa. Jijjiiramni kun bilbila keessan irratti kuufameera, sana booda ni ergama.",
+  "deliveryErrorPartyNameMissing": "Geejjibni hin uumamne: namni ajaja kana irra jiru tokko ibsa isaa irratti ammaaf maqaa hin qabu. Erga maqaan Ibsa, Piroofaayilii gulaali keessatti dabalamee booda irra deebi'aa yaalaa.",
+  "errorDeliveryPartyNameMissingKept": "Geejjibni ammaaf hin uumamne: namni ajaja kana irra jiru tokko ibsa isaa irratti maqaa hin qabu. Bilbila keessan irratti kuufameera. Erga maqaan Ibsa, Piroofaayilii gulaali keessatti dabalamee booda Irra Deebi'ii Yaali tuqaa.",
+  "errorRatingInDispute": "Ajajni kun falmii keessa jira, kanaaf sadarkeessuun hin danda'amu. Sadarkeen keessan hin olkaa'amne.",
+  "errorRatingNotDelivered": "Sadarkeen hin olkaa'amne: ajajni kun akka geejjibame hin galmoofne."
 }

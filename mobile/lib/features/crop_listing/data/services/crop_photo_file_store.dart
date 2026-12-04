@@ -47,11 +47,39 @@ class CropPhotoFileStore {
     }
   }
 
-  /// Deletes every photo kept for [listingId].
-  Future<void> deleteListing(String listingId) async {
+  /// Deletes every photo kept for [listingId] except the files in [keep]
+  /// (FUP-488: a file another listing row still points at), and the
+  /// listing's folder once nothing is left in it.
+  Future<void> deleteListing(
+    String listingId, {
+    Set<String> keep = const {},
+  }) async {
     if (!_uuid.hasMatch(listingId)) return;
     final dir = await _listingDir(listingId);
-    if (dir.existsSync()) await dir.delete(recursive: true);
+    if (!dir.existsSync()) return;
+    if (keep.isEmpty) {
+      await dir.delete(recursive: true);
+      return;
+    }
+    final kept = {for (final path in keep) _canonical(path)};
+    var left = false;
+    await for (final entry in dir.list(followLinks: false)) {
+      if (kept.contains(_canonical(entry.path))) {
+        left = true;
+      } else {
+        await entry.delete(recursive: true);
+      }
+    }
+    if (!left) await dir.delete(recursive: true);
+  }
+
+  /// FUP-488: the ones among [listingIds] that keep photos on this phone.
+  Future<List<String>> listingsWithPhotos(Iterable<String> listingIds) async {
+    final root = (await _root()).path;
+    return [
+      for (final id in listingIds)
+        if (_uuid.hasMatch(id) && Directory('$root/$id').existsSync()) id,
+    ];
   }
 
   Future<Directory> _root() async =>
@@ -64,13 +92,17 @@ class CropPhotoFileStore {
   /// resolving any `..`), else null.
   Future<File?> _contained(String path) async {
     if (path.isEmpty) return null;
-    final root = (await _root()).absolute.uri.normalizePath().toFilePath();
+    final root = _canonical((await _root()).path);
     final prefix = root.endsWith(Platform.pathSeparator)
         ? root
         : '$root${Platform.pathSeparator}';
-    final canonical = File(path).absolute.uri.normalizePath().toFilePath();
+    final canonical = _canonical(path);
     return canonical.startsWith(prefix) ? File(canonical) : null;
   }
+
+  /// [path] made absolute, with any `.` or `..` resolved.
+  static String _canonical(String path) =>
+      File(path).absolute.uri.normalizePath().toFilePath();
 
   static String _extension(CropPhotoDraft photo) => switch (photo.contentType) {
         'image/png' => 'png',

@@ -42,9 +42,16 @@ String deliveryPhotoEntityId(String deliveryId, String type) =>
 }
 
 /// Whether the server refused a photo attach for good: every
-/// `DELIVERY_PHOTO_*` error (a `deferred` answer is not an error).
+/// `DELIVERY_PHOTO_*` error (a `deferred` answer is not an error). Since
+/// sync-protocol.md 1.78.0 (FUP-406) the mobile queue first uploads a photo
+/// once more on [deliveryPhotoMissingCode] while the phone keeps its file.
 bool isDeliveryPhotoRejectionMessage(String? message) =>
     message != null && message.startsWith('DELIVERY_PHOTO_');
+
+/// The server's refusal of an attach whose upload key holds no object: the
+/// photo never went up, or its upload expired before the attach (30 days
+/// after the `PUT`, FUP-140, `delivery-verification-api.md` 2.14.0).
+const String deliveryPhotoMissingCode = 'DELIVERY_PHOTO_MISSING';
 
 /// The `delivery` operation fields that held a handoff photo before FRD-12.
 /// The server still shape-checks them there but never writes them
