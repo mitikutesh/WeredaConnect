@@ -161,6 +161,24 @@ public class EscrowServiceCancelDisputeRaceTests
         (await Service().BusyReasonAfterRefusalAsync(new[] { Escrow() })).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("released", OrderPaymentBusyReason.Settling)]
+    [InlineData("refunded", OrderPaymentBusyReason.Settling)]
+    [InlineData("held", null)]
+    public async Task BusyReasonAfterRefusal_ALedgerEscrowStillEscrowed_IsASettlementOnceItsCropLegIsDecided(
+        string cropLeg, OrderPaymentBusyReason? reason)
+    {
+        // ESC-20: the arm's condition also needs the crop leg held, so a decided leg on an escrowed row refused it.
+        var current = Escrow(extra: (LedgerEscrowFields.SettlementModel, LedgerEscrowFields.ModelLedger));
+        current[LedgerEscrowFields.LegStatus] = new Dictionary<string, object>
+        {
+            { LedgerEscrowFields.LegCrop, cropLeg }, { "transport", "held" }, { "commission", "held" }
+        };
+        _escrows.GetByIdAsync(EscrowId, true).Returns(current);
+
+        (await Service().BusyReasonAfterRefusalAsync(new[] { Escrow() })).Should().Be(reason);
+    }
+
     // ===== The cancel: one transaction, then the ledger =====
 
     [Fact]

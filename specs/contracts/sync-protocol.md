@@ -1558,11 +1558,14 @@ that is not a plain hold (`escrow-protocol.md` 1.25.0 and 2.11.0).
 | `payment_settling` | anything else that owns the money: `escrowed` with a settlement lock, an open manual payout, a confirmed delivery or (a funded close) a ledger crop leg already decided; `initiated` or `released`; the order's own escrow already settled | `errorOrderCancelPaymentBusy` |
 | `payment_held` | `held` for review (FRD-03, `FRAUD_HOLD_ENABLED`, on in dev only). Only the transport-failure cancel family: a funded close goes ahead fenced on the hold instead (1.51.0) | `errorOrderCancelPaymentHeld` (new; en, am, om): "This order can't be cancelled now because our team is checking its payment. Wait until the check is done or contact support." |
 
-- When the cancel's transaction is refused by an escrow that changed after the check (the 1.25.0 race),
-  the server reads the escrows it planned to arm again (strongly consistent) and names the first that
-  is no longer a plain hold. If all of them are plain holds again, or that read fails, the refusal goes
-  out without a token, word for word as before 1.81.0. A funded close plans again after such a refusal
-  (1.51.0) and names what the new plan finds. Nothing is written in any of these cases.
+- When a transport-failure cancel's transaction is refused by an escrow that changed after the check
+  (the 1.25.0 race), the server reads the escrows it planned to arm again (strongly consistent) and
+  names the first the refund arm's condition now refuses: one that is no longer a plain hold, or a
+  ledger escrow still `escrowed` whose crop leg is decided (`payment_settling`). If all of them are
+  plain holds again, or that read fails, the refusal goes out without a token, word for word as before
+  1.81.0. A funded close plans again after such a refusal (1.51.0) and names what the new plan finds;
+  after 3 plans whose write was refused it answers the unprefixed transient `The order's payment changed
+  while the order was updated. Please try again later.` Nothing is written in any of these cases.
 - Why a token and not a JSON field or a code of its own: every client layer that handles a `/sync`
   refusal (the phone's queue, the notice it raises, the web's direct answer) passes only the `message`
   string, and the protocol already carries reasons as tokens in it, so a token reaches all of them with

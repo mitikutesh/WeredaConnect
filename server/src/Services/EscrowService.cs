@@ -1713,15 +1713,17 @@ public sealed partial class EscrowService
     /// <summary>
     /// FUP-180: after a cancel's transaction was refused by one of the escrows it planned to arm
     /// (<see cref="OrderLinkedWriteOutcome.LinkedItemRefused"/>), why: each one is read again strongly
-    /// consistent, and the first that is no longer a plain hold gives the reason
-    /// (<see cref="BusyReasonOf"/>). Null when all of them are plain holds again. Throws when a read fails.
+    /// consistent, and the first the arm's condition would refuse (not a plain hold, or a ledger escrow
+    /// whose crop leg is decided) gives the reason (<see cref="BusyReasonOf"/>; a decided crop leg on an
+    /// <c>escrowed</c> row is a settlement). Null when all of them are plain holds again. Throws when a
+    /// read fails.
     /// </summary>
     public async Task<OrderPaymentBusyReason?> BusyReasonAfterRefusalAsync(IReadOnlyList<Dictionary<string, object>> held)
     {
         foreach (var escrow in held)
         {
             var current = await _escrowRepo.GetByIdAsync(GetString(escrow, "escrowId"), consistentRead: true);
-            if (current != null && !IsPlainEscrowed(current))
+            if (current != null && (!IsPlainEscrowed(current) || !IsLedgerCropHeld(current)))
             {
                 return BusyReasonOf(current);
             }
