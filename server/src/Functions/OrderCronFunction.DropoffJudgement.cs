@@ -561,8 +561,8 @@ public partial class OrderCronFunction
     /// order's next deadline to T9. A stamp the cron makes only after T9 (a cron that was down) tells nobody.
     /// FUP-400: the order can lag its delivery (a buyer's confirm whose order follow was lost, an admin's cancel after
     /// pickup, which moves no order status), so the delivery is read first: one known to have left the road is not
-    /// reminded of, and the order is looked at again an hour later until T9 follows the delivery. A delivery that
-    /// cannot be read is reminded of as before.
+    /// reminded of, and the order follows it at once, as at T9 (<see cref="FollowSettledDeliveryAsync"/>, every write
+    /// conditioned on what was read). A delivery that cannot be read is reminded of as before.
     /// </summary>
     private async Task<DeadlineOutcome> RemindSilentBuyerAsync(Dictionary<string, object> order, string orderId, CommitmentRun run)
     {
@@ -571,11 +571,11 @@ public partial class OrderCronFunction
             return DeadlineOutcome.None;
         }
 
-        if (await DeliveryOffTheRoadAsync(order, orderId, run) is { } deliveryStatus)
+        if (await DeliveryOffTheRoadAsync(order, orderId, run) is { } settled)
         {
             run.Context.Logger.LogInformation(
-                $"Silent buyer reminder: order {MoneyAlarmLog.LogId(orderId)} lags its delivery ({MoneyAlarmLog.LogId(deliveryStatus)}); no reminder.");
-            return DeadlineOutcome.Waiting;
+                $"Silent buyer reminder: order {MoneyAlarmLog.LogId(orderId)} lags its delivery ({MoneyAlarmLog.LogId(GetString(settled, "status"))}); no reminder, the order follows it.");
+            return await FollowSettledDeliveryAsync(order, orderId, settled, run);
         }
 
         return await StampAsync(orderId,
@@ -588,10 +588,11 @@ public partial class OrderCronFunction
     }
 
     /// <summary>
-    /// FUP-400: the status of the order's delivery when it is known to have left the road (confirmed, disputed or
-    /// cancelled), else null: also when it cannot be told (no delivery id or table, a failed read, no row or no status).
+    /// FUP-400: the order's delivery (strongly consistent) when it is known to have left the road (confirmed,
+    /// disputed or cancelled), else null: also when it cannot be told (no delivery id or table, a failed read, no row
+    /// or no status).
     /// </summary>
-    private async Task<string?> DeliveryOffTheRoadAsync(Dictionary<string, object> order, string orderId, CommitmentRun run)
+    private async Task<Dictionary<string, object>?> DeliveryOffTheRoadAsync(Dictionary<string, object> order, string orderId, CommitmentRun run)
     {
         var deliveryId = GetString(order, "activeDeliveryId");
         if (deliveryId.Length == 0 || _deliveryRepo == null)
@@ -604,7 +605,7 @@ public partial class OrderCronFunction
             var delivery = await _deliveryRepo.GetByIdAsync(deliveryId, consistentRead: true);
             return delivery != null && GetString(delivery, "status") is { Length: > 0 } status
                                     && !DropoffJudgement.OnTheRoadDeliveryStatuses.Contains(status)
-                ? status
+                ? delivery
                 : null;
         }
         catch (Exception ex)

@@ -2309,7 +2309,7 @@ Each judgement runs at its deadline plus 1 minute and stamps `dropoffJudgement` 
 | `queued` | T8 or T9, the money can be neither frozen nor confirmed (no escrow, refund armed, manual payout queue, settlement in flight) | unchanged; admin queue with reason `delivery_overdue`, `dropoff_out_of_range` or `silent_buyer`. If the order is already queued for another reason, alarm `DROPOFF_QUEUE_NOT_WRITTEN`. The stamp tells the buyer, the farmer and the trucker once that the delivery is under review (`dispute_opened`, reason `queued`); the text says nothing of the money. | unchanged | none |
 | `closed` | the buyer confirmed or a party disputed first | follows the delivery | as the confirm stamped it | none |
 
-A reminder goes to the buyer 6 hours before T9 (`dropoffReminderAt`), only if that time is after the check-in's receipt. The cron reads the delivery first: when it is no longer `pickedUp` or `inTransit` (the buyer confirmed or disputed and the order has not followed yet, or an admin cancelled the delivery), no reminder goes, the log says `lags its delivery` and the order is looked at again an hour later, until T9 follows the delivery. When the delivery cannot be read, the reminder goes as before.
+A reminder goes to the buyer 6 hours before T9 (`dropoffReminderAt`), only if that time is after the check-in's receipt. The cron reads the delivery first: when it is no longer `pickedUp` or `inTransit` (the buyer confirmed or disputed and the order has not followed yet, or an admin cancelled the delivery), no reminder goes, the log says `lags its delivery`, and the order follows the delivery at once, as at T9 (a confirmed delivery takes the order to `delivered`; a dispute or a cancel ends the judgement as `closed`). When the delivery cannot be read, the reminder goes as before.
 
 If the flag is turned off while orders wait, the stamp is cleared when the order falls due and the order leaves the deadline index.
 
@@ -2413,10 +2413,13 @@ The windows are SSM String parameters in hours under `/<prefix>/orders/` (`<pref
 
 The escrow's own timers (the 7 day auto-refund in SSM `/<prefix>/escrow/timeout-days`, value 7; the 21 day hold cap, called T12 in the contract; the 48 h dispute window) are in chapter 06.
 
-**Changing a timing.** Most windows are stored on the order when its clock starts (`farmerDeadlineAt`, `truckerDeadlineAt`, `buyerChoiceDeadlineAt`, `pickupDeadlineAt`, `dropoffDeadlineAt`), so a new value applies only to later orders and needs nothing more. A changed `delivery-overdue-hours` (T8) is one of these. Two values apply to orders already waiting: `silent-buyer-hours` (T9 is computed from the check-in's receipt on every read) and `reminder-lead-hours`. Every Lambda that writes an order stamps its next deadline (`nextDeadlineAt`) with its own container's values, so after a change the index can hold deadlines made with the old one. A deadline that comes too early costs nothing: the sweep finds nothing due and moves it. One that comes too late makes the judgement or the reminder late. So after lowering `silent-buyer-hours` or raising `reminder-lead-hours`:
+**Changing a timing.** Most windows are stored on the order when its clock starts (`farmerDeadlineAt`, `truckerDeadlineAt`, `buyerChoiceDeadlineAt`, `pickupDeadlineAt`, `dropoffDeadlineAt`), so a new value applies only to later orders. A changed `delivery-overdue-hours` (T8) is one of these. T1 and T2 are read live wherever they are checked (the hourly order-cron runs, and for T2 also the payment check) but are not in the deadline index, so they apply once the containers recycle (step 2 makes that at once) and need no repair. Two values decide for orders already in the deadline index: `silent-buyer-hours` (T9 is computed from the check-in's receipt on every read) and `reminder-lead-hours`. Every Lambda that writes an order stamps its next deadline (`nextDeadlineAt`) with its own container's values, and the order cron judges with its own. So after a change of either, an order-cron container that still holds the old value judges by it: after a raise of `silent-buyer-hours` it would judge at the old, earlier T9 (auto-confirm or a `silent_buyer` dispute) while the apps already show the later time. Once every container holds the new value, a deadline stamped too early is harmless (the sweep finds nothing due and moves it), but one stamped too late makes the judgement or the reminder late.
 
-1. Put the value: `aws ssm put-parameter --name /<prefix>/orders/<name> --value <hours> --type String --overwrite` (`<prefix>` is `wereda-connect-<env>`).
-2. Start new containers on every Lambda that reads the timings (chapter 13, section 3.1), so none stamps another deadline with the old value. Any configuration change does it; the description is harmless:
+- Any change of `silent-buyer-hours` or `reminder-lead-hours`: steps 1 and 2 (step 2 at least on order-cron).
+- After lowering `silent-buyer-hours` or raising `reminder-lead-hours`: also step 3.
+
+1. Put the value: `aws ssm put-parameter --name /<prefix>/orders/<name> --value <hours> --type String --overwrite` (`<prefix>` is `wereda-connect-<env>`). This alone is not lasting: a later CDK deploy can write the value in the code back (chapter 13, section 1). The lasting change is the value in `infra/lib/stacks/api-stack.ts` (`orderTimings`), deployed in a reviewed pull request; after that deploy, run steps 2 and 3 as for a hand change.
+2. Start new containers on every Lambda that reads the timings (chapter 13, section 3.1), so none judges or stamps another deadline with the old value. Any configuration change does it; the description is harmless. Do not run this while a CDK or CI deploy is running: a Lambda being updated answers `ResourceConflictException`.
 
    ```bash
    for fn in sync deliveries escrow escrow-cron telebirr-webhook orders messages order-cron admin trips order-notify-stream; do
@@ -2426,7 +2429,7 @@ The escrow's own timers (the 7 day auto-refund in SSM `/<prefix>/escrow/timeout-
    done
    ```
 
-   `telebirr-webhook` exists only where Telebirr is live; its not-found error elsewhere can be ignored.
+   `telebirr-webhook` exists only where Telebirr is live; its not-found error elsewhere can be ignored. The changed description stays until a deploy writes CDK's back. A server deploy that ships new server code (`deploy-server.yml`) also starts new containers on these Lambdas and leaves no such drift; use it instead when one is due anyway.
 3. Invoke order-cron `deadline_repair` (chapter 13, section 5.1). `outcome` should be `ok` (`partial` means the run ran out of time: invoke it again); `stamped` is how many deadlines it moved.
 
 Lowering `silent-buyer-hours` shortens the window of buyers whose check-in came before the change: the apps show the new, earlier time, and the order is judged at it. A reminder not yet sent goes at the new time. With `COMMITMENTS_ENABLED` off (staging and prod today) there is no deadline index: `deadline_repair` answers `disabled` and step 3 can be skipped.
@@ -2577,7 +2580,7 @@ Tab "Admin queue" (`source=queue`) reads the `AdminQueueIndex`: orders whose row
 | `both_present_no_scan` | pickup judgement | Both checked in, nothing scanned. Order stays `accepted`, money held. |
 | `unchecked_check_in` | pickup judgement | A farmer no-show rests on an arrival that could not be measured. The pickup card on the transaction page says when the fix was flagged as a mock location. |
 | `late_pickup_evidence` | pickup judgement, late check-in or late scan | The absent party's evidence arrived after the judgement. |
-| `delivery_overdue`, `dropoff_out_of_range`, `silent_buyer` | drop-off judgement (`queued`) | The money could be neither frozen nor confirmed. |
+| `delivery_overdue`, `dropoff_out_of_range`, `silent_buyer` | drop-off judgement (`queued`) | The money could be neither frozen nor confirmed. The buyer, farmer and trucker are told once that the delivery is under review (`dispute_opened`, reason `queued`). |
 
 An entry is written without a version bump, only while the order is in the expected status and not already queued. Only one reason is kept at a time.
 
@@ -3084,7 +3087,7 @@ Run by the order cron's `commitment_deadlines` action, every 15 minutes, only wi
 
 After the system's confirm or dispute of the trip's last delivery on the road, the trip becomes `delivered` as after a party's (section 2, trip completion). It runs right after the delivery write, so a lost order write does not keep the trip `inTransit`, and again on the next run that finishes such a lost order write.
 
-The buyer is told when the trucker checks in (`delivery_arrived`) and again 6 hours (`reminder-lead-hours`) before T9 (`delivery_confirm_reminder`). The reminder is skipped while the delivery has already left `pickedUp` or `inTransit` and the order has not followed yet (chapter 04, section 9.2). The hours are read from the order timings parameter (`ORDER_TIMINGS_PARAM_PATH`); `delivery-overdue-hours` and `silent-buyer-hours` are never below 24 hours. After lowering `silent-buyer-hours` or raising `reminder-lead-hours`, follow "Changing a timing" in chapter 04, section 12.1.
+The buyer is told when the trucker checks in (`delivery_arrived`) and again 6 hours (`reminder-lead-hours`) before T9 (`delivery_confirm_reminder`). The reminder is skipped when the delivery has already left `pickedUp` or `inTransit` and the order has not followed yet; the order then follows it (chapter 04, section 9.2). The hours are read from the order timings parameter (`ORDER_TIMINGS_PARAM_PATH`); `delivery-overdue-hours` and `silent-buyer-hours` are never below 24 hours. After lowering `silent-buyer-hours` or raising `reminder-lead-hours`, follow "Changing a timing" in chapter 04, section 12.1.
 
 Sources: server/src/Functions/OrderCronFunction.DropoffJudgement.cs (CompleteTripAsync, RemindSilentBuyerAsync, DeliveryOffTheRoadAsync), server/src/Helpers/DropoffJudgement.cs (Decide, Due, ReminderDueAt), server/src/Helpers/OrderTimings.cs (defaults, DropoffFloor), server/src/Helpers/PickupJudgement.cs (SettleMargin), infra/lib/stacks/api-stack.ts (OrderCronCommitments rule)
 
@@ -4555,6 +4558,7 @@ Notifications are derived from the escrow row's status change (in-app inbox, plu
 | Escrow becomes `disputed` | The party who opened it | `dispute_received` (inbox only, no push) | "Report received. We received your report. The money stays held until our team decides." |
 | Escrow becomes `disputed` | The other parties (buyer, farmer, and the trucker once a delivery is linked) | `dispute_opened` | "Problem reported. A problem was reported on your order[ of {qty} {crop}]. The money stays held until our team decides." |
 | System dispute (T8 or T9) | Buyer, farmer, trucker | `dispute_opened` with the reason | "Delivery under review", one text per reason (not recorded by its deadline; not confirmed after the truck arrived; arrival could not be matched to the drop-off place) |
+| Drop-off judgement `queued` (T8 or T9, the money could be neither frozen nor confirmed; from the order row, no escrow change) | Buyer, farmer, trucker, once | `dispute_opened` with reason `queued` | "Delivery under review. Our team is checking the delivery[ of {qty} {crop}] and will decide what happens next." (nothing of the money) |
 | Escrow becomes `dispute_resolved` | Buyer, farmer, trucker | `dispute_resolved` | "Decision made. Our team has decided on the reported problem. {decision}" where decision is "The money goes to the farmer." (farmer_wins), "The money goes back to the buyer." (buyer_wins), else "Open the app for the details." |
 | Escrow becomes `refunded` | Buyer | `refund_sent` | "Refund sent. Your refund[ of {amount}] has been sent to you." |
 | Escrow becomes `released` | Farmer | `payout_sent` | "Payment sent. Your payment[ of {amount}] has been sent to you. Thank you." |
@@ -8725,7 +8729,7 @@ What prod looks like today: `enableTelebirrLive` is not set in prod, and prod ne
 Rollout order the code comments require:
 
 1. `minOrderAppBuild` at 3 or more before `commitmentsEnabled` (a test pins this).
-2. `commitmentsEnabled` before `reputationPenalties`, `pickupClassification` or `dropoffClassification`, which only act with it.
+2. `commitmentsEnabled` before `reputationPenalties`, `pickupClassification` or `dropoffClassification`, which only act with it. `dropoffClassification` also needs `minOrderAppBuild` at an app build that carries the drop-off check-in and the queued notice's inbox text (FUP-400): an older build's inbox says the money stays held for a queued order that has no escrow.
 3. `reputationPenalties`, then the client screens, then `reputationPublicTags`; `timeoutPenalties` last, after push delivery is confirmed on real Android devices. Run order-cron `reputation_stamp_owner_copies` once before `reputationPublicTags`.
 4. `deliveryPhotoUploadExpiry` only after the backfill in section 11.
 5. `fraudHoldEnabled` only once the web app and store builds parse `held`.

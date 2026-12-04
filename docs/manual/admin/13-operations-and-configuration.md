@@ -60,7 +60,7 @@ What prod looks like today: `enableTelebirrLive` is not set in prod, and prod ne
 Rollout order the code comments require:
 
 1. `minOrderAppBuild` at 3 or more before `commitmentsEnabled` (a test pins this).
-2. `commitmentsEnabled` before `reputationPenalties`, `pickupClassification` or `dropoffClassification`, which only act with it.
+2. `commitmentsEnabled` before `reputationPenalties`, `pickupClassification` or `dropoffClassification`, which only act with it. `dropoffClassification` also needs `minOrderAppBuild` at an app build that carries the drop-off check-in and the queued notice's inbox text (FUP-400): an older build's inbox says the money stays held for a queued order that has no escrow.
 3. `reputationPenalties`, then the client screens, then `reputationPublicTags`; `timeoutPenalties` last, after push delivery is confirmed on real Android devices. Run order-cron `reputation_stamp_owner_copies` once before `reputationPublicTags`.
 4. `deliveryPhotoUploadExpiry` only after the backfill in section 11.
 5. `fraudHoldEnabled` only once the web app and store builds parse `held`.

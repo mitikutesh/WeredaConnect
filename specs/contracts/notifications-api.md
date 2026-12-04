@@ -254,7 +254,8 @@ conditional and made once, so each party is told once (a retried record finds it
   after T9 tells nobody. Since 1.12.0 (FUP-400) the cron reads the order's delivery first: an order
   can lag its delivery (a buyer's confirm whose order follow was lost, an admin's cancel after
   pickup, which moves no order status), and a delivery known to have left the road gets no
-  reminder; one that cannot be read is reminded of as before. An out-of-range attempt
+  reminder; the order follows it at once, as at T9, with that move's notices
+  (`order-lifecycle.md` 2.30.0). One that cannot be read is reminded of as before. An out-of-range attempt
   (`dropoffAttempt`) or a late check-in is no check-in and tells nobody.
 - **Judged outcomes.** A no-show's status move tells the parties as any move of that status, with
   the outcome as `reason`, and the trucker judged absent is told `pickup_missed` with

@@ -573,26 +573,56 @@ public class OrderCronDropoffJudgementTests
         await AssertNotFrozen();
     }
 
-    // FUP-400: the order can lag its delivery; the reminder reads the delivery first.
-    [Theory]
-    [InlineData("delivered")] // the buyer confirmed and the order's follow was lost
-    [InlineData("disputed")]
-    [InlineData("cancelled")] // an admin's cancel after pickup moves no order status
-    public async Task FUP400_ADeliveryThatLeftTheRoad_GetsNoReminder_TheOrderIsLookedAtAgainInAnHour(string status)
+    // FUP-400: the order can lag its delivery; the reminder reads the delivery first, and the order follows it
+    // at once, as at T9.
+    [Fact]
+    public async Task FUP400_ADeliveryTheBuyerConfirmed_GetsNoReminder_TheLaggingOrderFollows_Closed()
     {
         Serve(Order(TimeSpan.FromHours(20), CheckIn(hoursAgo: 43)));
-        _deliveries.GetByIdAsync(DeliveryId, true).Returns(Delivery(status));
+        var delivered = Delivery("delivered"); // the buyer confirmed and the order's follow was lost
+        delivered["confirmedAt"] = Iso(_now.AddHours(-2));
+        _deliveries.GetByIdAsync(DeliveryId, true).Returns(delivered);
 
         var actual = await RunAsync();
 
         Assert.Contains("\"dropoffReminders\":\"0\"", actual.Body);
-        Assert.Contains("\"dropoffJudged\":\"0\"", actual.Body);
-        Assert.Contains("\"retried\":\"1\"", actual.Body);
-        await _orders.DidNotReceive().TryStampAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>(),
-            Arg.Any<IReadOnlyDictionary<string, string>>());
-        await _orders.Received(1).TrySetDeadlineAsync(OrderId, Arg.Any<string>(), 9, Arg.Is<OrderDeadline?>(d =>
-            d.HasValue && d.Value.Kind == OrderDeadlines.Kind.SilentBuyerReminder && d.Value.At > _now.AddMinutes(59)));
         Assert.Contains("lags its delivery", Logs);
+        await _orders.DidNotReceive().TryStampAsync(Arg.Any<string>(),
+            Arg.Is<Dictionary<string, object>>(f => f.ContainsKey(DropoffJudgement.ReminderAtField)),
+            Arg.Any<IReadOnlyDictionary<string, string>>());
+        await _orders.Received(1).UpdateAsync(OrderId, Arg.Is<Dictionary<string, object>>(f =>
+            (string)f["status"] == "delivered" && (string)f[DropoffJudgement.Field] == DropoffJudgement.Outcome.Closed), 9);
+        await AssertNotConfirmed();
+        await AssertNotFrozen();
+    }
+
+    [Theory]
+    [InlineData("disputed")] // the buyer's dispute, whose order follow was lost
+    [InlineData("cancelled")] // an admin's cancel after pickup moves no order status
+    public async Task FUP400_ADeliveryDisputedOrCancelled_GetsNoReminder_TheJudgementEnds(string status)
+    {
+        Serve(Order(TimeSpan.FromHours(20), CheckIn(hoursAgo: 43)));
+        var settled = Delivery(status);
+        if (status == "disputed")
+        {
+            settled["disputedBy"] = "buyer-1";
+            settled["disputeReason"] = "Half the sacks are missing.";
+        }
+
+        _deliveries.GetByIdAsync(DeliveryId, true).Returns(settled);
+
+        var actual = await RunAsync();
+
+        Assert.Contains("\"dropoffReminders\":\"0\"", actual.Body);
+        Assert.Contains("lags its delivery", Logs);
+        await _orders.Received(1).TryStampAsync(OrderId,
+            Arg.Is<Dictionary<string, object>>(f =>
+                !f.ContainsKey(DropoffJudgement.ReminderAtField)
+                && (string)f[DropoffJudgement.Field] == DropoffJudgement.Outcome.Closed),
+            Arg.Any<IReadOnlyDictionary<string, string>>());
+        await _orders.DidNotReceive().TryStampAsync(Arg.Any<string>(),
+            Arg.Is<Dictionary<string, object>>(f => f.ContainsKey(DropoffJudgement.ReminderAtField)),
+            Arg.Any<IReadOnlyDictionary<string, string>>());
         await AssertNoOrderWrite();
         await AssertNotConfirmed();
         await AssertNotFrozen();
