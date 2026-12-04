@@ -339,6 +339,14 @@ class CropListingRepository extends BaseCropListingRepository {
   Future<bool> hasChangeWaiting(String listingId) =>
       _syncQueue.hasWaitingOperationsFor('crop_listing', listingId);
 
+  @override
+  Future<Set<String>> listingsWithChangeWaiting(
+    Iterable<String> listingIds,
+  ) async =>
+      (await _syncQueue.waitingActionsFor('crop_listing', listingIds))
+          .keys
+          .toSet();
+
   /// Whether the form's [base] is still the phone's copy: the version and
   /// every field an edit or an order changes.
   static bool _sameCopy(CropListing stored, CropListing base) =>

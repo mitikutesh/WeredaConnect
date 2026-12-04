@@ -2569,6 +2569,8 @@
   "listingNotSentYet": "Ammallee hin ergamne",
   "listingNotSentYetNote": "Bilbila kana irratti qofa olkaa'ameera. Erga ergamee booda bitoonni ni argu.",
   "myCropsNotSentNote": "Tarreewwan \"Ammallee hin ergamne\" jedhan bilbila kana irratti qofa olkaa'amaniiru. Erga ergamanii booda bitoonni ni argu.",
+  "myTripsNotSentNote": "Imala \"Ammallee hin ergamne\" jedhan bilbila kana irratti qofa olkaa'amaniiru. Erga ergamanii booda bitoonni ni argu.",
+  "myTripsChangeNotSentNote": "Jijjiiramoonni \"Ammallee hin ergamne\" jedhan bilbila kana irratti olkaa'amaniiru. Yeroo bilbilli neetworkii argatu ni ergamu.",
   "authNetworkTooSlow": "Neetworkiin amma baay'ee suuta jira. Bakka neetworkiin gaarii jirutti deemaatii irra deebi'aa yaalaa.",
   "orderAcceptedSent": "Ajajicha fudhattaniittu.",
   "orderRejectedSent": "Ajajicha diddaniittu. Maallaqni bitataaf ni deebi'a.",

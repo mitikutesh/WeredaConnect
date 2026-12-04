@@ -330,14 +330,87 @@ void main() {
         data: '{}',
         operationId: 'op-watch',
       );
-      await waitFor(() => seen.last.pending == 1);
+      // The whole record: an answer reads the two counts one after the
+      // other, so one can show a half-applied change; a later one settles.
+      await waitFor(() => seen.last == (pending: 1, failed: 0));
       expect(seen.last, (pending: 1, failed: 0));
 
       for (var i = 0; i < SyncQueue.maxRetries; i++) {
         await syncQueue.markAsFailed('op-watch');
       }
-      await waitFor(() => seen.last.failed == 1);
+      await waitFor(() => seen.last == (pending: 0, failed: 1));
       expect(seen.last, (pending: 0, failed: 1));
+    });
+
+    // FUP-541: My Crops and My Trips read their "Not sent yet" marks for
+    // the whole list at once, counted as hasWaitingOperationsFor counts, and
+    // My Trips tells a waiting create from a waiting status change.
+    test(
+        'waitingActionsFor gives the waiting actions of the asked ids of the '
+        'type, in one read', () async {
+      Future<void> op(
+        String id,
+        String entityId, {
+        String type = 'trip',
+        String action = 'create',
+      }) =>
+          syncQueue.enqueue(
+            userId: 'user-001',
+            entityType: type,
+            entityId: entityId,
+            action: action,
+            data: '{}',
+            operationId: id,
+          );
+      await op('op-pending', 'pending');
+      await op('op-syncing', 'syncing');
+      await syncQueue.markAsSyncing('op-syncing');
+      await op('op-failed', 'failed');
+      for (var i = 0; i < SyncQueue.maxRetries; i++) {
+        await syncQueue.markAsFailed('op-failed');
+      }
+      await op('op-rejected', 'rejected');
+      await syncQueue.markAsRejected('op-rejected');
+      await op('op-synced', 'synced');
+      await syncQueue.markAsSynced('op-synced');
+      await op('op-crop', 'crop', type: 'crop_listing');
+      await op('op-unasked', 'unasked');
+      // A trip sent, then cancelled offline; another created and cancelled
+      // offline.
+      await op('op-sent-create', 'cancelled');
+      await syncQueue.markAsSynced('op-sent-create');
+      await op('op-cancel', 'cancelled', action: 'update');
+      await op('op-both-create', 'both');
+      await op('op-both-cancel', 'both', action: 'update');
+
+      final ids = [
+        'pending',
+        'syncing',
+        'failed',
+        'rejected',
+        'synced',
+        'crop',
+        'cancelled',
+        'both',
+        'none',
+      ];
+      final waiting = await syncQueue.waitingActionsFor('trip', ids);
+
+      expect(waiting, {
+        'pending': {'create'},
+        'syncing': {'create'},
+        'failed': {'create'},
+        'cancelled': {'update'},
+        'both': {'create', 'update'},
+      });
+      for (final id in ids) {
+        expect(
+          waiting.containsKey(id),
+          await syncQueue.hasWaitingOperationsFor('trip', id),
+          reason: id,
+        );
+      }
+      expect(await syncQueue.waitingActionsFor('trip', const []), isEmpty);
     });
 
     // E-1: what a logout would delete before it reached the server, by the

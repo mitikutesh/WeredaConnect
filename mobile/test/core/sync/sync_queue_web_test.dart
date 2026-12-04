@@ -101,4 +101,15 @@ void main() {
       );
     });
   });
+
+  // FUP-541: the web stub answers the batch read like the single one.
+  test('no queue on web: no entity has a waiting operation', () async {
+    final queue = SyncQueue(null);
+
+    expect(await queue.hasWaitingOperationsFor('trip', 'trip-1'), isFalse);
+    expect(
+      await queue.waitingActionsFor('trip', ['trip-1']),
+      isEmpty,
+    );
+  });
 }

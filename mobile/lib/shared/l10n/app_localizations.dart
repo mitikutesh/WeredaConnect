@@ -5116,6 +5116,18 @@ abstract class AppLocalizations {
   /// **'Listings marked \"Not sent yet\" are saved on this phone only. Buyers see them once they are sent.'**
   String get myCropsNotSentNote;
 
+  /// FUP-541. My Trips, note under the list when one of the trucker's own trips is marked 'Not sent yet' (the listingNotSentYet text, quoted): its create or status change is still in this phone's queue. am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'Trips marked \"Not sent yet\" are saved on this phone only. Buyers see them once they are sent.'**
+  String get myTripsNotSentNote;
+
+  /// FUP-541. My Trips, note under the list when one of the trucker's own trips has a cancel (or another status change) still in this phone's queue: the trip keeps its status and shows a small 'Not sent yet' mark (the listingNotSentYet text, quoted). Neutral: the trip is on the server and buyers see it as before until the change goes out. am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'Changes marked \"Not sent yet\" are saved on this phone. They are sent when the phone has network.'**
+  String get myTripsChangeNotSentNote;
+
   /// BUG-35 (persona sim 2026-11-19). Login error on a phone that is online but the server did not answer in time, and that has never logged in before (no offline login possible). Not the 'log in online first' text. am and om machine drafted, native review owed
   ///
   /// In en, this message translates to:

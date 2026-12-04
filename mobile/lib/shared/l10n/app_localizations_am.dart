@@ -2737,6 +2737,14 @@ class AppLocalizationsAm extends AppLocalizations {
       '\"ገና አልተላከም\" የሚል ምልክት ያላቸው ዝርዝሮች በዚህ ስልክ ላይ ብቻ ተቀምጠዋል። ከተላኩ በኋላ ገዢዎች ያዩዋቸዋል።';
 
   @override
+  String get myTripsNotSentNote =>
+      '\"ገና አልተላከም\" የሚል ምልክት ያላቸው ጉዞዎች በዚህ ስልክ ላይ ብቻ ተቀምጠዋል። ከተላኩ በኋላ ገዢዎች ያዩዋቸዋል።';
+
+  @override
+  String get myTripsChangeNotSentNote =>
+      '\"ገና አልተላከም\" የሚል ምልክት ያላቸው ለውጦች በዚህ ስልክ ላይ ተቀምጠዋል። ስልኩ ኔትወርክ ሲያገኝ ይላካሉ።';
+
+  @override
   String get authNetworkTooSlow =>
       'ኔትወርኩ አሁን በጣም ቀርፋፋ ነው። የተሻለ ኔትወርክ ወዳለበት ቦታ ሄደው እንደገና ይሞክሩ።';
 
