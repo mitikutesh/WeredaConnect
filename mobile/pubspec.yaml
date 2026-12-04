@@ -75,7 +75,7 @@ dependencies:
 
   # Device authentication (biometric or PIN/pattern fallback): QR delivery
   # confirm gate + app lock. Android/iOS only; guarded by kIsWeb on web.
-  local_auth: ^2.3.0
+  local_auth: ^3.0.2
 
   # Push notifications (Android via FCM → AWS SNS). Android-only; never
   # compiled into the web build (main_web.dart doesn't reference them).

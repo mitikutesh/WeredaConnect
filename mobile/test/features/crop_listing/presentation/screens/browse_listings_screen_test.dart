@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,8 @@ import 'package:wereda_connect/core/models/crop_listing.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
+import 'package:wereda_connect/features/buyer/domain/services/match_scorer.dart';
+import 'package:wereda_connect/features/buyer/domain/woreda_locator.dart';
 import 'package:wereda_connect/features/crop_listing/domain/repositories/base_crop_listing_repository.dart';
 import 'package:wereda_connect/features/crop_listing/presentation/bloc/crop_listing_bloc.dart';
 import 'package:wereda_connect/features/crop_listing/presentation/bloc/crop_listing_event.dart';
@@ -29,6 +33,7 @@ import 'package:wereda_connect/features/rating/domain/repositories/base_rating_r
 import 'package:wereda_connect/features/rating/presentation/bloc/rating_bloc.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/layout/breakpoints.dart';
+import 'package:wereda_connect/shared/services/place_repository.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/fieldway.dart';
 import 'package:wereda_connect/shared/widgets/role_sketch.dart';
@@ -118,6 +123,10 @@ void main() {
   });
 
   setUp(() {
+    // The transport pill places the woredas with the app's place list
+    // (FUP-227); an empty one keeps it to the centroid table here, and the
+    // bundled asset is never read.
+    PlaceRepository.instance.loadFromStringForTest('[]');
     authBloc = MockAuthBloc();
     cropListingBloc = MockCropListingBloc();
     ratingRepo = MockRatingRepository();
@@ -144,6 +153,7 @@ void main() {
     TripListingBloc? tripBloc,
     List<NavigatorObserver> observers = const [],
     VoidCallback? onBackToHome,
+    WoredaLocatorLoader? woredaLocator,
   }) {
     return MultiBlocProvider(
       providers: [
@@ -165,6 +175,7 @@ void main() {
             ownerMode: ownerMode,
             embedded: embedded,
             onBackToHome: onBackToHome,
+            woredaLocator: woredaLocator,
           ),
         ),
       ),
@@ -847,6 +858,141 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    // FUP-226 and FUP-227: the pill agrees with the crop detail's
+    // suggestions, a neighbouring woreda included.
+    group('a trip from a neighbouring woreda', () {
+      Future<void> pumpBoard(
+        WidgetTester tester, {
+        required String tripFrom,
+        String? cropWoreda,
+        List<CropListing>? listings,
+        WoredaLocatorLoader? woredaLocator,
+      }) async {
+        when(() => authBloc.state).thenReturn(
+          const AuthAuthenticated(
+            userId: 'buyer-001',
+            tokens: _testTokens,
+            role: UserRole.buyer,
+            woreda: 'Addis Ababa',
+          ),
+        );
+        final tripBloc = MockTripListingBloc();
+        final trips = MockTripListingRepository();
+        when(() => tripBloc.repository).thenReturn(trips);
+        when(() => tripBloc.state).thenReturn(const TripListingInitial());
+        when(() => tripBloc.stream).thenAnswer((_) => const Stream.empty());
+        final today = DateTime.now().toUtc();
+        when(
+          () => trips.getOpenTrips(
+            fromWoreda: any(named: 'fromWoreda'),
+            toWoreda: any(named: 'toWoreda'),
+          ),
+        ).thenAnswer(
+          (_) async => [
+            Trip()
+              ..tripId = 'near'
+              ..truckerId = 't1'
+              ..fromWoreda = tripFrom
+              ..toWoreda = 'Addis Ababa'
+              ..departureDate = today.add(const Duration(days: 1))
+              ..capacity = 50
+              ..remainingQuintals = 18
+              ..pricePerQuintal = 150
+              ..status = TripStatus.open
+              ..matchedListings = <String>[]
+              ..createdAt = today
+              ..updatedAt = today
+              ..version = 1,
+          ],
+        );
+        loaded(listings ?? [_listing(id: 'crop')..locationName = cropWoreda!]);
+
+        await tester.pumpWidget(
+          buildTestWidget(tripBloc: tripBloc, woredaLocator: woredaLocator),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('Shashemene, 22 km from a Hawassa crop, is on the pill',
+          (tester) async {
+        await pumpBoard(tester, cropWoreda: 'Hawassa', tripFrom: 'Shashemene');
+
+        expect(find.textContaining(RegExp(r'^Transport ')), findsOneWidget);
+        expect(find.text('No trip yet'), findsNothing);
+      });
+
+      testWidgets('a rural woreda the place list knows is on the pill',
+          (tester) async {
+        // Dila and Chiko are 18.6 km apart and not in the centroid table.
+        PlaceRepository.instance.loadFromStringForTest('''[
+          {"id": "gn-dila", "en": "Dila", "lat": 6.4167, "lng": 38.3167},
+          {"id": "gn-chiko", "en": "Chiko", "lat": 6.5833, "lng": 38.3333}
+        ]''');
+
+        await pumpBoard(tester, cropWoreda: 'Chiko', tripFrom: 'Dila');
+
+        expect(find.textContaining(RegExp(r'^Transport ')), findsOneWidget);
+        expect(find.text('No trip yet'), findsNothing);
+      });
+
+      testWidgets('without the place list that rural trip is not',
+          (tester) async {
+        await pumpBoard(tester, cropWoreda: 'Chiko', tripFrom: 'Dila');
+
+        expect(find.text('No trip yet'), findsOneWidget);
+      });
+
+      testWidgets('the pills and the order paint once, after the place list',
+          (tester) async {
+        final places = PlaceRepository()..loadFromStringForTest('''[
+          {"id": "gn-dila", "en": "Dila", "lat": 6.4167, "lng": 38.3167},
+          {"id": "gn-chiko", "en": "Chiko", "lat": 6.5833, "lng": 38.3333}
+        ]''');
+        final located = Completer<WoredaLocator>();
+        var loads = 0;
+        await pumpBoard(
+          tester,
+          tripFrom: 'Dila',
+          listings: [
+            _listing(id: 'koka', farmerName: 'Kebede')..locationName = 'Koka',
+            _listing(id: 'chiko', farmerName: 'Almaz')..locationName = 'Chiko',
+          ],
+          woredaLocator: () {
+            loads++;
+            return located.future;
+          },
+        );
+        double top(String text) => tester.getTopLeft(find.text(text)).dy;
+        String board() => [
+              'pills ${find.textContaining(RegExp(r'^Transport ')).evaluate().length}',
+              'no trip ${find.text('No trip yet').evaluate().length}',
+              if (top('Almaz, Chiko') < top('Kebede, Koka'))
+                'Chiko first'
+              else
+                'Koka first',
+            ].join(', ');
+
+        // The trips are read, the place list not yet: no line and the
+        // server's order. Then one change, straight to the final board: no
+        // "No trip yet" on Chiko that turns, no card that moves twice.
+        expect(loads, 1);
+        final painted = [board()];
+        located.complete(placeListLocator(places));
+        for (var frame = 0; frame < 4; frame++) {
+          await tester.pump();
+          if (board() != painted.last) painted.add(board());
+        }
+        await tester.pumpAndSettle();
+        if (board() != painted.last) painted.add(board());
+
+        expect(painted, [
+          'pills 0, no trip 0, Koka first',
+          'pills 1, no trip 1, Chiko first', // Koka has no trip
+        ]);
+        expect(loads, 1);
+      });
     });
 
     testWidgets('a buyer without a place reads the transport match footnote',

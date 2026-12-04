@@ -798,7 +798,20 @@ public static class PushText
         // GCR-12: one text, no name (the notifier cannot know which ratee is unrated).
         [NotificationTypes.RatingReminder] = new(
             "Rate your order",
-            "Tell others how your order went.")
+            "Tell others how your order went."),
+        // FUP-332 and FUP-361: an admin re-opened the pickup; {deadline} is the new pickupDeadlineAt. To the parties
+        // who check in (the trucker or the self-pickup buyer, and the farmer).
+        [NotificationTypes.PickupReopened] = new(
+            "Pickup open again",
+            "Our team opened the pickup[ of {qty} {crop}] again.[ New deadline: {deadline}.] Open the order to see what to do."),
+        // The same re-open, to the trip order's buyer: nothing to do, no deadline.
+        [NotificationTypes.PickupReopenedInfo] = new(
+            "Pickup open again",
+            "Our team opened the pickup[ of {qty} {crop}] again for the trucker and the farmer. Nothing to do for you."),
+        // FUP-342: an admin cancelled the delivery after pickup, once its money was settled.
+        [NotificationTypes.DeliveryCancelled] = new(
+            "Delivery cancelled",
+            "Our team cancelled the delivery[ of {qty} {crop}] after pickup. Its money was already settled. Open the order for details.")
     };
 
     /// <summary>
@@ -1022,7 +1035,17 @@ public static class PushText
         // GCR-12 (machine drafted, native review owed: GCR-14).
         [NotificationTypes.RatingReminder] = new(
             "ትዕዛዝዎን ደረጃ ይስጡ",
-            "ትዕዛዝዎ እንዴት እንደነበር ለሌሎች ያሳውቁ።")
+            "ትዕዛዝዎ እንዴት እንደነበር ለሌሎች ያሳውቁ።"),
+        // FUP-332, FUP-361 and FUP-342 (machine drafted, native review owed: FUP-631).
+        [NotificationTypes.PickupReopened] = new(
+            "መጫኛው እንደገና ተከፍቷል",
+            "ቡድናችን[ የ{qty} {crop}] መጫኛውን እንደገና ከፍቷል።[ አዲሱ የመጨረሻ ጊዜ: {deadline}።] ምን ማድረግ እንዳለብዎ ለማየት ትዕዛዙን ይክፈቱ።"),
+        [NotificationTypes.PickupReopenedInfo] = new(
+            "መጫኛው እንደገና ተከፍቷል",
+            "ቡድናችን[ የ{qty} {crop}] መጫኛውን ለጭነት መኪና ሹፌሩና ለገበሬው እንደገና ከፍቷል። እርስዎ ምንም ማድረግ አያስፈልግዎትም።"),
+        [NotificationTypes.DeliveryCancelled] = new(
+            "ማጓጓዣው ተሰርዟል",
+            "ቡድናችን[ የ{qty} {crop}] ማጓጓዣውን ከተጫነ በኋላ ሰርዞታል። ገንዘቡ ቀደም ብሎ ተወስኗል። ዝርዝሩን ለማየት ትዕዛዙን ይክፈቱ።")
     };
 
     private static readonly Template AmPickupReview = new(
@@ -1203,7 +1226,17 @@ public static class PushText
         // GCR-12 (machine drafted, native review owed: GCR-14).
         [NotificationTypes.RatingReminder] = new(
             "Ajaja keessan sadarkeessaa",
-            "Ajajni keessan akkam akka ture warra kaaniif himaa.")
+            "Ajajni keessan akkam akka ture warra kaaniif himaa."),
+        // FUP-332, FUP-361 and FUP-342 (machine drafted, native review owed: FUP-631).
+        [NotificationTypes.PickupReopened] = new(
+            "Fudhannaan irra deebi'ee baname",
+            "Gareen keenya fudhannaa[ {crop} {qty}] irra deebi'ee baneera.[ Yeroo dhumaa haaraa: {deadline}.] Ajaja banaatii ilaalaa."),
+        [NotificationTypes.PickupReopenedInfo] = new(
+            "Fudhannaan irra deebi'ee baname",
+            "Gareen keenya fudhannaa[ {crop} {qty}] konkolaataa fe'aa fi qonnaan bulaaf irra deebi'ee baneera. Isin homaa gochuu hin qabdan."),
+        [NotificationTypes.DeliveryCancelled] = new(
+            "Geejjibni haqameera",
+            "Gareen keenya geejjiba[ {crop} {qty}] erga fe'amee booda haqeera. Maallaqni isaa duraan murteeffameera. Bal'ina isaa ilaaluuf ajaja banaa.")
     };
 
     private static readonly Template OmPickupReview = new(

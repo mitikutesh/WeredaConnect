@@ -11,10 +11,6 @@ void main() {
   late MockLocalAuthentication auth;
   late DeviceLocalAuthGate gate;
 
-  setUpAll(() {
-    registerFallbackValue(const AuthenticationOptions());
-  });
-
   setUp(() {
     auth = MockLocalAuthentication();
     gate = DeviceLocalAuthGate(auth: auth);
@@ -26,30 +22,49 @@ void main() {
     when(
       () => auth.authenticate(
         localizedReason: any(named: 'localizedReason'),
-        options: any(named: 'options'),
+        biometricOnly: any(named: 'biometricOnly'),
+        persistAcrossBackgrounding: any(named: 'persistAcrossBackgrounding'),
       ),
     ).thenAnswer((_) => answer());
   }
+
+  LocalAuthException code(LocalAuthExceptionCode c) =>
+      LocalAuthException(code: c);
 
   test('passing the prompt is authenticated', () async {
     stubAuthenticate(() async => true);
     expect(await gate.authenticate('why'), LocalAuthOutcome.authenticated);
   });
 
-  test('allows device PIN as a fallback (biometricOnly off)', () async {
+  test(
+      'allows device PIN as a fallback (biometricOnly off) and keeps the '
+      'prompt across a brief backgrounding', () async {
     stubAuthenticate(() async => true);
     await gate.authenticate('why');
-    final options = verify(
+    final captured = verify(
       () => auth.authenticate(
         localizedReason: 'why',
-        options: captureAny(named: 'options'),
+        biometricOnly: captureAny(named: 'biometricOnly'),
+        persistAcrossBackgrounding:
+            captureAny(named: 'persistAcrossBackgrounding'),
       ),
-    ).captured.single as AuthenticationOptions;
-    expect(options.biometricOnly, isFalse);
+    ).captured;
+    // biometricOnly is not passed, so the mock sees null and the plugin
+    // default (false) applies.
+    expect(captured[0], anyOf(isNull, isFalse));
+    expect(captured[1], isTrue);
   });
 
-  test('cancelling the prompt fails', () async {
+  test('a false answer fails', () async {
     stubAuthenticate(() async => false);
+    expect(await gate.authenticate('why'), LocalAuthOutcome.failed);
+  });
+
+  test('cancelling the prompt fails (local_auth 3 throws userCanceled)',
+      () async {
+    stubAuthenticate(
+      () => throw code(LocalAuthExceptionCode.userCanceled),
+    );
     expect(await gate.authenticate('why'), LocalAuthOutcome.failed);
   });
 
@@ -59,20 +74,47 @@ void main() {
     verifyNever(
       () => auth.authenticate(
         localizedReason: any(named: 'localizedReason'),
-        options: any(named: 'options'),
+        biometricOnly: any(named: 'biometricOnly'),
+        persistAcrossBackgrounding: any(named: 'persistAcrossBackgrounding'),
       ),
     );
   });
 
-  test('NotEnrolled / PasscodeNotSet are unavailable', () async {
-    stubAuthenticate(() => throw PlatformException(code: 'NotEnrolled'));
-    expect(await gate.authenticate('why'), LocalAuthOutcome.unavailable);
-    stubAuthenticate(() => throw PlatformException(code: 'PasscodeNotSet'));
-    expect(await gate.authenticate('why'), LocalAuthOutcome.unavailable);
+  test('nothing enrolled, no credentials or no sensor are unavailable',
+      () async {
+    for (final c in [
+      LocalAuthExceptionCode.noCredentialsSet,
+      LocalAuthExceptionCode.noBiometricsEnrolled,
+      LocalAuthExceptionCode.noBiometricHardware,
+      LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable,
+    ]) {
+      stubAuthenticate(() => throw code(c));
+      expect(
+        await gate.authenticate('why'),
+        LocalAuthOutcome.unavailable,
+        reason: c.name,
+      );
+    }
   });
 
-  test('LockedOut is a failure (user cannot pass right now)', () async {
-    stubAuthenticate(() => throw PlatformException(code: 'LockedOut'));
+  test('lockouts are failures (user cannot pass right now)', () async {
+    for (final c in [
+      LocalAuthExceptionCode.temporaryLockout,
+      LocalAuthExceptionCode.biometricLockout,
+      LocalAuthExceptionCode.uiUnavailable,
+      LocalAuthExceptionCode.unknownError,
+    ]) {
+      stubAuthenticate(() => throw code(c));
+      expect(
+        await gate.authenticate('why'),
+        LocalAuthOutcome.failed,
+        reason: c.name,
+      );
+    }
+  });
+
+  test('a raw platform error is a failure', () async {
+    stubAuthenticate(() => throw PlatformException(code: 'channel-error'));
     expect(await gate.authenticate('why'), LocalAuthOutcome.failed);
   });
 

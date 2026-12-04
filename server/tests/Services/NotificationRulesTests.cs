@@ -881,6 +881,61 @@ public class NotificationRulesTests
         events.Should().NotContain(e => e.Type == T.TruckNearby);
     }
 
+    // ===== deliveries: an admin's cancel after pickup (FUP-342) =====
+
+    private static IReadOnlyList<NotificationEvent> DeliveryWrite(Dictionary<string, object?> old, params (string Key, object? Value)[] changes)
+        => NotificationRules.Derive("deliveries", "MODIFY", Image(old), Image(With(old, changes)), RecordTime);
+
+    private static readonly (string, object?)[] AdminCancel =
+    {
+        ("status", "cancelled"), ("cancelReason", AdminDeliveryCancel.CancelReason), ("cancelledAt", "2026-10-26T08:14:58.000Z")
+    };
+
+    [Theory]
+    [InlineData("pickedUp")]
+    [InlineData("inTransit")]
+    public void AnAdminCancelAfterPickup_TellsTheBuyerTheFarmerAndTheTrucker_DeliveryCancelled(string from)
+    {
+        var old = Delivery("trucker", ("status", from), ("cropType", "teff"), ("quantity", 500));
+
+        var events = DeliveryWrite(old, AdminCancel);
+
+        Tells(events, (Buyer, T.DeliveryCancelled), (Farmer, T.DeliveryCancelled), (Trucker, T.DeliveryCancelled));
+        events.Should().OnlyContain(e => e.Push && e.DeadlineUtc == null
+                                         && e.Entity == "delivery" && e.EntityId == "delivery-1" && e.OrderId == "order-1");
+        var farmer = For(events, Farmer);
+        farmer.Params[P.TruckerName].Should().Be("Dawit K.");
+        farmer.Params[P.CropType].Should().Be("teff");
+        farmer.Params[P.QuantityKg].Should().Be("500");
+        events.SelectMany(e => e.Params.Values).Should().NotContain(v => v.Contains("+251"));
+    }
+
+    [Fact]
+    public void AnAdminCancel_OfASelfPickup_TellsTheBuyerAndTheFarmer_ThereIsNoTrucker()
+    {
+        Tells(DeliveryWrite(Delivery("self_pickup", ("status", "pickedUp")), AdminCancel),
+            (Buyer, T.DeliveryCancelled), (Farmer, T.DeliveryCancelled));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("escrow_refunded")]
+    [InlineData("dispute_buyer_wins")]
+    public void AnyOtherCancel_TellsNobodyHere_TheOrderRowTellsIt(string? reason)
+    {
+        DeliveryWrite(Delivery("trucker", ("status", "pickedUp")), ("status", "cancelled"), ("cancelReason", reason))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AnAdminCancel_IsToldOnce_ALaterWriteOfTheCancelledRowTellsNobody()
+    {
+        var cancelled = With(Delivery("trucker", ("status", "inTransit")), AdminCancel);
+
+        DeliveryWrite(cancelled).Should().BeEmpty();
+        DeliveryWrite(cancelled, ("version", 9)).Should().BeEmpty();
+    }
+
     // ===== escrows =====
 
     private const string EscrowId = "escrow-order-order-1";

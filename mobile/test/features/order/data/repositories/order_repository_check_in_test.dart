@@ -165,6 +165,26 @@ void main() {
     });
   }
 
+  /// The stored order's pickup deadline, in UTC.
+  Future<DateTime> storedDeadline() async =>
+      (await isar.orders.filter().orderIdEqualTo('ord-1').findFirst())!
+          .pickupDeadlineAt!
+          .toUtc();
+
+  /// The server's copy after an admin re-opened the pickup: a new deadline
+  /// and the server's [checkIns] (none after FUP-330's no-show re-open,
+  /// kept after FUP-287's).
+  Future<void> reopen({List<OrderCheckIn> checkIns = const []}) async {
+    final order =
+        (await isar.orders.filter().orderIdEqualTo('ord-1').findFirst())!
+          ..pickupDeadlineAt = DateTime.now().toUtc().add(
+                const Duration(hours: 24),
+              )
+          ..pickupJudgement = PickupJudgementOutcome.pending
+          ..checkIns = checkIns;
+    await isar.writeTxn(() => isar.orders.put(order));
+  }
+
   Future<List<SyncOperation>> checkInOps() => isar.syncOperations
       .filter()
       .entityTypeEqualTo(handoffCheckInEntityType)
@@ -208,7 +228,13 @@ void main() {
         'latitude',
         'longitude',
         'accuracyM',
+        handoffCheckInPickupDeadlineKey,
       });
+      // FUP-332: the deadline it was made under stays on the phone.
+      expect(
+        data[handoffCheckInPickupDeadlineKey],
+        (await storedDeadline()).toIso8601String(),
+      );
       expect(data['orderId'], 'ord-1');
       expect(data['kind'], 'arrived_pickup');
       expect(data['latitude'], 8.7523);
@@ -223,7 +249,10 @@ void main() {
       expect(mark.madeAt, op.createdAt.toUtc());
 
       await executor.executeBatch();
-      expect(sent.single['data'], data);
+      expect(
+        sent.single['data'],
+        Map.of(data)..remove(handoffCheckInPickupDeadlineKey),
+      );
       expect(sent.single['entityType'], 'handoff_check_in');
       final afterSync = (await repo.getOrderById('ord-1'))!;
       expect(afterSync.queuedCheckIns['arrived_pickup']!.sent, isTrue);
@@ -242,7 +271,12 @@ void main() {
 
       final data =
           jsonDecode((await checkInOps()).single.data) as Map<String, dynamic>;
-      expect(data.keys.toSet(), {'orderId', 'kind', 'capturedAt'});
+      expect(data.keys.toSet(), {
+        'orderId',
+        'kind',
+        'capturedAt',
+        handoffCheckInPickupDeadlineKey,
+      });
       expect(data['kind'], 'crops_ready');
     });
 
@@ -501,6 +535,131 @@ void main() {
     expect(reverts.single.$1, 'ord-1#arrived_pickup');
     order = (await repo.getOrderById('ord-1'))!;
     expect(order.queuedCheckIns, isEmpty);
+  });
+
+  // FUP-332: an admin re-opened the judged pickup. After FUP-330's no-show
+  // re-open the server's check-ins are gone, so a sent check-in made under
+  // the old deadline no longer holds the button back.
+  group('after an admin re-open of the pickup (FUP-332)', () {
+    test('a sent check-in from before a no-show re-open counts no more',
+        () async {
+      await putOrder();
+      await repo.checkIn('ord-1', 'farmer-1', kind: CheckInKind.cropsReady);
+      await executor.executeBatch();
+      expect(
+        (await repo.getOrderById('ord-1'))!.queuedCheckIns['crops_ready']!.sent,
+        isTrue,
+      );
+
+      await reopen();
+
+      var order = (await repo.getOrderById('ord-1'))!;
+      expect(order.queuedCheckIns, isEmpty);
+      expect(
+        checkInChanceFor(order, 'farmer-1', DateTime.now().toUtc()),
+        CheckInChance.open,
+      );
+      final home = await repo.ordersWithQueuedCheckIns(
+        await repo.getOrdersByUser('farmer-1', role: 'farmer'),
+        'farmer-1',
+      );
+      expect(home.single.queuedCheckIns, isEmpty);
+
+      // The farmer says it again, for the new window.
+      expect(
+        await repo.checkIn('ord-1', 'farmer-1', kind: CheckInKind.cropsReady),
+        isTrue,
+      );
+      expect(await checkInOps(), hasLength(2));
+      order = (await repo.getOrderById('ord-1'))!;
+      expect(order.queuedCheckIns['crops_ready']!.sent, isFalse);
+      await executor.executeBatch();
+      expect(sent, hasLength(2));
+      order = (await repo.getOrderById('ord-1'))!;
+      expect(order.queuedCheckIns['crops_ready']!.sent, isTrue);
+    });
+
+    test('the same deadline: a sent one still counts before the server copy',
+        () async {
+      await putOrder();
+      await repo.checkIn(
+        'ord-1',
+        'trucker-1',
+        kind: CheckInKind.arrivedPickup,
+        fix: _fix,
+      );
+      await executor.executeBatch();
+
+      final order = (await repo.getOrderById('ord-1'))!;
+      expect(order.checkIns, isEmpty);
+      expect(order.queuedCheckIns['arrived_pickup']!.sent, isTrue);
+      expect(
+        checkInChanceFor(order, 'trucker-1', DateTime.now().toUtc()),
+        CheckInChance.given,
+      );
+    });
+
+    test('a re-open that kept the check-ins: the server has it, still given',
+        () async {
+      await putOrder();
+      await repo.checkIn(
+        'ord-1',
+        'trucker-1',
+        kind: CheckInKind.arrivedPickup,
+        fix: _fix,
+      );
+      await executor.executeBatch();
+
+      await reopen(
+        checkIns: [
+          OrderCheckIn()
+            ..kind = CheckInKind.arrivedPickup
+            ..receivedAt = DateTime.now().toUtc(),
+        ],
+      );
+
+      final order = (await repo.getOrderById('ord-1'))!;
+      expect(order.queuedCheckIns.keys, ['arrived_pickup']);
+      expect(
+        checkInChanceFor(order, 'trucker-1', DateTime.now().toUtc()),
+        CheckInChance.given,
+      );
+    });
+
+    test('one still waiting to be sent counts after the re-open', () async {
+      await putOrder();
+      await repo.checkIn('ord-1', 'farmer-1', kind: CheckInKind.cropsReady);
+
+      await reopen();
+
+      final order = (await repo.getOrderById('ord-1'))!;
+      expect(order.queuedCheckIns['crops_ready']!.sent, isFalse);
+    });
+
+    test('a sent one queued before the deadline key counts as before',
+        () async {
+      await putOrder();
+      await queue.enqueue(
+        userId: 'farmer-1',
+        entityType: handoffCheckInEntityType,
+        entityId: handoffCheckInEntityId('ord-1', CheckInKind.cropsReady),
+        action: 'create',
+        data: jsonEncode(
+          handoffCheckInData(
+            orderId: 'ord-1',
+            kind: CheckInKind.cropsReady,
+            capturedAt: DateTime.now().toUtc(),
+          ),
+        ),
+        operationId: 'op-legacy',
+      );
+      await executor.executeBatch();
+
+      await reopen();
+
+      final order = (await repo.getOrderById('ord-1'))!;
+      expect(order.queuedCheckIns['crops_ready']!.sent, isTrue);
+    });
   });
 
   // FUP-327, FUP-371: Home reads the marks of all its orders at once, from

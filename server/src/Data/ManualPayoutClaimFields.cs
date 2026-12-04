@@ -75,6 +75,38 @@ internal static class PayoutReferenceFields
 
     public static string Key(string externalRef) => KeyPrefix + Normalize(externalRef);
 
+    /// <summary>
+    /// FUP-216 (escrow-protocol.md 2.34.0): the <see cref="Ref"/> of an item written by the FUP-02 manual refund of
+    /// an unapplied payment, <c>unapplied-refund#{paymentOrderId}</c> under the order's <c>escrow-order-{orderId}</c>.
+    /// No 1.x leg name or ledger ref starts with it.
+    /// </summary>
+    public const string UnappliedRefundPrefix = "unapplied-refund#";
+
+    public static string UnappliedRefundRef(string paymentOrderId) => UnappliedRefundPrefix + paymentOrderId;
+
+    /// <summary>
+    /// The 409 <c>ESCROW_047</c> text, in a fixed form the admin app reads to name the place in the admin's language:
+    /// <c>... on escrow {escrowId}, leg {ref}.</c> for a payout leg, <c>... on the manual refund of payment
+    /// {paymentOrderId} of order {orderId}.</c> for an unapplied payment's refund (FUP-216).
+    /// </summary>
+    public static string TakenMessage(PayoutReferenceHolder? holder)
+    {
+        if (holder == null || holder.EscrowId.Length == 0)
+        {
+            return "This reference is already recorded on another payout leg.";
+        }
+
+        const string orderEscrowPrefix = "escrow-order-";
+        if (holder.Ref.StartsWith(UnappliedRefundPrefix, StringComparison.Ordinal)
+            && holder.EscrowId.StartsWith(orderEscrowPrefix, StringComparison.Ordinal))
+        {
+            return $"This reference is already recorded on the manual refund of payment {holder.Ref[UnappliedRefundPrefix.Length..]} "
+                   + $"of order {holder.EscrowId[orderEscrowPrefix.Length..]}.";
+        }
+
+        return $"This reference is already recorded on escrow {holder.EscrowId}, leg {holder.Ref}.";
+    }
+
     /// <summary>The reference item's conditional put, one item of the record's transaction.</summary>
     public static TransactWriteItem BuildPut(PayoutReferenceRecord record)
     {

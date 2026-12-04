@@ -548,7 +548,7 @@ Sources: server/src/Data/EscrowLedgerFields.cs, server/src/Services/EscrowLedger
 | `reconciliation` | escrow cron | every 6 hours | Legacy `initiated` escrows (section 4.4) |
 | `order_payment_reconcile` | escrow cron | every 15 minutes, live only | Telebirr queryOrder reconciliation (section 4.4) |
 | `park_legacy_trucker_legs` | escrow cron | no schedule (run at server deploy) | Queues trucker legs of escrows completed before ESC-04 |
-| `backfill_payout_references` | escrow cron | no schedule (run by hand once) | Writes reference items for old manual payouts |
+| `backfill_payout_references` | escrow cron | no schedule (run by hand once) | Writes reference items for old manual payouts and old refunds of unapplied payments |
 | `webhook_inbox_replay` | Telebirr webhook | every 5 minutes, live only | Replays pending inbox rows (section 4.3) |
 | `auto_cancel_expired` | order cron | every 1 hour | Cancels unpaid orders (T1) and fails stale payments (T2) |
 

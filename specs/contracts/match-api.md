@@ -1,7 +1,7 @@
 # Buyer Match API Contract
 
 ## Version
-1.6.1
+1.7.0
 
 ## Parties
 - **Mobile** (client) — buyers matching their purchase intents against crop listings
@@ -232,7 +232,41 @@ suggested. One shared, pure function now decides which trips to suggest and in w
 `MatchScorer.suggestTrips` on the phone (over the Isar cache) and on web (over
 `GET /trips?status=open`), mirrored in the server's `MatchScoring.SuggestTrips` for parity (the
 server has no caller yet; `/match` still reads no trips). No model, no new field, no network call:
-the phone uses its cached trips and the centroid table it ships (`WoredaCentroids`).
+the phone uses its cached trips and the places it ships (below).
+
+**Where a woreda is (1.7.0, FUP-227).** A woreda name gets its centroid from the curated table
+(`WoredaCentroids`, about 40 towns and their spellings) first and, for a name the table does not
+know, from the bundled place list (`assets/data/ethiopia_woredas.json`, about 3,860 places with
+coordinates), so a rural woreda is paired by distance too. The list is the one the place picker
+uses (`PlaceRepository`), read once per app run and shared by every caller, offline on the phone
+and on web (an asset, no `dart:io`); the matching reads it only when there is a trip to place. A
+name is looked up after the shared woreda normalisation with the spaces removed, across the
+English, display, Amharic, Oromo and alternate names. A name several places share is the most
+populous one; when none of them is more populous (most of the list has no population) the name
+gets no centroid, so only the name rules apply to it. It also gets none when any other place of
+that name is more than twice the pairing radius (80 km) from the one chosen (decided 2026-12-03):
+"Gedeb", "Dera" and "Kersa" each have a namesake more than 550 km away, and "Mojo" one 460 km
+away, where a trip could be paired that is nowhere near. Of about 420 names the list shares, about
+20 get a centroid this way. The table stays first because the 40 km radius
+was tuned on it: from the list, Addis Ababa and Bishoftu are 39.6 km apart, not 40.8, which would
+pair them. For the same reason a place the list finds is checked against the table under its
+English, display and alternate names first, so "Finfinnee", "አዲስ አበባ" and "Bishooftuu" get the
+table's points, and the place's own coordinates are used only when none of its names is there.
+Example: a crop in Chiko (Sidama) going to Addis Ababa gets the trip from Dila (18.6 km); neither is
+in the table.
+Crop scoring (`geo`) still places the delivery woreda with the table only, the input `/match`
+shares with the server.
+
+**Market board (1.7.0, FUP-226).** The buyer's Find Crops board says per card which trips this week
+can carry the crop ("Transport Thu", "2 trips this week", "No trip yet") and sorts the cards by it.
+It uses the same route rule with the same places: `tripRouteScore` against the buyer's wereda, or,
+when the buyer has none, the trip's start alone (`tripEndScore` against the crop's woreda). A trip
+from a neighbouring woreda that the crop detail suggests is therefore on the card too. The board
+keeps its own window (open, room left, departing today to 6 days ahead in Ethiopia); the crop
+detail also checks the quantity, the order lead and the deadline. The board places the woredas
+before it first shows a transport line or sorts: once the trips are read it waits for the place
+list, then shows the lines and the order together, so no card turns from "No trip yet" or moves
+afterwards. With no open trip the list is not read.
 
 **Eligibility (a trip outside it is dropped, not scored down):**
 
@@ -280,7 +314,9 @@ cache and the web's API pages give the same list.
 (`TripEndScore_GoldenVectors`, `SuggestTrips_GoldenOrder_IsStableAcrossPlatforms`,
 `TripRouteScore_Reverse`, `SuggestTrips_Reverse` and the tests next to them) carry the same literal coordinates and the same trip set, and assert the same
 distances, scores and order. The two matching services run the same scenario
-(`MATCH-01: trips by centroid distance`).
+(`MATCH-01: trips by centroid distance`). The server mirror takes the coordinates as input and
+holds no places, so the place list (1.7.0) changes no vector; a server caller added later must
+place the woredas the same way.
 
 ---
 
@@ -356,9 +392,10 @@ distances, scores and order. The two matching services run the same scenario
 | 1.5.1 | 2026-11-17 | Push alert reliability (FUP-185): `CropMatchStreamFunction` gets `REPUTATION_PUBLIC_TAGS_ENABLED` from the same config as the match Lambda and scores a new listing's reliability through the rule `GET /match` uses (`OwnerReputationView`): the stamped `ownerReliabilityPct` with the flag on, the neutral 0.7 off or without the value. Flag off (every environment today) the alert score is unchanged. `/match` unchanged. No wire change. |
 | 1.6.0 | 2026-11-27 | `farmerReliability` leaves `MatchDto` (FUP-186, `crop-listing-api.md` 1.19.0): deprecated since 1.4.0 and returned only for a listing that still stored it, it is no longer returned at all. The stored attribute stays on old rows. Every app reads it as an optional number, so none fails on its absence. The score is unchanged. |
 | 1.6.1 | 2026-11-30 | Fraud signal on a refused match (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): `GET /match` from a farmer, a trucker or another role records `ROLE_FORBIDDEN` on the caller, with no entity; no app calls `GET /match`. A token without the role claim records nothing. The answer is unchanged |
+| 1.7.0 | 2026-12-03 | App-side trip pairing only. Where a woreda is (FUP-227): the curated centroid table first, then the bundled place list (about 3,860 places, read once, offline, on phone and web) for a name the table does not know, checked against the table under the found place's other names first; a name shared by places of equal population, or with a namesake more than 80 km from the chosen place (decided 2026-12-03), gets no centroid. The buyer's market board transport line uses the same route rule and places as the crop detail (FUP-226), so a neighbouring-woreda trip is no longer "No trip yet" there; the board shows the lines once the places are known. The server mirror and its golden vectors are unchanged (coordinates are its input). `/match` unchanged. No wire change. |
 
 ---
 
-**Last Updated**: 2026-11-30
-**Version**: 1.6.1
+**Last Updated**: 2026-12-03
+**Version**: 1.7.0
 **Status**: Draft

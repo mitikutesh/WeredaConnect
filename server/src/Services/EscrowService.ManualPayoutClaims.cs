@@ -278,12 +278,11 @@ public sealed partial class EscrowService
                 : "Do not pay it; reload the page."));
 
     /// <summary>
-    /// The 409 ESCROW_047 text. It names the place in a fixed form, <c>on escrow {escrowId}, leg {ref}.</c>,
-    /// which the admin app reads to show it in the admin's language.
+    /// The 409 ESCROW_047 text. It names the place in a fixed form, <c>on escrow {escrowId}, leg {ref}.</c> (or, for
+    /// an unapplied payment's refund, <c>on the manual refund of payment {id} of order {id}.</c>), which the admin app
+    /// reads to show it in the admin's language.
     /// </summary>
-    private static string ReferenceTakenMessage(PayoutReferenceHolder? holder) => holder == null || holder.EscrowId.Length == 0
-        ? "This reference is already recorded on another payout leg."
-        : $"This reference is already recorded on escrow {holder.EscrowId}, leg {holder.Ref}.";
+    private static string ReferenceTakenMessage(PayoutReferenceHolder? holder) => PayoutReferenceFields.TakenMessage(holder);
 
     /// <summary>The audit metadata part that names where a refused reference is used.</summary>
     private static string ReferenceTakenDetail(PayoutReferenceHolder? holder)

@@ -25,7 +25,7 @@ Trucker:
 - Buyers can order with a trip only until 24 hours before it leaves (the create page already shows **Buyers can book until 24 h before you leave.**), and cannot pay within 12 hours of departure.
 - **Start Trip** and **Mark Delivered** on the trip page. A trip can be started when it is full, or open with booked orders. The trip is also marked delivered by itself when all its deliveries are done.
 - Cancelling a trip hands its paid orders back to their buyers (**Cancelling hands booked orders back to their buyers, who can cancel for a full refund.**). A trip cannot be cancelled once crops from it are on the road.
-- A trip that left with no bookings is closed by itself after its departure day.
+- A trip that left with no bookings is closed by itself after its departure day. In the Android app **My Trips** then shows it as **Cancelled**. In a browser it leaves the list.
 
 Account:
 
@@ -37,7 +37,7 @@ Notifications that only exist with this switch: **Farmer accepted**, **Transport
 
 - **Arrival check-ins** on the order: the farmer taps **Crops are ready**, the trucker (or a buyer who collects) taps **I have arrived** at the farm. Check-ins open 24 hours before the pickup day and must be within 5 km of the farm.
 - If the QR code is not scanned by the pickup deadline, the check-ins decide what happens: a trucker who did not come sends the order back to the buyer to decide, a farmer whose crops were not ready or a buyer who did not come to collect has the order cancelled with a full refund, and when both were there without a scan the team looks into it.
-- Notifications: **Check in for the pickup**, **The trucker has arrived**, **The buyer has arrived**, **The crops are ready**, **Pickup is late**, **Pickup missed**, **Pickup under review**, **Pickup check-in missed**.
+- Notifications: **Check in for the pickup**, **The trucker has arrived**, **The buyer has arrived**, **The crops are ready**, **Pickup is late**, **Pickup missed**, **Pickup under review**, **Pickup check-in missed**, and **Pickup open again** when the team opens a judged pickup again with a new deadline (the trucker or the buyer who collects and the farmer get it with the new deadline, and their check-in buttons show again until then; the buyer of a truck order gets it too, with nothing to do).
 - Home shows **Check in when you reach the farm** and **Check in when the crops are ready** under **Action needed**.
 
 ## DROPOFF_CLASSIFICATION_ENABLED (chapters 03, 07)
