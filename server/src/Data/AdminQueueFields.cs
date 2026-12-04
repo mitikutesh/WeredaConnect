@@ -42,5 +42,14 @@ internal static class AdminQueueFields
     /// <summary>Escrow attribute stamped last when its order entered the queue at the hold cap.</summary>
     public const string HoldCapReachedAt = "holdCapReachedAt";
 
+    /// <summary>
+    /// FUP-466: escrow attribute (never on the order row), the since-time whose <c>ADMIN_QUEUE_OVERDUE</c> the
+    /// hourly run has announced (<c>ADMIN_QUEUE_NEWLY_OVERDUE</c>): the review's due time for a queue entry (its
+    /// <see cref="QueuedAt"/>, or the later pickup deadline of an accepted order), the hold cap (funding + 21 days) for
+    /// a capped escrow whose order is missing or that has none. Server bookkeeping like the FUP-06 marker: no version
+    /// moves, and a new since-time is announced again.
+    /// </summary>
+    public const string OverdueLoggedFor = "adminQueueOverdueLoggedFor";
+
     public static readonly string[] All = { Marker, QueuedAt, Reason, EscrowId };
 }

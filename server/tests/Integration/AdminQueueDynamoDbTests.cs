@@ -435,4 +435,99 @@ public sealed class AdminQueueDynamoDbTests
             .Select(e => (string)e["escrowId"]).Should().NotContain(escrowId);
         _refunded.Should().NotContain($"refund:{escrowId}");
     }
+
+    // ===== FUP-466: the newly overdue line, with its marker on the escrow and never on the order =====
+
+    [LocalDynamoDbFact]
+    public async Task OverdueEntry_IsAnnouncedNewlyOverdueOnce_TheMarkerIsOnTheEscrow_TheOrderRowIsUntouched()
+    {
+        var orderId = await SeedOrderAsync("in_transit");
+        var queuedAt = DateTime.UtcNow.AddHours(-30).ToString("o");
+        // Capped and expiring far ahead, so neither sweep reads it: only the queue report does.
+        var escrowId = await SeedEscrowAsync(orderId, "2099-01-01T00:00:00.0000000Z", "2026-09-01T10:00:00.0000000Z",
+            (AdminQueueFields.HoldCapReachedAt, queuedAt));
+        (await OrderRepo.TryEnterAdminQueueAsync(orderId, "hold_cap", escrowId, queuedAt, "in_transit")).Should().BeTrue();
+        var orderBefore = Flatten(await RawOrderAsync(orderId));
+
+        var cron = new EscrowCronFunction(Service(), EscrowRepo, AuditRepo, _gateway, DeliveryRepo, OrderRepo, CropRepo,
+            transactionAuditRepo: TxRepo);
+        var logs = new List<string>();
+        for (var run = 0; run < 2; run++)
+        {
+            var context = new TestLambdaContext();
+            var response = await cron.FunctionHandler(
+                new APIGatewayProxyRequest { Body = "{\"action\":\"auto_release_and_refund\"}" }, context);
+            response.StatusCode.Should().Be(200, response.Body);
+            logs.AddRange(((TestLambdaLogger)context.Logger).Buffer.ToString().Split('\n'));
+        }
+
+        logs.Count(l => l.Contains($"ADMIN_QUEUE_OVERDUE orderId={orderId} reason=hold_cap ageHours=30")).Should().Be(2);
+        logs.Where(l => l.Contains("ADMIN_QUEUE_NEWLY_OVERDUE") && l.Contains(orderId)).Should().ContainSingle()
+            .Which.Should().Contain($"ADMIN_QUEUE_NEWLY_OVERDUE orderId={orderId} reason=hold_cap ageHours=30");
+
+        var escrow = (await EscrowRepo.GetByIdAsync(escrowId, consistentRead: true))!;
+        escrow[AdminQueueFields.OverdueLoggedFor].Should().Be(queuedAt);
+        (escrow["status"], Convert.ToInt32(escrow["version"]), escrow["updatedAt"])
+            .Should().Be(("escrowed", 3, "2026-09-01T10:00:00.0000000Z"));
+        // The order row the parties sync and are told about (order-notify, reputation streams) never changes.
+        Flatten(await RawOrderAsync(orderId)).Should().Equal(orderBefore);
+    }
+
+    [LocalDynamoDbFact]
+    public async Task OverdueEntry_WhosePickupDeadlineMoves_IsAnnouncedAgain_AnUnmovedOneIsNot()
+    {
+        var orderId = await SeedOrderAsync("accepted");
+        var queuedAt = DateTime.UtcNow.AddHours(-120).ToString("o");
+        var escrowId = await SeedEscrowAsync(orderId, "2099-01-01T00:00:00.0000000Z", "2026-09-01T10:00:00.0000000Z",
+            (AdminQueueFields.HoldCapReachedAt, queuedAt));
+        (await OrderRepo.TryEnterAdminQueueAsync(orderId, "hold_cap", escrowId, queuedAt, "accepted")).Should().BeTrue();
+        var firstDeadline = DateTime.UtcNow.AddHours(-90).ToString("o");
+        await SetPickupDeadlineAsync(orderId, firstDeadline);
+        var cron = new EscrowCronFunction(Service(), EscrowRepo, AuditRepo, _gateway, DeliveryRepo, OrderRepo, CropRepo,
+            transactionAuditRepo: TxRepo);
+
+        // Due from the deadline (later than the queue time): announced once, not again while it stays.
+        var first = await CronLogAsync(cron);
+        var second = await CronLogAsync(cron);
+        first.Where(l => l.Contains("ADMIN_QUEUE_NEWLY_OVERDUE") && l.Contains(orderId)).Should().ContainSingle()
+            .Which.Should().Contain($"ADMIN_QUEUE_NEWLY_OVERDUE orderId={orderId} reason=hold_cap ageHours=90");
+        second.Should().Contain(l => l.Contains($"ADMIN_QUEUE_OVERDUE orderId={orderId} reason=hold_cap ageHours=90"));
+        second.Should().NotContain(l => l.Contains("ADMIN_QUEUE_NEWLY_OVERDUE") && l.Contains(orderId));
+
+        // An admin's pickup reopen writes a new deadline and keeps adminQueuedAt; overdue again from it, the entry is
+        // announced again, once.
+        var movedDeadline = DateTime.UtcNow.AddHours(-25).ToString("o");
+        await SetPickupDeadlineAsync(orderId, movedDeadline);
+        var third = await CronLogAsync(cron);
+        var fourth = await CronLogAsync(cron);
+        third.Where(l => l.Contains("ADMIN_QUEUE_NEWLY_OVERDUE") && l.Contains(orderId)).Should().ContainSingle()
+            .Which.Should().Contain($"ADMIN_QUEUE_NEWLY_OVERDUE orderId={orderId} reason=hold_cap ageHours=25");
+        fourth.Should().NotContain(l => l.Contains("ADMIN_QUEUE_NEWLY_OVERDUE") && l.Contains(orderId));
+
+        var escrow = (await EscrowRepo.GetByIdAsync(escrowId, consistentRead: true))!;
+        escrow[AdminQueueFields.OverdueLoggedFor].Should().Be(movedDeadline);
+        (await RawOrderAsync(orderId))[AdminQueueFields.QueuedAt].S.Should().Be(queuedAt);
+    }
+
+    private async Task<List<string>> CronLogAsync(EscrowCronFunction cron)
+    {
+        var context = new TestLambdaContext();
+        var response = await cron.FunctionHandler(
+            new APIGatewayProxyRequest { Body = "{\"action\":\"auto_release_and_refund\"}" }, context);
+        response.StatusCode.Should().Be(200, response.Body);
+        return ((TestLambdaLogger)context.Logger).Buffer.ToString().Split('\n').ToList();
+    }
+
+    private Task SetPickupDeadlineAsync(string orderId, string deadline)
+        => Ddb.UpdateItemAsync(new UpdateItemRequest
+        {
+            TableName = _db.Orders,
+            Key = new Dictionary<string, AttributeValue> { ["orderId"] = S(orderId), ["createdAt"] = S(CreatedAt) },
+            UpdateExpression = "SET #deadline = :deadline",
+            ExpressionAttributeNames = new Dictionary<string, string> { ["#deadline"] = PickupDeadline.Field },
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue> { [":deadline"] = S(deadline) }
+        });
+
+    private static Dictionary<string, string?> Flatten(Dictionary<string, AttributeValue> row)
+        => row.ToDictionary(kv => kv.Key, kv => kv.Value.S ?? kv.Value.N ?? kv.Value.BOOL?.ToString());
 }

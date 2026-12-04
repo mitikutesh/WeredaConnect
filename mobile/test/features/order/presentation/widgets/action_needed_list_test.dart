@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import 'package:wereda_connect/core/models/delivery.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/features/order/domain/repositories/base_order_repository.dart';
@@ -125,7 +126,7 @@ void main() {
         orders: orders,
         userId: 'trucker-1',
         role: UserRole.trucker,
-        ordersWithDelivery: {'agreed'},
+        liveDeliveries: {'agreed': DeliveryStatus.pending},
       ).map((i) => i.order.orderId),
       ['funded-asked'],
     );

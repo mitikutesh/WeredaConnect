@@ -1063,8 +1063,8 @@ public class NotificationRulesTests
     [Fact]
     public void TheNewlyOverdueMarkers_TellNobody()
     {
-        // FUP-06 and FUP-436: escrow-cron's markers behind the newly overdue alarm lines are bookkeeping; a write
-        // that only sets one of them derives no event for any party.
+        // FUP-06, FUP-436, FUP-466 and FUP-467: escrow-cron's markers behind the newly overdue alarm lines are
+        // bookkeeping; a write that only sets one of them derives no event for any party.
         var blocked = Escrow("escrowed",
             (SettlementBlockFields.Reason, "release:payout:phone_unverified"), (SettlementBlockFields.ReasonAt, "2026-10-25T10:00:00Z"));
         EscrowChange(blocked, With(blocked, (SettlementBlockFields.OverdueLoggedFor, "2026-10-25T10:00:00Z"))).Should().BeEmpty();
@@ -1076,6 +1076,16 @@ public class NotificationRulesTests
         var queued = Escrow("escrowed", (ManualPayoutFields.Marker, "open"), (ManualPayoutFields.Op, "release"),
             (ManualPayoutFields.QueuedAt, "2026-10-25T10:00:00Z"), ("manualFarmerStatus", "pending"));
         EscrowChange(queued, With(queued, (ManualPayoutFields.OverdueLoggedFor, "2026-10-25T10:00:00Z"))).Should().BeEmpty();
+
+        // FUP-466: on the escrow row, not the queued order row the parties sync and are told about.
+        var capped = Escrow("escrowed", (AdminQueueFields.HoldCapReachedAt, "2026-10-25T10:00:00Z"));
+        EscrowChange(capped, With(capped, (AdminQueueFields.OverdueLoggedFor, "2026-10-24T10:00:00Z"))).Should().BeEmpty();
+
+        var waiting = Escrow("dispute_resolved", ("disputeResolution", "farmer_wins"),
+            (DisputeDispositionFields.Disposition, DisputeDisposition.WaitForDelivery),
+            (DisputeDispositionFields.At, "2026-10-18T10:00:00Z"));
+        EscrowChange(waiting, With(waiting, (DisputeDispositionFields.WaitOverdueLoggedFor, "2026-10-18T10:00:00Z")))
+            .Should().BeEmpty();
     }
 
     [Fact]

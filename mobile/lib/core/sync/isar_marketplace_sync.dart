@@ -24,6 +24,7 @@ import 'package:wereda_connect/core/sync/handoff_check_in_rules.dart';
 import 'package:wereda_connect/core/sync/marketplace_sync.dart';
 import 'package:wereda_connect/core/sync/order_lead_store.dart';
 import 'package:wereda_connect/core/sync/sync_queue.dart';
+import 'package:wereda_connect/features/crop_listing/data/services/crop_photo_cleanup.dart';
 import 'package:wereda_connect/features/crop_listing/domain/crop_photos.dart';
 
 /// Isar-backed [MarketplaceSync] (mobile only — imports Isar, so it is
@@ -106,17 +107,23 @@ class IsarMarketplaceSync implements MarketplaceSync {
 
   final DateTime Function() _clock;
 
+  /// FUP-488: deletes the photo files of the crop listings this sync
+  /// removes from the phone.
+  final CropPhotoCleanup _photoCleanup;
+
   IsarMarketplaceSync({
     required ApiClient api,
     required Isar isar,
     Future<String?> Function()? getCurrentUserId,
     OrderLeadStore? orderLeadStore,
     DateTime Function()? clock,
+    CropPhotoCleanup? photoCleanup,
   })  : _api = api,
         _isar = isar,
         _getCurrentUserId = getCurrentUserId,
         _orderLeadStore = orderLeadStore ?? OrderLeadStore(),
-        _clock = clock ?? DateTime.now;
+        _clock = clock ?? DateTime.now,
+        _photoCleanup = photoCleanup ?? CropPhotoCleanup(isar: isar);
 
   @override
   Future<void> pullAll() async {
@@ -130,8 +137,9 @@ class IsarMarketplaceSync implements MarketplaceSync {
     final (crops, deletedIds) = await _fetchCrops();
     final userId = await _currentUserId();
 
+    var staleWithPhotos = const <String>[];
     await _isar.writeTxn(() async {
-      await _deleteStaleCrops(userId);
+      staleWithPhotos = await _deleteStaleCrops(userId);
       // FUP-149: a deleted listing the server still sends is removed, the
       // farmer's own copy included (the stale delete above keeps those),
       // never stored as `active`.
@@ -140,6 +148,7 @@ class IsarMarketplaceSync implements MarketplaceSync {
       await _isar.cropListings.putAllByListingId(crops);
     });
     _lastCropPull = _clock();
+    await _photoCleanup.afterRemoval([...staleWithPhotos, ...deletedIds]);
   }
 
   @override
@@ -455,13 +464,13 @@ class IsarMarketplaceSync implements MarketplaceSync {
     if (gone.isEmpty && listed.isEmpty) return false;
 
     var changed = false;
+    var removedIds = const <String>[];
     await _isar.writeTxn(() async {
       // A change queued while the reads were on their way keeps its listing
       // and wins over the server copy.
       final unsettledNow = await _unsettledListingIds();
-      final removed = await _isar.cropListings.deleteAllByListingId(
-        gone.where((id) => !unsettledNow.contains(id)).toList(),
-      );
+      removedIds = gone.where((id) => !unsettledNow.contains(id)).toList();
+      final removed = await _isar.cropListings.deleteAllByListingId(removedIds);
       if (removed > 0) changed = true;
 
       // BUG-31 (FUP-520): store the farmer's own rows, server wins, as the
@@ -498,6 +507,7 @@ class IsarMarketplaceSync implements MarketplaceSync {
         await _isar.cropListings.put(listing);
       }
     });
+    await _photoCleanup.afterRemoval(removedIds);
     return changed;
   }
 
@@ -833,13 +843,15 @@ class IsarMarketplaceSync implements MarketplaceSync {
   /// refused delete is replaced by `GET /crops/{id}` unless another operation
   /// for it is still on its way; a 404 or 403, or a deleted row (FUP-149),
   /// removes the listing; any other failed read puts the version back for
-  /// the next [pullCrops].
+  /// the next [pullCrops]. A removed listing takes its photo files with it
+  /// (FUP-488).
   Future<void> _revertRejectedListing(SyncOperation operation) async {
     final listingId = operation.entityId;
     _lastCropPull = null;
     if (operation.action == 'create') {
       await _isar
           .writeTxn(() => _isar.cropListings.deleteByListingId(listingId));
+      await _photoCleanup.afterRemoval([listingId]);
       return;
     }
     if (await _hasOpenUploads(operation.entityType, listingId)) return;
@@ -848,6 +860,7 @@ class IsarMarketplaceSync implements MarketplaceSync {
     if (gone || (row != null && isDeletedCropRow(row))) {
       await _isar
           .writeTxn(() => _isar.cropListings.deleteByListingId(listingId));
+      await _photoCleanup.afterRemoval([listingId]);
       return;
     }
     final restored = row == null ? null : _parseCrop(row);
@@ -1069,27 +1082,41 @@ class IsarMarketplaceSync implements MarketplaceSync {
   ///   wiped before it ever reaches the server).
   /// Skipped entirely when the current user is unknown, to avoid an
   /// unscoped delete-everything.
-  Future<void> _deleteStaleCrops(String? userId) async {
-    if (userId == null) return;
+  ///
+  /// Returns the listing ids of the removed rows that held photo files of
+  /// this phone (FUP-488: another user's listing made on a shared phone).
+  Future<List<String>> _deleteStaleCrops(String? userId) async {
+    if (userId == null) return const [];
     final protectedIds = await _entityIdsWithPendingUploads();
     if (protectedIds.isEmpty) {
+      final withPhotos = await _isar.cropListings
+          .filter()
+          .not()
+          .farmerIdEqualTo(userId)
+          .and()
+          .photosElement((photo) => photo.localPathIsNotNull())
+          .listingIdProperty()
+          .findAll();
       // Fast path: bulk-delete via the query without materialising rows.
       await _isar.cropListings
           .filter()
           .not()
           .farmerIdEqualTo(userId)
           .deleteAll();
-      return;
+      return withPhotos;
     }
-    final staleIds = (await _isar.cropListings
+    final stale = (await _isar.cropListings
             .filter()
             .not()
             .farmerIdEqualTo(userId)
             .findAll())
         .where((c) => !protectedIds.contains(c.listingId))
-        .map((c) => c.id)
         .toList();
-    await _isar.cropListings.deleteAll(staleIds);
+    await _isar.cropListings.deleteAll([for (final c in stale) c.id]);
+    return [
+      for (final c in stale)
+        if (c.photos.any((photo) => photo.localPath != null)) c.listingId,
+    ];
   }
 
   /// Carries the photo files this device took onto the server's copy of the
