@@ -14,6 +14,7 @@ import 'package:wereda_connect/core/models/sync_operation.dart';
 import 'package:wereda_connect/core/models/trip.dart';
 import 'package:wereda_connect/core/models/trip_capacity.dart';
 import 'package:wereda_connect/core/models/user.dart';
+import 'package:wereda_connect/features/crop_listing/data/services/crop_photo_cleanup.dart';
 
 /// Service for resolving sync conflicts when server reports version mismatch.
 ///
@@ -39,7 +40,11 @@ import 'package:wereda_connect/core/models/user.dart';
 class ConflictResolver {
   final Isar _isar;
 
-  ConflictResolver(this._isar);
+  /// FUP-488: deletes the photo files of a crop listing a conflict removes.
+  final CropPhotoCleanup _photoCleanup;
+
+  ConflictResolver(this._isar, {CropPhotoCleanup? photoCleanup})
+      : _photoCleanup = photoCleanup ?? CropPhotoCleanup(isar: _isar);
 
   /// Resolve a conflict by accepting the server's version.
   ///
@@ -106,11 +111,12 @@ class ConflictResolver {
       // FUP-149: the listing was deleted (on another device of the farmer, or
       // a delete that won a race with this one). The app has no status for
       // that, and the parse below made it a local draft: server wins by
-      // removing the local listing.
+      // removing the local listing, and its photo files (FUP-488).
       if (isDeletedCropRow(serverData)) {
         await _isar.writeTxn(
           () => _isar.cropListings.deleteByListingId(operation.entityId),
         );
+        await _photoCleanup.afterRemoval([operation.entityId]);
         return {
           'entityType': operation.entityType,
           'entityId': operation.entityId,

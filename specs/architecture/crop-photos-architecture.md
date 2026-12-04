@@ -113,6 +113,7 @@ Pure managed code, so it compiles into the single Native AOT `bootstrap` with no
 - The form keeps the picked photos in memory (decoded at tile size only). On save they go to app-private files `crop_photos/{listingId}/{photoId}.{ext}` and the listing (with local paths) to Isar, and the create is queued. Nothing needs a network.
 - The sync executor's preflight (`CropPhotoSyncPreflight`) uploads a crop create's photos just before the create is sent. If that fails (offline, server error, a PUT that did not finish) the create and anything queued behind it for that listing wait for the next sync run, without using a retry. Each photo is marked uploaded in Isar as soon as its PUT succeeds, so a retry sends only the rest. A refusal that cannot change (`CROP_VALIDATION`, `CROP_FORBIDDEN`) or photo files that are gone let the create go and take the server's own answer.
 - The farmer's own listing shows its local files offline; a marketplace pull merges the server's copy with those local paths instead of dropping them.
+- A listing removed from the phone (a refused create, a listing the server deleted or no longer lets the farmer read, a conflict or a pull that drops the row) takes its files with it (`CropPhotoCleanup`, FUP-488, `sync-protocol.md` 1.80.0). Only files a crop listing row still points at stay.
 - Buyers see cached thumbs offline. Full images need a network the first time; after that they come from the image cache.
 
 ## 7. Failure modes
