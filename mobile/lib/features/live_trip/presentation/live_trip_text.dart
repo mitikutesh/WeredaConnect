@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart';
 
 import 'package:wereda_connect/core/models/place.dart';
+import 'package:wereda_connect/features/live_trip/domain/check_in_engine.dart';
 import 'package:wereda_connect/features/live_trip/domain/live_trip_rules.dart';
 import 'package:wereda_connect/features/live_trip/domain/models/delivery_track.dart';
 import 'package:wereda_connect/features/live_trip/presentation/map/track_map_labels.dart';
@@ -57,6 +58,30 @@ String kmText(double km) =>
 
 /// An amount of birr with thousands separators: "91,200".
 String birrText(double amount) => NumberFormat('#,##0.##', 'en').format(amount);
+
+/// What a check-in the driver asked for says: [recorded] for a fix, else
+/// why there is none (FUP-447). A location blocked for good names the app
+/// settings on the phone, offered as the snackbar's action
+/// ([offerSettings]), and the browser's site settings on web.
+({String text, bool offerSettings}) checkInResultMessage(
+  AppLocalizations l10n,
+  CheckInResult result, {
+  required String recorded,
+  required bool isWeb,
+}) =>
+    (
+      text: switch (result) {
+        CheckInResult.recorded => recorded,
+        CheckInResult.noFix => l10n.tripModeNoFix,
+        CheckInResult.locationOff => l10n.tripModeLocationOff,
+        CheckInResult.locationNotAllowed => l10n.tripModeLocationNotAllowed,
+        CheckInResult.locationBlocked => isWeb
+            ? l10n.tripModeLocationBlockedWeb
+            : l10n.tripModeLocationBlocked,
+        CheckInResult.notSharing => l10n.tripModeNotSharing,
+      },
+      offerSettings: result == CheckInResult.locationBlocked && !isWeb,
+    );
 
 /// The first word of a display name ("Dawit" of "Dawit Tesfaye"), how the
 /// boards address a party on a short button; the whole name when it is one

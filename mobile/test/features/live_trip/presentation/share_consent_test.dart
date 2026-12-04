@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:wereda_connect/core/models/delivery.dart';
+import 'package:wereda_connect/features/delivery_verification/data/services/gps_capture_service.dart';
 import 'package:wereda_connect/features/live_trip/domain/check_in_engine.dart';
 import 'package:wereda_connect/features/live_trip/domain/check_in_rules.dart';
 import 'package:wereda_connect/features/live_trip/domain/sharing_state.dart';
@@ -148,6 +149,27 @@ void main() {
       expect(rig.engine.status.mode, SharingMode.live);
       expect(find.text(l10n.liveTripSharingStarted), findsOneWidget);
       expect(find.text(l10n.tripModeOpen), findsOneWidget);
+    });
+
+    testWidgets('a start blocked for good offers the settings (FUP-447)',
+        (tester) async {
+      rig = await EngineRig.signedIn();
+      await pumpListener(tester);
+      final l10n = lookup('en');
+      rig.location
+        ..cause = GpsUnavailableCause.deniedForever
+        ..answers.add(null);
+
+      await scan(tester);
+      await tester.tap(find.byKey(const Key('consent_share')));
+      await tester.pumpAndSettle();
+
+      expect(rig.engine.sharingFor(tripId)?.answer, SharingAnswer.shared);
+      expect(find.text(l10n.tripModeLocationBlocked), findsOneWidget);
+      expect(find.text(l10n.tripModeOpen), findsNothing);
+      await tester.tap(find.text(l10n.checkInOpenSettings));
+      await tester.pump();
+      expect(rig.location.settingsOpened, 1);
     });
 
     testWidgets('Not now, scans only records declined and is not asked again',

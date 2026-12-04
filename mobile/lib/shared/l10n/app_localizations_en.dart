@@ -539,6 +539,22 @@ class AppLocalizationsEn extends AppLocalizations {
       'GPS is unavailable. Pick your location from the list or turn on GPS.';
 
   @override
+  String get cropLocationOff =>
+      'Location is off. Turn it on and try again, or pick your wereda from the list.';
+
+  @override
+  String get cropLocationNotAllowed =>
+      'Location was not allowed. Try again and allow it, or pick your wereda from the list.';
+
+  @override
+  String get cropLocationBlocked =>
+      'Location is blocked for this app. Allow it in the app settings, or pick your wereda from the list.';
+
+  @override
+  String get cropLocationBlockedWeb =>
+      'Location is blocked for this site. Allow it in the browser\'s site settings, or pick your wereda from the list.';
+
+  @override
   String get cropTypeRequired => 'Please select a crop type';
 
   @override
@@ -4176,6 +4192,22 @@ class AppLocalizationsEn extends AppLocalizations {
       'No location right now. Check that location is on, then try again.';
 
   @override
+  String get tripModeLocationOff =>
+      'Location is off. Turn it on, then try again.';
+
+  @override
+  String get tripModeLocationNotAllowed =>
+      'Location was not allowed. Try again and allow it.';
+
+  @override
+  String get tripModeLocationBlocked =>
+      'Location is blocked for this app. Allow it in the app settings, then try again.';
+
+  @override
+  String get tripModeLocationBlockedWeb =>
+      'Location is blocked for this site. Allow it in the browser\'s site settings, then try again.';
+
+  @override
   String get tripModeNotSharing => 'This trip does not share its location.';
 
   @override
@@ -5687,8 +5719,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Code typed. The server checks it when your phone is online.';
 
   @override
-  String get qrTypedCodeNeedsGps =>
-      'A typed code needs your location. Turn on location, then tap Try location again.';
+  String get qrTypedCodeNeedsGps => 'A typed code needs your location.';
 
   @override
   String get qrRetryLocation => 'Try location again';
@@ -5700,6 +5731,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get qrLocationNoSignal =>
       'No location signal yet. Check that location is on, move to an open spot outside, then tap Try location again.';
+
+  @override
+  String get qrLocationOptionalMissing =>
+      'No location added. You can still confirm without it.';
 
   @override
   String get qrPickupSavedCheckOnline =>
@@ -6551,7 +6586,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorCheckInTooFar =>
-      'You are more than 5 km from the farm. Your check-in was not saved, so check in again when you get there.';
+      'Your check-in was more than 5 km from the listing\'s pickup point, so it was not saved. Check in again nearer that point.';
 
   @override
   String get errorCheckInTooLate =>
@@ -6693,7 +6728,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deliveryErrorGpsPickupFar =>
-      'Pickup not saved: your location was more than 5 km from the farm. Scan the farmer\'s QR code again at the farm before you leave with the goods.';
+      'Pickup not saved: the scan was more than 5 km from the listing\'s pickup point. Scan the farmer\'s QR code again at the farm before you leave with the goods. If you are at the farm already, contact support.';
 
   @override
   String get deliveryErrorGpsSelfPickupNoFix =>
@@ -6705,7 +6740,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deliveryErrorGpsSelfPickupFar =>
-      'Pickup not confirmed: your location was more than 5 km from the farm, and the farmer is not paid yet. Scan the farmer\'s QR code again at the farm.';
+      'Pickup not confirmed: the scan was more than 5 km from the listing\'s pickup point, and the farmer is not paid yet. Scan the farmer\'s QR code again at the farm. If you are at the farm already, contact support.';
 
   @override
   String get deliveryErrorGpsDropoffFar =>
