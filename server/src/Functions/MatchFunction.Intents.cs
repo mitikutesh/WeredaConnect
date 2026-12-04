@@ -4,14 +4,16 @@ using WeredaConnect.Server.Models;
 namespace WeredaConnect.Server.Functions;
 
 /// <summary>
-/// SIM-56: <c>GET /intents</c>, the caller's own buying requests (push-alerts-api.md 1.5.0).
+/// SIM-56: <c>GET /intents</c>, the caller's own buying requests (push-alerts-api.md 1.6.0).
 /// The app writes them through the <c>/sync</c> <c>buyer_intent</c> entity but had no way to read
 /// them back, so a web reload (no local store) or a new phone showed an empty My Requests.
 ///
 /// Buyers only. The partition key is the authenticated user's id (the JWT <c>sub</c>), never a
 /// query parameter, so a buyer reads only their own requests (role visibility: own intents).
 /// Only <c>active</c> rows come back (the app deletes a fulfilled request from the server; an
-/// update can still store <c>fulfilled</c> or <c>expired</c>), newest first.
+/// update can still store <c>fulfilled</c> or <c>expired</c>), newest first. FUP-305:
+/// <c>complete</c> says whether that is all of them, so an app knows when a request the list
+/// lacks is gone from the server.
 ///
 /// Error codes:
 /// - 401: INTENT_UNAUTHORIZED - no authenticated user
@@ -51,19 +53,27 @@ public partial class MatchFunction
 
         try
         {
-            var rows = await _intentRepo.QueryByBuyerAsync(buyerId);
-            var intents = rows
+            var (rows, walkedAll) = await _intentRepo.QueryByBuyerAsync(buyerId);
+            var active = rows
                 // Defence in depth: the query is keyed by the caller, so another buyer's row
                 // cannot appear; a row that says otherwise is never returned.
                 .Where(row => GetString(row, "buyerId") == buyerId)
                 .Where(row => IsActiveIntent(row))
+                .ToList();
+            var intents = active
                 .Select(ToIntentDto)
                 .OfType<IntentDto>()
                 .OrderByDescending(intent => intent.CreatedAt, StringComparer.Ordinal)
                 .ToList();
 
             return LambdaResponse.Ok(
-                new ListIntentsResponse { Intents = intents, Count = intents.Count },
+                new ListIntentsResponse
+                {
+                    Intents = intents,
+                    Count = intents.Count,
+                    // An active row left out as unreadable may be a request an app holds.
+                    Complete = walkedAll && intents.Count == active.Count,
+                },
                 AppJsonContext.Default.ListIntentsResponse);
         }
         catch (Exception ex)

@@ -552,7 +552,7 @@ Unknown fields are refused with `INTENT_VALIDATION: Unknown fields: ...`; bad va
 | Create | Written with status `active` and version 1. An existing id answers `conflict`. |
 | Update | Version-checked; a stale version answers `conflict`. Rows are keyed by the caller, so a buyer can only touch their own. |
 | Delete | Removes the buyer's row. Always answers `success`. |
-| `GET /intents` | The caller's own `active` requests, newest first. Rows missing an id or crop type are left out. |
+| `GET /intents` | The caller's own `active` requests, newest first. Rows missing an id or crop type are left out. `complete` is true when the list is all of them: false when the read stopped at its 50 page cap or an active row was left out. |
 
 Errors: `INTENT_UNAUTHORIZED` (not a buyer, or `buyerId` not the caller, which also writes a `ROLE_FORBIDDEN` signal), `INTENT_VALIDATION`, `INTENT_UNAVAILABLE` (table not configured), and on `GET /intents`: 401 `INTENT_UNAUTHORIZED`, 403 `INTENT_FORBIDDEN`, 503 `INTENT_UNAVAILABLE`, 500 `INTENT_SERVER_ERROR`.
 
@@ -560,6 +560,7 @@ Errors: `INTENT_UNAUTHORIZED` (not a buyer, or `buyerId` not the caller, which a
 
 - The server never expires an intent. It stays `active` until the buyer deletes it or marks it fulfilled.
 - When the buyer marks a request fulfilled in the app ("my need is met"), the phone keeps it locally as fulfilled and sends a `delete` to the server, so it stops triggering alerts.
+- A request deleted or fulfilled on one of the buyer's devices leaves My Requests on their other phones and web sessions at the next read of `GET /intents` there (when My Requests first opens, and on its pull to refresh), but only when that answer says `complete: true`. A request the server never stored (its create still waiting to be sent, or refused) stays on the phone.
 - `neededByDate` is stored and returned but the new-listing alert does not look at it. The app uses it when suggesting trips (a trip departing after the deadline is not suggested).
 
 Sources: server/src/Functions/SyncFunction.cs (AllowedIntentFields, AllowedIntentStatuses, ValidateIntentFields, ProcessBuyerIntentAsync), server/src/Functions/MatchFunction.Intents.cs, server/src/Data/IntentRepository.cs, infra/lib/stacks/database-stack.ts (IntentsTable, CropTypeStatusIndex), mobile/lib/features/buyer/data/repositories/buyer_intent_repository.dart

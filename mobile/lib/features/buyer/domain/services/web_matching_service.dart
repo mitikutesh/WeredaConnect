@@ -141,12 +141,18 @@ class WebMatchingService extends BaseMatchingService {
     }
   }
 
+  /// With [intentIds], only those requests (FUP-306); the catalogue is not
+  /// read when none of them is active.
   @override
   Future<void> refreshMatchCounts(
     String buyerId,
-    BaseBuyerIntentRepository repository,
-  ) async {
-    final intents = await repository.getActiveIntents(buyerId);
+    BaseBuyerIntentRepository repository, {
+    Set<String>? intentIds,
+  }) async {
+    final intents = [
+      for (final intent in await repository.getActiveIntents(buyerId))
+        if (intentIds == null || intentIds.contains(intent.intentId)) intent,
+    ];
     if (intents.isEmpty) return;
 
     // Fetch the catalogue once and count candidates per intent with the SAME

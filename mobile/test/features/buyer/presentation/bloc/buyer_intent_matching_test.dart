@@ -2,17 +2,22 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isar/isar.dart';
+import 'package:mocktail/mocktail.dart';
 
 import 'package:wereda_connect/core/database/schemas/buyer_intent.dart';
 import 'package:wereda_connect/core/database/schemas/crop_listing.dart';
 import 'package:wereda_connect/core/database/schemas/trip.dart';
 import 'package:wereda_connect/core/models/order.dart';
+import 'package:wereda_connect/core/network/api_client.dart';
 import 'package:wereda_connect/core/sync/marketplace_sync.dart';
 import 'package:wereda_connect/features/buyer/data/repositories/buyer_intent_repository.dart';
+import 'package:wereda_connect/features/buyer/data/repositories/web_buyer_intent_repository.dart';
 import 'package:wereda_connect/features/buyer/domain/models/match_result.dart';
+import 'package:wereda_connect/features/buyer/domain/new_matches.dart';
 import 'package:wereda_connect/features/buyer/domain/repositories/base_buyer_intent_repository.dart';
 import 'package:wereda_connect/features/buyer/domain/services/base_matching_service.dart';
 import 'package:wereda_connect/features/buyer/domain/services/matching_service.dart';
+import 'package:wereda_connect/features/buyer/domain/services/web_matching_service.dart';
 import 'package:wereda_connect/features/buyer/domain/woreda_centroids.dart';
 import 'package:wereda_connect/features/buyer/presentation/bloc/buyer_intent_bloc.dart';
 import 'package:wereda_connect/features/buyer/presentation/bloc/buyer_intent_event.dart';
@@ -150,9 +155,30 @@ class _ThrowingMatchingService implements BaseMatchingService {
   @override
   Future<void> refreshMatchCounts(
     String buyerId,
-    BaseBuyerIntentRepository repository,
-  ) async {}
+    BaseBuyerIntentRepository repository, {
+    Set<String>? intentIds,
+  }) async {}
 }
+
+class _MockApiClient extends Mock implements ApiClient {}
+
+/// One wheat request as `GET /intents` returns it (push-alerts-api.md 1.6.0).
+Map<String, dynamic> _serverRequest(String intentId) => {
+      'intents': [
+        {
+          'intentId': intentId,
+          'cropType': 'wheat',
+          'quantityNeeded': 5,
+          'maxPricePerKg': 150,
+          'deliveryWoreda': 'AddisAbeba',
+          'status': 'active',
+          'createdAt': '2026-11-01T08:00:00.0000000Z',
+          'version': 1,
+        },
+      ],
+      'count': 1,
+      'complete': true,
+    };
 
 void main() {
   group('BuyerIntentBloc marketplace-backed matching', () {
@@ -455,5 +481,97 @@ void main() {
       final loaded = states.whereType<ActiveIntentsLoaded>().last;
       expect(loaded.intents, isEmpty);
     });
+
+    test(
+        'FUP-306: a request the first load restores shows its match count '
+        'from the cached marketplace, as new, without a pull', () async {
+      // The marketplace is already on the phone (an earlier pull).
+      final sync = _FakeMarketplaceSync(isar);
+      await sync.pullCrops();
+      final api = _MockApiClient();
+      when(() => api.get<Map<String, dynamic>>('/intents'))
+          .thenAnswer((_) async => _serverRequest('restored'));
+      final bloc = BuyerIntentBloc(
+        repository: BuyerIntentRepository(isar: isar, api: api),
+        matchingService: matchingService,
+        marketplaceSync: sync,
+      );
+      addTearDown(bloc.close);
+
+      final states = <BuyerIntentState>[];
+      final sub = bloc.stream.listen(states.add);
+      bloc.add(const LoadActiveIntents(buyerId: 'buyer-1'));
+      await waitForStates(states, 2);
+      await sub.cancel();
+
+      final shown = (states[1] as ActiveIntentsLoaded).intents.single;
+      expect(shown.intentId, 'restored');
+      expect(shown.matchCount, 1);
+      expect(shown.lastSeenMatchCount, 0);
+      expect(newMatchCount(shown), 1);
+      expect(sync.pullAllCount, 0, reason: 'no second pull');
+    });
+  });
+
+  test(
+      'FUP-306 (web): a request restored after a reload shows its match '
+      'count, as new', () async {
+    final api = _MockApiClient();
+    when(() => api.get<Map<String, dynamic>>('/intents'))
+        .thenAnswer((_) async => _serverRequest('restored'));
+    when(
+      () => api.get<Map<String, dynamic>>(
+        '/crops',
+        queryParameters: any(named: 'queryParameters'),
+      ),
+    ).thenAnswer(
+      (_) async => {
+        'crops': [
+          {
+            'cropId': 'crop-1',
+            'farmerId': 'farmer-1',
+            'farmerName': 'Farmer',
+            'cropType': 'wheat',
+            'woreda': 'Assosa',
+            'quantityKg': 10,
+            'pricePerKg': 100,
+            'status': 'available',
+            'createdAt': '2026-11-01T08:00:00Z',
+          },
+        ],
+      },
+    );
+    final bloc = BuyerIntentBloc(
+      repository: WebBuyerIntentRepository(api: api),
+      matchingService: WebMatchingService(
+        api: api,
+        woredaLocator: () async => WoredaCentroids.lookup,
+      ),
+    );
+    addTearDown(bloc.close);
+
+    final states = <BuyerIntentState>[];
+    final sub = bloc.stream.listen(states.add);
+    bloc.add(const LoadActiveIntents(buyerId: 'buyer-1'));
+    await waitForStates(states, 2);
+    await sub.cancel();
+
+    final shown = (states[1] as ActiveIntentsLoaded).intents.single;
+    expect(shown.intentId, 'restored');
+    expect(shown.matchCount, 1);
+    expect(newMatchCount(shown), 1);
+    // One catalogue read for the count; trips are not read for a badge.
+    verify(
+      () => api.get<Map<String, dynamic>>(
+        '/crops',
+        queryParameters: any(named: 'queryParameters'),
+      ),
+    ).called(1);
+    verifyNever(
+      () => api.get<Map<String, dynamic>>(
+        '/trips',
+        queryParameters: any(named: 'queryParameters'),
+      ),
+    );
   });
 }
