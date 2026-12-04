@@ -67,6 +67,17 @@ public class LambdaResponseTests
         Assert.Equal(503, response.StatusCode);
         Assert.Contains("AUTH_008", response.Body);
         Assert.DoesNotContain("\"field\"", response.Body); // null fields are omitted
+        Assert.DoesNotContain("\"reason\"", response.Body);
+    }
+
+    [Fact]
+    public void Error_WithAReason_CarriesItInTheErrorObject()
+    {
+        // FUP-180: which refusal a shared code is.
+        var response = LambdaResponse.Error(409, "ESCROW_INVALID_TRANSITION", "A refund is scheduled.", reason: "refund_scheduled");
+
+        Assert.Equal(409, response.StatusCode);
+        Assert.Contains("\"error\":{\"code\":\"ESCROW_INVALID_TRANSITION\",\"message\":\"A refund is scheduled.\",\"reason\":\"refund_scheduled\"}", response.Body);
     }
 
     [Fact]

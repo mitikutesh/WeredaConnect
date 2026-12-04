@@ -2714,6 +2714,7 @@
   "orderTransportFailedPartyHint": "ሰብሉ በጊዜው አልተነሳም። ገዢው አሁን ይህን ትዕዛዝ መሰረዝ ይችላል።",
   "cancelOrderTransportFailedBody": "የትራንስፖርትና የመድረክ ኮሚሽንን ጨምሮ የከፈሉት ሁሉ ይመለስልዎታል።",
   "errorOrderCancelPaymentBusy": "ክፍያው በክርክር ላይ ስለሆነ ወይም እየተጠናቀቀ ስለሆነ ይህ ትዕዛዝ አሁን ሊሰረዝ አይችልም። ውጤቱን ይጠብቁ ወይም ድጋፍ ሰጪን ያግኙ።",
+  "errorOrderCancelPaymentHeld": "የትዕዛዙ ክፍያ በቡድናችን እየተመረመረ ስለሆነ ይህ ትዕዛዝ አሁን ሊሰረዝ አይችልም። ምርመራው እስኪጠናቀቅ ይጠብቁ ወይም ድጋፍ ሰጪን ያግኙ።",
   "errorOrderCancelNotAllowed": "ይህ ትዕዛዝ አሁን ሊሰረዝ አይችልም። መሰረዝ የሚቻለው ሰብሉ በጊዜው ካልተነሳና ምንም ካልተወሰደ ብቻ ነው።",
   "errorDeadlinePassed": "ጊዜው አልፏል። የዚህ እርምጃ ጊዜ አብቅቷል።",
   "errorTripNotEligible": "ያ የጭነት መኪና ከእንግዲህ አይገኝም። እንደገና ይምረጡ።",

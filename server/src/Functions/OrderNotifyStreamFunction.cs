@@ -390,7 +390,8 @@ public class OrderNotifyStreamFunction
     /// The SNS message-structure JSON for an FCM (GCM platform) push, built exactly like
     /// <see cref="MessageStreamFunction"/>: the outer envelope's <c>GCM</c> value is the FCM payload
     /// as a JSON string. The <c>tag</c> collapses repeated pushes about one order in the tray; the
-    /// data block deep-links the tap to the order and names the inbox row.
+    /// data block deep-links the tap to the order, names the inbox row and (FUP-609) names the
+    /// recipient, so a shared phone drops a push for the account signed in before.
     /// </summary>
     internal static string BuildFcmMessage(string title, string body, NotificationEvent notification, string notificationId)
     {
@@ -407,6 +408,7 @@ public class OrderNotifyStreamFunction
             + orderField
             + $"\"entityId\":{Quote(notification.EntityId)},"
             + $"\"entity\":{Quote(notification.Entity)},"
+            + $"\"recipientId\":{Quote(notification.RecipientUserId)},"
             + $"\"notificationId\":{Quote(notificationId)}}}}}";
         return $"{{\"GCM\":{Quote(fcm)}}}";
     }

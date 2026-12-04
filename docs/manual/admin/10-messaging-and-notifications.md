@@ -363,9 +363,10 @@ Sources: mobile/lib/features/notifications/data/notification_repository.dart (ma
 - At most 10 devices per user receive one notification.
 - Notifications about one order share a tag (`order-{orderId}`), so a newer one replaces the older one in the tray.
 - A tap opens the order (or My reputation for reputation types).
+- Each notification names the user it was sent to. On a shared phone the app ignores one meant for the account signed in before: it fetches nothing and a tap opens nothing. A notification from a server version before this field is handled as before.
 - If the function is within 5 seconds of its time limit, it stops sending device notifications for the rest of that batch. Inbox rows are still written.
 
-Sources: server/src/Functions/OrderNotifyStreamFunction.cs (DefaultPushTtlSeconds, TruckNearbyPushTtlSeconds, MinPushTtlSeconds, MaxPushTtlSeconds, MaxEndpointsPerUser, PushTimeReserve, PushTtlSeconds, BuildFcmMessage, LookupLanguagesAsync), server/src/Helpers/PushText.cs (MaxTitleLength, MaxBodyLength, MaxNameLength, EthiopiaOffset)
+Sources: server/src/Functions/OrderNotifyStreamFunction.cs (DefaultPushTtlSeconds, TruckNearbyPushTtlSeconds, MinPushTtlSeconds, MaxPushTtlSeconds, MaxEndpointsPerUser, PushTimeReserve, PushTtlSeconds, BuildFcmMessage, LookupLanguagesAsync), server/src/Helpers/PushText.cs (MaxTitleLength, MaxBodyLength, MaxNameLength, EthiopiaOffset), mobile/lib/core/notifications/push_notification_service.dart (isOrderPushFor)
 
 ### 6.2 New chat message notifications
 

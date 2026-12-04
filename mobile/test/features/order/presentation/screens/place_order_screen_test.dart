@@ -17,6 +17,7 @@ import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_bloc.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_event.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_state.dart';
+import 'package:wereda_connect/features/order/presentation/screens/payment_instructions_screen.dart';
 import 'package:wereda_connect/features/order/presentation/screens/place_order_screen.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 
@@ -665,5 +666,105 @@ void main() {
 
     connectivity.complete(true);
     await tester.pumpAndSettle();
+  });
+
+  // FUP-624: the placed order's payment takes this screen's place, after
+  // the snackbar's connectivity read. A role change of the session closes
+  // the screen during that read (the shell's popUntil(isFirst)); the
+  // payment must then not take the shell's place.
+  group('the payment in the place of the screen', () {
+    late Completer<bool> connectivity;
+    late StreamController<OrderState> states;
+
+    Future<NavigatorState> openOverShell(WidgetTester tester) async {
+      final monitor = MockConnectivityMonitor();
+      connectivity = Completer<bool>();
+      when(() => monitor.isConnected()).thenAnswer((_) => connectivity.future);
+      states = StreamController<OrderState>.broadcast();
+      addTearDown(states.close);
+      when(() => orderBloc.stream).thenAnswer((_) => states.stream);
+      await tester.pumpWidget(
+        Provider<ConnectivityMonitor>.value(
+          value: monitor,
+          child: MultiBlocProvider(
+            providers: [
+              BlocProvider<OrderBloc>.value(value: orderBloc),
+              BlocProvider<AuthBloc>.value(value: authBloc),
+            ],
+            child: const MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: Locale('en'),
+              home: Scaffold(body: Text('shell')),
+            ),
+          ),
+        ),
+      );
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => PlaceOrderScreen(
+              listing: listing(quintals: 10),
+              farmerName: 'Kedir',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PlaceOrderScreen), findsOneWidget);
+      return navigator;
+    }
+
+    Order placed() => Order()
+      ..orderId = 'order-1'
+      ..listingId = 'listing-001'
+      ..buyerId = 'buyer-001'
+      ..farmerId = 'farmer-001'
+      ..buyerName = 'Meron Alemu'
+      ..farmerName = 'Kedir'
+      ..cropType = 'lentils'
+      ..quantity = 1000
+      ..pricePerUnit = 1000
+      ..totalPrice = 1000000
+      ..status = OrderStatus.created
+      ..createdAt = DateTime.utc(2026, 11, 4)
+      ..version = 1;
+
+    testWidgets('placed: the payment takes its place, over the shell',
+        (tester) async {
+      final navigator = await openOverShell(tester);
+
+      states.add(OrderCreated(order: placed()));
+      await tester.pump();
+      connectivity.complete(true);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PlaceOrderScreen), findsNothing);
+      expect(find.byType(PaymentInstructionsScreen), findsOneWidget);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('shell'), findsOneWidget);
+    });
+
+    testWidgets('closed by a role change during the wait: the shell stays',
+        (tester) async {
+      final navigator = await openOverShell(tester);
+
+      states.add(OrderCreated(order: placed()));
+      await tester.pump();
+      // The role change closes it; the read answers while it animates.
+      navigator.popUntil((route) => route.isFirst);
+      await tester.pump();
+      expect(find.byType(PlaceOrderScreen), findsOneWidget);
+      connectivity.complete(true);
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(PaymentInstructionsScreen), findsNothing);
+      expect(find.text('shell'), findsOneWidget);
+      expect(navigator.canPop(), isFalse);
+    });
   });
 }

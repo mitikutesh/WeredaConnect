@@ -80,6 +80,7 @@ public class OrderNotifyStreamFunctionTests
         fcm.GetProperty("data").GetProperty("event").GetString().Should().Be(NotificationTypes.OrderRequest);
         fcm.GetProperty("data").GetProperty("orderId").GetString().Should().Be("order-1");
         fcm.GetProperty("data").GetProperty("notificationId").GetString().Should().Be(request.SortKey);
+        fcm.GetProperty("data").GetProperty("recipientId").GetString().Should().Be("farmer-1");
         fcm.GetProperty("notification").GetProperty("tag").GetString().Should().Be("order-order-1");
         fcm.GetProperty("notification").GetProperty("title").GetString().Should().NotBeNullOrEmpty();
         farmerPush.Message.Should().NotContain("+251");
@@ -134,6 +135,7 @@ public class OrderNotifyStreamFunctionTests
         var fcm = JsonDocument.Parse(JsonDocument.Parse(_published[0].Message).RootElement.GetProperty("GCM").GetString()!).RootElement;
         fcm.GetProperty("data").GetProperty("event").GetString().Should().Be(NotificationTypes.AppealDecided);
         fcm.GetProperty("data").GetProperty("entity").GetString().Should().Be("reputation");
+        fcm.GetProperty("data").GetProperty("recipientId").GetString().Should().Be("farmer-1");
         fcm.GetProperty("data").TryGetProperty("orderId", out _).Should().BeFalse();
         fcm.GetProperty("notification").TryGetProperty("tag", out _).Should().BeFalse();
         fcm.GetProperty("notification").GetProperty("title").GetString().Should().Be("የቅጣት ነጥብ ተነስቷል");
@@ -156,6 +158,32 @@ public class OrderNotifyStreamFunctionTests
         fcm.GetProperty("data").TryGetProperty("orderId", out _).Should().BeFalse();
         fcm.GetProperty("data").GetProperty("entityId").GetString().Should().Be("escrow-1");
         _rows.Single().OrderId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task FUP609_EachPartysPush_NamesThatParty_AsItsRecipient()
+    {
+        _devices.GetEndpointArnsByUserAsync("trucker-1").Returns(new List<string> { "arn:endpoint/trucker-1" });
+        _function.Derive = (_, _, _, _, _) => new[]
+        {
+            Event("buyer-1", NotificationTypes.OrderConfirmed),
+            Event("farmer-1", NotificationTypes.OrderConfirmed),
+            Event("trucker-1", NotificationTypes.OrderConfirmed),
+        };
+
+        await RunAsync(Record(OrdersArn, "seq-1"));
+
+        var recipients = _published.ToDictionary(
+            p => p.TargetArn,
+            p => JsonDocument.Parse(JsonDocument.Parse(p.Message).RootElement.GetProperty("GCM").GetString()!)
+                .RootElement.GetProperty("data").GetProperty("recipientId").GetString());
+        recipients.Should().Equal(new Dictionary<string, string?>
+        {
+            ["arn:endpoint/buyer-1"] = "buyer-1",
+            ["arn:endpoint/farmer-1a"] = "farmer-1",
+            ["arn:endpoint/farmer-1b"] = "farmer-1",
+            ["arn:endpoint/trucker-1"] = "trucker-1",
+        });
     }
 
     [Fact]

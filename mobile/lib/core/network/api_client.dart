@@ -315,6 +315,7 @@ class ApiClient {
               error.response?.statusMessage ??
               'Server error';
           final code = _extractErrorCode(data);
+          final reason = _extractErrorReason(data);
 
           // A write from an account that is being or has been deleted (web
           // /sync calls, escrow, device tokens). The AuthBloc decides whether
@@ -333,7 +334,7 @@ class ApiClient {
           }
 
           if (statusCode == 400) {
-            return ValidationException(message, statusCode, code);
+            return ValidationException(message, statusCode, code, reason);
           } else if (statusCode == 403 &&
               (code == stepUpRequiredCode || code == faydaStepUpRequiredCode)) {
             // Step-up: the session is valid but needs a fresh password
@@ -341,15 +342,15 @@ class ApiClient {
             // Callers re-authenticate and retry; never a logout.
             return StepUpRequiredException(message, statusCode, code);
           } else if (statusCode == 401 || statusCode == 403) {
-            return AuthException(message, statusCode, code);
+            return AuthException(message, statusCode, code, reason);
           } else if (statusCode == 404) {
-            return NotFoundException(message, statusCode, code);
+            return NotFoundException(message, statusCode, code, reason);
           } else if (statusCode == 409) {
-            return ConflictException(message, statusCode, code);
+            return ConflictException(message, statusCode, code, reason);
           } else if (statusCode == 429) {
-            return RateLimitException(message, statusCode, code);
+            return RateLimitException(message, statusCode, code, reason);
           } else {
-            return ServerException(message, statusCode, code);
+            return ServerException(message, statusCode, code, reason);
           }
 
         case DioExceptionType.cancel:
@@ -373,6 +374,17 @@ class ApiClient {
     if (error is Map) {
       final code = error['code'];
       if (code is String) return code;
+    }
+    return null;
+  }
+
+  /// Extract which refusal a shared code is (`{"error":{"reason":...}}`,
+  /// FUP-180), if any.
+  static String? _extractErrorReason(dynamic data) {
+    final error = decodeJsonMap(data)?['error'];
+    if (error is Map) {
+      final reason = error['reason'];
+      if (reason is String && reason.isNotEmpty) return reason;
     }
     return null;
   }

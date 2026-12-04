@@ -2699,6 +2699,7 @@
   "orderTransportFailedPartyHint": "Midhaan yeroodhaan hin fudhatamne. Bitataan amma ajaja kana haquu danda'a.",
   "cancelOrderTransportFailedBody": "Kan kaffaltan hundi, baasii geejjibaa fi komishinii waltajjii dabalatee, isinii deebi'a.",
   "errorOrderCancelPaymentBusy": "Kaffaltiin isaa komii irra waan jiruuf ykn xumuramaa waan jiruuf ajajni kun amma haqamuu hin danda'u. Bu'aa isaa eegaa ykn deeggarsa qunnamaa.",
+  "errorOrderCancelPaymentHeld": "Kaffaltiin ajaja kanaa gareen keenyaan sakatta'amaa waan jiruuf ajajni kun amma haqamuu hin danda'u. Hanga sakatta'iinsi xumuramutti eegaa ykn deeggarsa qunnamaa.",
   "errorOrderCancelNotAllowed": "Ajajni kun amma haqamuu hin danda'u. Kan haqamu midhaan yeroodhaan yoo hin fudhatamin fi wanti tokkollee yoo hin fudhatamin qofa.",
   "errorDeadlinePassed": "Yeroon darbeera. Yeroon tarkaanfii kanaa xumurameera.",
   "errorTripNotEligible": "Konkolaataan fe'aa sun amma hin argamu. Irra deebi'aa filadhaa.",

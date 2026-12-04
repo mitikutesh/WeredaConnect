@@ -541,17 +541,19 @@ public partial class SyncFunctionTransportCancelTests
     }
 
     [Theory]
-    [InlineData("disputed")]
-    [InlineData("locked")]
-    [InlineData("manual_payout")]
-    [InlineData("delivery_confirmed")]
-    [InlineData("refunded")]
-    public async Task Cancel_EscrowOwnedBySomethingElse_IsRefused(string shape)
+    [InlineData("disputed", "payment_disputed")]
+    [InlineData("dispute_resolved", "payment_disputed")]
+    [InlineData("held", "payment_held")]
+    [InlineData("locked", "payment_settling")]
+    [InlineData("manual_payout", "payment_settling")]
+    [InlineData("delivery_confirmed", "payment_settling")]
+    [InlineData("released", "payment_settling")]
+    [InlineData("refunded", "payment_settling")]
+    public async Task Cancel_EscrowOwnedBySomethingElse_IsRefused_WithItsReason(string shape, string reason)
     {
         _escrow = shape switch
         {
-            "disputed" => Escrow(status: "disputed"),
-            "refunded" => Escrow(status: "refunded"),
+            "disputed" or "dispute_resolved" or "held" or "released" or "refunded" => Escrow(status: shape),
             "locked" => Escrow(extra: ("settlementLock", "refund")),
             "manual_payout" => Escrow(extra: ("manualPayout", "open")),
             _ => Escrow(extra: ("deliveryConfirmedAt", "2026-10-09T08:00:00Z"))
@@ -559,7 +561,9 @@ public partial class SyncFunctionTransportCancelTests
 
         var result = await CancelAsync(BuyerId);
 
-        result.GetProperty("message").GetString().Should().Be("ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.");
+        // FUP-180: the reason token before the 1.49.0 sentence, which older apps still find.
+        result.GetProperty("message").GetString().Should()
+            .Be($"ORDER_CANCEL_NOT_ALLOWED: {reason}: The payment is being settled or reviewed.");
         await NothingWritten();
     }
 
