@@ -659,6 +659,241 @@ public class OrderCronDropoffJudgementTests
             Arg.Is<Dictionary<string, object>?>(f => f != null && (string)f["deliveryConfirmedAt"] == Iso(_now.AddMinutes(-20))));
     }
 
+    // ===== FUP-337: the trip follows the system's confirm and dispute (ESC-17) =====
+
+    private const string TripCreatedAt = "2026-11-01T06:00:00.0000000Z";
+
+    private void TripIs(string status, int version = 4)
+        => _trips.GetRawItemAsync(TripId).Returns(new Dictionary<string, AttributeValue>
+        {
+            { "tripId", new AttributeValue { S = TripId } },
+            { "createdAt", new AttributeValue { S = TripCreatedAt } },
+            { "truckerId", new AttributeValue { S = TruckerId } },
+            { "status", new AttributeValue { S = status } },
+            { "version", new AttributeValue { N = version.ToString(System.Globalization.CultureInfo.InvariantCulture) } }
+        });
+
+    /// <summary>What the deliveries TripIdIndex returns for the trip (it can lag the cron's own write).</summary>
+    private void DeliveriesOnTrip(params (string Id, string Status, string OrderId)[] deliveries)
+        => _deliveries.QueryDeliveriesAsync(Arg.Any<string?>(), TripId, Arg.Any<string?>(), Arg.Any<int>(),
+                Arg.Any<Dictionary<string, AttributeValue>?>())
+            .Returns((deliveries
+                .Select(d => new Dictionary<string, object>
+                {
+                    { "deliveryId", d.Id }, { "tripId", TripId }, { "status", d.Status }, { "orderId", d.OrderId }
+                })
+                .ToList(), (Dictionary<string, AttributeValue>?)null));
+
+    private void OrdersOnTrip(params (string Id, string Status)[] orders)
+        => _orders.QueryByTripAsync(TripId).Returns(orders
+            .Select(o => new Dictionary<string, object> { { "orderId", o.Id }, { "tripId", TripId }, { "status", o.Status } })
+            .ToList());
+
+    private Task TripMarkedDelivered()
+        => _trips.Received(1).TryMarkDeliveredAsync(TripId, TripCreatedAt, 4, Arg.Any<string>());
+
+    private Task TripNotMarked()
+        => _trips.DidNotReceiveWithAnyArgs().TryMarkDeliveredAsync(default!, default!, default, default!);
+
+    [Fact]
+    public async Task FUP337_T9sConfirmOfTheTripsLastDelivery_FinishesTheTrip()
+    {
+        Serve(SilentBuyerOrder());
+        TripIs("inTransit");
+        _trips.TryMarkDeliveredAsync(default!, default!, default, default!).ReturnsForAnyArgs(true);
+        // The index still shows the delivery on the road: the cron's own write counts anyway.
+        DeliveriesOnTrip((DeliveryId, "inTransit", OrderId), ("del-other", "cancelled", "ord-other"));
+        OrdersOnTrip((OrderId, "in_transit"), ("ord-other", "cancelled"));
+
+        await RunAsync();
+
+        await _deliveries.Received(1).TryAutoConfirmAsync(DeliveryId, TripId, "inTransit", 3, Arg.Any<string>());
+        await TripMarkedDelivered();
+        Assert.Contains("inTransit -> delivered (all 2 deliveries done or cancelled)", Logs);
+    }
+
+    [Theory]
+    [InlineData("T8")]
+    [InlineData("T9")]
+    public async Task FUP337_TheSystemsDisputeOfTheTripsLastDelivery_FinishesTheTrip(string due)
+    {
+        // T8: no check-in by the deadline; T9: a fallback (the trucker is low), a silent buyer dispute.
+        Serve(due == "T8" ? Order(TimeSpan.FromMinutes(-30)) : SilentBuyerOrder());
+        if (due == "T9")
+        {
+            _users.GetUserByIdAsync(TruckerId).Returns(Trucker(new ReputationSnapshot { Tier = ReputationTiers.Low }));
+        }
+
+        TripIs("inTransit");
+        DeliveriesOnTrip((DeliveryId, "inTransit", OrderId), ("del-done", "delivered", "ord-done"));
+        OrdersOnTrip((OrderId, "in_transit"), ("ord-done", "delivered"));
+
+        await RunAsync();
+
+        await AssertDisputed(due == "T8" ? DropoffJudgement.OverdueReason : DropoffJudgement.SilentBuyerReason);
+        await TripMarkedDelivered();
+    }
+
+    [Theory]
+    [InlineData("pending")]
+    [InlineData("pickedUp")]
+    [InlineData("inTransit")]
+    public async Task FUP337_AnotherDeliveryStillActive_TheTripStaysInTransit(string otherStatus)
+    {
+        Serve(SilentBuyerOrder());
+        TripIs("inTransit");
+        DeliveriesOnTrip((DeliveryId, "inTransit", OrderId), ("del-other", otherStatus, "ord-other"));
+
+        await RunAsync();
+
+        await _deliveries.Received(1).TryAutoConfirmAsync(DeliveryId, TripId, "inTransit", 3, Arg.Any<string>());
+        await TripNotMarked();
+    }
+
+    [Fact]
+    public async Task FUP337_AnOrderOnTheTripWithoutADeliveryYet_KeepsItInTransit()
+    {
+        Serve(Order(TimeSpan.FromMinutes(-30)));
+        TripIs("inTransit");
+        DeliveriesOnTrip((DeliveryId, "inTransit", OrderId));
+        OrdersOnTrip((OrderId, "in_transit"), ("ord-booked", "accepted"));
+
+        await RunAsync();
+
+        await AssertDisputed(DropoffJudgement.OverdueReason);
+        await TripNotMarked();
+        Assert.Contains("still waits for the truck; not marked delivered", Logs);
+    }
+
+    [Fact]
+    public async Task FUP337_ALostOrderWrite_StillFinishesTheTrip()
+    {
+        // The step runs right after the delivery write: the order's own write may conflict.
+        Serve(SilentBuyerOrder());
+        _orders.UpdateAsync(OrderId, Arg.Any<Dictionary<string, object>>(), Arg.Any<int>())
+            .Returns(AuthResult<Dictionary<string, object>>.Failure(409, "ORDER_CONFLICT", "changed"));
+        TripIs("inTransit");
+        DeliveriesOnTrip((DeliveryId, "inTransit", OrderId));
+        OrdersOnTrip((OrderId, "in_transit"));
+
+        await RunAsync();
+
+        await TripMarkedDelivered();
+    }
+
+    [Fact]
+    public async Task FUP337_NoDeliveryWrite_TheTripIsNotRead()
+    {
+        // The buyer confirmed first (the confirm lost), or the money could not be frozen (queued).
+        Serve(SilentBuyerOrder());
+        _deliveries.TryAutoConfirmAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<string>())
+            .Returns(false);
+        TripIs("inTransit");
+
+        await RunAsync();
+
+        await _trips.DidNotReceiveWithAnyArgs().GetRawItemAsync(default!);
+    }
+
+    [Fact]
+    public async Task FUP337_MoneyThatCannotBeFrozen_MovesNoDelivery_SoNoTrip()
+    {
+        Serve(Order(TimeSpan.FromMinutes(-30)));
+        _escrow["refundReason"] = "order_cancelled";
+        TripIs("inTransit");
+
+        await RunAsync();
+
+        await _trips.DidNotReceiveWithAnyArgs().GetRawItemAsync(default!);
+    }
+
+    [Fact]
+    public async Task FUP337_TheTripReadFailing_IsLogged_AndTheJudgementStands()
+    {
+        Serve(Order(TimeSpan.FromMinutes(-30)));
+        _trips.GetRawItemAsync(TripId).ThrowsAsync(new AmazonDynamoDBExceptionStub());
+
+        var actual = await RunAsync();
+
+        Assert.Contains("\"dropoffJudged\":\"1\"", actual.Body);
+        await AssertDisputed(DropoffJudgement.OverdueReason);
+        Assert.Contains($"TRIP_COMPLETE_FAILED tripId={MoneyAlarmLog.LogId(TripId)}", Logs);
+        await TripNotMarked();
+    }
+
+    // A run that ended after the system's delivery write and before the trip step: the next run, which finishes
+    // the lost order write, takes the trip step again.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FUP337_TheNextRunAfterTheSystemsLostOrderWrite_FinishesTheTrip(bool confirmed)
+    {
+        Serve(confirmed ? SilentBuyerOrder() : Order(TimeSpan.FromMinutes(-90)));
+        var settled = Delivery(confirmed ? "delivered" : "disputed");
+        if (confirmed)
+        {
+            settled["confirmedAt"] = Iso(_now.AddMinutes(-20));
+            settled[DropoffJudgement.AutoConfirmedAtField] = Iso(_now.AddMinutes(-20));
+        }
+        else
+        {
+            settled["disputedBy"] = DropoffJudgement.SystemActor;
+            settled["disputeReason"] = DropoffJudgement.OverdueReason;
+        }
+
+        _deliveries.GetByIdAsync(DeliveryId, true).Returns(settled);
+        TripIs("inTransit");
+        DeliveriesOnTrip((DeliveryId, confirmed ? "delivered" : "disputed", OrderId));
+        OrdersOnTrip((OrderId, "in_transit"));
+
+        await RunAsync();
+
+        await TripMarkedDelivered();
+        await _orders.Received(1).UpdateAsync(OrderId, Arg.Is<Dictionary<string, object>>(f =>
+            (string)f["status"] == (confirmed ? "delivered" : "disputed")), 9);
+    }
+
+    // A party's confirm or dispute ran the trip step in sync: the cron only follows it.
+    [Theory]
+    [InlineData("delivered")]
+    [InlineData("disputed")]
+    public async Task FUP337_APartysConfirmOrDisputeFirst_TheCronDoesNotTakeTheTripStep(string status)
+    {
+        Serve(Order(TimeSpan.FromMinutes(-30)));
+        var settled = Delivery(status);
+        if (status == "delivered")
+        {
+            settled["confirmedAt"] = Iso(_now.AddHours(-2));
+        }
+        else
+        {
+            settled["disputedBy"] = "buyer-1";
+            settled["disputeReason"] = "Half the sacks are missing.";
+        }
+
+        _deliveries.GetByIdAsync(DeliveryId, true).Returns(settled);
+        TripIs("inTransit");
+
+        await RunAsync();
+
+        await _trips.DidNotReceiveWithAnyArgs().GetRawItemAsync(default!);
+    }
+
+    [Theory]
+    [InlineData("delivered")]
+    [InlineData("matched")]
+    public async Task FUP337_ATripNotInTransit_IsLeftAsItIs(string tripStatus)
+    {
+        Serve(SilentBuyerOrder());
+        TripIs(tripStatus);
+        DeliveriesOnTrip((DeliveryId, "inTransit", OrderId));
+
+        await RunAsync();
+
+        await TripNotMarked();
+        await _deliveries.DidNotReceiveWithAnyArgs().QueryDeliveriesAsync(default, default, default, default, default);
+    }
+
     // ===== the flag =====
 
     [Fact]

@@ -32,11 +32,18 @@ abstract class MarketplaceSync {
   /// server version. Never reads another trucker's trips: it is not the
   /// buyer's market pull ([pullTrips]).
   ///
+  /// FUP-384: a stored `open` or `matched` trip of the trucker the list
+  /// leaves out is read by id (`GET /trips/{id}`, a few a pull) and stored
+  /// as `cancelled` when the server answers `404 TRIP_NOT_FOUND` (the order
+  /// cron closed it as `expired`, or it was cancelled on the web).
+  ///
   /// FUP-385: true when it stored a trip that is new to the phone or that
   /// the server changed, so a screen that showed the stored trips first
   /// reads them again; false when nothing changed or the pull was throttled.
   /// A call while one for the same trucker is on its way gets that one's
-  /// answer. Errors (offline) propagate.
+  /// answer. Errors (offline, a failed page) propagate; FUP-415: the pages
+  /// read before a failed one stay stored, and when they changed a trip the
+  /// answer is true instead of the error.
   Future<bool> pullOwnTrips({required String truckerId});
 
   /// FUP-498: remove from local storage the farmer's own listings the server

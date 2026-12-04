@@ -1,7 +1,10 @@
+using System.Text.Json;
 using Amazon.DynamoDBv2.Model;
+using Amazon.Lambda.APIGatewayEvents;
 using Amazon.Lambda.TestUtilities;
 using FluentAssertions;
 using WeredaConnect.Server.Data;
+using WeredaConnect.Server.Functions;
 using WeredaConnect.Server.Helpers;
 using WeredaConnect.Server.Models;
 using WeredaConnect.Server.Services;
@@ -262,6 +265,66 @@ public sealed class AdminReputationDynamoDbTests
         (await service.ApplyAdminActionAsync(userId, "lift", "Again.", null, "admin-2", _logger))
             .Outcome.Should().Be(ReputationAdminOutcome.NotRestricted);
     }
+
+    /// <summary>
+    /// FUP-591 against real DynamoDB: the lift stores its reason on the lifted row (SET in the transaction, read
+    /// back), and a lift whose audit write failed (here the first admin's audit table does not exist) gets its one
+    /// row from the next lift, which is refused: a conditional put at the lift's own key, refused the second time.
+    /// </summary>
+    [LocalDynamoDbFact]
+    public async Task ALiftWhoseAuditWriteFailed_IsAuditedOnceByTheNextLift_WhichIsRefused()
+    {
+        var userId = await NewUser("trucker");
+        (await Service().ApplyAdminActionAsync(userId, "restrict", "Three no-shows reported.", T0.AddDays(60), "admin-1", _logger))
+            .Outcome.Should().Be(ReputationAdminOutcome.Applied);
+
+        _clock.Now = T0.AddMinutes(1);
+        var lift = await Admin($"tx-audit-missing-{Guid.NewGuid():N}")
+            .FunctionHandler(LiftRequest(userId, "Complaints withdrawn.", "admin-1"), new TestLambdaContext());
+
+        lift.StatusCode.Should().Be(200, lift.Body);
+        var restriction = (await Repo().QueryEventsAsync(userId, 100)).Rows.Single(r => r.Code == ReputationCodes.Restriction);
+        restriction.Status.Should().Be(ReputationStatuses.Lifted);
+        restriction.LiftReason.Should().Be("Complaints withdrawn.");
+        (await RawRow(userId, restriction.EventId))["liftReason"].S.Should().Be("Complaints withdrawn.");
+        var audit = new TransactionAuditRepository(_db.Client, _db.TransactionAudit);
+        (await audit.GetByTransactionAsync(userId)).Should().BeEmpty("the lift's audit write failed");
+
+        _clock.Now = T0.AddMinutes(5);
+        for (var i = 0; i < 2; i++)
+        {
+            var again = await Admin(_db.TransactionAudit)
+                .FunctionHandler(LiftRequest(userId, "Lifting it again.", "admin-2"), new TestLambdaContext());
+            again.StatusCode.Should().Be(409, again.Body);
+            again.Body.Should().Contain("REPUTATION_NOT_RESTRICTED");
+        }
+
+        var row = (await audit.GetByTransactionAsync(userId)).Should().ContainSingle().Subject;
+        row["action"].Should().Be("reputation_lifted");
+        row["timestamp"].Should().Be(restriction.LiftedAt).And.Be(ReputationPolicy.Iso(T0.AddMinutes(1)));
+        row["actor"].Should().Be("admin-1");
+        row["metadata"].Should().Be(
+            $"reason=Complaints withdrawn.;lifted={restriction.EventId};cause=admin;was={ReputationPolicy.Iso(T0.AddDays(60))};replayedBy=admin-2");
+    }
+
+    private AdminFunction Admin(string transactionAuditTable) => new(_db.Client, _db.Users, transactionAuditTable: transactionAuditTable)
+    {
+        ReputationPenaltiesEnabled = true,
+        ReputationRepo = Repo(),
+        ReputationSvc = Service(),
+        Clock = () => _clock.Now
+    };
+
+    private static APIGatewayProxyRequest LiftRequest(string userId, string reason, string adminId) => new()
+    {
+        HttpMethod = "POST",
+        Path = $"/admin/users/{userId}/reputation",
+        Body = JsonSerializer.Serialize(new { action = "lift", reason }),
+        RequestContext = new APIGatewayProxyRequest.ProxyRequestContext
+        {
+            Authorizer = new APIGatewayCustomAuthorizerContext { { "sub", adminId }, { "cognito:groups", "admin" } }
+        }
+    };
 
     [LocalDynamoDbFact]
     public async Task ARestriction_ReachesTheOwnersListing_InTheSameCall()

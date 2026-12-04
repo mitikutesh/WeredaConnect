@@ -354,6 +354,97 @@ public sealed class DropoffJudgementDynamoDbTests
         escrow.Should().ContainKey("disputeWindowEndsAt").And.ContainKey(PayoutDelayPolicy.ReleaseNotBeforeField);
     }
 
+    // ===== FUP-337: the system's confirm or dispute of the last delivery on the road finishes its trip (ESC-17) =====
+
+    private async Task SeedTripAsync()
+        => await Ddb.PutItemAsync(new PutItemRequest
+        {
+            TableName = _db.Trips,
+            Item = new Dictionary<string, AttributeValue>
+            {
+                ["tripId"] = new() { S = TripId },
+                ["createdAt"] = new() { S = CreatedAt },
+                ["truckerId"] = new() { S = Id("trucker") },
+                ["status"] = new() { S = "inTransit" },
+                ["version"] = new() { N = "2" }
+            }
+        });
+
+    /// <summary>Another delivery on the same trip, of another order, in <paramref name="status"/>.</summary>
+    private async Task SeedOtherDeliveryOnTheTripAsync(string status)
+        => await Ddb.PutItemAsync(new PutItemRequest
+        {
+            TableName = _db.Deliveries,
+            Item = new Dictionary<string, AttributeValue>
+            {
+                ["deliveryId"] = new() { S = Id("delivery-2") },
+                ["tripId"] = new() { S = TripId },
+                ["orderId"] = new() { S = Id("order-2") },
+                ["truckerId"] = new() { S = Id("trucker") },
+                ["deliveryType"] = new() { S = "trucker" },
+                ["status"] = new() { S = status },
+                ["version"] = new() { N = "2" },
+                ["createdAt"] = new() { S = "2026-11-10T09:10:00.0000000Z" }
+            }
+        });
+
+    private async Task<Dictionary<string, AttributeValue>> ReadTripAsync()
+        => (await new TripRepository(Ddb, _db.Trips).GetRawItemAsync(TripId))!;
+
+    [LocalDynamoDbFact]
+    public async Task FUP337_T9_ConfirmingTheLastDeliveryOnTheRoad_FinishesTheTrip()
+    {
+        await SeedOrderAsync(DateTime.UtcNow.AddHours(20));
+        (await Repo.TryRecordDropoffCheckInAsync(OrderId, Entry(DateTime.UtcNow.AddHours(-49)), whileOpen: true)).Should().BeTrue();
+        await SeedDeliveryAsync();
+        await SeedEscrowAsync();
+        await SeedTruckerAsync();
+        await SeedTripAsync();
+        await SeedOtherDeliveryOnTheTripAsync("cancelled");
+
+        (await RunAsync(Cron())).Body.Should().Contain("\"dropoffJudged\":\"1\"");
+
+        (await Deliveries.GetByIdAsync(DeliveryId, consistentRead: true))!["status"].Should().Be("delivered");
+        var trip = await ReadTripAsync();
+        trip["status"].S.Should().Be("delivered");
+        trip["version"].N.Should().Be("3");
+        (await ReadOrderAsync())["status"].Should().Be("delivered");
+    }
+
+    [LocalDynamoDbFact]
+    public async Task FUP337_T8_DisputingTheLastDeliveryOnTheRoad_FinishesTheTrip()
+    {
+        await SeedOrderAsync(DateTime.UtcNow.AddMinutes(-30));
+        await SeedDeliveryAsync(arrivalPhoto: false);
+        await SeedEscrowAsync();
+        await SeedTripAsync();
+        await SeedOtherDeliveryOnTheTripAsync("delivered");
+
+        (await RunAsync(Cron())).Body.Should().Contain("\"dropoffJudged\":\"1\"");
+
+        (await Deliveries.GetByIdAsync(DeliveryId, consistentRead: true))!["status"].Should().Be("disputed");
+        var trip = await ReadTripAsync();
+        trip["status"].S.Should().Be("delivered");
+        trip["version"].N.Should().Be("3");
+    }
+
+    [LocalDynamoDbFact]
+    public async Task FUP337_ADeliveryStillOnTheRoad_KeepsTheTripInTransit()
+    {
+        await SeedOrderAsync(DateTime.UtcNow.AddMinutes(-30));
+        await SeedDeliveryAsync(arrivalPhoto: false);
+        await SeedEscrowAsync();
+        await SeedTripAsync();
+        await SeedOtherDeliveryOnTheTripAsync("inTransit");
+
+        (await RunAsync(Cron())).Body.Should().Contain("\"dropoffJudged\":\"1\"");
+
+        (await Deliveries.GetByIdAsync(DeliveryId, consistentRead: true))!["status"].Should().Be("disputed");
+        var trip = await ReadTripAsync();
+        trip["status"].S.Should().Be("inTransit");
+        trip["version"].N.Should().Be("2");
+    }
+
     // ===== FUP-373: a check-in made offline before T8 and synced after the T8 run =====
 
     private const string Bucket = "test-uploads";

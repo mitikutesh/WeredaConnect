@@ -30,6 +30,12 @@ class PlaceRepository {
   Map<String, Place> _byId = const {};
   Map<String, Place> _byNormalizedName = const {};
 
+  /// [placesForWoreda]'s index, built once per load.
+  Map<String, List<Place>>? _byWoredaKey;
+
+  /// The load in flight, so callers that ask at the same time share it.
+  Future<void>? _loading;
+
   bool get isLoaded => _index != null;
 
   /// Every place, in the dataset's order; empty until loaded. The live trip
@@ -37,11 +43,22 @@ class PlaceRepository {
   List<Place> get places => _places;
   List<Place> _places = const [];
 
-  /// Loads and indexes the dataset if not already loaded. Safe to call repeatedly.
-  Future<void> ensureLoaded({AssetBundle? bundle}) async {
-    if (_index != null) return;
-    final raw = await (bundle ?? rootBundle).loadString(assetPath);
-    _loadFromString(raw);
+  /// Loads and indexes the dataset if not already loaded. Safe to call
+  /// repeatedly, and at the same time: the screens and the trip matching
+  /// share one load (FUP-227), so the list is never decoded twice. A failed
+  /// load can be asked for again.
+  Future<void> ensureLoaded({AssetBundle? bundle}) {
+    if (_index != null) return Future<void>.value();
+    return _loading ??= _load(bundle).whenComplete(() => _loading = null);
+  }
+
+  Future<void> _load(AssetBundle? bundle) async {
+    // Not the bundle's string cache: it would keep a failed read (a dropped
+    // download on web) for the whole session, and a second copy of the raw
+    // text next to the decoded list on a 2 GB phone.
+    final raw =
+        await (bundle ?? rootBundle).loadString(assetPath, cache: false);
+    if (_index == null) _loadFromString(raw);
   }
 
   /// Test seam: load from a raw JSON string instead of the bundled asset.
@@ -85,6 +102,58 @@ class PlaceRepository {
     _places = List.unmodifiable(places);
     _byId = byId;
     _byNormalizedName = byName;
+    _byWoredaKey = null;
+  }
+
+  /// FUP-227: every place a free-text woreda name (a trip's `fromWoreda`, a
+  /// listing's `locationName`) could stand for, with coordinates, in the
+  /// dataset's order, for the trip matching to place the name; empty when
+  /// the list is not loaded or no place has the name. Which one the name
+  /// means, if any, is the caller's choice (`placeListLocator`).
+  ///
+  /// The name goes through [normalizeWoreda], the rule every woreda
+  /// comparison uses ("Adama, Oromia" is "Adama", "Mek’ī" is "Meki"), with
+  /// the spaces taken out ("Arba Minch" is "Arbaminch"), and is matched
+  /// across en/display/am/om/alts.
+  List<Place> placesForWoreda(String name) {
+    if (!isLoaded) return const [];
+    final key = _woredaKey(name);
+    if (key.isEmpty) return const [];
+    return _woredaIndex()[key] ?? const [];
+  }
+
+  /// Builds [placesForWoreda]'s index now if it is not built yet (about
+  /// 10,000 name normalisations), so the trip matching pays for it before
+  /// a paint instead of inside one. Does nothing until the list is loaded.
+  void prepareWoredaIndex() {
+    if (isLoaded) _woredaIndex();
+  }
+
+  Map<String, List<Place>> _woredaIndex() =>
+      _byWoredaKey ??= _buildWoredaIndex();
+
+  static String _woredaKey(String name) =>
+      normalizeWoreda(name).replaceAll(' ', '');
+
+  Map<String, List<Place>> _buildWoredaIndex() {
+    final byKey = <String, List<Place>>{};
+    for (final place in _places) {
+      if (place.lat == null || place.lng == null) continue;
+      final keys = <String>{
+        for (final name in [
+          place.en,
+          place.display,
+          place.am,
+          place.om,
+          ...place.alts,
+        ])
+          _woredaKey(name),
+      }..remove('');
+      for (final key in keys) {
+        (byKey[key] ??= <Place>[]).add(place);
+      }
+    }
+    return byKey;
   }
 
   /// Returns the place with [id], or null.

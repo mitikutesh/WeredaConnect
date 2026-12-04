@@ -25,6 +25,13 @@ import '../../helpers/wait_for.dart';
 
 class _MockApiClient extends Mock implements ApiClient {}
 
+/// FUP-384: what `GET /trips/{id}` answers for a cancelled trip.
+const _tripNotFound = NotFoundException(
+  'Trip listing has been cancelled.',
+  404,
+  'TRIP_NOT_FOUND',
+);
+
 /// One crop as returned by `GET /crops` — note the server key is `quantityKg`
 /// but the value is the quintal figure the farmer entered (no conversion).
 Map<String, dynamic> _cropJson({
@@ -1698,26 +1705,43 @@ void main() {
         DateTime clock() => now;
         late List<Map<String, dynamic>> requests;
 
+        /// FUP-384: the trips read by id (`GET /trips/{id}`).
+        late List<String> byIdReads;
+
         setUp(() {
           now = DateTime.utc(2026, 11, 13, 9);
           requests = [];
+          byIdReads = [];
         });
 
         /// The server's answer: [trips] (newest created first) in pages of
-        /// 50, the next page's start as the token.
-        void stubPages(List<Map<String, dynamic>> Function() trips) {
+        /// 50, the next page's start as the token; a page whose start
+        /// [fails] fails offline (FUP-415). A trip read by id is cancelled
+        /// on the server (404, FUP-384).
+        void stubPages(
+          List<Map<String, dynamic>> Function() trips, {
+          bool Function(int start)? fails,
+        }) {
           when(
             () => api.get<Map<String, dynamic>>(
               any(),
               queryParameters: any(named: 'queryParameters'),
             ),
           ).thenAnswer((inv) async {
+            final path = inv.positionalArguments.first as String;
+            if (path != '/trips') {
+              byIdReads.add(path.substring('/trips/'.length));
+              throw _tripNotFound;
+            }
             final params = Map<String, dynamic>.from(
               inv.namedArguments[#queryParameters] as Map,
             );
             requests.add(params);
             final all = trips();
             final start = int.parse(params['nextToken'] as String? ?? '0');
+            if (fails?.call(start) ?? false) {
+              throw const NetworkException('offline');
+            }
             final end = start + 50 < all.length ? start + 50 : all.length;
             return {
               'trips': all.sublist(start, end),
@@ -1768,8 +1792,9 @@ void main() {
               ...history,
             ],
           );
-          // An open trip the order cron closed after it left (never listed
-          // again, FUP-384) does not keep the paging going.
+          // An open trip the order cron closed after it left is never listed
+          // again: the full read asks for it by id and closes it (FUP-384),
+          // and it does not keep the paging going.
           await isar.writeTxn(
             () => isar.trips.put(
               Trip()
@@ -1797,14 +1822,18 @@ void main() {
             await isar.trips.filter().truckerIdEqualTo('trucker-1').count(),
             151,
           );
+          expect(byIdReads, ['trip-gone']);
+          expect(await statusOf('trip-gone'), TripStatus.cancelled);
 
           // The next pull: the first page ends on a trip the phone holds as
           // delivered weeks ago.
           requests.clear();
+          byIdReads.clear();
           now = now.add(const Duration(seconds: 31));
           expect(await sync.pullOwnTrips(truckerId: 'trucker-1'), isFalse);
           expect(requests, hasLength(1));
           expect(requests.single.containsKey('nextToken'), isFalse);
+          expect(byIdReads, isEmpty);
 
           // A funding filled the newest trip: still one page, and the card
           // is told to read again.
@@ -1932,6 +1961,95 @@ void main() {
           expect(requests, hasLength(2));
         });
 
+        // FUP-415: the pull stored nothing until every page had arrived.
+        test(
+            'a first pull that fails at page 3 keeps pages 1 and 2 stored and '
+            'says so, and the next pull reads every page again', () async {
+          var offline = true;
+          stubPages(
+            () => [for (var i = 0; i < 150; i++) historyTrip(i)],
+            fails: (start) => offline && start == 100,
+          );
+          final sync = buildSync(clock: clock);
+
+          // Pages 1 and 2 brought new trips: the screen is told to show them.
+          expect(await sync.pullOwnTrips(truckerId: 'trucker-1'), isTrue);
+          expect(requests, hasLength(3));
+          final stored =
+              await isar.trips.filter().truckerIdEqualTo('trucker-1').findAll();
+          expect(stored, hasLength(100));
+          expect(await statusOf('trip-99'), TripStatus.delivered);
+          expect(await statusOf('trip-100'), isNull);
+          expect(byIdReads, isEmpty, reason: 'the list was not complete');
+
+          // Not marked read: the first page ends on a trip the phone holds
+          // as delivered weeks ago, yet the next pull reads every page. Its
+          // pages 1 and 2 change nothing, so the failure at page 3 is the
+          // answer.
+          requests.clear();
+          now = now.add(const Duration(seconds: 31));
+          await expectLater(
+            sync.pullOwnTrips(truckerId: 'trucker-1'),
+            throwsA(isA<NetworkException>()),
+          );
+          expect(requests, hasLength(3));
+
+          offline = false;
+          requests.clear();
+          now = now.add(const Duration(seconds: 31));
+          expect(await sync.pullOwnTrips(truckerId: 'trucker-1'), isTrue);
+          expect(requests, hasLength(3));
+          expect(
+            await isar.trips.filter().truckerIdEqualTo('trucker-1').count(),
+            150,
+          );
+        });
+
+        // FUP-384: a pull that stops early reads by id only the trips its
+        // pages cover (created after the last trip listed).
+        test(
+            'a pull that stops after page 1 closes the newest trip the server '
+            'cancelled, and does not ask for a trip on a page it did not read',
+            () async {
+          var newestCancelled = false;
+          stubPages(
+            () => [
+              if (!newestCancelled)
+                {
+                  ...serverTrip(tripId: 'trip-0'),
+                  'createdAt': '2026-11-12T08:00:00.000Z',
+                  'updatedAt': '2026-11-12T08:00:00.000Z',
+                  'departureDate': '2026-11-20T21:00:00.000Z',
+                },
+              for (var i = 1; i < 150; i++)
+                // trip-120: open, left in August (the order cron has not
+                // closed it yet); it does not keep the paging going.
+                if (i == 120)
+                  historyTrip(
+                    i,
+                    status: 'open',
+                    departure: DateTime.utc(2026, 8),
+                  )
+                else
+                  historyTrip(i),
+            ],
+          );
+          final sync = buildSync(clock: clock);
+          await sync.pullOwnTrips(truckerId: 'trucker-1');
+          expect(byIdReads, isEmpty);
+
+          // The trucker cancelled trip-0 on the web.
+          newestCancelled = true;
+          requests.clear();
+          now = now.add(const Duration(seconds: 31));
+          expect(await sync.pullOwnTrips(truckerId: 'trucker-1'), isTrue);
+
+          expect(requests, hasLength(1));
+          expect(byIdReads, ['trip-0']);
+          expect(await statusOf('trip-0'), TripStatus.cancelled);
+          expect(await statusOf('trip-120'), TripStatus.open);
+        });
+
         test(
             'a load that comes while the pull is on its way waits for it '
             'and makes no request of its own', () async {
@@ -2016,6 +2134,304 @@ void main() {
         });
       });
 
+      // FUP-384: the server never lists a cancelled trip, so the pull never
+      // learned that the order cron closed a trip (expired) or that it was
+      // cancelled on the web.
+      group('FUP-384: a trip the server closed', () {
+        late List<String> byIdReads;
+
+        setUp(() => byIdReads = []);
+
+        /// The own list answers [listed] (one page). `GET /trips/{id}`
+        /// throws [byIdError] when given, answers the trip for an id in
+        /// [live], and 404 (cancelled) for any other.
+        void stubServer({
+          List<Map<String, dynamic>> listed = const [],
+          Set<String> live = const {},
+          Object? byIdError,
+        }) {
+          when(
+            () => api.get<Map<String, dynamic>>(
+              any(),
+              queryParameters: any(named: 'queryParameters'),
+            ),
+          ).thenAnswer((inv) async {
+            final path = inv.positionalArguments.first as String;
+            if (path == '/trips') return {'trips': listed};
+            final tripId = path.substring('/trips/'.length);
+            byIdReads.add(tripId);
+            if (byIdError != null) throw byIdError;
+            if (live.contains(tripId)) {
+              return {'trip': serverTrip(tripId: tripId)};
+            }
+            throw _tripNotFound;
+          });
+        }
+
+        Future<void> storeOwnTrip(
+          String tripId, {
+          TripStatus status = TripStatus.open,
+          String truckerId = 'trucker-1',
+          DateTime? createdAt,
+          int version = 2,
+        }) {
+          final created = createdAt ?? DateTime.utc(2026, 6, 18);
+          return isar.writeTxn(
+            () => isar.trips.put(
+              Trip()
+                ..tripId = tripId
+                ..truckerId = truckerId
+                ..truckerName = 'Geleta'
+                ..truckerPhone = '+251931831670'
+                ..fromWoreda = 'Assosa'
+                ..toWoreda = 'AddisAbeba'
+                ..departureDate = DateTime.utc(2026, 6, 20, 21)
+                ..capacity = 100
+                ..pricePerQuintal = 10
+                ..status = status
+                ..matchedListings = <String>[]
+                ..createdAt = created
+                ..updatedAt = created
+                ..version = version,
+            ),
+          );
+        }
+
+        Future<Trip?> tripOf(String tripId) =>
+            isar.trips.filter().tripIdEqualTo(tripId).findFirst();
+
+        test(
+            'an open trip the order cron closed as expired is stored as '
+            'cancelled with its version, leaves the card, and an admin '
+            're-open comes back', () async {
+          await storeOwnTrip('trip-1');
+          stubServer();
+          final repository =
+              TripListingRepository(isar: isar, syncQueue: SyncQueue(isar));
+          expect(
+            (await repository.getMostRelevantTrip('trucker-1'))?.tripId,
+            'trip-1',
+          );
+
+          expect(
+            await buildSync().pullOwnTrips(truckerId: 'trucker-1'),
+            isTrue,
+          );
+
+          expect(byIdReads, ['trip-1']);
+          final closed = (await tripOf('trip-1'))!;
+          expect(closed.status, isNot(TripStatus.open));
+          expect(closed.status, TripStatus.cancelled);
+          expect(closed.version, 2);
+          expect(await repository.getMostRelevantTrip('trucker-1'), isNull);
+
+          // A trucker no-show re-open opened it again (the close and the
+          // re-open each moved the server's version).
+          stubServer(listed: [serverTrip(status: 'matched', version: 4)]);
+          await buildSync().pullOwnTrips(truckerId: 'trucker-1');
+          expect((await tripOf('trip-1'))!.status, TripStatus.matched);
+        });
+
+        test(
+            'a matched trip the list leaves out is closed too; one the server '
+            'still answers stays', () async {
+          await storeOwnTrip('trip-1', status: TripStatus.matched);
+          await storeOwnTrip('trip-2');
+          stubServer(live: {'trip-2'});
+
+          expect(
+            await buildSync().pullOwnTrips(truckerId: 'trucker-1'),
+            isTrue,
+          );
+
+          expect(byIdReads, unorderedEquals(['trip-1', 'trip-2']));
+          expect((await tripOf('trip-1'))!.status, TripStatus.cancelled);
+          expect((await tripOf('trip-2'))!.status, TripStatus.open);
+        });
+
+        test(
+            'never asks for a listed trip, one with an upload on its way, one '
+            'created in the last 10 minutes, another trucker\'s, or one not '
+            'open or matched', () async {
+          await storeOwnTrip('trip-listed');
+          await storeOwnTrip('trip-queued');
+          await storeOwnTrip(
+            'trip-new',
+            createdAt:
+                DateTime.now().toUtc().subtract(const Duration(minutes: 2)),
+          );
+          await storeOwnTrip('trip-other', truckerId: 'trucker-2');
+          await storeOwnTrip('trip-road', status: TripStatus.inTransit);
+          await storeOwnTrip('trip-done', status: TripStatus.delivered);
+          await storeOwnTrip('trip-cancelled', status: TripStatus.cancelled);
+          await isar.writeTxn(
+            () => isar.syncOperations.put(
+              SyncOperation()
+                ..operationId = 'op-q'
+                ..idempotencyKey = 'trucker-1:trip:trip-queued:update:1'
+                ..entityType = 'trip'
+                ..entityId = 'trip-queued'
+                ..action = 'update'
+                ..data = '{"status":"cancelled","version":3}'
+                ..status = SyncStatus.pending
+                ..retryCount = 0
+                ..createdAt = DateTime.now(),
+            ),
+          );
+          stubServer(listed: [serverTrip(tripId: 'trip-listed', version: 2)]);
+
+          await buildSync().pullOwnTrips(truckerId: 'trucker-1');
+
+          expect(byIdReads, isEmpty);
+          expect(
+            {
+              for (final t in await isar.trips.where().findAll())
+                t.tripId: t.status,
+            },
+            {
+              'trip-listed': TripStatus.open,
+              'trip-queued': TripStatus.open,
+              'trip-new': TripStatus.open,
+              'trip-other': TripStatus.open,
+              'trip-road': TripStatus.inTransit,
+              'trip-done': TripStatus.delivered,
+              'trip-cancelled': TripStatus.cancelled,
+            },
+          );
+        });
+
+        test(
+            'offline after the list: the reads stop at the first failure and '
+            'nothing changes', () async {
+          await storeOwnTrip('trip-1');
+          await storeOwnTrip('trip-2');
+          stubServer(byIdError: const NetworkException('offline'));
+
+          expect(
+            await buildSync().pullOwnTrips(truckerId: 'trucker-1'),
+            isFalse,
+          );
+
+          expect(byIdReads, hasLength(1));
+          expect((await tripOf('trip-1'))!.status, TripStatus.open);
+          expect((await tripOf('trip-2'))!.status, TripStatus.open);
+        });
+
+        test(
+            'a 403 is not taken for a close (a suspended account answers '
+            '403 to everything)', () async {
+          await storeOwnTrip('trip-1');
+          stubServer(
+            byIdError: const AuthException('Account suspended', 403),
+          );
+
+          expect(
+            await buildSync().pullOwnTrips(truckerId: 'trucker-1'),
+            isFalse,
+          );
+          expect((await tripOf('trip-1'))!.status, TripStatus.open);
+        });
+
+        test(
+            'a 404 without TRIP_NOT_FOUND (a route or a proxy) closes nothing '
+            'and ends the reads', () async {
+          await storeOwnTrip('trip-1');
+          await storeOwnTrip('trip-2');
+          stubServer(byIdError: const NotFoundException('Not Found'));
+
+          expect(
+            await buildSync().pullOwnTrips(truckerId: 'trucker-1'),
+            isFalse,
+          );
+
+          expect(byIdReads, hasLength(1));
+          expect((await tripOf('trip-1'))!.status, TripStatus.open);
+          expect((await tripOf('trip-2'))!.status, TripStatus.open);
+        });
+
+        test(
+            'a trip whose upload was on its way when the pull started is not '
+            'read by id, though the upload landed before the close step',
+            () async {
+          // Created offline long ago; its create syncs while the list is on
+          // its way.
+          await storeOwnTrip('trip-1');
+          await isar.writeTxn(
+            () => isar.syncOperations.put(
+              SyncOperation()
+                ..id = 7
+                ..operationId = 'op-c'
+                ..idempotencyKey = 'trucker-1:trip:trip-1:create:1'
+                ..entityType = 'trip'
+                ..entityId = 'trip-1'
+                ..action = 'create'
+                ..data = '{}'
+                ..status = SyncStatus.syncing
+                ..retryCount = 0
+                ..createdAt = DateTime.now(),
+            ),
+          );
+          when(
+            () => api.get<Map<String, dynamic>>(
+              any(),
+              queryParameters: any(named: 'queryParameters'),
+            ),
+          ).thenAnswer((inv) async {
+            final path = inv.positionalArguments.first as String;
+            if (path == '/trips') {
+              // The upload's answer lands meanwhile; the trucker index does
+              // not list the trip yet.
+              final op = (await isar.syncOperations.get(7))!
+                ..status = SyncStatus.synced;
+              await isar.writeTxn(() => isar.syncOperations.put(op));
+              return {'trips': <Map<String, dynamic>>[]};
+            }
+            byIdReads.add(path.substring('/trips/'.length));
+            // An eventually consistent read just after the create's write.
+            throw _tripNotFound;
+          });
+
+          expect(
+            await buildSync().pullOwnTrips(truckerId: 'trucker-1'),
+            isFalse,
+          );
+
+          expect(byIdReads, isEmpty);
+          expect((await tripOf('trip-1'))!.status, TripStatus.open);
+        });
+
+        test(
+            'reads at most 10 trips a pull, newest created first; the rest '
+            'on the next pull', () async {
+          var now = DateTime.utc(2026, 11, 13, 9);
+          for (var i = 0; i < 12; i++) {
+            await storeOwnTrip(
+              'trip-$i',
+              createdAt: DateTime.utc(2026, 10, 1 + i),
+            );
+          }
+          stubServer();
+          final sync = buildSync(clock: () => now);
+
+          expect(await sync.pullOwnTrips(truckerId: 'trucker-1'), isTrue);
+          expect(byIdReads, [for (var i = 11; i > 1; i--) 'trip-$i']);
+          expect((await tripOf('trip-1'))!.status, TripStatus.open);
+          expect((await tripOf('trip-2'))!.status, TripStatus.cancelled);
+
+          byIdReads.clear();
+          now = now.add(const Duration(seconds: 31));
+          expect(await sync.pullOwnTrips(truckerId: 'trucker-1'), isTrue);
+          expect(byIdReads, ['trip-1', 'trip-0']);
+          expect(
+            await isar.trips
+                .filter()
+                .statusEqualTo(TripStatus.cancelled)
+                .count(),
+            12,
+          );
+        });
+      });
+
       group('the trucker\'s list (LoadTrips)', () {
         TripListingBloc buildBloc() => TripListingBloc(
               repository:
@@ -2023,18 +2439,62 @@ void main() {
               marketplaceSync: buildSync(),
             );
 
-        test('shows the revived trip as matched', () async {
+        // FUP-414: the stored trips paint before the pull, the pulled
+        // status after it.
+        test('shows the stored trips first, then the revived trip as matched',
+            () async {
           await storeTrip(status: TripStatus.cancelled, version: 3);
           stubApi(trips: [serverTrip(status: 'matched', version: 4)]);
           final bloc = buildBloc();
           addTearDown(bloc.close);
+          final states = <TripListingState>[];
+          final subscription = bloc.stream.listen(states.add);
+          addTearDown(subscription.cancel);
 
           bloc.add(const LoadTrips(truckerId: 'trucker-1'));
-          await waitFor(() => bloc.state is TripsLoaded);
+          await waitForStates(states, 3);
 
-          final trips = (bloc.state as TripsLoaded).trips;
+          expect(states[0], isA<TripListingLoading>());
+          expect(
+            (states[1] as TripsLoaded).trips.single.status,
+            TripStatus.cancelled,
+          );
+          final trips = (states[2] as TripsLoaded).trips;
           expect(trips.single.status, TripStatus.matched);
           expect(trips.single.version, 4);
+        });
+
+        test('FUP-384: an open trip the server closed shows as cancelled',
+            () async {
+          await storeTrip(status: TripStatus.open, version: 2);
+          when(
+            () => api.get<Map<String, dynamic>>(
+              any(),
+              queryParameters: any(named: 'queryParameters'),
+            ),
+          ).thenAnswer((inv) async {
+            if (inv.positionalArguments.first == '/trips') {
+              return {'trips': <Map<String, dynamic>>[]};
+            }
+            throw _tripNotFound;
+          });
+          final bloc = buildBloc();
+          addTearDown(bloc.close);
+          final states = <TripListingState>[];
+          final subscription = bloc.stream.listen(states.add);
+          addTearDown(subscription.cancel);
+
+          bloc.add(const LoadTrips(truckerId: 'trucker-1'));
+          await waitForStates(states, 3);
+
+          expect(
+            (states[1] as TripsLoaded).trips.single.status,
+            TripStatus.open,
+          );
+          expect(
+            (states[2] as TripsLoaded).trips.single.status,
+            TripStatus.cancelled,
+          );
         });
 
         test('offline, shows the stored trips', () async {
