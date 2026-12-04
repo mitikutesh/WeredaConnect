@@ -6453,6 +6453,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The truck\'s arrival could not be matched to the drop-off place. Our team is checking it; the money stays held.';
 
   @override
+  String get notifDeliveryQueuedBody =>
+      'Our team is checking the delivery and will decide what happens next.';
+
+  @override
   String get profileEditTitle => 'Edit profile';
 
   @override

@@ -288,6 +288,7 @@ public static partial class NotificationRules
         OrderMarkers(events, old, row);
         PickupCheckIns(events, old, row);
         DropoffCheckIn(events, old, row, timings);
+        DropoffQueued(events, old, row);
         return events.Events;
     }
 
@@ -693,6 +694,25 @@ public static partial class NotificationRules
         events.Add(row.String("buyerId"),
             arrived ? NotificationTypes.DeliveryArrived : NotificationTypes.DeliveryConfirmReminder,
             Params((NotificationParams.DeadlineAt, Iso(t9))), deadlineUtc: t9);
+    }
+
+    /// <summary>
+    /// FUP-400 (ESC-36): the drop-off judgement could move nothing (the money could be neither frozen nor confirmed),
+    /// so the order stays where it is and waits in the admin queue. The write that stamps <c>dropoffJudgement: queued</c>
+    /// tells all three parties that the delivery is under review (<c>dispute_opened</c>, <c>reason: queued</c>); the
+    /// system is the actor. The stamp is written once, conditioned on <c>pending</c>, so each party is told once.
+    /// </summary>
+    private static void DropoffQueued(EventSet events, StreamImage old, StreamImage row)
+    {
+        if (!BecameValue(old, row, DropoffJudgement.Field, DropoffJudgement.Outcome.Queued))
+        {
+            return;
+        }
+
+        var review = Params((NotificationParams.Reason, DropoffJudgement.Outcome.Queued));
+        events.Add(row.String("buyerId"), NotificationTypes.DisputeOpened, review);
+        events.Add(row.String("farmerId"), NotificationTypes.DisputeOpened, review);
+        events.Add(row.String("truckerId"), NotificationTypes.DisputeOpened, review);
     }
 
     /// <summary>
