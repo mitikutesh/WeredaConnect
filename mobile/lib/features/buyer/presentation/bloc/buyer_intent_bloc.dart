@@ -122,11 +122,13 @@ class BuyerIntentBloc extends Bloc<BuyerIntentEvent, BuyerIntentState> {
   /// SIM-56: what the device has shows first. The server's copy of the
   /// buyer's requests is read once per buyer while the app runs (and again on
   /// every pull to refresh): when the device has none (a web reload, a new
-  /// phone) the list waits for it, else it follows. Either way the list is
-  /// read again after it, whatever this read returned: another load running
-  /// at the same time may be the one that added the requests (or this one's
-  /// write may have lost to it), and the list must not stay empty then. It
-  /// is shown again when the requests on it changed.
+  /// phone) the list waits for it, else it follows, with the restored
+  /// requests' match counts (FUP-306) and without the requests the server no
+  /// longer holds (FUP-305). Either way the list is read again after it,
+  /// whatever this read returned: another load running at the same time may
+  /// be the one that added the requests (or this one's write may have lost
+  /// to it), and the list must not stay empty then. It is shown again when
+  /// the requests on it changed.
   Future<void> _onLoadActiveIntents(
     LoadActiveIntents event,
     Emitter<BuyerIntentState> emit,
@@ -159,27 +161,44 @@ class BuyerIntentBloc extends Bloc<BuyerIntentEvent, BuyerIntentState> {
 
   /// The read-back running now, per buyer: loads that overlap share it
   /// rather than each sending its own (and racing on the same rows).
-  final Map<String, Future<bool>> _restoring = {};
+  final Map<String, Future<void>> _restoring = {};
 
-  /// Reads the buyer's requests back from the server (SIM-56). Best effort:
-  /// offline or on any error the device's own list stands, and the next load
-  /// tries again. True when it added a request.
-  Future<bool> _restoreFromServer(String buyerId) =>
+  /// Reads the buyer's requests back from the server (SIM-56), then counts
+  /// the matches of the ones it restored (FUP-306). Best effort: offline or
+  /// on any error the device's own list stands, and the next load tries
+  /// again.
+  Future<void> _restoreFromServer(String buyerId) =>
       _restoring[buyerId] ??= _readBack(buyerId).whenComplete(() {
         // A block body: returning the removed future would make this wait
         // for itself.
         _restoring.remove(buyerId);
       });
 
-  Future<bool> _readBack(String buyerId) async {
+  Future<void> _readBack(String buyerId) async {
+    final List<String> added;
     try {
-      final added = await _repository.refreshFromServer(buyerId);
+      added = await _repository.refreshFromServer(buyerId);
       _restoredFor.add(buyerId);
-      return added;
     } on Object catch (e) {
       debugPrint('[BuyerIntentBloc] request read-back failed, showing the '
           'requests on this device: $e');
-      return false;
+      return;
+    }
+    if (added.isEmpty) return;
+    // FUP-306: a restored request comes with no match count, so its card
+    // would show none until a refresh. Count its matches now against the
+    // marketplace the device already has (no pull; the web matcher reads
+    // the catalogue it always reads), and leave `lastSeenMatchCount` alone
+    // so the badge shows them as new.
+    try {
+      await _matchingService.refreshMatchCounts(
+        buyerId,
+        _repository,
+        intentIds: added.toSet(),
+      );
+    } on Object catch (e) {
+      debugPrint('[BuyerIntentBloc] counting the matches of restored '
+          'requests failed: $e');
     }
   }
 
@@ -291,7 +310,9 @@ class BuyerIntentBloc extends Bloc<BuyerIntentEvent, BuyerIntentState> {
       // pull-to-refresh that shows its own spinner, so we keep the current
       // list on screen and just swap in fresh counts when done.
       // SIM-56: first any request the server holds and the device lacks, so
-      // its matches are counted below too.
+      // its matches are counted below too (FUP-306: and against the cached
+      // marketplace when the pull fails), and FUP-305: without the ones the
+      // server no longer holds.
       await _restoreFromServer(event.buyerId);
       final refreshed = await _refreshMarketplace();
       // Only recompute persisted counts against fresh data — otherwise a failed

@@ -27,8 +27,9 @@ class MatchingService extends BaseMatchingService {
   @override
   Future<void> refreshMatchCounts(
     String buyerId,
-    BaseBuyerIntentRepository repository,
-  ) async {
+    BaseBuyerIntentRepository repository, {
+    Set<String>? intentIds,
+  }) async {
     // No-op: match counts are refreshed by WebMatchingService via BLoC.
   }
 

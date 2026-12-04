@@ -14,8 +14,8 @@ import 'package:wereda_connect/features/buyer/domain/woreda_centroids.dart';
 ///
 /// SIM-56: after a page reload the cache is empty, so [refreshFromServer]
 /// fills it from `GET /intents` (the buyer's own active requests,
-/// push-alerts-api.md 1.5.0), skipping the requests deleted or fulfilled in
-/// this session.
+/// push-alerts-api.md 1.6.0), skipping the requests deleted or fulfilled in
+/// this session, and drops the ones the server no longer holds (FUP-305).
 class WebBuyerIntentRepository extends BaseBuyerIntentRepository {
   static const _uuid = Uuid();
   final ApiClient? _api;
@@ -109,19 +109,45 @@ class WebBuyerIntentRepository extends BaseBuyerIntentRepository {
   }
 
   /// Adds the server's rows the session does not hold. A row the session
-  /// holds keeps its match count and its own changes; a request created in
-  /// this session whose sync failed stays.
+  /// holds keeps its match count and its own changes, and is marked
+  /// [BuyerIntent.serverListed]; a request created in this session whose
+  /// sync failed stays. FUP-305: when the answer is complete
+  /// ([IntentWire.isComplete]), an active request a read-back listed before
+  /// and this one no longer lists (deleted or fulfilled elsewhere) leaves the
+  /// session. The web sends each change at once, so none waits in a queue.
   @override
-  Future<bool> refreshFromServer(String buyerId) async {
+  Future<List<String>> refreshFromServer(String buyerId) async {
     final api = _api;
-    if (api == null) return false;
+    if (api == null) return const [];
+    // Settled before the read, as on the phone.
+    final removable = {
+      for (final MapEntry(key: intentId, value: intent) in _intents.entries)
+        if (intent.buyerId == buyerId &&
+            intent.status == BuyerIntentStatus.active &&
+            intent.serverListed)
+          intentId,
+    };
     final body = await api.get<Map<String, dynamic>>(IntentWire.path);
-    var added = false;
-    for (final intent in IntentWire.parseList(body, buyerId: buyerId)) {
+    final listed = IntentWire.parseList(body, buyerId: buyerId);
+    final added = <String>[];
+    for (final intent in listed) {
       if (_removedIds.contains(intent.intentId)) continue;
-      if (_intents.containsKey(intent.intentId)) continue;
+      final held = _intents[intent.intentId];
+      if (held != null) {
+        held.serverListed = true;
+        continue;
+      }
       _intents[intent.intentId] = intent;
-      added = true;
+      added.add(intent.intentId);
+    }
+    if (IntentWire.isComplete(body)) {
+      final listedIds = {for (final intent in listed) intent.intentId};
+      _intents.removeWhere(
+        (intentId, intent) =>
+            removable.contains(intentId) &&
+            intent.status == BuyerIntentStatus.active &&
+            !listedIds.contains(intentId),
+      );
     }
     return added;
   }

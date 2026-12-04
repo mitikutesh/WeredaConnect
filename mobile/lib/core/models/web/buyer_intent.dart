@@ -17,6 +17,9 @@ class BuyerIntent {
   DateTime? lastMatchedAt;
   DateTime? lastViewedAt;
   int lastSeenMatchCount = 0;
+
+  /// FUP-305: a `GET /intents` read-back listed it (see the Isar schema).
+  bool serverListed = false;
   late int version;
 }
 
