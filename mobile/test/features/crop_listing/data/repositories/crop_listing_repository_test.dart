@@ -454,6 +454,58 @@ void main() {
         );
       });
 
+      test(
+          'a listing deleted offline before its create was refused reads '
+          'refused, and a second delete takes it off the phone', () async {
+        final listing = await repository.createListing(
+          photos: testCropPhotos(),
+          farmerId: 'farmer-001',
+          cropType: 'teff',
+          quantity: 50.0,
+          pricePerKg: 45.0,
+          latitude: 9.0,
+          longitude: 38.0,
+          locationName: 'Ada',
+          description: 'Teff',
+        );
+        // Idempotency keys have millisecond resolution.
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+        await repository.deleteListing(
+          listingId: listing.listingId,
+          farmerId: 'farmer-001',
+        );
+        final ops = (await syncQueue.getPendingOperations())
+            .where((o) => o.entityId == listing.listingId)
+            .toList();
+        expect(ops.map((o) => o.action), ['create', 'delete']);
+        // The sync refuses the create and rejects the delete behind it.
+        await syncQueue.markAsRejected(ops.first.operationId);
+        await syncQueue.rejectOpenOperationsFor(
+          'crop_listing',
+          listing.listingId,
+        );
+        expect(
+          (await isar.cropListings.getByListingId(listing.listingId))!.status,
+          ListingStatus.expired,
+        );
+        expect(
+          await repository.listingsWithCreateRefused([listing.listingId]),
+          {listing.listingId},
+        );
+
+        await repository.deleteListing(
+          listingId: listing.listingId,
+          farmerId: 'farmer-001',
+        );
+
+        expect(
+          await isar.cropListings.getByListingId(listing.listingId),
+          isNull,
+        );
+        expect(await syncQueue.getPendingOperations(), isEmpty);
+        expect(await syncQueue.getFailedCount(), 0);
+      });
+
       test("another farmer's delete changes nothing", () async {
         final listing = await createRefused();
 

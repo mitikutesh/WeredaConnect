@@ -64,6 +64,64 @@ class TripDetailScreen extends StatelessWidget {
     final isBuyer =
         authState is AuthAuthenticated && authState.role == UserRole.buyer;
 
+    // FUP-541, FUP-693: the owner's page is read with what the queue holds
+    // for the trip, once for the header and the actions at the foot.
+    Widget page(TripChangeWaiting? notSent) => Scaffold(
+          body: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                const OfflineBanner(),
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: FwContentWidth(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _RouteHeader(
+                            trip: trip,
+                            notSent: notSent == TripChangeWaiting.create,
+                            notAccepted: notSent == TripChangeWaiting.refused,
+                          ),
+                          if (notSent case final change?)
+                            _NotSentNote(change: change),
+                          if (trip.capacity > 0)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                              child: _BookedBox(trip: trip),
+                            ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+                            child: isOwner
+                                ? _OwnerBody(trip: trip)
+                                : _VisitorBody(
+                                    trip: trip,
+                                    // FUP-67: only a buyer reports: a farmer
+                                    // or another trucker sees only their own
+                                    // listings.
+                                    reporterId:
+                                        isBuyer ? authState.userId : null,
+                                    // FUP-207: the reputation is for buyers,
+                                    // as on the trip card they browse.
+                                    showReputation: isBuyer,
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          bottomNavigationBar: isOwner
+              ? _OwnerActions(
+                  trip: trip,
+                  notAccepted: notSent == TripChangeWaiting.refused,
+                )
+              : (isBuyer ? TripBuyerActions(trip: trip) : null),
+        );
+
     return BlocListener<TripListingBloc, TripListingState>(
       // The bloc is the app's one: a list load (My trips paints twice since
       // FUP-414) or another trip's change is not this page's outcome.
@@ -101,69 +159,7 @@ class TripDetailScreen extends StatelessWidget {
           );
         }
       },
-      child: Scaffold(
-        body: SafeArea(
-          bottom: false,
-          child: Column(
-            children: [
-              const OfflineBanner(),
-              Expanded(
-                child: SingleChildScrollView(
-                  child: FwContentWidth(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (isOwner)
-                          _OwnTripNotSent(
-                            trip: trip,
-                            builder: (notSent) => Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _RouteHeader(
-                                  trip: trip,
-                                  notSent: notSent == TripChangeWaiting.create,
-                                  notAccepted:
-                                      notSent == TripChangeWaiting.refused,
-                                ),
-                                if (notSent case final change?)
-                                  _NotSentNote(change: change),
-                              ],
-                            ),
-                          )
-                        else
-                          _RouteHeader(trip: trip),
-                        if (trip.capacity > 0)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-                            child: _BookedBox(trip: trip),
-                          ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-                          child: isOwner
-                              ? _OwnerBody(trip: trip)
-                              : _VisitorBody(
-                                  trip: trip,
-                                  // FUP-67: only a buyer reports: a farmer
-                                  // or another trucker sees only their own
-                                  // listings.
-                                  reporterId: isBuyer ? authState.userId : null,
-                                  // FUP-207: the reputation is for buyers,
-                                  // as on the trip card they browse.
-                                  showReputation: isBuyer,
-                                ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        bottomNavigationBar: isOwner
-            ? _OwnerActions(trip: trip)
-            : (isBuyer ? TripBuyerActions(trip: trip) : null),
-      ),
+      child: isOwner ? _OwnTripNotSent(trip: trip, builder: page) : page(null),
     );
   }
 }
@@ -309,22 +305,28 @@ class _VisitorBody extends StatelessWidget {
 
 /// The owner's actions pinned at the foot: Start trip once orders are
 /// booked, Mark delivered on the road, Cancel trip before pickup with what
-/// a cancel does to the booked orders.
+/// a cancel does to the booked orders. A trip whose create was refused for
+/// good ([notAccepted], FUP-693) has Cancel only, whatever its status on
+/// the phone (a cancel made offline before the refusal leaves it
+/// `cancelled`): the cancel takes it off the phone.
 class _OwnerActions extends StatelessWidget {
   final Trip trip;
+  final bool notAccepted;
 
-  const _OwnerActions({required this.trip});
+  const _OwnerActions({required this.trip, this.notAccepted = false});
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     // ESC-15: a trip stays open while it has room, so one with bookings may
     // start too (matched = full).
-    final canStart = trip.status == TripStatus.matched ||
-        (trip.status == TripStatus.open && tripHasBookings(trip));
-    final canDeliver = trip.status == TripStatus.inTransit;
-    final canCancel =
-        trip.status == TripStatus.open || trip.status == TripStatus.matched;
+    final canStart = !notAccepted &&
+        (trip.status == TripStatus.matched ||
+            (trip.status == TripStatus.open && tripHasBookings(trip)));
+    final canDeliver = !notAccepted && trip.status == TripStatus.inTransit;
+    final canCancel = notAccepted ||
+        trip.status == TripStatus.open ||
+        trip.status == TripStatus.matched;
     if (!canStart && !canDeliver && !canCancel) {
       return const SizedBox.shrink();
     }

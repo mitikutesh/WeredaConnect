@@ -23,8 +23,9 @@ import 'package:wereda_connect/shared/widgets/status_chip.dart';
 /// [lead] (the first card of a list) draws the raised card with the black
 /// tile, as the board leads with one.
 ///
-/// [onCancel] (the trucker's own open or matched trips only) adds a plain
-/// Cancel Trip action inside the card.
+/// [onCancel] (the trucker's own open or matched trips only, and any trip
+/// whose create was refused for good) adds a plain Cancel Trip action
+/// inside the card.
 ///
 /// [departureDayPassed] (the trucker's own list, L-7) marks an open or
 /// matched trip whose departure day is over: the pill reads "Date passed"
@@ -84,7 +85,10 @@ class TripCard extends StatelessWidget {
     final booked = bookedQuintals(trip);
     final beforePickup =
         trip.status == TripStatus.open || trip.status == TripStatus.matched;
-    final canCancel = onCancel != null && beforePickup;
+    // FUP-693: a refused create keeps Cancel whatever its status on the
+    // phone (one cancelled offline before the refusal): it is the way off.
+    final canCancel = onCancel != null &&
+        (beforePickup || notSent == TripChangeWaiting.refused);
     final datePassed = departureDayPassed && beforePickup;
     final trucker =
         showTrucker ? partyDisplayName(trip.truckerName, l10n).trim() : '';

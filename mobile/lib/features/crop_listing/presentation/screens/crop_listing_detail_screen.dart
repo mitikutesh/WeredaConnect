@@ -689,10 +689,12 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
   /// SIM-56: the farmer's own active listing has Edit (how much is left, the
   /// price, the description) and Delete. A reserved, sold or expired listing
   /// has neither: its orders decide what happens to it. A listing whose
-  /// create was refused for good (FUP-693) has Delete only.
+  /// create was refused for good (FUP-693) has Delete only, in any status.
   Widget? _ownerActions(AppLocalizations l10n) {
+    // FUP-693: a refused create keeps Delete whatever its status on the
+    // phone (one deleted offline before the refusal reads expired).
     if (_listing.farmerId != widget.currentUserId ||
-        _listing.status != ListingStatus.active) {
+        (_listing.status != ListingStatus.active && !_notAccepted)) {
       return null;
     }
     const label = TextStyle(

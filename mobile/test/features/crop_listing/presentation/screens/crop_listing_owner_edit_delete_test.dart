@@ -359,6 +359,25 @@ void main() {
       expect(removal.farmerId, 'farmer-001');
     });
 
+    testWidgets(
+        'deleted offline before the refusal (expired on the phone): Delete '
+        'is still offered and sends the delete', (tester) async {
+      refused();
+      await open(tester, listing: _listing(status: ListingStatus.expired));
+
+      expect(find.byKey(pill), findsOneWidget);
+      expect(find.byKey(edit), findsNothing);
+      expect(find.byKey(delete), findsOneWidget);
+      await tester.tap(find.byKey(delete));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('crop_detail_delete_confirm')));
+      await tester.pump();
+
+      final removal = sent.single as DeleteCropListing;
+      expect(removal.listingId, 'listing-1');
+      expect(removal.farmerId, 'farmer-001');
+    });
+
     testWidgets('a refusal that cannot be read shows the listing as before',
         (tester) async {
       when(() => cropRepo.listingsWithCreateRefused(any()))
