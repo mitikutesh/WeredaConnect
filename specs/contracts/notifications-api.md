@@ -1,7 +1,7 @@
 # Notifications API Contract
 
 ## Version
-1.10.0
+1.12.0
 
 ## Parties
 - **Mobile** (client): pulls the inbox, renders the entries and the Action-needed cards, receives the Android push, opens the order on tap
@@ -146,7 +146,8 @@ Rules:
   `order_cancelled` with `farmer_no_show` or `buyer_no_show`; `pickup_overdue` and `pickup_missed`
   with `both_present_no_scan` or `unchecked_check_in`; `delivered` and `delivered_payout_pending`
   with `auto_confirmed`; `dispute_opened` with `delivery_overdue`, `silent_buyer` or
-  `dropoff_out_of_range`. The words are plain and without blame: what the check-ins show, never who
+  `dropoff_out_of_range`, and (1.12.0, FUP-400) with `queued`, whose words say nothing of the money
+  (it could not be frozen). The words are plain and without blame: what the check-ins show, never who
   is at fault, and "may be confirmed for you", never a promise. Any other `reason` keeps the type's
   words.
 - `tag` is `order-<orderId>`. The device collapses successive pushes about one order into the
@@ -215,6 +216,7 @@ card; the set is `NotificationTypes.ActionRequired`.
 | `delivered` | `delivered` | `delivered_payout_pending` | `delivered_payout_pending` | buyer, 48h to dispute, then rate |
 | `delivered` confirmed by the order cron for a silent buyer (`dropoffJudgement` becomes `auto_confirmed` in the write; 1.6.0) | `delivered` (`reason: auto_confirmed`) | `delivered_payout_pending` (`reason: auto_confirmed`) | `delivered_payout_pending` | buyer, 48h to dispute |
 | `disputed` by the order cron's drop-off judgement (`dropoffJudgement` becomes `delivery_overdue`, `silent_buyer` or `dropoff_out_of_range` in the write; 1.6.0) | `dispute_opened` (`reason` = the judgement) | same | same | none |
+| the drop-off judgement queued for an admin, the status unchanged (`dropoffJudgement` becomes `queued` in the write: the money could be neither frozen nor confirmed; 1.12.0) | `dispute_opened` (`reason: queued`) | same | same | none |
 | `disbursing` | - | - (the escrow tells the payees) | - | none |
 | `settled` | `order_settled` | - (the escrow tells the payees) | - | none |
 | reminder marker stamped (`farmerReminderAt`, `truckerReminderAt`, `buyerChoiceReminderAt`; 6h before the deadline) | `request_reminder` when the buyer's choice is due | `request_reminder` when the farmer's answer is due | `request_reminder` when the trucker's answer is due | the party whose answer is due, until its deadline |
@@ -249,13 +251,21 @@ conditional and made once, so each party is told once (a retried record finds it
   The buyer is told T9 is when the delivery "may be confirmed for you": the cron confirms only with
   complete evidence, and disputes otherwise. The reminder marker is stamped once,
   `reminder-lead-hours` before T9, while the order is on the road and pending; one stamped only
-  after T9 tells nobody. An out-of-range attempt (`dropoffAttempt`) or a late check-in is no check-in
-  and tells nobody.
+  after T9 tells nobody. Since 1.12.0 (FUP-400) the cron reads the order's delivery first: an order
+  can lag its delivery (a buyer's confirm whose order follow was lost, an admin's cancel after
+  pickup, which moves no order status), and a delivery known to have left the road gets no
+  reminder; one that cannot be read is reminded of as before. An out-of-range attempt
+  (`dropoffAttempt`) or a late check-in is no check-in and tells nobody.
 - **Judged outcomes.** A no-show's status move tells the parties as any move of that status, with
   the outcome as `reason`, and the trucker judged absent is told `pickup_missed` with
   `trucker_no_show`. A pickup judged `scanned` tells nobody (the crops left the farm). The
   drop-off's system confirm says so to the buyer and the farmer; its system disputes tell all three
-  parties with the reason, from the order row. Never the GPS fix, the distance or another party's
+  parties with the reason, from the order row. Since 1.12.0 (FUP-400) a drop-off judgement that could
+  move nothing (`queued`: no escrow, a refund armed, the manual payout queue or a settlement in
+  flight; the order waits in the admin queue) tells all three parties that the delivery is under
+  review, `dispute_opened` with `reason: queued`, from the write that stamps `queued` (once: the stamp
+  is conditioned on `pending`). Before, the buyer told `delivery_arrived` and the reminder heard
+  nothing at T9 while an admin decided. Never the GPS fix, the distance or another party's
   private data: names, crop, quantity, the party's own amount and the times only.
 
 **Pickup re-open (1.10.0, FUP-332 and FUP-361).** Only an admin writes `pickupReopen`
@@ -344,7 +354,9 @@ gap, failing closed (1.6.0): when a buyer's confirm lands between the drop-off j
 its delivery write (`delivery-verification-api.md` P.4), the escrow stays the system's dispute on a
 delivered order and the order row never says it; the parties hear the verdict (`dispute_resolved`). The same holds when the buyer disputes in that window: the buyer's freeze answers `AlreadyDisputed`, no
 escrow write follows, the order row stays at judgement `pending`, and the farmer and the trucker hear of the
-dispute only at its verdict (FUP-400).
+dispute only at its verdict. Both stay open (FUP-696): telling the system's drop-off dispute from the escrow
+row's freeze instead of the order row would close them, but the escrow row carries no crop or quantity and
+names the trucker only once a delivery is linked, so it is not done here.
 
 ### Reputation-events table (`INSERT`, 1.5.0, ESC-28; the `MODIFY` of a decision, 1.8.0, FUP-195)
 
@@ -389,7 +401,7 @@ a type carries only the keys its text needs, and a missing key renders as nothin
 | `amountEtb` | The amount moved or held, in ETB with two decimals, digits and a point only; clients format it. It is the recipient's own money (1.4.0): the buyer reads the order total (`orderTotal`, the escrow's `amount`), the farmer the crop leg (`cropCost`, the escrow's `farmerPayout`), the trucker the transport leg (`transportCost`, the escrow's `truckerPayout`); a leg the row does not carry is no amount, never the buyer's total |
 | `deadlineAt` | ISO 8601 UTC; when the request closes or the window ends; clients show it in Ethiopia time (the clock per language: section 2). On `pickup_reminder` it is `pickupDeadlineAt`; on `delivery_arrived` and `delivery_confirm_reminder` (1.6.0) T9, when the delivery may be confirmed for a silent buyer |
 | `pickupDate` | ISO 8601 UTC; the agreed pickup date (the trip's departure on a trip order) |
-| `reason` | A code, never free text: a `transportFailure`, `declineReason`, `cancelReason` or payout-block reason; clients localize it. Since 1.6.0 also the judgement behind a judged pickup or drop-off: `trucker_no_show` on `pickup_missed`, `both_present_no_scan` or `unchecked_check_in` on `pickup_overdue` and `pickup_missed`, `auto_confirmed` on `delivered` and `delivered_payout_pending`, `delivery_overdue`, `silent_buyer` or `dropoff_out_of_range` on `dispute_opened`; such a reason has its own words (section 2) |
+| `reason` | A code, never free text: a `transportFailure`, `declineReason`, `cancelReason` or payout-block reason; clients localize it. Since 1.6.0 also the judgement behind a judged pickup or drop-off: `trucker_no_show` on `pickup_missed`, `both_present_no_scan` or `unchecked_check_in` on `pickup_overdue` and `pickup_missed`, `auto_confirmed` on `delivered` and `delivered_payout_pending`, `delivery_overdue`, `silent_buyer` or `dropoff_out_of_range` on `dispute_opened`, and since 1.12.0 `queued` on `dispute_opened` (the drop-off judgement waits for an admin); such a reason has its own words (section 2) |
 | `cancelledBy` | `buyer`, `farmer`, `trucker` or `system` |
 | `resolution` | `farmer_wins` or `buyer_wins` on `dispute_resolved` |
 | `party` | `buyer`, `farmer` or `trucker`: the counterpart the text names (who disputed, who dropped out) |
@@ -485,6 +497,11 @@ is the server's rendering of the same `type` + `params` at send time and is not 
   review owed, FUP-631). `pickup_reopened_info` (the trip order's buyer) reads "Pickup open again":
   "Our team opened the pickup again for the trucker and the farmer. You do not need to do anything.",
   with no due time.
+- Since 1.12.0 (FUP-400) `dispute_opened` with `reason: queued` reads "Delivery under review": "Our
+  team is checking the delivery and will decide what happens next." (the push adds the crop and the
+  quantity), the same to the buyer, the farmer and the trucker. Not action-required. It says nothing
+  of the money, which could not be frozen. A build before it reads the type's own words ("Problem
+  reported"). am and om are machine drafted (native review owed, FUP-698).
 - Since 1.9.0 (GCR-12) `rating_reminder` reads "Rate your order": "Tell others how your order went."
   (the push says the same in en, am and om), with the order's facts on the detail line and no due
   time: it is not action-required, so its push lives 24 hours. It names nobody (section 3). The
@@ -537,6 +554,7 @@ is the server's rendering of the same `type` + `params` at send time and is not 
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.12.0 | 2026-12-04 | A queued drop-off judgement speaks (FUP-400, `order-lifecycle.md` 2.30.0): the order cron's write that stamps `dropoffJudgement: queued` (the money could be neither frozen nor confirmed: no escrow, a refund armed, the manual payout queue or a settlement in flight; the order waits in the admin queue and nothing moves) tells the buyer, the farmer and the trucker `dispute_opened` with the new `reason: queued`, once, not action-required, with its own words ("Delivery under review": our team is checking the delivery and will decide what happens next; nothing of the money). Behind `dropoffClassification` (the stamp exists only with it on); no new type, param key or infra (the orders filter passes every `MODIFY`). Push text in en, am and om, inbox text on both clients (am and om machine drafted, native review owed, FUP-698). Also the silent buyer's reminder: the cron reads the order's delivery before it stamps `dropoffReminderAt`, so a delivery known to have left the road (a lost order follow, an admin's cancel after pickup) gets no `delivery_confirm_reminder`. The freeze-window races of the system's dispute stay open (section 3, FUP-696). 1.11.0 is another branch's |
 | 1.10.0 | 2026-12-03 | Three types. `pickup_reopened` (FUP-332, FUP-361): to the trucker (on a self-pickup the buyer collecting) and the farmer when an admin re-opens a judged pickup with a new window (`pickupReopen` with `exit: pending`, from `reopen-pickup` or `reopen-no-show`), once per re-open, `deadlineAt` = the new `pickupDeadlineAt`, action-required; `pickup_reopened_info` to the buyer of a trip order for the same re-open, without a deadline, not action-required; the no-show re-open's `awaiting_transport → accepted` no longer emits `order_confirmed`; a `handoff_confirmed` re-open emits nothing of its own. Behind `pickupClassification` in practice (the judgement exists only with it on). `delivery_cancelled` (FUP-342): to the delivery's buyer, farmer and trucker when an admin cancels the delivery after pickup (`cancelReason: admin_cancelled`, FUP-19), once per delivery, entity `delivery`, not action-required, no flag. Infra: a third filter on the deliveries source (that `MODIFY` only); the orders filter already passes the re-open; no new grant. Push text in en, am and om, inbox text on both clients (am and om machine drafted, native review owed, FUP-631). Client: the order detail asks for the check-ins again after a re-open (`sync-protocol.md` 1.77.0) |
 | 1.9.0 | 2026-11-29 | `rating_reminder` (GCR-12, `good-conduct-rewards.md` section 6): to the buyer only, once per order, 48 hours after the delivery was confirmed while the farmer or, on a trip order, the trucker has no rating for it. Derived from the orders `MODIFY` that adds the new server-only marker `ratingReminderAt` (`order-lifecycle.md` 2.28.0), which the order cron's hourly `rating_reminders` stamps; never while the order is in or was in a dispute, for a buyer whose account is being deleted, or once every ratee that can still be rated is rated (section 3). Not behind a flag. The existing orders filter passes it; infra: one EventBridge rule, the order cron's reserved concurrency 6 to 7, no new grant (the ratings are read through the cron's Query grant on `RateeIdCreatedAtIndex`). No params beyond the usual order ones; the text names nobody. Push text in en, am and om, inbox text on both clients (am and om machine drafted, native review owed). Not action-required.. Also (GCR-10, `reputation-api.md` 1.13.0 section 1.6): no `penalty_recorded` for a penalty inserted with `earnedBack` equal to its `points` (a banked credit took its point); no wire change |
 | 1.8.0 | 2026-11-27 | `appeal_decided` (FUP-195, `reputation-api.md` 1.11.0): to the party (a farmer or a trucker, never a buyer) when an admin excuses or upholds one of their events. Derived from the reputation-events `MODIFY` of the event row: the decision write stamps `decidedVersion` and the rules keep the record whose `decidedVersion` equals `version`, with no open appeal (the new image is all the stream carries). Infra: a second filter on the reputation-events source (`MODIFY`, `decidedVersion` present, `appealStatus` absent); no new grant. Params `eventId`, `code`, `decision` (`excused` or `upheld`), `note` (the admin's note, phone-length digit runs cut). Entity `reputation`, no `orderId`; the inbox entry opens My reputation. Push text in en, am and om says the decision, never the note; inbox text on both clients shows the note (am and om machine drafted, native review owed). Not action-required. |
@@ -554,6 +572,6 @@ is the server's rendering of the same `type` + `params` at send time and is not 
 
 ---
 
-**Last Updated**: 2026-12-03
-**Version**: 1.10.0
+**Last Updated**: 2026-12-04
+**Version**: 1.12.0
 **Status**: Draft

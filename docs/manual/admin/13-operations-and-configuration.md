@@ -193,7 +193,7 @@ order-cron has reserved concurrency 7 so one run of each of its seven rules fits
 | order-cron | `reputation_recompute_all` | After a reputation policy change |
 | order-cron | `reputation_stamp_owner_copies` | Once per environment before `reputationPublicTags` goes on |
 | order-cron | `reputation_daily` with `catchUpDays` (1 to 100) | To catch up missed days |
-| order-cron | `deadline_repair` | Right after the deploy that added the deadline index, or after the `order-deadline-unstamped` alarm |
+| order-cron | `deadline_repair` | Right after the deploy that added the deadline index, after the `order-deadline-unstamped` alarm, or after lowering `silent-buyer-hours` or raising `reminder-lead-hours` (once the Lambdas that read the timings have new containers: chapter 04, section 12.1, "Changing a timing") |
 | order-cron | `backfill_delivery_photo_copies` | Once per environment before `deliveryPhotoUploadExpiry` (section 11) |
 | escrow-cron | `park_legacy_trucker_legs` | Run by every server deploy (CI step), idempotent |
 | escrow-cron | `backfill_payout_references` | Once per environment (`.ai/deployment.md` 3d) |
@@ -602,7 +602,7 @@ No confirmed subscriber on `{prefix}-alarms`. Add the shared address to `alarmEm
 By design: `monitoringEnabled: false` in dev. Deploy with `-c monitoringEnabled=true` for one deploy if needed.
 
 **I changed an SSM parameter and nothing happened.**
-Order timings and the reputation policy are read once per Lambda container, and the commission rate is cached for 15 minutes, so changes apply as containers recycle. `dispute-window-hours` and `timeout-days` are not read at all (section 3.1). The next CDK deploy writes the value in the code back.
+Order timings and the reputation policy are read once per Lambda container, and the commission rate is cached for 15 minutes, so changes apply as containers recycle. `dispute-window-hours` and `timeout-days` are not read at all (section 3.1). The next CDK deploy writes the value in the code back. A lowered `silent-buyer-hours` or a raised `reminder-lead-hours` also needs `deadline_repair` (chapter 04, section 12.1, "Changing a timing").
 
 **A CI deploy fails with `Not authorized to perform sts:AssumeRoleWithWebIdentity`.**
 Run it from `main`, with a job that sets `environment:`, and check the OIDC subject template (`.ai/deployment.md`, "CI deploy role trust").

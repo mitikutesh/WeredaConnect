@@ -1,7 +1,7 @@
 # Order Lifecycle Contract (Status Levels & Escrow Semantics)
 
 ## Version
-2.29.0
+2.30.0
 
 ## Parties
 - **Mobile / Web** (client) — displays the status timeline, requests buyer/farmer/logistics transitions via `POST /sync`
@@ -704,7 +704,12 @@ down) tells nobody. With `pickupClassification` or `dropoffClassification` turne
 falls due is never stamped: the cron clears the judgement's stamp then (the pickup's without the P1
 notice, which still comes at `pickupDeadlineAt`), so the order keeps the rules it had. A pickup check-in
 does not move the deadline: once every party checked in, the cron finds no reminder due at its time
-and gives the order the judgement's kind.
+and gives the order the judgement's kind. Since 2.30.0 (FUP-400) the silent buyer's reminder reads the
+order's delivery first (strongly consistent): an order can lag its delivery (a buyer's confirm whose
+order follow was lost, an admin's cancel after pickup, which moves no order status), and a delivery that
+is no longer `pickedUp` or `inTransit` gets no marker; the order comes back an hour later, until T9
+follows the delivery. A delivery that cannot be read (no `activeDeliveryId`, a failed read, no row) is
+reminded of as before. The pickup reminder does not read the delivery (FUP-697).
 
 `pickup_waiting` is not a deadline anything acts on: the order waits for its pickup or its cancel
 after the overdue notice went out, and the entry lets the admin's Stuck Orders list it with a Query
@@ -1116,7 +1121,7 @@ only with `COMMITMENTS_ENABLED`; before it goes on, the client FUP-336 and the b
 | `auto_confirmed` | T9, the evidence complete (measured check-in, arrival photo), the trucker neither low nor restricted, the money plainly held | `delivered`; the delivery `delivered` with `autoConfirmedAt` | the escrow stamped as a buyer's confirm (48h window, payout delay); the escrow cron releases as for any confirm | none |
 | `silent_buyer` | T9, anything of the above missing | `disputed`, `disputeReason: silent_buyer`; the delivery `disputed` | frozen first | none |
 | `dropoff_out_of_range` | T8 with a `dropoffAttempt` (the trucker came out of range of every point, FUP-204) | `disputed`, `disputeReason: dropoff_out_of_range`; the delivery `disputed` | frozen first; an admin decides the verdict | none (R12 reads only `delivery_overdue`) |
-| `queued` | T8 or T9, the money can be neither frozen nor confirmed | unchanged; admin queue `delivery_overdue`, `dropoff_out_of_range` or `silent_buyer` (the entry first, then the stamp; `DROPOFF_QUEUE_NOT_WRITTEN` when the order was queued already for another reason) | unchanged | none |
+| `queued` | T8 or T9, the money can be neither frozen nor confirmed | unchanged; admin queue `delivery_overdue`, `dropoff_out_of_range` or `silent_buyer` (the entry first, then the stamp; `DROPOFF_QUEUE_NOT_WRITTEN` when the order was queued already for another reason); since 2.30.0 (FUP-400) the stamp tells the buyer, the farmer and the trucker that the delivery is under review (`dispute_opened`, `reason: queued`, `notifications-api.md` 1.12.0) | unchanged | none |
 | `closed` | the buyer confirmed (or a party disputed) before the judgement | follows its delivery (`delivered`), or unchanged | as the confirm stamped it | none |
 
 - **Admin queue reasons** gain `delivery_overdue`, `silent_buyer` and `dropoff_out_of_range`; the stuck-order list from the deadline
@@ -1134,9 +1139,18 @@ only with `COMMITMENTS_ENABLED`; before it goes on, the client FUP-336 and the b
   readers and the cron as their containers recycle, not at the same moment: after raising
   `silent-buyer-hours`, update the order-cron Lambda's configuration (any change forces a cold start) so it
   does not judge at the old, shorter window while the parties already see the later time; after lowering it,
-  the cron still judges an order at its stored `nextDeadlineAt` (the old, later T9) until the daily
-  `deadline_repair`, so the shown time can be up to a day earlier than the judgement (FUP-394). The clients show it instead of their own receipt plus 48 hours estimate, which stays the
-  fallback for a row without it.
+  the cron still judges an order at its stored `nextDeadlineAt` (the old, later T9) until a repair pass
+  re-derives it, so the shown time can be earlier than the judgement. Since 2.30.0 (FUP-394) the order timings
+  runbook holds the step (`docs/manual/admin/04-orders.md` section 12.1, "Changing a timing"): after lowering
+  `silent-buyer-hours` or raising `reminder-lead-hours`, start new containers on every Lambda that reads the
+  timings, then invoke order-cron `deadline_repair`. Chosen over having the cron's sweep follow an SSM change:
+  every Lambda that writes an order stamps its next deadline with its own container's timings (the sync stamps
+  T9 in the drop-off check-in's write), so a cron that re-read SSM alone would still meet deadlines stamped
+  with the old value, and the runbook changes no code. A changed `delivery-overdue-hours` needs no repair:
+  T8 is stored on the order at pickup (`dropoffDeadlineAt`), so a new value applies only to later pickups; a
+  raised `silent-buyer-hours` needs none either, as the sweep moves a deadline that falls due early. The
+  clients show it instead of their own receipt plus 48 hours estimate, which stays the fallback for a row
+  without it.
 - **Deadline index and repair.** Both kinds are in the sweep's partition (`0`). A judged order has no
   drop-off deadline. With the flag on, the daily `deadline_repair` also walks `pickup_confirmed` and `in_transit`. With the
   flag turned off while orders wait, a pending order's stamp is cleared when it falls due (stored as a null
@@ -1205,6 +1219,7 @@ confirm step naming the old and the new total.
 
 ## Changelog
 
+- **2.30.0 (2026-12-04)**: Drop-off follow-ups, behind `dropoffClassification` (FUP-400, FUP-394). The `queued` judgement's stamp tells the three parties that the delivery is under review (`notifications-api.md` 1.12.0, `dispute_opened` with `reason: queued`); the write itself is unchanged. The silent buyer's reminder reads the order's delivery first and stamps no `dropoffReminderAt` for a delivery known to have left the road (the order comes back an hour later, until T9 follows the delivery); an unreadable delivery is reminded of as before. FUP-394: after lowering `silent-buyer-hours` (or raising `reminder-lead-hours`), the order timings runbook starts new containers on the Lambdas that read the timings and then runs `deadline_repair` (Drop-off judgement, "T9 on the order"); no code change for it. No status, field, money or client-model change.
 - **2.29.0 (2026-12-03)**: Notices of an admin's re-open (FUP-332, FUP-361, `notifications-api.md` 1.10.0): a `pending` exit of `reopen-pickup` or `reopen-no-show` tells the trucker (on a self-pickup the buyer collecting) and the farmer `pickup_reopened` with the new `pickupDeadlineAt`, and the buyer of a trip order `pickup_reopened_info` without one, once per re-open (read from the `pickupReopen` stamp); the no-show re-open's `awaiting_transport → accepted` no longer emits `order_confirmed`. No change to the endpoints, the writes or the stored fields.
 - **2.28.1 (2026-11-30)**: Fraud signal on a refused list (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): `GET /orders` with a `buyerId`, `farmerId` or `truckerId` that is not the caller records `ROLE_FORBIDDEN` on the caller, the named id as the entity; no app sends another user's id there. The answer is unchanged. Not a source: `GET /orders/{id}` of an order the caller is no party to (a push for another account on a shared phone reads it, and the web route `/orders/{orderId}` can be opened from the browser history).
 - **2.28.0 (2026-11-29)**: Rating reminder (GCR-12, `notifications-api.md` 1.9.0, `data-models.md` 1.26.0): the order cron's new hourly action `rating_reminders` reads the deliveries confirmed 48 to 51 hours ago (the deliveries' `StatusIndex`, oldest first) and stamps the new server-only `ratingReminderAt` once on an order whose buyer can still rate it and has not rated every ratee (Fields above); the order notifier tells the buyer `rating_reminder`. The ratings are read through the cron's Query grant on `RateeIdCreatedAtIndex` (`createdAt` at least an hour before the confirm, the rating id as the filter); no new grant, no flag. The marker is dropped from client payloads. The escrow rule a rating and the reminder share (`RatingRules.EscrowStatusAsync`) is the sync's existing one, unchanged. No status, money or client-model change.

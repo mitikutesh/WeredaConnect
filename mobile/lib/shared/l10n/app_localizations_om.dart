@@ -6509,6 +6509,10 @@ class AppLocalizationsOm extends AppLocalizations {
       'Ga\'umsi konkolaataa bakka buusuu waliin wal hin simne. Gareen keenya ni qorata; maallaqni qabamee tura.';
 
   @override
+  String get notifDeliveryQueuedBody =>
+      'Gareen keenya geejjibicha qorachaa jira; itti aansee maal akka ta\'u ni murteessa.';
+
+  @override
   String get profileEditTitle => 'Piroofaayilii gulaali';
 
   @override

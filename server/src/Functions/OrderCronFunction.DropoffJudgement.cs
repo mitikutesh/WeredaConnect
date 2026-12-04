@@ -559,12 +559,23 @@ public partial class OrderCronFunction
     /// <see cref="DropoffJudgement.ReminderAtField"/> is stamped once, while the order is still on the road and
     /// pending (no version bump); the order notifier tells the buyer when it appears. The stamp also moves the
     /// order's next deadline to T9. A stamp the cron makes only after T9 (a cron that was down) tells nobody.
+    /// FUP-400: the order can lag its delivery (a buyer's confirm whose order follow was lost, an admin's cancel after
+    /// pickup, which moves no order status), so the delivery is read first: one known to have left the road is not
+    /// reminded of, and the order is looked at again an hour later until T9 follows the delivery. A delivery that
+    /// cannot be read is reminded of as before.
     /// </summary>
     private async Task<DeadlineOutcome> RemindSilentBuyerAsync(Dictionary<string, object> order, string orderId, CommitmentRun run)
     {
         if (DropoffJudgement.ReminderDueAt(order, OrderTimings.Current) is not { } remindAt || run.Now < remindAt)
         {
             return DeadlineOutcome.None;
+        }
+
+        if (await DeliveryOffTheRoadAsync(order, orderId, run) is { } deliveryStatus)
+        {
+            run.Context.Logger.LogInformation(
+                $"Silent buyer reminder: order {MoneyAlarmLog.LogId(orderId)} lags its delivery ({MoneyAlarmLog.LogId(deliveryStatus)}); no reminder.");
+            return DeadlineOutcome.Waiting;
         }
 
         return await StampAsync(orderId,
@@ -574,6 +585,34 @@ public partial class OrderCronFunction
                 { "status", GetString(order, "status") }, { DropoffJudgement.Field, DropoffJudgement.Outcome.Pending }
             },
             "silent buyer reminder", run, () => run.DropoffReminders++);
+    }
+
+    /// <summary>
+    /// FUP-400: the status of the order's delivery when it is known to have left the road (confirmed, disputed or
+    /// cancelled), else null: also when it cannot be told (no delivery id or table, a failed read, no row or no status).
+    /// </summary>
+    private async Task<string?> DeliveryOffTheRoadAsync(Dictionary<string, object> order, string orderId, CommitmentRun run)
+    {
+        var deliveryId = GetString(order, "activeDeliveryId");
+        if (deliveryId.Length == 0 || _deliveryRepo == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var delivery = await _deliveryRepo.GetByIdAsync(deliveryId, consistentRead: true);
+            return delivery != null && GetString(delivery, "status") is { Length: > 0 } status
+                                    && !DropoffJudgement.OnTheRoadDeliveryStatuses.Contains(status)
+                ? status
+                : null;
+        }
+        catch (Exception ex)
+        {
+            run.Context.Logger.LogWarning(
+                $"Silent buyer reminder: delivery {MoneyAlarmLog.LogId(deliveryId)} of order {MoneyAlarmLog.LogId(orderId)} could not be read [{ex.GetType().Name}]; the reminder goes as before.");
+            return null;
+        }
     }
 
     /// <summary>
