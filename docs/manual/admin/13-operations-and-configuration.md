@@ -432,11 +432,13 @@ Money alarms (15 minute periods, ALARM on 1 of the last 5 periods unless noted):
 | `escrow-ledger-invariant` | `ESCROW_LEDGER_INVARIANT` (escrow, escrow-cron, admin) | A money check failed; a decision that fails it is not written (`503 ESCROW_012`) |
 | `dispute-verdict-order-mismatch` | `DISPUTE_VERDICT_ORDER_MISMATCH` | The order cannot follow the verdict; reconcile the order |
 | `dispute-verdict-wait-overdue` | `DISPUTE_VERDICT_WAIT_OVERDUE`: a `wait_for_delivery` verdict waited 7 days or more | Choose again in Disputes |
+| `dispute-verdict-wait-newly-overdue` (5 min, 1 of 2) | `DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE`: a wait just passed 7 days (once per wait, from the hourly sweep only) | Same |
 | `dispute-propagation-failed` | `DISPUTE_PROPAGATION_FAILED` | The delivery or order did not follow a frozen dispute |
 | `dispute-verdict-settlement-blocked` (hourly, 3 of 4) | `DISPUTE_VERDICT_SETTLEMENT_BLOCKED` | Fix the cause (IAM, order or listing row); the next sweep settles |
 | `escrow-delivery-stamp-failures` | `ESCROW_DELIVERY_STAMP_FAILED` (sync, escrow-cron) | Until the stamp lands, auto-release never pays; the hourly sweep retries |
 | `order-money-mismatch` | `ORDER_MONEY_MISMATCH` (escrow-cron) | The order does not show what its escrow says |
 | `admin-queue-overdue` | `ADMIN_QUEUE_OVERDUE`: an order escrow held 21 days after funding, due in the stuck-order queue for 24 hours | Open `/transactions/{orderId}` |
+| `admin-queue-newly-overdue` (5 min, 1 of 2) | `ADMIN_QUEUE_NEWLY_OVERDUE`: an entry just became due for 24 hours (once per entry, and once per capped escrow whose order is missing or that has none) | Same |
 | `risk-settlement-skipped` | `RISK_SETTLEMENT_SKIPPED` (escrow-cron) | The fraud gate left money unmoved; see Fraud Review |
 | `risk-score-unavailable` | `RISK_SCORE_UNAVAILABLE` | A risk score read failed |
 | `risk-score-truncated` | `RISK_SCORE_TRUNCATED` | A user had too many signal rows and was scored CRITICAL on purpose |

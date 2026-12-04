@@ -370,6 +370,25 @@ public interface IEscrowRepository
     /// since); any other failure throws.
     /// </summary>
     Task<bool> TryMarkSettlementBlockOverdueLoggedAsync(string escrowId, string createdAt, string reason, string reasonAt);
+
+    /// <summary>
+    /// FUP-466: record on the escrow row that the hourly run announced its admin queue overdue line for
+    /// <paramref name="since"/> (<c>adminQueueOverdueLoggedFor</c>: the entry's queue time, or the hold cap of an
+    /// order-less capped escrow), only while the escrow is still <c>escrowed</c> and the marker does not hold that
+    /// time yet. No version or <c>updatedAt</c> moves. False when the condition failed (announced already, or the
+    /// escrow moved on or is gone); any other failure throws.
+    /// </summary>
+    Task<bool> TryMarkAdminQueueOverdueLoggedAsync(string escrowId, string createdAt, string since);
+
+    /// <summary>
+    /// FUP-467: record that the system's settlement announced the overdue <c>wait_for_delivery</c> chosen at
+    /// <paramref name="since"/> (<c>disputeWaitOverdueLoggedFor</c> = <c>disputeDispositionAt</c>, else
+    /// <c>disputeResolvedAt</c> when the row has no disposition time), only while the escrow is still
+    /// <c>dispute_resolved</c> with that wait from that time and the marker does not hold it yet. No version or
+    /// <c>updatedAt</c> moves. False when the condition failed (announced already, settled, or chosen again since);
+    /// any other failure throws.
+    /// </summary>
+    Task<bool> TryMarkDisputeWaitOverdueLoggedAsync(string escrowId, string createdAt, string since);
 }
 
 /// <summary>FRD-03: what <see cref="IEscrowRepository.TryHoldAsync"/> found.</summary>

@@ -435,4 +435,44 @@ public sealed class AdminQueueDynamoDbTests
             .Select(e => (string)e["escrowId"]).Should().NotContain(escrowId);
         _refunded.Should().NotContain($"refund:{escrowId}");
     }
+
+    // ===== FUP-466: the newly overdue line, with its marker on the escrow and never on the order =====
+
+    [LocalDynamoDbFact]
+    public async Task OverdueEntry_IsAnnouncedNewlyOverdueOnce_TheMarkerIsOnTheEscrow_TheOrderRowIsUntouched()
+    {
+        var orderId = await SeedOrderAsync("in_transit");
+        var queuedAt = DateTime.UtcNow.AddHours(-30).ToString("o");
+        // Capped and expiring far ahead, so neither sweep reads it: only the queue report does.
+        var escrowId = await SeedEscrowAsync(orderId, "2099-01-01T00:00:00.0000000Z", "2026-09-01T10:00:00.0000000Z",
+            (AdminQueueFields.HoldCapReachedAt, queuedAt));
+        (await OrderRepo.TryEnterAdminQueueAsync(orderId, "hold_cap", escrowId, queuedAt, "in_transit")).Should().BeTrue();
+        var orderBefore = Flatten(await RawOrderAsync(orderId));
+
+        var cron = new EscrowCronFunction(Service(), EscrowRepo, AuditRepo, _gateway, DeliveryRepo, OrderRepo, CropRepo,
+            transactionAuditRepo: TxRepo);
+        var logs = new List<string>();
+        for (var run = 0; run < 2; run++)
+        {
+            var context = new TestLambdaContext();
+            var response = await cron.FunctionHandler(
+                new APIGatewayProxyRequest { Body = "{\"action\":\"auto_release_and_refund\"}" }, context);
+            response.StatusCode.Should().Be(200, response.Body);
+            logs.AddRange(((TestLambdaLogger)context.Logger).Buffer.ToString().Split('\n'));
+        }
+
+        logs.Count(l => l.Contains($"ADMIN_QUEUE_OVERDUE orderId={orderId} reason=hold_cap ageHours=30")).Should().Be(2);
+        logs.Where(l => l.Contains("ADMIN_QUEUE_NEWLY_OVERDUE") && l.Contains(orderId)).Should().ContainSingle()
+            .Which.Should().Contain($"ADMIN_QUEUE_NEWLY_OVERDUE orderId={orderId} reason=hold_cap ageHours=30");
+
+        var escrow = (await EscrowRepo.GetByIdAsync(escrowId, consistentRead: true))!;
+        escrow[AdminQueueFields.OverdueLoggedFor].Should().Be(queuedAt);
+        (escrow["status"], Convert.ToInt32(escrow["version"]), escrow["updatedAt"])
+            .Should().Be(("escrowed", 3, "2026-09-01T10:00:00.0000000Z"));
+        // The order row the parties sync and are told about (order-notify, reputation streams) never changes.
+        Flatten(await RawOrderAsync(orderId)).Should().Equal(orderBefore);
+    }
+
+    private static Dictionary<string, string?> Flatten(Dictionary<string, AttributeValue> row)
+        => row.ToDictionary(kv => kv.Key, kv => kv.Value.S ?? kv.Value.N ?? kv.Value.BOOL?.ToString());
 }

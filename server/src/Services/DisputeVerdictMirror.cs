@@ -176,6 +176,14 @@ public static class DisputeDispositionFields
     public const string Reason = "disputeDispositionReason";
     public const string By = "disputeDispositionBy";
     public const string At = "disputeDispositionAt";
+
+    /// <summary>
+    /// FUP-467: the since-time (<see cref="At"/>, else <c>disputeResolvedAt</c>) of the recorded
+    /// <c>wait_for_delivery</c> whose <c>DISPUTE_VERDICT_WAIT_OVERDUE</c> the hourly sweep has announced
+    /// (<c>DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE</c>). Written only by the system's settlement call, never an admin's.
+    /// Server bookkeeping: no version moves, and a wait chosen again (a new time) is announced again.
+    /// </summary>
+    public const string WaitOverdueLoggedFor = "disputeWaitOverdueLoggedFor";
 }
 
 /// <summary>FUP-16: how the legs behind a verdict stand, decided before anything is written.</summary>

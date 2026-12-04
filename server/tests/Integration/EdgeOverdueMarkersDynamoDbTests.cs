@@ -13,6 +13,8 @@ namespace WeredaConnect.Server.Tests.Integration;
 /// them. Each lands once per item and since-time (the 1.x leg's pending time, the ledger escrow's release time, the
 /// stored block's time, the open row's creation time), never on an item that moved on, moves no version or
 /// <c>updatedAt</c>, and is read back through the index its report reads, so the next run skips it without a write.
+/// FUP-466 and FUP-467 add the escrow markers behind <c>ADMIN_QUEUE_NEWLY_OVERDUE</c> and
+/// <c>DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE</c> under the same rules.
 /// </summary>
 [Collection(LocalDynamoDbCollection.Name)]
 [Trait("Category", "Integration")]
@@ -319,5 +321,120 @@ public sealed class EdgeOverdueMarkersDynamoDbTests
         var moved = (await Ledger.GetRowAsync(escrowId, reference))!;
         (moved.Status, moved.Version, moved.OverdueLoggedFor).Should().Be((LedgerFields.StatusSent, 6, createdAt));
         (await Ledger.TryMarkRowOverdueLoggedAsync(escrowId, reference, LedgerFields.StatusSent, createdAt)).Should().BeFalse();
+    }
+
+    // ── An admin queue entry or a capped escrow without its order (adminQueueOverdueLoggedFor) ─────────────
+
+    [LocalDynamoDbFact]
+    public async Task TheAdminQueueMarker_LandsOncePerSinceTime_OnAnEscrowedRow_AndTheSweepReadsItBack()
+    {
+        var escrowId = NewId("q466");
+        // Not stamped capped, like the order_missing and no_order escrows the refund sweep still reads.
+        await SeedEscrowAsync(escrowId, "escrowed", _ => { });
+        var queuedAt = HoursAgo(30);
+
+        (await Escrows.TryMarkAdminQueueOverdueLoggedAsync(escrowId, CreatedAt, queuedAt)).Should().BeTrue();
+        (await Escrows.TryMarkAdminQueueOverdueLoggedAsync(escrowId, CreatedAt, queuedAt)).Should().BeFalse();
+
+        var escrow = await EscrowAsync(escrowId);
+        Str(escrow, AdminQueueFields.OverdueLoggedFor).Should().Be(queuedAt);
+        AssertUntouched(escrow);
+
+        // The refund sweep (the order_missing and no_order producers) reads StatusExpiresIndex and sees the marker.
+        Dictionary<string, object>? indexed = null;
+        Dictionary<string, AttributeValue>? start = null;
+        do
+        {
+            var (items, next) = await Escrows.QueryCronPageAsync(
+                new CronSweepQuery("escrowed", ExpiresAtBefore: DateTime.UtcNow.ToString("o")), start);
+            indexed = items.FirstOrDefault(i => Str(i, "escrowId") == escrowId) ?? indexed;
+            start = next;
+        } while (start != null && indexed == null);
+
+        indexed.Should().NotBeNull();
+        Str(indexed!, AdminQueueFields.OverdueLoggedFor).Should().Be(queuedAt);
+
+        // The escrow queued again later (a new entry, a new since-time) is announced again.
+        var again = HoursAgo(25);
+        (await Escrows.TryMarkAdminQueueOverdueLoggedAsync(escrowId, CreatedAt, again)).Should().BeTrue();
+        Str(await EscrowAsync(escrowId), AdminQueueFields.OverdueLoggedFor).Should().Be(again);
+    }
+
+    [LocalDynamoDbFact]
+    public async Task TheAdminQueueMarker_IsRefusedOnAnEscrowThatMovedOn_AndCreatesNoRowForAMissingOne()
+    {
+        var refunded = NewId("q466r");
+        await SeedEscrowAsync(refunded, "refunded", _ => { });
+        (await Escrows.TryMarkAdminQueueOverdueLoggedAsync(refunded, CreatedAt, HoursAgo(30))).Should().BeFalse();
+        Str(await EscrowAsync(refunded), AdminQueueFields.OverdueLoggedFor).Should().BeNull();
+
+        var missing = NewId("q466m");
+        (await Escrows.TryMarkAdminQueueOverdueLoggedAsync(missing, CreatedAt, HoursAgo(30))).Should().BeFalse();
+        (await Escrows.GetByIdAsync(missing, consistentRead: true)).Should().BeNull();
+    }
+
+    // ── A recorded wait_for_delivery a week old (disputeWaitOverdueLoggedFor) ──────────────────────────────
+
+    private Task SeedWaitAsync(string escrowId, string status, string disposition, string resolvedAt, string? dispositionAt)
+        => SeedEscrowAsync(escrowId, status, e =>
+        {
+            e["disputeId"] = $"dispute-{escrowId}";
+            e["disputeResolution"] = "farmer_wins";
+            e["disputeResolvedAt"] = resolvedAt;
+            e[DisputeDispositionFields.Disposition] = disposition;
+            if (dispositionAt != null)
+            {
+                e[DisputeDispositionFields.At] = dispositionAt;
+            }
+        });
+
+    [LocalDynamoDbFact]
+    public async Task TheWaitMarker_LandsOncePerChoiceTime_AndLandsAgainWhenTheWaitIsChosenAgain()
+    {
+        var escrowId = NewId("w467");
+        var resolvedAt = HoursAgo(24 * 10);
+        var chosenAt = HoursAgo(24 * 8);
+        await SeedWaitAsync(escrowId, "dispute_resolved", DisputeDisposition.WaitForDelivery, resolvedAt, chosenAt);
+
+        // Keyed on disputeDispositionAt: the verdict time and any other time are refused while it is there.
+        (await Escrows.TryMarkDisputeWaitOverdueLoggedAsync(escrowId, CreatedAt, resolvedAt)).Should().BeFalse();
+        (await Escrows.TryMarkDisputeWaitOverdueLoggedAsync(escrowId, CreatedAt, HoursAgo(24 * 9))).Should().BeFalse();
+        (await Escrows.TryMarkDisputeWaitOverdueLoggedAsync(escrowId, CreatedAt, chosenAt)).Should().BeTrue();
+        (await Escrows.TryMarkDisputeWaitOverdueLoggedAsync(escrowId, CreatedAt, chosenAt)).Should().BeFalse();
+
+        var escrow = await EscrowAsync(escrowId);
+        Str(escrow, DisputeDispositionFields.WaitOverdueLoggedFor).Should().Be(chosenAt);
+        AssertUntouched(escrow);
+
+        var chosenAgain = HoursAgo(24 * 7 + 1);
+        await UpdateAsync(escrowId, "SET #at = :at", new Dictionary<string, AttributeValue> { [":at"] = new() { S = chosenAgain } },
+            new Dictionary<string, string> { ["#at"] = DisputeDispositionFields.At });
+        (await Escrows.TryMarkDisputeWaitOverdueLoggedAsync(escrowId, CreatedAt, chosenAt)).Should().BeFalse();
+        (await Escrows.TryMarkDisputeWaitOverdueLoggedAsync(escrowId, CreatedAt, chosenAgain)).Should().BeTrue();
+        Str(await EscrowAsync(escrowId), DisputeDispositionFields.WaitOverdueLoggedFor).Should().Be(chosenAgain);
+    }
+
+    [LocalDynamoDbFact]
+    public async Task TheWaitMarker_FallsBackToTheVerdictTime_AndIsRefusedOffAWait()
+    {
+        var resolvedAt = HoursAgo(24 * 9);
+
+        var noChoiceTime = NewId("w467n");
+        await SeedWaitAsync(noChoiceTime, "dispute_resolved", DisputeDisposition.WaitForDelivery, resolvedAt, dispositionAt: null);
+        (await Escrows.TryMarkDisputeWaitOverdueLoggedAsync(noChoiceTime, CreatedAt, HoursAgo(24 * 8))).Should().BeFalse();
+        (await Escrows.TryMarkDisputeWaitOverdueLoggedAsync(noChoiceTime, CreatedAt, resolvedAt)).Should().BeTrue();
+        Str(await EscrowAsync(noChoiceTime), DisputeDispositionFields.WaitOverdueLoggedFor).Should().Be(resolvedAt);
+
+        var settled = NewId("w467s");
+        await SeedWaitAsync(settled, "released", DisputeDisposition.WaitForDelivery, resolvedAt, resolvedAt);
+        (await Escrows.TryMarkDisputeWaitOverdueLoggedAsync(settled, CreatedAt, resolvedAt)).Should().BeFalse();
+
+        var other = NewId("w467o");
+        await SeedWaitAsync(other, "dispute_resolved", DisputeDisposition.SettleAsIs, resolvedAt, resolvedAt);
+        (await Escrows.TryMarkDisputeWaitOverdueLoggedAsync(other, CreatedAt, resolvedAt)).Should().BeFalse();
+
+        Str(await EscrowAsync(settled), DisputeDispositionFields.WaitOverdueLoggedFor).Should().BeNull();
+        Str(await EscrowAsync(other), DisputeDispositionFields.WaitOverdueLoggedFor).Should().BeNull();
+        (await Escrows.TryMarkDisputeWaitOverdueLoggedAsync(NewId("w467m"), CreatedAt, resolvedAt)).Should().BeFalse();
     }
 }

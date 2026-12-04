@@ -249,7 +249,7 @@ Rules:
 - A disposition is audited first (escrow-audit `dispute_resolved_goods_returned`, `dispute_resolved_delivered_anyway`, `dispute_resolved_settled_early`, `dispute_resolved_waiting_for_delivery` or `dispute_resolved_settled_as_is`, with metadata `disposition=..;reason=..;legs=..`, plus a transaction-audit row). If the audit write fails nothing moves: `503 ESCROW_012`, send the same verdict again.
 - If the order or delivery did not move: `503 ESCROW_012` "The verdict and its disposition are recorded, but the order or delivery did not move (...). Nothing was settled: send the same verdict again to finish."
 - If the legs moved in the meantime and now follow the verdict, the disposition is kept but not used: "the disposition was not needed".
-- A `wait_for_delivery` older than 7 days alarms every hourly sweep (`dispute-verdict-wait-overdue`).
+- A `wait_for_delivery` older than 7 days alarms every hourly sweep (`dispute-verdict-wait-overdue`). The first sweep that reports it also logs `DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE` once (`dispute-verdict-wait-newly-overdue`), so a second wait notifies even while the first alarm is in ALARM. A wait you choose again is announced again after its own 7 days. Your own release or refund of the escrow never counts as that report.
 
 Sources: `server/src/Services/DisputeVerdictMirror.cs` (DisputeDisposition, DispositionPlan.Fits, DispositionCase, ApplyDispositionAsync, SettleAsIsAsync, CloseDeliveryAsync), `server/src/Functions/AdminFunction.cs` (DispositionRefusal, RecordDispositionAsync), `server/src/Services/EscrowService.cs` (WaitForDeliveryAlarmAfter), `admin/src/components/disputes/DisputeVerdict.tsx`.
 
@@ -299,7 +299,7 @@ When the settlement cannot go ahead:
 |---|---|---|
 | Order or delivery cannot be read, or the before-pickup cancel or restock fails | Fails closed (`503 ESCROW_012`), logs `DISPUTE_VERDICT_SETTLEMENT_BLOCKED`, audits `dispute_settlement_blocked` once; the next hourly run retries | Alarm `dispute-verdict-settlement-blocked` after 3 of 4 hourly periods |
 | Order or delivery cannot follow the verdict | Refused (`422 ESCROW_INVALID_TRANSITION`), logs `DISPUTE_VERDICT_ORDER_MISMATCH`, audits `dispute_verdict_mismatch` once | Alarm `dispute-verdict-order-mismatch`; the escrow waits in Awaiting settlement until you record a disposition |
-| Recorded `wait_for_delivery` and the order is still not delivered | Refused quietly; after 7 days logs `DISPUTE_VERDICT_WAIT_OVERDUE` every hour | Alarm `dispute-verdict-wait-overdue` |
+| Recorded `wait_for_delivery` and the order is still not delivered | Refused quietly; after 7 days logs `DISPUTE_VERDICT_WAIT_OVERDUE` every hour, and `DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE` once | Alarms `dispute-verdict-wait-overdue` and `dispute-verdict-wait-newly-overdue` |
 | A leg write failed but could follow | Settlement goes on; audited `dispute_verdict_propagation_failed` | Audit trail row |
 | Legacy verdict with another value (`partial_refund` on a 1.x escrow) | No automatic settlement; logged as a warning | The admin must release or refund by hand |
 
@@ -663,6 +663,7 @@ All alarms notify the SNS topic `{prefix}-alarms`. They exist in staging and pro
 | `dispute-propagation-failed` | money | The order or delivery behind a frozen dispute did not follow it | Fix the cause; the verdict moves the order and delivery again |
 | `dispute-verdict-order-mismatch` | money | A verdict could not settle because its order or delivery cannot follow it | Disputes, Awaiting settlement, record a disposition |
 | `dispute-verdict-wait-overdue` | money | A `wait_for_delivery` is 7 days or older and the order is still not delivered | Check the order; choose `settle_now` if the goods were picked up and the trucker stopped |
+| `dispute-verdict-wait-newly-overdue` | 5 minute periods, 2 evaluation, 1 datapoint | A wait just passed 7 days (once per wait) | Same |
 | `dispute-verdict-settlement-blocked` | 1 hour periods, 3 of 4 above 0 | A verdict's settlement failed closed (read, cancel or restock) | Fix IAM or the order or listing row; the next sweep settles |
 | `escrow-settlement-failures` | money | A release, refund or trucker leg did not complete, or a sweep threw | `outcome=failed`: retried. `outcome=unknown`: check the portal first |
 | `escrow-settlement-unknown-outcomes` | money | Money may have moved without the escrow recording it | Do not release or refund by hand; find it in Manual Payouts as `GATEWAY_OUTCOME_UNKNOWN` |
@@ -675,7 +676,7 @@ All alarms notify the SNS topic `{prefix}-alarms`. They exist in staging and pro
 
 Trucker leg and blocked-release alarms (`trucker-payouts-overdue`, `releases-blocked-overdue` and their newly-overdue twins) are in chapter 06.
 
-Sources: `infra/lib/stacks/monitoring-stack.ts` (moneyLogAlarm, EscrowSettlementFailures, EscrowSettlementUnknownOutcomes, ManualPayoutsOverdue, ManualPayoutsNewlyOverdue, LedgerRowsOverdue, LedgerRowsNewlyOverdue, EscrowLedgerInvariant, DisputeVerdictOrderMismatch, DisputeVerdictWaitOverdue, DisputePropagationFailed, DisputeVerdictSettlementBlocked, escrow-dispute-rate, order-payment-problems, escrow-cron-errors, AlarmTopic), `server/src/Helpers/MoneyAlarmLog.cs`.
+Sources: `infra/lib/stacks/monitoring-stack.ts` (moneyLogAlarm, EscrowSettlementFailures, EscrowSettlementUnknownOutcomes, ManualPayoutsOverdue, ManualPayoutsNewlyOverdue, LedgerRowsOverdue, LedgerRowsNewlyOverdue, EscrowLedgerInvariant, DisputeVerdictOrderMismatch, DisputeVerdictWaitOverdue, DisputeVerdictWaitNewlyOverdue, DisputePropagationFailed, DisputeVerdictSettlementBlocked, escrow-dispute-rate, order-payment-problems, escrow-cron-errors, AlarmTopic), `server/src/Helpers/MoneyAlarmLog.cs`.
 
 ## 11. Error codes
 

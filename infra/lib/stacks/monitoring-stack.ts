@@ -465,6 +465,10 @@ export class MonitoringStack extends cdk.Stack {
     newlyOverdueFilter('TruckerPayoutsNewlyOverdueFilter', 'TRUCKER_PAYOUT_NEWLY_OVERDUE', 'TruckerPayoutsNewlyOverdue');
     newlyOverdueFilter('ReleasesBlockedNewlyOverdueFilter', 'RELEASE_BLOCKED_NEWLY_OVERDUE', 'ReleasesBlockedNewlyOverdue');
     newlyOverdueFilter('LedgerRowsNewlyOverdueFilter', 'LEDGER_ROW_NEWLY_OVERDUE', 'LedgerRowsNewlyOverdue');
+    // FUP-466 and FUP-467: the same twins of ADMIN_QUEUE_OVERDUE (marker on the escrow row, never the order row) and of
+    // DISPUTE_VERDICT_WAIT_OVERDUE (written by the sweep's call only, so escrow-cron is the one log group).
+    newlyOverdueFilter('AdminQueueNewlyOverdueFilter', 'ADMIN_QUEUE_NEWLY_OVERDUE', 'AdminQueueNewlyOverdue');
+    newlyOverdueFilter('DisputeVerdictWaitNewlyOverdueFilter', 'DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE', 'DisputeVerdictWaitNewlyOverdue');
     // FUP-41: the hourly sweep's release that the payout identity gate blocks logs one line per escrow
     // per run once its stored reason is 24 hours old (escrow-protocol 2.19.0). escrow-cron only: it is
     // the only Lambda that releases as the system, and an admin's own release is not counted.
@@ -1407,7 +1411,24 @@ export class MonitoringStack extends cdk.Stack {
         '/transactions/<orderId>, and choose again: settle_now once the goods were picked up and the trucker ' +
         'stopped, or keep waiting. If the order was cancelled meanwhile, the mismatch alarm takes over and ' +
         'settle_as_is is the exit. A wait whose goods never left the farm has no admin exit: escalate. While ' +
-        'the alarm is in ALARM a newly overdue wait is not announced again: read the lines (FUP-64).',
+        'in ALARM a newly overdue wait does not notify here: dispute-verdict-wait-newly-overdue does (FUP-467).',
+    );
+
+    // FUP-467: the edge twin, once per recorded wait (keyed on disputeDispositionAt, else disputeResolvedAt).
+    const disputeVerdictWaitNewlyOverdueAlarm = newlyOverdueAlarm(
+      'DisputeVerdictWaitNewlyOverdue',
+      'dispute-verdict-wait-newly-overdue',
+      'DisputeVerdictWaitNewlyOverdue',
+      'Dispute Verdict Wait Newly Overdue',
+      'A farmer_wins verdict whose admin chose wait_for_delivery has just passed seven days with its order still ' +
+        'not delivered (DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE in the escrow-cron log group, with escrowId, op, ageDays ' +
+        'and legs, the fields of DISPUTE_VERDICT_WAIT_OVERDUE). Logged once per wait (keyed on the time the admin ' +
+        'chose it, so choosing it again is announced again) by the first hourly sweep that reports it, so it fires ' +
+        'even while dispute-verdict-wait-overdue is already in ALARM for other escrows. It clears by itself 5 to 15 ' +
+        'minutes later; that OK says nothing about the wait. No money moved. Open Disputes > Awaiting settlement ' +
+        'and choose again: settle_now once the goods were picked up and the trucker stopped, or keep waiting ' +
+        '(runbook in .ai/deployment.md). A line repeated for the same wait means its marker could not be written ' +
+        '(throttling or IAM on the escrows table); fix that.',
     );
 
     // FUP-27: before, a failed dispute mirror leg was only an escrow-audit row. Event-driven
@@ -1765,7 +1786,28 @@ export class MonitoringStack extends cdk.Stack {
         'order accepted past its pickup deadline: the buyer can cancel in the app for a full ' +
         'refund, ask them to; goods moving: the buyer or farmer opens a dispute and the verdict ' +
         'settles it. Never refund an accepted order by hand. reason=order_missing: escalate. ' +
-        'Runbook: .ai/deployment.md, Monitoring.',
+        'Runbook: .ai/deployment.md, Monitoring. While in ALARM a newly overdue entry does not ' +
+        'notify here: admin-queue-newly-overdue does (FUP-466).',
+    );
+
+    // FUP-466: the edge twin, once per queue entry (keyed on its queue time) and once per capped escrow whose
+    // order is missing or that has none (keyed on its hold cap). The marker is on the escrow row: the order row
+    // syncs to the parties and two streams watch it.
+    const adminQueueNewlyOverdueAlarm = newlyOverdueAlarm(
+      'AdminQueueNewlyOverdue',
+      'admin-queue-newly-overdue',
+      'AdminQueueNewlyOverdue',
+      'Admin Queue Newly Overdue',
+      'An order escrow held 21 days after funding has just been due in the admin stuck-order queue for 24 hours ' +
+        '(ADMIN_QUEUE_NEWLY_OVERDUE in the escrow-cron log group, with orderId, reason, ageHours and for ' +
+        'reason=no_order the escrowId, the fields of ADMIN_QUEUE_OVERDUE). Logged once per queue entry (keyed on ' +
+        'its queue time, so an escrow queued again is announced again) or per capped escrow without its order ' +
+        '(keyed on the hold cap) by the first hourly run that reports it, so it fires even while ' +
+        'admin-queue-overdue is already in ALARM for older entries. It clears by itself 5 to 15 minutes later; that ' +
+        'OK says nothing about the entry. Nothing moves the money by itself. Open /transactions/<orderId> in the ' +
+        'admin app and follow admin-queue-overdue (runbook in .ai/deployment.md). Never refund an accepted order ' +
+        'by hand. A line repeated for the same entry means its marker could not be written (throttling or IAM on ' +
+        'the escrows table); fix that.',
     );
 
     // ESC-01: live order payments. The Telebirr webhook (and its log group) only
@@ -3000,8 +3042,12 @@ export class MonitoringStack extends cdk.Stack {
           ledgerRowsNewlyOverdueAlarm,
           ledgerInvariantAlarm,
           adminQueueOverdueAlarm,
+          // FUP-466 an admin queue entry overdue for the first time
+          adminQueueNewlyOverdueAlarm,
           disputeVerdictMismatchAlarm,
           disputeVerdictWaitOverdueAlarm,
+          // FUP-467 a recorded dispute wait overdue for the first time
+          disputeVerdictWaitNewlyOverdueAlarm,
           disputeSettlementBlockedAlarm,
           disputePropagationFailedAlarm,
           escrowDeliveryStampFailuresAlarm,

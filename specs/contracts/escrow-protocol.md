@@ -1,7 +1,7 @@
 # Escrow Protocol Contract (Telebirr Integration)
 
 ## Version
-2.36.0
+2.38.0
 
 ## Parties
 - **Mobile** (client) -- initiates payment intents, displays escrow status, submits disputes
@@ -2243,7 +2243,9 @@ every id on both lines goes through `LogId`.
 | `${prefix}-trucker-payouts-newly-overdue` (2.25.0) | `TRUCKER_PAYOUT_NEWLY_OVERDUE` in the escrow-cron log group (once per owed leg: the 1.x retry, the ledger transport retry) | the shape of `manual-payouts-newly-overdue`: fires within minutes, clears by itself 5 to 15 minutes later, also while the row above is in ALARM; its OK says nothing about the payout |
 | `${prefix}-releases-blocked-newly-overdue` (2.25.0) | `RELEASE_BLOCKED_NEWLY_OVERDUE` in the escrow-cron log group (once per stored block) | the same; the edge twin of `releases-blocked-overdue` (§Additions in 2.19.0) |
 | `${prefix}-ledger-rows-newly-overdue` (2.25.0) | `LEDGER_ROW_NEWLY_OVERDUE` in the escrow-cron log group (once per open ledger row) | the same; the edge twin of `ledger-rows-overdue` (§Additions in 2.2.0) |
-| `${prefix}-admin-queue-overdue` | `ADMIN_QUEUE_OVERDUE` in the escrow-cron log group | same; an entry that stays undecided keeps it in ALARM (1.13.0, runbook in `.ai/deployment.md`) |
+| `${prefix}-admin-queue-overdue` | `ADMIN_QUEUE_OVERDUE` in the escrow-cron log group | same; an entry that stays undecided keeps it in ALARM (1.13.0, runbook in `.ai/deployment.md`), and an entry that becomes overdue meanwhile notifies through the next row (2.38.0) |
+| `${prefix}-admin-queue-newly-overdue` (2.38.0) | `ADMIN_QUEUE_NEWLY_OVERDUE` in the escrow-cron log group (once per queue entry, and once per capped escrow whose order is missing or that has none) | the shape of `manual-payouts-newly-overdue`: fires within minutes, clears by itself 5 to 15 minutes later, also while the row above is in ALARM; its OK says nothing about the entry |
+| `${prefix}-dispute-verdict-wait-newly-overdue` (2.38.0) | `DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE` in the escrow-cron log group (once per recorded wait, from the hourly sweep only) | the same; the edge twin of `dispute-verdict-wait-overdue` (§Additions in 2.21.0) |
 | `${prefix}-dispute-propagation-failed` (1.26.0) | `DISPUTE_PROPAGATION_FAILED` in the escrow, sync and escrow-cron log groups | any line in 15 minutes, same hold and clear as settlement failures; runbook in `.ai/deployment.md` |
 | `${prefix}-escrow-delivery-stamp-failures` (2.1.0) | `ESCROW_DELIVERY_STAMP_FAILED` in the sync and escrow-cron log groups | any line in 15 minutes, same hold and clear as settlement failures; a confirmed delivery whose escrow is not stamped, so the auto-release cannot pay it (§Additions in 2.1.0); runbook in `.ai/deployment.md` |
 | `${prefix}-risk-settlement-skipped` (1.22.0; both sources named since FUP-176) | `RISK_SETTLEMENT_SKIPPED` in the escrow-cron log group: a settlement sweep that left an escrow unsettled (`sweep=auto-release`, `auto-refund` or `dispute`, 1.22.0) and, since 2.6.0, the payout gate that left a leg unpaid (`sweep=payout-farmer` or `payout-trucker`, `reason=payee_flagged` or `score_unavailable`) | any line in 15 minutes, same hold and clear as settlement failures; exits: unsuspend the party, or review the signals behind its tier in Fraud Review; a skipped sweep can also be settled by hand |
@@ -4244,7 +4246,8 @@ the score and the class are never on the escrow row and never in a response.
 - Clients (mobile and web) show "Payout expected on (date)" (the day in Ethiopia) while the escrow is `escrowed`,
   not refund pending and the date is still ahead (once it has passed, nothing until the hourly payout lands), on the
   escrow detail and on the farmer's and the trucker's payment list, in en, am and om. An older client ignores the
-  field.
+  field. Since FUP-113 also on the order detail: the farmer's receive card and the trucker's pay card (never the
+  buyer's view), under the same conditions (FUP-525, noted in 2.38.0).
 
 ### Not in 1.33.0
 - Per-leg dates (a trusted farmer waits for a new trucker and both see the same date); per-leg status is ESC-20.
@@ -6261,10 +6264,10 @@ an edge line and no edge filter counts a level line.
 
 - `admin-queue-overdue` keeps no twin: three producers (the queue report, a capped escrow whose order is missing, an
   `/escrow/initiate` escrow with no order), two tables, and a due time that moves with the pickup deadline; the
-  queue entry lives on the order row, which syncs to the parties. Follow-up FUP-466.
+  queue entry lives on the order row, which syncs to the parties. Follow-up FUP-466 (closed in 2.38.0).
 - `dispute-verdict-wait-overdue` keeps no twin: the line is also logged by an admin's release or refund in the escrow
   Lambda, whose log group has no filter for it, so only the system's call may write a marker; and the wait is an
-  admin's recorded choice, not a payout that failed. Follow-up FUP-467.
+  admin's recorded choice, not a payout that failed. Follow-up FUP-467 (closed in 2.38.0).
 
 ---
 
@@ -6991,10 +6994,77 @@ audit entry and, for a split, its reason (FUP-174).
 
 ---
 
+## Additions in 2.38.0 (newly overdue lines for the admin queue and the dispute wait, FUP-466, FUP-467)
+
+Closes the two gaps "Not in 2.25.0" left: `ADMIN_QUEUE_OVERDUE` and `DISPUTE_VERDICT_WAIT_OVERDUE` repeat on every
+run for every overdue item, so `admin-queue-overdue` and `dispute-verdict-wait-overdue` stayed in ALARM while any
+item was overdue, and an item that became overdue meanwhile notified nobody. Each gets the 2.25.0 edge twin. Server
+and monitoring only: no endpoint, DTO, status, amount, timing, sync change or notification of a party changes, and
+no new IAM grant (escrow-cron already updates the escrows table for the 2.24.0 and 2.25.0 markers).
+
+### The lines
+
+```
+ADMIN_QUEUE_NEWLY_OVERDUE orderId=<id> reason=<reason> ageHours=<n> [escrowId=<id>]
+DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE escrowId=<id> op=<release|refund> ageDays=<n|unknown> legs=<legs>
+```
+
+Each carries the fields of its level line, formatted the same way, and is logged right after it (`LogWarning` from
+escrow-cron, the money alarm sink from the escrow service), once per item and since-time.
+
+| Line | Logged by | Once per | Marker (a conditional write on the escrow row, before the line) |
+|---|---|---|---|
+| `ADMIN_QUEUE_NEWLY_OVERDUE` | the hourly admin queue report (1.13.0) | queue entry | `adminQueueOverdueLoggedFor = adminQueuedAt` of the entry, on the entry's escrow (`adminQueueEscrowId`, else the order's own escrow), only while the escrow is `escrowed` and the marker does not hold that time yet. Keyed on the queue time, not the due time (which moves with the pickup deadline of an `accepted` order), so a moved deadline is not a new entry and an escrow queued again (a new queue time) is announced again |
+| `ADMIN_QUEUE_NEWLY_OVERDUE` | the refund sweep, for a capped order escrow whose order is missing (`reason=order_missing`, 1.13.0) | capped escrow | `adminQueueOverdueLoggedFor` = its hold cap (funding plus 21 days, the time its age counts from), same condition |
+| `ADMIN_QUEUE_NEWLY_OVERDUE` | the refund sweep, for an `/escrow/initiate` escrow with no order whose goods are moving at the cap (`reason=no_order`, with `escrowId`, 1.15.0) | capped escrow | the same as the row above |
+| `DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE` | the escrow service, on the hourly sweep's release (the system actor's call only, 2.21.0) | recorded wait | `disputeWaitOverdueLoggedFor = disputeDispositionAt` (else `disputeResolvedAt`, the time `ageDays` counts from), only while the escrow is `dispute_resolved` with `disputeDisposition = wait_for_delivery`, the stored time is the one keyed and the marker does not hold it yet. A wait the admin chooses again has a new time and is announced again |
+
+- **Why the escrow row.** The queue entry lives on the order row, but the order row syncs to the buyer, the farmer
+  and the trucker, and two streams watch it (order notifications on every change, and the reputation stream); the
+  escrow row already holds the 2.24.0 and 2.25.0 markers, the escrow stream derives nothing from them, and the
+  report reads the escrow anyway. A unit test proves the report only reads the order repository; a LocalStack test
+  compares the raw order row before and after two runs.
+- **Why the system's call only.** `MirrorVerdictAsync` also runs for an admin's release or refund of a recorded wait
+  in the escrow Lambda, which logs the level line in the escrow log group (no filter counts it there). A marker
+  written there would make the next sweep skip its announcement, so the admin's call never writes it, and the
+  sweep that follows still announces the wait.
+- The 2.24.0 rules hold. Each report reads the marker from the escrow row it already reads (the queue report reads
+  it strongly consistent; the refund sweep's rows come from `StatusExpiresIndex`, projection ALL; the service reads
+  the escrow it settles) and skips a marked item without a write. When the queue review failed before or after its
+  escrow read, the marker step reads the escrow itself. A refused condition logs nothing. An escrow that cannot be
+  found, a since-time that cannot be read (an entry without `adminQueuedAt`, an escrow whose `createdAt` gives no
+  cap, a wait with neither time) or any other failure of the write logs the line anyway, with a warning that names
+  the escrow and the exception type (`Admin queue report:`, `Dispute wait report:` on stdout), so the next run may
+  announce the same item again.
+- The markers are server bookkeeping, as 2.25.0's: no `version` or `updatedAt` moves, no read returns them, the
+  escrow stream derives no notification from them, and the settlement, the queue clear and the verdict writes leave
+  them in place.
+- An item already overdue when 2.38.0 is deployed has no marker, so the first run after the deploy announces it
+  once: one notification per alarm.
+- The 2.24.0 gap holds for these too: a Lambda killed between the marker write and the line leaves the item marked
+  and unannounced. `escrow-cron-errors` fires for the kill and the level line keeps listing the item.
+- Run summary: `adminQueueNewlyOverdue` (hourly, all three admin queue producers). The wait line has no counter, like
+  its level line.
+
+**Alarms** `<prefix>-admin-queue-newly-overdue` (metric `AdminQueueNewlyOverdue`) and
+`<prefix>-dispute-verdict-wait-newly-overdue` (`DisputeVerdictWaitNewlyOverdue`): one filter each, on the escrow-cron
+log group, with no default value, and the 2.25.0 shape (Sum over 5 minute periods, 2 evaluation periods, 1
+datapoint, missing data not breaching, ALARM and OK on the alarm topic), on the dashboard. The level alarms'
+descriptions point at their twins. Each token is a whole term, so no level filter counts an edge line and no edge
+filter counts a level line.
+
+### Docs in 2.38.0
+
+- FUP-525: the 1.33.0 Reads list the order detail (the farmer's receive card and the trucker's pay card, never the
+  buyer's view), where FUP-113 shows the payout date too. No behaviour change.
+
+---
+
 ## Changelog
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.38.0 | 2026-12-04 | Newly overdue lines for the admin queue and the dispute wait (FUP-466, FUP-467, server and monitoring only, no new grant; "Additions in 2.38.0"). escrow-cron logs `ADMIN_QUEUE_NEWLY_OVERDUE` (the fields of `ADMIN_QUEUE_OVERDUE`) once per queue entry, keyed on `adminQueuedAt`, and once per capped escrow whose order is missing or that has none, keyed on its hold cap; the escrow service logs `DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE` (the fields of `DISPUTE_VERDICT_WAIT_OVERDUE`) once per recorded wait, keyed on `disputeDispositionAt` (else `disputeResolvedAt`), on the hourly sweep's call only (an admin's release or refund never writes the marker). Each after a conditional marker write on the escrow row (`adminQueueOverdueLoggedFor`, `disputeWaitOverdueLoggedFor`), never on the order row; no version or `updatedAt` change; a write that fails for a reason other than its condition logs the line anyway. New filters and edge-triggered alarms `admin-queue-newly-overdue` and `dispute-verdict-wait-newly-overdue` (5 minute periods, 2 evaluation periods, 1 datapoint), which notify even while their level alarms are in ALARM. Run summary `adminQueueNewlyOverdue`. Docs: the 1.33.0 Reads name the order detail (the farmer's receive card and the trucker's pay card) as a place the payout date shows (FUP-525). No endpoint, DTO, status, amount or client change. 2.37.0 is another change's number |
 | 2.36.0 | 2026-12-03 | The verdict's escrow-audit row at its own key (FUP-271, server only, no wire change, no new grant; "Additions in 2.36.0"). `POST /admin/disputes/{id}/resolve` puts `admin_dispute_resolved` once at `timestamp` = `disputeResolvedAt` with a deterministic `auditId` (conditional put), stores a split's trimmed `notes` on the escrow as `verdictReason` in the verdict's conditional write, and a replay that gets past the refusals puts the row again from the stored verdict, split and reason, so a row the first write lost is written and none is written twice (rows from before 2.36.0 share the key); an escrow never disputed (the FRD-03 held refund) gets none. 2.34.0 and 2.35.0 are other changes' numbers |
 | 2.35.0 | 2026-12-03 | Server only ("Additions in 2.35.0"). An order escrow still linked to a cancelled delivery whose replacement was never linked to it (FUP-191, the 2.9.0 known limit): the sync stamp at the replacement's confirmation, the refund sweep's safety net, the admin queue review and the order-money sweep's repair check the order's `activeDeliveryId` (read strongly consistent, the same order) when the linked delivery is `cancelled`, so such an escrow is stamped once its replacement is `delivered` and never refunded, and one already `disputed` takes the confirmed replacement and its order to `disputed` as a linked one does; the stamp does not link it, and the release then blocks `delivery_cancelled` for an admin, the buyer's sync dispute of the replacement is refused as another delivery's and T9 never auto-confirms it (owner question FUP-651). The hold-cap stamp's transaction cancelled by a conflicting write or throttling (FUP-356, 2.20.0) logs `ORDER_ESCROW_HOLD_CAP_STAMP_SKIPPED ... reason=transaction_cancelled codes=<codes>` (info) instead of the `ESCROW_SETTLEMENT_FAILED ... auto_refund_exception` money alarm; the next run repeats it. 2.34.0 is another change's number |
 | 2.34.0 | 2026-12-03 | One portal reference, one payment or one leg (FUP-216, FUP-270, FUP-311, "Additions in 2.34.0"): the FUP-02 unapplied refund writes the `payout-ref#` item of 2.12.0 in its transaction (`escrowId` `escrow-order-{orderId}`, `ref` `unapplied-refund#{paymentOrderId}`), so a reference held by a payout leg or another refund is refused `409 ESCROW_047` and a leg's record, or its correction, with a refund's reference is refused too; the `ESCROW_047` message names a refund in a second fixed form; gateway references stay out (reasons given). The `backfill_payout_references` action also reads the escrow-audit refund rows (cursor `refunds|...`, `refunds` in the answer), puts each leg's item in a transaction with a ConditionCheck that the leg still carries its reference (`changed`, `PAYOUT_REF_BACKFILL_CHANGED`), and its marker key is `migration:fup-216:backfill_payout_references`. escrow-cron gains `dynamodb:ConditionCheckItem` on the ledger table. Admin console: both forms mapped in en, am and om |
