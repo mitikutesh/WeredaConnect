@@ -687,7 +687,7 @@ class IsarMarketplaceSync implements MarketplaceSync {
   /// Other entity types are left alone.
   Future<void> revertRejected(SyncOperation operation, String message) async {
     if (operation.entityType == 'delivery') {
-      await _revertRejectedDelivery(operation);
+      await _revertRejectedDelivery(operation, message);
       return;
     }
     if (operation.entityType == deliveryPhotoEntityType) {
@@ -796,7 +796,13 @@ class IsarMarketplaceSync implements MarketplaceSync {
   /// its way; when that read fails the version goes back for the next
   /// [pullDeliveries]. A refused `create` was never stored, so the local
   /// delivery is removed without a read, as for orders, listings and trips.
-  Future<void> _revertRejectedDelivery(SyncOperation operation) async {
+  /// FUP-672: a failed read after a refusal that says the server holds the
+  /// delivery `pending` ([_serverHoldsPending]) also puts the phone's status
+  /// back to `pending`, so Home offers "I have arrived" again at once.
+  Future<void> _revertRejectedDelivery(
+    SyncOperation operation,
+    String message,
+  ) async {
     final deliveryId = operation.entityId;
     _lastDeliveryPull = null;
     if (operation.action == 'create') {
@@ -821,7 +827,10 @@ class IsarMarketplaceSync implements MarketplaceSync {
 
     final restored = server;
     if (restored == null || restored.deliveryId != deliveryId) {
-      await _restoreBaseVersion(operation);
+      await _restoreBaseVersion(
+        operation,
+        backToPending: _serverHoldsPending(operation, message),
+      );
       return;
     }
     await _isar.writeTxn(() async {
@@ -835,6 +844,30 @@ class IsarMarketplaceSync implements MarketplaceSync {
       if (existing != null) restored.id = existing.id;
       await _isar.deliverys.put(restored);
     });
+  }
+
+  /// FUP-672 (sync-protocol.md 1.82.0): whether a refused delivery
+  /// [operation] says the server holds the delivery `pending`. The server
+  /// moves a delivery to `pickedUp` only from `pending`, and checks a
+  /// pickup's typed code, QR nonce and GPS after that rule, writing nothing
+  /// when one fails: a pickup refused by one of those left it `pending`. A
+  /// status change answered "Cannot transition from 'pending'" (FUP-493)
+  /// says so itself. Not a pickup refused for a cancelled delivery
+  /// (`DELIVERY_ALREADY_CANCELLED`, checked before that rule): the server
+  /// holds it `cancelled`, which the next delivery pull brings.
+  static bool _serverHoldsPending(SyncOperation operation, String message) {
+    if (message.startsWith(deliveryTransitionFromPendingText)) return true;
+    if (!isDeliveryCodeRejectionMessage(message) &&
+        !isDeliveryNonceMissingMessage(message) &&
+        !isDeliveryGpsProximityMessage(message)) {
+      return false;
+    }
+    try {
+      final data = jsonDecode(operation.data);
+      return data is Map && data['status'] == DeliveryStatus.pickedUp.name;
+    } on FormatException {
+      return false;
+    }
   }
 
   /// ESC-12 part B: a crop listing change refused for good (restricted
@@ -948,8 +981,14 @@ class IsarMarketplaceSync implements MarketplaceSync {
   /// version the server holds. Each optimistic write bumped the version by
   /// one, so two refused changes (pay, then cancel) leave the row two ahead
   /// of the server, and their rejections may come in different batches.
-  /// No-op when a newer change is queued for it.
-  Future<void> _restoreBaseVersion(SyncOperation operation) async {
+  /// No-op when a newer change is queued for it. With [backToPending]
+  /// (FUP-672, [_serverHoldsPending]) a delivery the phone holds `pickedUp`
+  /// or `inTransit` also goes back to `pending`, the status the server holds,
+  /// without the pickup time, place and photo the scan stamped.
+  Future<void> _restoreBaseVersion(
+    SyncOperation operation, {
+    bool backToPending = false,
+  }) async {
     final ops = await _isar.syncOperations
         .filter()
         .entityTypeEqualTo(operation.entityType)
@@ -971,8 +1010,20 @@ class IsarMarketplaceSync implements MarketplaceSync {
             .filter()
             .deliveryIdEqualTo(operation.entityId)
             .findFirst();
-        if (local == null || local.version <= baseVersion) return;
-        local.version = baseVersion;
+        if (local == null) return;
+        final undoPickup = backToPending &&
+            (local.status == DeliveryStatus.pickedUp ||
+                local.status == DeliveryStatus.inTransit);
+        if (local.version <= baseVersion && !undoPickup) return;
+        if (local.version > baseVersion) local.version = baseVersion;
+        if (undoPickup) {
+          // What the server's `pending` row holds: no pickup yet.
+          local
+            ..status = DeliveryStatus.pending
+            ..pickedUpAt = null
+            ..gpsPickup = null
+            ..pickupPhotoRef = null;
+        }
         await _isar.deliverys.put(local);
         return;
       }

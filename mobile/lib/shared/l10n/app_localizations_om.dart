@@ -2848,6 +2848,25 @@ class AppLocalizationsOm extends AppLocalizations {
       'Jijjiiramoonni \"Ammallee hin ergamne\" jedhan bilbila kana irratti olkaa\'amaniiru. Yeroo bilbilli neetworkii argatu ni ergamu.';
 
   @override
+  String get listingNotAccepted => 'Hin fudhatamne';
+
+  @override
+  String get listingNotAcceptedNote =>
+      'Tarreen kun hin fudhatamne, kanaaf bitoonni hin argan. Haqaatii irra deebi\'aa galchaa.';
+
+  @override
+  String get tripNotAcceptedNote =>
+      'Imalli kun hin fudhatamne, kanaaf bitoonni hin argan. Haqaatii irra deebi\'aa galchaa.';
+
+  @override
+  String get myCropsNotAcceptedNote =>
+      'Bitoonni tarreewwan \"Hin fudhatamne\" jedhan hin argan. Tarree akkasii haqaatii irra deebi\'aa galchaa.';
+
+  @override
+  String get myTripsNotAcceptedNote =>
+      'Bitoonni imala \"Hin fudhatamne\" jedhan hin argan. Imala akkasii haqaatii irra deebi\'aa galchaa.';
+
+  @override
   String get authNetworkTooSlow =>
       'Neetworkiin amma baay\'ee suuta jira. Bakka neetworkiin gaarii jirutti deemaatii irra deebi\'aa yaalaa.';
 

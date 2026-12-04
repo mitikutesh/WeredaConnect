@@ -108,6 +108,7 @@ The **My Trips** tab lists your trips. You can filter by status and by route (**
 | **Delivered** | The trip is finished |
 | **Cancelled** | You cancelled it |
 | **Not sent yet** | The new trip, or your cancel, is saved on this phone only. It is sent when your phone has network. A new trip shows this in place of **Open**, and buyers do not see it before that. A cancelled trip keeps **Cancelled** with **Not sent yet** under it. |
+| **Not accepted** | WeredaConnect received the new trip and refused it, so buyers do not see it. It shows in place of **Open**. Open the trip, tap **Cancel Trip**, and post the trip again with the details corrected. The cancel takes it off your phone at once, even without network. |
 
 Tap a trip to open it. The trip page shows the route, the day, your price and:
 

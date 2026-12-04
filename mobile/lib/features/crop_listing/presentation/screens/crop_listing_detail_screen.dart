@@ -147,6 +147,12 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
   /// note says buyers do not see it, instead of looking like a synced
   /// listing. Never on web (no queue) nor for another role.
   bool _notSent = false;
+
+  /// FUP-693: the farmer's own listing whose create was refused for good and
+  /// that the phone kept. The pill says "Not accepted" (over "Not sent yet":
+  /// nothing queued on it can land), a note says to delete it and post it
+  /// again, and Edit is gone: Delete only takes it off the phone.
+  bool _notAccepted = false;
   StreamSubscription<({int pending, int failed})>? _queueSub;
 
   bool get _isOwnListing =>
@@ -179,7 +185,13 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
       return;
     }
     final waiting = await _changeWaiting(bloc);
-    if (mounted && waiting != _notSent) setState(() => _notSent = waiting);
+    final refused = await _createRefused(bloc);
+    if (mounted && (waiting != _notSent || refused != _notAccepted)) {
+      setState(() {
+        _notSent = waiting;
+        _notAccepted = refused;
+      });
+    }
   }
 
   /// B-2: the truck the buyer came from, when it can still carry an order
@@ -405,7 +417,16 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
                     children: [
                       const FwBackButton(),
                       const Spacer(),
-                      if (_notSent)
+                      if (_notAccepted)
+                        FwPill(
+                          key: const Key('listing_not_accepted_pill'),
+                          label: l10n.listingNotAccepted,
+                          icon: Icons.error_outline,
+                          // The error tint, as the same mark on My Crops.
+                          background: AppTheme.statusErrorContainer,
+                          foreground: AppTheme.onStatusErrorContainer,
+                        )
+                      else if (_notSent)
                         FwPill(
                           key: const Key('listing_not_sent_pill'),
                           label: l10n.listingNotSentYet,
@@ -418,7 +439,19 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
                         _StatusChip(status: _listing.status),
                     ],
                   ),
-                  if (_notSent) ...[
+                  if (_notAccepted) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      l10n.listingNotAcceptedNote,
+                      key: const Key('listing_not_accepted_note'),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        height: 1.4,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.onStatusErrorContainer,
+                      ),
+                    ),
+                  ] else if (_notSent) ...[
                     const SizedBox(height: 12),
                     Text(
                       l10n.listingNotSentYetNote,
@@ -655,7 +688,8 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
 
   /// SIM-56: the farmer's own active listing has Edit (how much is left, the
   /// price, the description) and Delete. A reserved, sold or expired listing
-  /// has neither: its orders decide what happens to it.
+  /// has neither: its orders decide what happens to it. A listing whose
+  /// create was refused for good (FUP-693) has Delete only.
   Widget? _ownerActions(AppLocalizations l10n) {
     if (_listing.farmerId != widget.currentUserId ||
         _listing.status != ListingStatus.active) {
@@ -669,12 +703,14 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
     );
     return FwBottomActions(
       children: [
-        FilledButton(
-          key: const Key('crop_detail_edit'),
-          onPressed: _deleting ? null : _openEdit,
-          child: Text(l10n.edit),
-        ),
-        const SizedBox(height: 8),
+        if (!_notAccepted) ...[
+          FilledButton(
+            key: const Key('crop_detail_edit'),
+            onPressed: _deleting ? null : _openEdit,
+            child: Text(l10n.edit),
+          ),
+          const SizedBox(height: 8),
+        ],
         OutlinedButton(
           key: const Key('crop_detail_delete'),
           onPressed: _deleting ? null : _confirmDelete,
@@ -757,6 +793,20 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
       return await bloc.repository.hasChangeWaiting(_listing.listingId);
     } on Object catch (e) {
       debugPrint('[CropListingDetail] queue read failed: $e');
+      return false;
+    }
+  }
+
+  /// FUP-693: whether this listing's create was refused for good while the
+  /// phone kept it (never on web). A read that fails reads no: the listing
+  /// shows as before.
+  Future<bool> _createRefused(CropListingBloc bloc) async {
+    try {
+      final refused =
+          await bloc.repository.listingsWithCreateRefused([_listing.listingId]);
+      return refused.contains(_listing.listingId);
+    } on Object catch (e) {
+      debugPrint('[CropListingDetail] refused create not read: $e');
       return false;
     }
   }

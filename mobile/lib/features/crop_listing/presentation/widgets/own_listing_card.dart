@@ -30,9 +30,12 @@ class OwnListingCard extends StatelessWidget {
   final String priceUnit;
 
   /// "Active", or "Not sent yet" with [statusPending] (BUG-36: the listing
-  /// has not reached the server, an upload mark on the orange tint).
+  /// has not reached the server, an upload mark on the orange tint), or
+  /// "Not accepted" with [statusRefused] (FUP-693: its create was refused
+  /// for good, an error mark on the error tint).
   final String status;
   final bool statusPending;
+  final bool statusRefused;
 
   /// The first card of the list: its tile is black with the orange glyph.
   final bool lead;
@@ -59,6 +62,7 @@ class OwnListingCard extends StatelessWidget {
     this.cropKey,
     this.orderedQuintals = 0,
     this.statusPending = false,
+    this.statusRefused = false,
     this.lead = false,
     this.leading,
     this.rating,
@@ -217,29 +221,51 @@ class OwnListingCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 130),
-                    child: statusPending
+                    child: statusRefused
                         ? Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              // Kept as its own keyed mark: the listing is
-                              // on this phone only (BUG-36).
+                              // Its own keyed mark: buyers never saw the
+                              // listing (FUP-693).
                               const Icon(
-                                Icons.cloud_upload_outlined,
-                                key: Key('listing_card_pending_icon'),
+                                Icons.error_outline,
+                                key: Key('listing_card_refused_icon'),
                                 size: 14,
-                                color: AppTheme.orangeInk,
+                                color: AppTheme.onStatusErrorContainer,
                               ),
                               const SizedBox(width: 4),
                               Flexible(
                                 child: FwPill(
                                   label: status,
-                                  background: AppTheme.orangeTint,
-                                  foreground: AppTheme.orangeInk,
+                                  background: AppTheme.statusErrorContainer,
+                                  foreground: AppTheme.onStatusErrorContainer,
                                 ),
                               ),
                             ],
                           )
-                        : FwPill(label: status),
+                        : statusPending
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  // Kept as its own keyed mark: the listing
+                                  // is on this phone only (BUG-36).
+                                  const Icon(
+                                    Icons.cloud_upload_outlined,
+                                    key: Key('listing_card_pending_icon'),
+                                    size: 14,
+                                    color: AppTheme.orangeInk,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: FwPill(
+                                      label: status,
+                                      background: AppTheme.orangeTint,
+                                      foreground: AppTheme.orangeInk,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : FwPill(label: status),
                   ),
                 ],
               ),

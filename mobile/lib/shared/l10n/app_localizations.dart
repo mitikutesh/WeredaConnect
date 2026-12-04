@@ -5128,6 +5128,36 @@ abstract class AppLocalizations {
   /// **'Changes marked \"Not sent yet\" are saved on this phone. They are sent when the phone has network.'**
   String get myTripsChangeNotSentNote;
 
+  /// FUP-693. My Crops and My Trips card status, crop and trip detail pill, with an error icon, for the farmer's own listing or the trucker's own trip whose create was refused for good (a code such as CROP_VALIDATION or TRIP_VALIDATION) and is kept on the phone: replaces 'Active' or 'Open'. Buyers never saw it. Short. am and om machine drafted, native review owed (FUP-711)
+  ///
+  /// In en, this message translates to:
+  /// **'Not accepted'**
+  String get listingNotAccepted;
+
+  /// FUP-693. Crop detail, farmer's own listing, under the 'Not accepted' pill: its create was refused for good, Delete only takes it off the phone. am and om machine drafted, native review owed (FUP-711)
+  ///
+  /// In en, this message translates to:
+  /// **'This listing was not accepted, so buyers do not see it. Delete it and post it again.'**
+  String get listingNotAcceptedNote;
+
+  /// FUP-693. Trip detail, trucker's own trip, under the 'Not accepted' pill: its create was refused for good, Cancel only takes it off the phone. am and om machine drafted, native review owed (FUP-711)
+  ///
+  /// In en, this message translates to:
+  /// **'This trip was not accepted, so buyers do not see it. Cancel it and post it again.'**
+  String get tripNotAcceptedNote;
+
+  /// FUP-693. My Crops, note under the list when a listing is marked 'Not accepted' (the listingNotAccepted text, quoted). am and om machine drafted, native review owed (FUP-711)
+  ///
+  /// In en, this message translates to:
+  /// **'Buyers do not see listings marked \"Not accepted\". Delete such a listing and post it again.'**
+  String get myCropsNotAcceptedNote;
+
+  /// FUP-693. My Trips, note under the list when a trip is marked 'Not accepted' (the listingNotAccepted text, quoted). am and om machine drafted, native review owed (FUP-711)
+  ///
+  /// In en, this message translates to:
+  /// **'Buyers do not see trips marked \"Not accepted\". Cancel such a trip and post it again.'**
+  String get myTripsNotAcceptedNote;
+
   /// BUG-35 (persona sim 2026-11-19). Login error on a phone that is online but the server did not answer in time, and that has never logged in before (no offline login possible). Not the 'log in online first' text. am and om machine drafted, native review owed
   ///
   /// In en, this message translates to:

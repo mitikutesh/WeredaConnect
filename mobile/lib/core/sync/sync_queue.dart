@@ -607,6 +607,36 @@ class SyncQueue {
     return actions;
   }
 
+  /// FUP-693 (sync-protocol.md 1.82.0): the ids among [entityIds] whose
+  /// `create` of [entityType] the server refused for good ([isRejected])
+  /// while the phone kept the row ([SyncOperation.reverted] not set): a code
+  /// that says nothing the server holds, such as `CROP_VALIDATION` or
+  /// `TRIP_VALIDATION` (1.72.0). The server never held them and nothing of
+  /// them waits any more, so My Crops and My Trips say "Not accepted" in
+  /// place of Active or Open, in one read of the queue for the whole list,
+  /// as [waitingActionsFor].
+  Future<Set<String>> refusedCreatesFor(
+    String entityType,
+    Iterable<String> entityIds,
+  ) async {
+    final wanted = entityIds.toSet();
+    if (wanted.isEmpty) return {};
+    final refused = await _isar.syncOperations
+        .filter()
+        .entityTypeEqualTo(entityType)
+        .actionEqualTo('create')
+        .statusEqualTo(SyncStatus.failed)
+        .retryCountGreaterThan(maxRetries)
+        // Not `revertedEqualTo(false)`: see [getFailedCount].
+        .not()
+        .revertedEqualTo(true)
+        .findAll();
+    return {
+      for (final op in refused)
+        if (wanted.contains(op.entityId)) op.entityId,
+    };
+  }
+
   /// The operations of one entity still waiting to be sent (pending, or
   /// failed with retries left), oldest first. One on its way is not among
   /// them. Used to find a queued drop-off code registration (ESC-35).

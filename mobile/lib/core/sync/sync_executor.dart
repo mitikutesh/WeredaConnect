@@ -1904,7 +1904,7 @@ class SyncExecutor {
     if (operation.entityType != 'delivery' ||
         _statusOf(operation) is! String ||
         message == null ||
-        !message.startsWith(_invalidTransitionFromPending)) {
+        !message.startsWith(deliveryTransitionFromPendingText)) {
       return false;
     }
     final queued =
@@ -1917,11 +1917,6 @@ class SyncExecutor {
           _changesStatusAfter(operation, pickup),
     );
   }
-
-  /// The start of the server's refusal of a delivery status change while
-  /// the delivery is `pending` (`SyncFunction`, delivery update).
-  static const _invalidTransitionFromPending =
-      "DELIVERY_INVALID_TRANSITION: Cannot transition from 'pending'";
 
   /// FUP-493: settle the status changes a batch rejected as sent on top of a
   /// refused pickup ([_isBehindRefusedPickup]), once per delivery: the
@@ -1958,7 +1953,7 @@ class SyncExecutor {
       try {
         final handler = _onPermanentRejection;
         if (handler != null) {
-          await handler(mark, _invalidTransitionFromPending);
+          await handler(mark, deliveryTransitionFromPendingText);
           await _syncQueue.markRevertedFor('delivery', mark.entityId);
         }
       } on Object catch (e) {

@@ -44,7 +44,9 @@ import 'package:wereda_connect/shared/widgets/status_chip.dart';
 /// yet" with an upload icon on the orange tint, as My Crops marks a listing
 /// (BUG-36), since the server does not hold the trip yet. A waiting cancel,
 /// start or delivery: the trip keeps its status pill, with a small "Not
-/// sent yet" mark under it.
+/// sent yet" mark under it. A create refused for good (FUP-693): the pill
+/// reads "Not accepted" with an error icon on the error tint, since buyers
+/// never saw the trip.
 class TripCard extends StatelessWidget {
   final Trip trip;
   final VoidCallback? onTap;
@@ -233,6 +235,14 @@ class TripCard extends StatelessWidget {
                           icon: Icons.cloud_upload_outlined,
                           background: AppTheme.orangeTint,
                           foreground: AppTheme.orangeInk,
+                        )
+                      else if (notSent == TripChangeWaiting.refused)
+                        FwPill(
+                          key: const Key('trip_card_not_accepted'),
+                          label: l10n.listingNotAccepted,
+                          icon: Icons.error_outline,
+                          background: AppTheme.statusErrorContainer,
+                          foreground: AppTheme.onStatusErrorContainer,
                         )
                       else if (trip.status == TripStatus.open && !datePassed)
                         FwPill(label: statusLabel)

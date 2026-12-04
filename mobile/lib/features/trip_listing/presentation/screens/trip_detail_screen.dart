@@ -121,6 +121,8 @@ class TripDetailScreen extends StatelessWidget {
                                 _RouteHeader(
                                   trip: trip,
                                   notSent: notSent == TripChangeWaiting.create,
+                                  notAccepted:
+                                      notSent == TripChangeWaiting.refused,
                                 ),
                                 if (notSent case final change?)
                                   _NotSentNote(change: change),
@@ -547,12 +549,18 @@ class _OwnTripNotSentState extends State<_OwnTripNotSent> {
 /// The trip's header on the white page (TripDetailM): Back beside the day
 /// and the price per 100 kg over the route, and the status when the trip is
 /// no longer open. [notSent] (the owner's trip whose create waits, FUP-541)
-/// shows "Not sent yet" in place of the status.
+/// shows "Not sent yet" in place of the status, [notAccepted] (its create
+/// was refused for good, FUP-693) "Not accepted".
 class _RouteHeader extends StatelessWidget {
   final Trip trip;
   final bool notSent;
+  final bool notAccepted;
 
-  const _RouteHeader({required this.trip, this.notSent = false});
+  const _RouteHeader({
+    required this.trip,
+    this.notSent = false,
+    this.notAccepted = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -601,7 +609,17 @@ class _RouteHeader extends StatelessWidget {
               ],
             ),
           ),
-          if (notSent) ...[
+          if (notAccepted) ...[
+            const SizedBox(width: 12),
+            FwPill(
+              key: const Key('trip_not_accepted_pill'),
+              label: l10n.listingNotAccepted,
+              icon: Icons.error_outline,
+              // The error tint, as the same mark on My Trips.
+              background: AppTheme.statusErrorContainer,
+              foreground: AppTheme.onStatusErrorContainer,
+            ),
+          ] else if (notSent) ...[
             const SizedBox(width: 12),
             FwPill(
               key: const Key('trip_not_sent_pill'),
@@ -631,7 +649,8 @@ class _RouteHeader extends StatelessWidget {
 /// this phone's queue. A create: buyers see the trip once it is sent, as
 /// under an own crop listing (BUG-36). A cancel, start or delivery: the
 /// server holds the trip, so a small "Not sent yet" mark and a neutral line
-/// that it goes out when the phone has network.
+/// that it goes out when the phone has network. A create refused for good
+/// (FUP-693): buyers never saw the trip; Cancel takes it off the phone.
 class _NotSentNote extends StatelessWidget {
   final TripChangeWaiting change;
 
@@ -650,6 +669,14 @@ class _NotSentNote extends StatelessWidget {
             style: style.copyWith(
               fontWeight: FontWeight.w600,
               color: AppTheme.orangeInk,
+            ),
+          ),
+        TripChangeWaiting.refused => Text(
+            l10n.tripNotAcceptedNote,
+            key: const Key('trip_not_accepted_note'),
+            style: style.copyWith(
+              fontWeight: FontWeight.w600,
+              color: AppTheme.onStatusErrorContainer,
             ),
           ),
         TripChangeWaiting.statusChange => Column(

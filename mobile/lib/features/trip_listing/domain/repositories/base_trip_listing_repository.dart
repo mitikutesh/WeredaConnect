@@ -58,8 +58,10 @@ abstract class BaseTripListingRepository {
   /// FUP-541: what change of the trip made on this device still waits to
   /// reach the server (the phone's sync queue: pending, on its way, or
   /// failed and to be sent again): its create, or a cancel, start or
-  /// delivery ([TripChangeWaiting]); null when nothing waits. The trucker's
-  /// own trip detail marks it. Always null on web, which keeps no queue.
+  /// delivery ([TripChangeWaiting]); null when nothing waits. FUP-693: or
+  /// [TripChangeWaiting.refused] when its create was refused for good and
+  /// the phone kept it. The trucker's own trip detail marks it. Always null
+  /// on web, which keeps no queue.
   Future<TripChangeWaiting?> changeWaiting(String tripId);
 
   /// [changeWaiting] for a whole list in one read of the queue: the trips
