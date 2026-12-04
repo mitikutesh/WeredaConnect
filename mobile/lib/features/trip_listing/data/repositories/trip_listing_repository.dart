@@ -490,4 +490,12 @@ class TripListingRepository extends BaseTripListingRepository {
   Future<Trip?> getTripById(String tripId) {
     return _isar.trips.filter().tripIdEqualTo(tripId).findFirst();
   }
+
+  @override
+  Future<bool> hasChangeWaiting(String tripId) =>
+      _syncQueue.hasWaitingOperationsFor('trip', tripId);
+
+  @override
+  Future<Set<String>> tripsWithChangeWaiting(Iterable<String> tripIds) =>
+      _syncQueue.entityIdsWithWaitingOperations('trip', tripIds);
 }

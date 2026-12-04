@@ -569,6 +569,37 @@ class SyncQueue {
     return waiting > 0;
   }
 
+  /// Which of [entityIds] have an operation of [entityType] still waiting
+  /// to reach the server, as [hasWaitingOperationsFor] counts it, in one
+  /// read of the queue for the whole list (FUP-541: My Crops and My Trips
+  /// mark the rows not sent yet without one query per row). Only the entity
+  /// ids are read, not the operations' data.
+  Future<Set<String>> entityIdsWithWaitingOperations(
+    String entityType,
+    Iterable<String> entityIds,
+  ) async {
+    final wanted = entityIds.toSet();
+    if (wanted.isEmpty) return <String>{};
+    final waiting = await _isar.syncOperations
+        .filter()
+        .entityTypeEqualTo(entityType)
+        .group(
+          (q) => q
+              .statusEqualTo(SyncStatus.pending)
+              .or()
+              .statusEqualTo(SyncStatus.syncing)
+              .or()
+              .group(
+                (failed) => failed
+                    .statusEqualTo(SyncStatus.failed)
+                    .retryCountLessThan(maxRetries, include: true),
+              ),
+        )
+        .entityIdProperty()
+        .findAll();
+    return waiting.where(wanted.contains).toSet();
+  }
+
   /// The operations of one entity still waiting to be sent (pending, or
   /// failed with retries left), oldest first. One on its way is not among
   /// them. Used to find a queued drop-off code registration (ESC-35).

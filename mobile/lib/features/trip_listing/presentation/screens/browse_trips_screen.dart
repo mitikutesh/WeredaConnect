@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kIsWeb, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -5,6 +8,8 @@ import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/trip.dart';
 import 'package:wereda_connect/core/models/trip_departure.dart';
 import 'package:wereda_connect/core/models/user.dart';
+import 'package:wereda_connect/core/sync/sync_queue.dart'
+    if (dart.library.html) 'package:wereda_connect/core/sync/sync_queue_web.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_bloc.dart';
@@ -76,14 +81,63 @@ class _BrowseTripsScreenState extends State<BrowseTripsScreen> {
   /// The trucker's status pill; a buyer's list has no switch.
   TripListFilter _filter = TripListFilter.all;
 
+  /// FUP-541 (My Trips): the ids of the trucker's own trips whose create or
+  /// status change has not reached the server yet (the phone's sync queue).
+  /// Their card says "Not sent yet" with an upload icon, and a note under
+  /// the list says buyers do not see them yet, as My Crops does (BUG-36).
+  /// Always empty on web, which keeps no queue, and for a buyer.
+  Set<String> _notSent = const {};
+  int _notSentReads = 0;
+  StreamSubscription<({int pending, int failed})>? _queueSub;
+
   @override
   void initState() {
     super.initState();
     _loadTrips();
+    _watchNotSent();
+  }
+
+  /// Reads [_notSent] when the list paints (the bloc listener in [build])
+  /// and again whenever the phone's queue changes, so a mark goes once its
+  /// trip was sent.
+  void _watchNotSent() {
+    if (!_isOwnerMode || kIsWeb) return;
+    try {
+      _queueSub = context.read<SyncQueue>().watchCounts().listen(
+            (_) => _loadNotSent(),
+            onError: (Object _) {},
+          );
+    } on Object {
+      // No queue above this screen (widget tests): read with the list only.
+    }
+  }
+
+  Future<void> _loadNotSent() async {
+    if (!_isOwnerMode || !mounted) return;
+    final read = ++_notSentReads;
+    final Set<String> waiting;
+    try {
+      final bloc = context.read<TripListingBloc>();
+      final state = bloc.state;
+      if (state is! TripsLoaded) return;
+      final truckerId = _getTruckerId();
+      // One read of the queue for the whole list, own trips only.
+      waiting = await bloc.repository.tripsWithChangeWaiting([
+        for (final trip in state.trips)
+          if (truckerId != null && trip.truckerId == truckerId) trip.tripId,
+      ]);
+    } on Object catch (e) {
+      // Secondary detail: the cards stay without the mark.
+      debugPrint('[MyTrips] queue read failed: $e');
+      return;
+    }
+    if (!mounted || read != _notSentReads) return;
+    if (!setEquals(waiting, _notSent)) setState(() => _notSent = waiting);
   }
 
   @override
   void dispose() {
+    _queueSub?.cancel();
     _fromWoredaFilterController.dispose();
     _toWoredaFilterController.dispose();
     super.dispose();
@@ -357,17 +411,35 @@ class _BrowseTripsScreenState extends State<BrowseTripsScreen> {
     final trips = isOwner ? ordered.where(_filter.matches).toList() : ordered;
     // The last row is the note the boards end their lists with: who else
     // sees these trips.
+    final privacy = FwInfoNote(
+      icon: Icons.lock_outline,
+      text: l10n.listsMyTripsPrivacyNote,
+    );
+    // FUP-541: never claim buyers find a trip that is on this phone only.
+    final anyNotSent = isOwner && trips.any((t) => _notSent.contains(t.tripId));
     final note = Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-      child: isOwner
-          ? FwInfoNote(
-              icon: Icons.lock_outline,
-              text: l10n.listsMyTripsPrivacyNote,
-            )
-          : Padding(
+      child: !isOwner
+          ? Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(l10n.listsAllTripsNote, style: FwText.body),
-            ),
+            )
+          : !anyNotSent
+              ? privacy
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FwInfoNote(
+                      key: const Key('my_trips_not_sent_note'),
+                      icon: Icons.cloud_upload_outlined,
+                      text: l10n.myTripsNotSentNote,
+                      background: AppTheme.orangeTint,
+                      foreground: AppTheme.orangeInk,
+                    ),
+                    const SizedBox(height: 10),
+                    privacy,
+                  ],
+                ),
     );
     final list = RefreshIndicator(
       onRefresh: () async {
@@ -411,6 +483,7 @@ class _BrowseTripsScreenState extends State<BrowseTripsScreen> {
             departureDayPassed: isOwner && tripHasLeft(trip, now),
             // Every trucker's trips: say whose truck it is (SIM-33).
             showTrucker: !isOwner,
+            notSent: isOwner && _notSent.contains(trip.tripId),
           );
         },
       ),
@@ -434,21 +507,27 @@ class _BrowseTripsScreenState extends State<BrowseTripsScreen> {
         const OfflineBanner(),
         _buildFilters(l10n),
         Expanded(
-          child: BlocBuilder<TripListingBloc, TripListingState>(
-            builder: (context, state) {
-              if (state is TripListingLoading) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (state is TripListingError) {
-                return _buildEmpty(
-                  l10n,
-                  detail: localizeLoadError(state.code, l10n),
-                );
-              }
-              if (state is TripsLoaded) return _buildList(l10n, state.trips);
-              // Initial state
-              return _buildEmpty(l10n);
-            },
+          child: BlocListener<TripListingBloc, TripListingState>(
+            // FUP-541: the trucker's list just painted; mark the trips not
+            // sent yet.
+            listenWhen: (_, state) => _isOwnerMode && state is TripsLoaded,
+            listener: (_, __) => _loadNotSent(),
+            child: BlocBuilder<TripListingBloc, TripListingState>(
+              builder: (context, state) {
+                if (state is TripListingLoading) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (state is TripListingError) {
+                  return _buildEmpty(
+                    l10n,
+                    detail: localizeLoadError(state.code, l10n),
+                  );
+                }
+                if (state is TripsLoaded) return _buildList(l10n, state.trips);
+                // Initial state
+                return _buildEmpty(l10n);
+              },
+            ),
           ),
         ),
       ],

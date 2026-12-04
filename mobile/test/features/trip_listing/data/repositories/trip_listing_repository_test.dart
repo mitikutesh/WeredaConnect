@@ -1233,5 +1233,101 @@ void main() {
         );
       });
     });
+
+    // FUP-541: My Trips and the trip detail mark the trucker's trip whose
+    // change is still in the phone's queue.
+    group('a change still waiting to reach the server', () {
+      Future<Trip> create() => repository.createTrip(
+            truckerId: 'trucker-001',
+            truckerName: 'Test Trucker',
+            truckerPhone: '+251911000000',
+            fromWoreda: 'Bishoftu',
+            toWoreda: 'Addis Ababa',
+            departureDate: DateTime.now().add(const Duration(days: 2)).toUtc(),
+            capacity: 150.0,
+            pricePerQuintal: 120.0,
+          );
+
+      test('a trip created on this phone waits until its create was sent',
+          () async {
+        final trip = await create();
+        expect(await repository.hasChangeWaiting(trip.tripId), isTrue);
+
+        final op = (await syncQueue.getPendingOperations()).single;
+        await syncQueue.markAsSyncing(op.operationId);
+        expect(await repository.hasChangeWaiting(trip.tripId), isTrue);
+
+        await syncQueue.markAsSynced(op.operationId);
+        expect(await repository.hasChangeWaiting(trip.tripId), isFalse);
+      });
+
+      test('a cancel waits like a create', () async {
+        final trip = await create();
+        final createOp = (await syncQueue.getPendingOperations()).single;
+        await syncQueue.markAsSynced(createOp.operationId);
+
+        await repository.cancelTrip(
+          tripId: trip.tripId,
+          truckerId: 'trucker-001',
+        );
+
+        expect(await repository.hasChangeWaiting(trip.tripId), isTrue);
+      });
+
+      test('a change failed out of retries still waits, a refused one not',
+          () async {
+        final failed = await create();
+        final refused = await create();
+        final ops = await syncQueue.getPendingOperations();
+        final failedOp = ops.singleWhere((o) => o.entityId == failed.tripId);
+        final refusedOp = ops.singleWhere((o) => o.entityId == refused.tripId);
+        for (var i = 0; i < SyncQueue.maxRetries; i++) {
+          await syncQueue.markAsFailed(failedOp.operationId);
+        }
+        await syncQueue.markAsRejected(refusedOp.operationId);
+
+        expect(await repository.hasChangeWaiting(failed.tripId), isTrue);
+        expect(await repository.hasChangeWaiting(refused.tripId), isFalse);
+        expect(
+          await repository.tripsWithChangeWaiting(
+            [failed.tripId, refused.tripId],
+          ),
+          {failed.tripId},
+        );
+      });
+
+      test('the batch read answers only for the trips asked, and only trips',
+          () async {
+        final waiting = await create();
+        final sent = await create();
+        final other = await create();
+        for (final op in await syncQueue.getPendingOperations()) {
+          if (op.entityId == sent.tripId) {
+            await syncQueue.markAsSynced(op.operationId);
+          }
+        }
+        // A crop listing operation with the same id is not a trip's.
+        await syncQueue.enqueue(
+          userId: 'farmer-001',
+          entityType: 'crop_listing',
+          entityId: sent.tripId,
+          action: 'create',
+          data: '{}',
+          operationId: 'crop-op-1',
+        );
+
+        expect(
+          await repository.tripsWithChangeWaiting(
+            [waiting.tripId, sent.tripId],
+          ),
+          {waiting.tripId},
+        );
+        expect(await repository.tripsWithChangeWaiting(const []), isEmpty);
+        expect(
+          await repository.tripsWithChangeWaiting([other.tripId, 'unknown']),
+          {other.tripId},
+        );
+      });
+    });
   });
 }

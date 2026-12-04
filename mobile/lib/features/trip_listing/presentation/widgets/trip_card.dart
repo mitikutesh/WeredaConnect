@@ -37,12 +37,18 @@ import 'package:wereda_connect/shared/widgets/status_chip.dart';
 /// reputation copy also shows their rating beside the name and the "Low
 /// reputation" label. Read from the row: no call per card. A trip without
 /// the copy, and the trucker's own list, look as before.
+///
+/// [notSent] (the trucker's own list, FUP-541) marks a trip whose create or
+/// status change is still in this phone's queue: the pill reads "Not sent
+/// yet" with an upload icon on the orange tint, as My Crops marks a listing
+/// (BUG-36).
 class TripCard extends StatelessWidget {
   final Trip trip;
   final VoidCallback? onTap;
   final VoidCallback? onCancel;
   final bool departureDayPassed;
   final bool showTrucker;
+  final bool notSent;
   final bool lead;
 
   const TripCard({
@@ -52,6 +58,7 @@ class TripCard extends StatelessWidget {
     this.onCancel,
     this.departureDayPassed = false,
     this.showTrucker = false,
+    this.notSent = false,
     this.lead = false,
   });
 
@@ -216,7 +223,15 @@ class TripCard extends StatelessWidget {
                       // Open is the plain state: the role's tint pill, as
                       // "Active" on My Crops. Any other state keeps its
                       // own colour and icon.
-                      if (trip.status == TripStatus.open && !datePassed)
+                      if (notSent)
+                        FwPill(
+                          key: const Key('trip_card_not_sent'),
+                          label: l10n.listingNotSentYet,
+                          icon: Icons.cloud_upload_outlined,
+                          background: AppTheme.orangeTint,
+                          foreground: AppTheme.orangeInk,
+                        )
+                      else if (trip.status == TripStatus.open && !datePassed)
                         FwPill(label: statusLabel)
                       else
                         StatusChip(

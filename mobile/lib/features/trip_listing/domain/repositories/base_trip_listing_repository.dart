@@ -53,4 +53,16 @@ abstract class BaseTripListingRepository {
   /// locally / offline on web). Used by chat threads to open the trip
   /// they're linked to.
   Future<Trip?> getTripById(String tripId);
+
+  /// FUP-541: whether a change of the trip made on this device (its create,
+  /// a cancel, a start or a delivery) still waits to reach the server (the
+  /// phone's sync queue: pending, on its way, or failed and to be sent
+  /// again). The trucker's own trip then says "Not sent yet". Always false
+  /// on web, which keeps no queue.
+  Future<bool> hasChangeWaiting(String tripId);
+
+  /// [hasChangeWaiting] for a whole list in one read of the queue: the ids
+  /// among [tripIds] with a change still waiting (My Trips). Always empty
+  /// on web.
+  Future<Set<String>> tripsWithChangeWaiting(Iterable<String> tripIds);
 }

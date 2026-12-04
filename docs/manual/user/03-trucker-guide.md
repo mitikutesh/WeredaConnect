@@ -107,6 +107,7 @@ The **My Trips** tab lists your trips. You can filter by status and by route (**
 | **In Transit** | The trip is on the road |
 | **Delivered** | The trip is finished |
 | **Cancelled** | You cancelled it |
+| **Not sent yet** | The new trip, or your cancel, start or delivery, is saved on this phone only. It is sent when your phone has network. Buyers do not see a new trip before that. |
 
 Tap a trip to open it. The trip page shows the route, the day, your price and:
 

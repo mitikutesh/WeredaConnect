@@ -70,6 +70,13 @@ class SyncQueue {
   ) async =>
       false;
 
+  /// No queue on web, so nothing waits (FUP-541).
+  Future<Set<String>> entityIdsWithWaitingOperations(
+    String entityType,
+    Iterable<String> entityIds,
+  ) async =>
+      <String>{};
+
   /// No queue on web, so nothing waits (ESC-35).
   Future<List<SyncOperation>> waitingOperationsFor(
     String entityType,

@@ -99,9 +99,10 @@ Goes into: 06, a new section "Penalty points and your reputation"; 08 ratings se
 
 ## REPUTATION_PUBLIC_TAGS_ENABLED (chapters 04, 06)
 
-Goes into: 04 "Open a crop listing"; 06 "Where ratings are shown".
+Goes into: 04 "Open a crop listing" and "Browse trips"; 06 "Where ratings are shown".
 
 - On listings and trips buyers see, beside the rating: the share of orders completed in the last 90 days ("(number)% of orders completed"), the date of that information, and the **Low reputation** label with **Recently cancelled or missed several paid orders.**
+- On a trip's page a buyer sees the trucker's rating with the number of ratings and, for a trucker with a low reputation, the **Low reputation** label with **Recently cancelled or missed several paid orders.**
 - The rating shown to buyers is then the rating after the deduction for penalty points.
 
 ## CONDUCT_REWARDS_ENABLED (chapter 06)

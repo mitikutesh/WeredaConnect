@@ -340,6 +340,60 @@ void main() {
       expect(seen.last, (pending: 0, failed: 1));
     });
 
+    // FUP-541: My Crops and My Trips read their "Not sent yet" marks for
+    // the whole list at once, counted as hasWaitingOperationsFor counts.
+    test(
+        'entityIdsWithWaitingOperations gives the asked ids with a waiting '
+        'operation of the type, in one read', () async {
+      Future<void> op(String id, String entityId, {String type = 'trip'}) =>
+          syncQueue.enqueue(
+            userId: 'user-001',
+            entityType: type,
+            entityId: entityId,
+            action: 'create',
+            data: '{}',
+            operationId: id,
+          );
+      await op('op-pending', 'pending');
+      await op('op-syncing', 'syncing');
+      await syncQueue.markAsSyncing('op-syncing');
+      await op('op-failed', 'failed');
+      for (var i = 0; i < SyncQueue.maxRetries; i++) {
+        await syncQueue.markAsFailed('op-failed');
+      }
+      await op('op-rejected', 'rejected');
+      await syncQueue.markAsRejected('op-rejected');
+      await op('op-synced', 'synced');
+      await syncQueue.markAsSynced('op-synced');
+      await op('op-crop', 'crop', type: 'crop_listing');
+      await op('op-unasked', 'unasked');
+
+      final ids = [
+        'pending',
+        'syncing',
+        'failed',
+        'rejected',
+        'synced',
+        'crop',
+        'none',
+      ];
+      final waiting =
+          await syncQueue.entityIdsWithWaitingOperations('trip', ids);
+
+      expect(waiting, {'pending', 'syncing', 'failed'});
+      for (final id in ids) {
+        expect(
+          waiting.contains(id),
+          await syncQueue.hasWaitingOperationsFor('trip', id),
+          reason: id,
+        );
+      }
+      expect(
+        await syncQueue.entityIdsWithWaitingOperations('trip', const []),
+        isEmpty,
+      );
+    });
+
     // E-1: what a logout would delete before it reached the server, by the
     // logout's own `{userId}:` key prefix.
     test('getUnsentCountForUser counts the user\'s unsent operations only',

@@ -339,6 +339,15 @@ class WebTripListingRepository extends BaseTripListingRepository {
     }
   }
 
+  /// No queue on web: a trip change goes out at once or fails (FUP-541).
+  @override
+  Future<bool> hasChangeWaiting(String tripId) async => false;
+
+  /// No queue on web, so no trip waits (FUP-541).
+  @override
+  Future<Set<String>> tripsWithChangeWaiting(Iterable<String> tripIds) async =>
+      <String>{};
+
   List<Trip> _parseTrips(Map<String, dynamic> data) {
     final items = data['trips'] as List<dynamic>? ??
         data['items'] as List<dynamic>? ??

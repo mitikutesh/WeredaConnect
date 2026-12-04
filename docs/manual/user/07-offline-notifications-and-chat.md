@@ -69,7 +69,7 @@ To see the details:
 
 If some changes still wait after a try, the app says so, for example **2 changes are still waiting. They will be sent again by themselves.**
 
-Items that are saved only on your phone also carry a mark where you see them, such as **Not sent yet** on a crop listing.
+Items that are saved only on your phone also carry a mark where you see them, such as **Not sent yet** on a crop listing or a trip.
 
 ### When something could not be sent
 
