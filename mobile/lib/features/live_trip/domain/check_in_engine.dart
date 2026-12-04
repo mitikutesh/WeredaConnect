@@ -4,6 +4,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:wereda_connect/core/models/location_ping.dart';
+import 'package:wereda_connect/features/delivery_verification/data/services/gps_capture_service.dart';
 import 'package:wereda_connect/features/live_trip/domain/base_location_ping_repository.dart';
 import 'package:wereda_connect/features/live_trip/domain/check_in_rules.dart';
 import 'package:wereda_connect/features/live_trip/domain/location_source.dart';
@@ -86,8 +87,21 @@ enum CheckInResult {
   /// A fix was recorded (and queued or sent).
   recorded,
 
-  /// No fix in time (no permission, location off, no signal, out of bounds).
+  /// No fix in time (no signal), or one the server would refuse (out of
+  /// bounds, too coarse).
   noFix,
+
+  /// No fix: location is switched off on the phone (FUP-447).
+  locationOff,
+
+  /// No fix: the location permission was refused this time; the next
+  /// action asks again (FUP-447).
+  locationNotAllowed,
+
+  /// No fix: the location permission was denied for good, so only the app
+  /// settings (the browser's site settings on web) allow it again
+  /// (FUP-447).
+  locationBlocked,
 
   /// The trip does not share its location now (declined, ended, no trip).
   notSharing,
@@ -255,7 +269,7 @@ class CheckInEngine implements ScanCheckInSink {
   /// the foreground service. Refused ([CheckInResult.notSharing]) when the
   /// trip already ended.
   Future<CheckInResult> start(String tripId) =>
-      _serial(() => _startTrip(tripId));
+      _serial(() => _startTrip(tripId, explain: true));
 
   /// The driver chose "Not now, scans only" for [tripId]: record `declined`.
   /// No cadence and no foreground service; QR scans still record a fix.
@@ -324,6 +338,11 @@ class CheckInEngine implements ScanCheckInSink {
   /// I've arrived: an `arrived` fix.
   Future<CheckInResult> arrived() =>
       _serial(() => _driverFix(CheckInSource.arrived));
+
+  /// Open the app's page in the phone's settings after
+  /// [CheckInResult.locationBlocked] (FUP-447). False when it did not open;
+  /// web has none.
+  Future<bool> openLocationSettings() => _location.openAppSettings();
 
   /// A pickup or drop-off QR scan of [tripId] succeeded: a `scan` fix when
   /// the driver shares (also while paused) or chose scans only. Resets the
@@ -485,8 +504,12 @@ class CheckInEngine implements ScanCheckInSink {
     return completer.future;
   }
 
-  /// [start] inside the serial queue.
-  Future<CheckInResult> _startTrip(String tripId) async {
+  /// [start] inside the serial queue. [explain]: the driver is shown the
+  /// result (FUP-447), not after a scan under "Always share".
+  Future<CheckInResult> _startTrip(
+    String tripId, {
+    bool explain = false,
+  }) async {
     final userId = _userId;
     if (userId == null || tripId.isEmpty) return CheckInResult.notSharing;
     if (_state.trips[tripId]?.ended ?? false) {
@@ -513,6 +536,7 @@ class CheckInEngine implements ScanCheckInSink {
       tripId,
       CheckInSource.start,
       askPermission: true,
+      explain: explain,
     );
     await _ensureBackground(force: true);
     _schedule();
@@ -640,18 +664,26 @@ class CheckInEngine implements ScanCheckInSink {
     }
     final progress = await _readProgress(tripId);
     if (progress != null) _dropoffs = progress.undeliveredDropoffs;
-    final result = await _takeFix(tripId, source, askPermission: true);
+    final result = await _takeFix(
+      tripId,
+      source,
+      askPermission: true,
+      explain: true,
+    );
     _schedule();
     await _publish();
     return result;
   }
 
   /// Take one fix for [tripId] (medium accuracy, 60 second limit) and
-  /// record it. [askPermission] for the driver's own actions only.
+  /// record it. [askPermission] for the driver's own actions only;
+  /// [explain] reads why a missing fix is missing, for an action whose
+  /// result the driver is shown (FUP-447; a scan's is not).
   Future<CheckInResult> _takeFix(
     String tripId,
     String source, {
     bool askPermission = false,
+    bool explain = false,
   }) async {
     final userId = _userId;
     if (userId == null) return CheckInResult.notSharing;
@@ -667,7 +699,8 @@ class CheckInEngine implements ScanCheckInSink {
         !FixBounds.accepts(fix.latitude, fix.longitude, fix.accuracyM)) {
       // Skip to the next slot: never retried in a loop.
       if (isActive) _lastAttemptAt = _now();
-      return CheckInResult.noFix;
+      // The driver's own action says why the platform gave none (FUP-447).
+      return fix == null && explain ? await _whyNoFix() : CheckInResult.noFix;
     }
 
     var captured = fix.capturedAt.toUtc();
@@ -694,6 +727,23 @@ class CheckInEngine implements ScanCheckInSink {
     }
     await _send(ping);
     return CheckInResult.recorded;
+  }
+
+  /// The [CheckInResult] of a fix the platform did not give (FUP-447).
+  Future<CheckInResult> _whyNoFix() async {
+    final GpsUnavailableCause cause;
+    try {
+      cause = await _location.unavailableCause();
+    } on Object catch (e) {
+      debugPrint('[LiveTrip] no cause for the missing fix: $e');
+      return CheckInResult.noFix;
+    }
+    return switch (cause) {
+      GpsUnavailableCause.locationOff => CheckInResult.locationOff,
+      GpsUnavailableCause.permissionDenied => CheckInResult.locationNotAllowed,
+      GpsUnavailableCause.deniedForever => CheckInResult.locationBlocked,
+      GpsUnavailableCause.noSignal => CheckInResult.noFix,
+    };
   }
 
   Future<void> _recordEvent(String tripId, String kind, DateTime at) =>

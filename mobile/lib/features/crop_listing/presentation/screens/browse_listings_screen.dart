@@ -23,6 +23,10 @@ import 'package:wereda_connect/core/utils/etb_format.dart';
 import 'package:wereda_connect/core/utils/party_name.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
+import 'package:wereda_connect/features/buyer/domain/services/match_scorer.dart'
+    show WoredaLocator;
+import 'package:wereda_connect/features/buyer/domain/woreda_centroids.dart';
+import 'package:wereda_connect/features/buyer/domain/woreda_locator.dart';
 import 'package:wereda_connect/features/crop_listing/domain/models/crop_type.dart';
 import 'package:wereda_connect/features/crop_listing/domain/transport_this_week.dart';
 import 'package:wereda_connect/features/crop_listing/domain/trip_origin.dart';
@@ -85,6 +89,10 @@ class BrowseListingsScreen extends StatefulWidget {
   /// opens Home); as a phone tab the button is left out.
   final VoidCallback? onBackToHome;
 
+  /// FUP-227: gives the buyer's transport line its [WoredaLocator];
+  /// [loadWoredaLocator] unless a test passes its own.
+  final WoredaLocatorLoader? woredaLocator;
+
   const BrowseListingsScreen({
     this.ownerMode = false,
     this.embedded = false,
@@ -92,6 +100,7 @@ class BrowseListingsScreen extends StatefulWidget {
     this.showFilters = true,
     this.originTrip,
     this.onBackToHome,
+    this.woredaLocator,
     super.key,
   });
 
@@ -316,9 +325,14 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
   /// line. Null until read (or with no trip repository), so no line shows.
   List<Trip>? _openTrips;
 
-  /// The trips this week per listing and the sorted list, worked out once
-  /// per trips read and buyer place, not on every rebuild (a filter
-  /// keystroke, a rating resolving): low-end phones.
+  /// FUP-227: where the transport line places a woreda, the crop detail's
+  /// locator ([loadWoredaLocator]), set with [_openTrips].
+  WoredaLocator _locate = WoredaCentroids.lookup;
+
+  /// The trips this week per listing wereda (the result depends on nothing
+  /// else of the listing) and the sorted list, worked out once per trips
+  /// read and buyer place, not on every rebuild (a filter keystroke, a
+  /// rating resolving): low-end phones.
   List<Trip>? _matchTrips;
   String? _matchWoreda;
   final Map<String, List<Trip>> _thisWeek = {};
@@ -337,8 +351,14 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
       _sortedFrom = null;
     }
     return _thisWeek.putIfAbsent(
-      listing.listingId,
-      () => tripsThisWeekFor(listing, trips, woreda, DateTime.now().toUtc()),
+      listing.locationName,
+      () => tripsThisWeekFor(
+        listing,
+        trips,
+        woreda,
+        DateTime.now().toUtc(),
+        locate: _locate,
+      ),
     );
   }
 
@@ -347,15 +367,28 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
     final auth = context.read<AuthBloc>().state;
     // Buyers see every trip; nobody else gets this read.
     if (auth is! AuthAuthenticated || auth.role != UserRole.buyer) return;
+    final List<Trip> trips;
     try {
       // Secondary detail: no trip bloc, or a failed read, leaves no line.
       final BaseTripListingRepository repository =
           context.read<TripListingBloc>().repository;
-      final trips = await repository.getOpenTrips();
-      if (mounted) setState(() => _openTrips = trips);
+      trips = await repository.getOpenTrips();
     } on Object catch (e) {
       debugPrint('[FindCrops] trip read failed: $e');
+      return;
     }
+    // FUP-227: the woredas are placed as the crop detail places them before
+    // the pills and the sort first paint, so no card flips or moves after.
+    // The place list is read once for the app; with no trip there is
+    // nothing to place.
+    final locate = trips.isEmpty
+        ? _locate
+        : await (widget.woredaLocator ?? loadWoredaLocator)();
+    if (!mounted) return;
+    setState(() {
+      _openTrips = trips;
+      _locate = locate;
+    });
   }
 
   /// "Transport Thu · 18 quintals free", "2 trips this week" or "No trip
@@ -1187,6 +1220,7 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
         trips,
         woreda,
         DateTime.now().toUtc(),
+        locate: _locate,
       );
     }
     return _sorted;

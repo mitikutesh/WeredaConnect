@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'package:wereda_connect/features/live_trip/domain/check_in_engine.dart';
 import 'package:wereda_connect/features/live_trip/presentation/check_in_engine_of.dart';
+import 'package:wereda_connect/features/live_trip/presentation/live_trip_text.dart';
 import 'package:wereda_connect/features/live_trip/presentation/screens/trip_mode_screen.dart';
 import 'package:wereda_connect/features/live_trip/presentation/widgets/share_consent_sheet.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
@@ -99,25 +101,32 @@ class _ShareConsentListenerState extends State<ShareConsentListener> {
     switch (choice) {
       case ShareConsentChoice.share:
         final result = await engine.start(tripId);
+        final message = checkInResultMessage(
+          l10n,
+          result,
+          recorded: l10n.liveTripSharingStarted,
+          isWeb: kIsWeb,
+        );
         messenger?.showSnackBar(
           SnackBar(
-            content: Text(
-              switch (result) {
-                CheckInResult.recorded => l10n.liveTripSharingStarted,
-                CheckInResult.noFix => l10n.tripModeNoFix,
-                CheckInResult.notSharing => l10n.tripModeNotSharing,
-              },
-            ),
-            action: result == CheckInResult.notSharing
-                ? null
-                : SnackBarAction(
-                    label: l10n.tripModeOpen,
-                    onPressed: () => navigator.push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => const TripModeScreen(),
+            content: Text(message.text),
+            // A location blocked for good needs the settings first
+            // (FUP-447); trip mode is still on the home card.
+            action: message.offerSettings
+                ? SnackBarAction(
+                    label: l10n.checkInOpenSettings,
+                    onPressed: () => engine.openLocationSettings().ignore(),
+                  )
+                : result == CheckInResult.notSharing
+                    ? null
+                    : SnackBarAction(
+                        label: l10n.tripModeOpen,
+                        onPressed: () => navigator.push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => const TripModeScreen(),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
           ),
         );
       case ShareConsentChoice.scansOnly:

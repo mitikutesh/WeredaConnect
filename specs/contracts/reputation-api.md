@@ -1,10 +1,10 @@
 # Reputation API Contract
 
 ## Version
-1.15.0
+1.16.0
 
 ## Status
-PARTLY BUILT (1.15.0). BUILT in FUP-208 and FUP-196 (1.15.0, server and infra; no wire change): the reads of sections 2 and 3 give a row without `ratingsAggregatedAt` its walked rating (section 2 "As built"), and an admin `change_role` rebuilds the stored rating for the new role (`rating-api.md` 1.8.0 step 5). BUILT in FUP-200 (1.14.0, server, behind `reputationPenalties`, off everywhere; no wire change): the repeat restriction signal of sections 1.5 and 1.7. BUILT in GCR-10 (1.13.0, server and infra, behind `conductRewards`, off everywhere; no wire change): banked credit (section 1.6). BUILT in GCR-07 and FUP-576 (1.12.0, server, admin app and infra, no new grant): the verified handoffs figure on the admin read (9.1, whatever `conductRewards` says), the conduct stamps of the order's parties on the admin transaction view (9.5), and the alarm on `CONDUCT_READ_FAILED` (1.9). BUILT in FUP-195 and FUP-199 (1.11.0, server and app): the `appeal_decided` notice of an admin's decision (section 10) and the admin audit row a replay writes when the first write failed (section 9). BUILT in GCR-04 (1.10.0, server, behind `conductRewards`, off everywhere): the verified handoffs figure of section 1.9, `verifiedPct` and `verifiedOrders90d` on the reads of sections 2 and 3. BUILT in GCR-03 (1.9.0, server, not flagged): the conduct stamp of section 1.8 (no read returns a stamp; GCR-04 reads them into the figure). BUILT in FUP-162 (1.8.0): the rating aggregate stamp of the rows without `ratingsAggregatedAt` (section 2 "As built"). BUILT in FUP-160 (1.7.0): the one-off owner stamp of section 7. BUILT in ESC-28: the events, the policy and the aggregate (section 1),
+PARTLY BUILT (1.16.0). BUILT in FUP-591 (1.16.0, server, behind `reputationPenalties`; no wire change, no new grant): a `lift` stores its reason on the rows it lifts, and a second `lift`, refused, writes the last lift's audit row when that lift's own write failed (section 9). BUILT in FUP-208 and FUP-196 (1.15.0, server and infra; no wire change): the reads of sections 2 and 3 give a row without `ratingsAggregatedAt` its walked rating (section 2 "As built"), and an admin `change_role` rebuilds the stored rating for the new role (`rating-api.md` 1.8.0 step 5). BUILT in FUP-200 (1.14.0, server, behind `reputationPenalties`, off everywhere; no wire change): the repeat restriction signal of sections 1.5 and 1.7. BUILT in GCR-10 (1.13.0, server and infra, behind `conductRewards`, off everywhere; no wire change): banked credit (section 1.6). BUILT in GCR-07 and FUP-576 (1.12.0, server, admin app and infra, no new grant): the verified handoffs figure on the admin read (9.1, whatever `conductRewards` says), the conduct stamps of the order's parties on the admin transaction view (9.5), and the alarm on `CONDUCT_READ_FAILED` (1.9). BUILT in FUP-195 and FUP-199 (1.11.0, server and app): the `appeal_decided` notice of an admin's decision (section 10) and the admin audit row a replay writes when the first write failed (section 9). BUILT in GCR-04 (1.10.0, server, behind `conductRewards`, off everywhere): the verified handoffs figure of section 1.9, `verifiedPct` and `verifiedOrders90d` on the reads of sections 2 and 3. BUILT in GCR-03 (1.9.0, server, not flagged): the conduct stamp of section 1.8 (no read returns a stamp; GCR-04 reads them into the figure). BUILT in FUP-162 (1.8.0): the rating aggregate stamp of the rows without `ratingsAggregatedAt` (section 2 "As built"). BUILT in FUP-160 (1.7.0): the one-off owner stamp of section 7. BUILT in ESC-28: the events, the policy and the aggregate (section 1),
 the server side of the two notifications (section 10) and the flags and policy parameter
 (section 11). BUILT in ESC-29 (server): the reads (sections 2 to 4), the appeal photo and the appeal
 (5, 6), the copied owner fields (7) and the gates (8). BUILT in ESC-32: the admin endpoints
@@ -969,10 +969,20 @@ the stored state before the rollout.
   what the replay knows: the actor is the admin who made the change (`decidedBy` or the system
   row's `by`), `fromState` is absent, `toState` is the state as the replay read it, the metadata
   is the stored note (a decision) or the reason and end (an action) followed by
-  `replayedBy={the replaying admin}`, and there is no IP. A `lift` has no replay (a second lift is
-  `409 REPUTATION_NOT_RESTRICTED`), so its failed row stays missing (the `AuditLogger` line and the
-  writer's warning remain). A change audited before 1.11.0 has a row at a random key: a replay of
-  it adds a second row (none exist outside dev, every flag being off).
+  `replayedBy={the replaying admin}`, and there is no IP. A change audited before 1.11.0 has a row at
+  a random key: a replay of it adds a second row (none exist outside dev, every flag being off).
+- **The lift's row (1.16.0, FUP-591)**: a `lift` has no replay (a second lift is `409
+  REPUTATION_NOT_RESTRICTED`), so the refusal does the replay's part. A lift stores its reason on every
+  row it lifts (`liftReason`, next to `liftedAt` and `liftedBy`). A `lift` that finds nothing in force
+  reads the last lift from the user's rows: the restriction rows with status `lifted` and a
+  `liftReason` whose `liftedAt` is the latest. It puts that lift's row once at its key (`liftedAt`), as
+  above: the actor is its `liftedBy`, `toState` the state read, and the metadata the lift's own,
+  `reason={liftReason};lifted={row id};cause={cause};was={its end, or review}` per row lifted, followed
+  by `replayedBy`. When the lift's own row landed nothing is written. The answer stays `409
+  REPUTATION_NOT_RESTRICTED` and no reputation row changes. Only rows with `liftReason` count: a
+  restriction an excuse lifted has none (its `liftedAt` is the decision's `decidedAt`, the key of the
+  decision's own row, which the decision's replay writes), and neither has a restriction lifted before
+  1.16.0 (dev only, every flag being off), so neither is ever audited as a lift.
 - **Copies**: when the write changed the tier, the effective rating or the reliability, the owner
   fields on the user's active listings are rewritten in the same request (section 7). A copy that
   fails is logged (`REPUTATION_COPY_FAILED`), does not fail the action, and is retried by the
@@ -1187,7 +1197,8 @@ force); `503 REPUTATION_UNAVAILABLE`; `500 REPUTATION_SERVER_ERROR`.
 - **`restrict` while any restriction is in force** (points, a review, or another admin's) is
   `409 REPUTATION_ALREADY_RESTRICTED`: nothing is stacked or silently extended. To change one,
   `lift` first, then `restrict`.
-- `lift` ends every restriction row in force (status `lifted`, `liftedAt`, `liftedBy`). The
+- `lift` ends every restriction row in force (status `lifted`, `liftedAt`, `liftedBy`, and since
+  1.16.0 `liftReason`, the request's `reason`). The
   points stay, so the tier after a lift is whatever the points give. A `lift` of a
   `DELIVERY_OVERDUE` review's restriction leaves the review open in the queue.
 - System rows: `OVERRIDE#{at}` (`ADMIN_TAG` or `ADMIN_UNTAG`, with `tag`, `until`, `reason`,
@@ -1421,6 +1432,7 @@ platform pair).
 
 | Version | Date | Change |
 |---|---|---|
+| 1.16.0 | 2026-12-03 | FUP-591 BUILT (server, behind `reputationPenalties`; no endpoint or field change, no new grant). Section 9.4: a `lift` stores its `reason` on each row it lifts as `liftReason`. Section 9: a `lift` refused with `409 REPUTATION_NOT_RESTRICTED` puts the last lift's audit row at that lift's key (`liftedAt`, conditional), from its rows (`liftedBy`, `liftReason`, the rows it lifted), with `replayedBy`; a lift whose own audit write failed now gets its one row, as every other admin change has since 1.11.0. Rows an excuse lifted (no `liftReason`) are never audited as a lift |
 | 1.15.0 | 2026-12-03 | FUP-208 and FUP-196 BUILT (server and infra, not flagged, no wire change). Sections 2 and 3: for a farmer or trucker whose row has no `ratingsAggregatedAt`, `ratingAverage` and `ratingCount` come from the `GET /ratings` summary walk (current role, linked-account ratings skipped) instead of `ratingCount: 0`; `ratingDeduction` and `effectiveRating` stay out until the row is stamped; a failed walk logs `REPUTATION_RATING_WALK_FAILED` and answers without a rating. The reputation Lambda gains `RATINGS_TABLE` and Query on `RateeIdCreatedAtIndex`. An admin `change_role` now rebuilds the stored rating for the new role (`rating-api.md` 1.8.0 step 5), so these reads show only the ratings received in it. The app's Profile fallback to `GET /ratings` (section 13) stays for servers without this change (TASK FUP-621). Footer version fixed (it said 1.13.0) |
 | 1.14.0 | 2026-11-30 | FUP-200 BUILT (server, no wire change, no new grant): the repeat restriction of 1.5. A recorded event that starts a points restriction while an earlier points restriction of the party began within `repeatWindowDays` (365) writes `REPUTATION_REPEAT_RESTRICTION` on the party (weight 0, hard, review only), the new restriction as the entity, one row per restriction, behind `reputationPenalties` (new row in 1.7; `fraud-detection-architecture.md` 3.53.0). Fraud Review shows it like any pending signal (approve, or reject to suspend) |
 | 1.13.0 | 2026-11-29 | GCR-10 BUILT (server and infra, behind `conductRewards`, off in dev, staging and prod; no wire change, no new grant). Section 1.6: banked credit replaces "With no active points nothing is banked". A fully earned, counted, clean completion of 500 ETB or more with no active points banks a credit (`creditBanked` on the completion row) when the party holds fewer than 2; banks count against the earn-back limits; a credit lasts 90 days from its order. A penalty of exactly 1 point after the caps (never `NO_SHOW` or `DELIVERY_OVERDUE`) spends the oldest credit: `points: 1`, `earnedBack: 1`, `creditEventId`, so no active point, no restriction and no `penalty_recorded` (section 10). An admin excuse of that penalty gives the credit back. Section 1.1: the `ORDER_COMPLETED` row. Section 11: `conductRewards` also reaches reputation-stream and order-cron. Footer version fixed (it said 1.11.0) |
@@ -1443,4 +1455,4 @@ platform pair).
 ---
 
 **Last Updated**: 2026-12-03
-**Version**: 1.15.0
+**Version**: 1.16.0

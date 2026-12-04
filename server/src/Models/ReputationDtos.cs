@@ -125,6 +125,12 @@ public sealed record ReputationEvent
 
     public string? LiftedBy { get; init; }
 
+    /// <summary>
+    /// FUP-591 (reputation-api.md 1.16.0), RESTRICTION lifted by an admin <c>lift</c>: the admin's reason. Absent on a
+    /// row an excuse lifted, and on a row lifted before 1.16.0. Admin only, never in a party's read.
+    /// </summary>
+    public string? LiftReason { get; init; }
+
     /// <summary>TIER_CHANGED: the tiers before and after.</summary>
     public string? FromTier { get; init; }
 

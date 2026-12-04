@@ -179,7 +179,7 @@ Scanning works without network.
 2. Ask the farmer to open the order and tap **Show QR Code**.
 3. On your phone open the delivery and tap **Confirm Pickup**. You can also use the link **Scan pickup QR** on your trip page, or **Scan QR** on the next stop in Trip mode.
 4. Allow the camera if the phone asks. **Point camera at the QR code**.
-5. The phone reads the code and captures your location (**Capturing GPS...**, then **GPS Captured**).
+5. The phone reads the code and captures your location (**Capturing GPS...**, then **GPS Captured**). Without a location the app says **No location added. You can still confirm without it.** and why, for example **We could not read your location. Turn on location and try again at the farm.** Turn location on and tap **Try location again**. When location is blocked for the app, tap **Open settings** first (on the website: allow it in the browser's site settings).
 6. You can add a **Pickup Photo** of the load with **Add Photo**. The photo is optional, but it is good proof if there is a question later.
 7. Confirm. The delivery moves to **Picked Up**.
 
@@ -193,13 +193,13 @@ The buyer is told **Crops picked up**, and the farmer **Handoff recorded**.
 2. Ask the farmer to tap **Camera not working?** on their QR screen. A 9-digit code appears.
 3. Type the 9 digits under **9-digit code** and tap **Check code**.
 
-A typed code needs your location. If you see **A typed code needs your location. Turn on location, then tap Try location again.**, switch on location and tap **Try location again**.
+A typed code needs your location, so **Confirm Pickup** waits for it. If you see **A typed code needs your location.**, the line under it says why. Switch on location (or allow it with **Open settings** when it is blocked for the app) and tap **Try location again**.
 
 After 5 wrong typed codes, typed codes are locked for this delivery: **Too many wrong codes for this delivery, so typed codes are locked.** Scan the QR code instead, or ask the farmer to make a new code with **Regenerate QR**.
 
 ### Rules for the pickup
 
-- Scan at the farm, before you leave with the goods. A scan more than 5 km from the farm is refused: **Pickup not saved: your location was more than 5 km from the farm. Scan the farmer's QR code again at the farm before you leave with the goods.**
+- Scan at the farm, before you leave with the goods. A scan more than 5 km from the listing's pickup point is refused: **Pickup not saved: the scan was more than 5 km from the listing's pickup point. Scan the farmer's QR code again at the farm before you leave with the goods. If you are at the farm already, contact support.** The farmer sets that point on the listing. If you are at the farm and the scan is still refused, the point may be wrong.
 - Keep location (GPS) switched on. Do not use apps that fake the location. A faked location is noticed and reported to the WeredaConnect team.
 - One photo for each handover. The first photo is kept and cannot be replaced.
 - After the pickup nobody can cancel the order or the delivery. From here the only way to handle a problem is a report after delivery, decided by the WeredaConnect team.
@@ -276,6 +276,13 @@ What you can do there:
 | **Call** | Phones the farmer or buyer of the next stop |
 | **Pause** | Stops sharing for a rest |
 | **Stop sharing** | Ends sharing for this trip |
+
+When **Check in now** or **I've arrived** gets no location, the app says why:
+
+- **Location is off. Turn it on, then try again.**
+- **Location was not allowed. Try again and allow it.**
+- **Location is blocked for this app. Allow it in the app settings, then try again.** with **Open settings**. On the website: **Location is blocked for this site. Allow it in the browser's site settings, then try again.**
+- **No location right now. Check that location is on, then try again.** when the phone found no signal.
 
 ### Pausing
 

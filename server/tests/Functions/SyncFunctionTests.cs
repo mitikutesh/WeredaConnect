@@ -43,15 +43,19 @@ public partial class SyncFunctionTests
         _context = new TestLambdaContext();
 
         // Default: delivery creates reference a live order with matching participants
-        // (no trucker: the self-pickup tests rely on that; SetupTruckOrder adds one).
-        _mockOrderRepo.GetByIdAsync(Arg.Any<string>()).Returns(new Dictionary<string, object>
+        // (no trucker: the self-pickup tests rely on that; SetupTruckOrder adds one). FUP-581: the
+        // create reads it strongly consistent; the eventual reads of other paths (abuse flags, the
+        // dispute step-up, the pickup alarm) see the same order.
+        var defaultOrder = new Dictionary<string, object>
         {
             { "orderId", TestOrderId },
             { "buyerId", TestBuyerId },
             { "farmerId", TestFarmerId },
             { "status", "accepted" },
             { "version", "1" }
-        });
+        };
+        _mockOrderRepo.GetByIdAsync(Arg.Any<string>()).Returns(defaultOrder);
+        _mockOrderRepo.GetByIdAsync(Arg.Any<string>(), true).Returns(defaultOrder);
 
         // Default: the order's single delivery slot is free (SIM-09), so a create writes the
         // slot claim and the delivery row together (ESC-08).
@@ -3053,6 +3057,96 @@ public partial class SyncFunctionTests
         await DidNotStampAsync(await ConfirmDeliveryOfOrderAsync(OrderEscrow66(deliveryId: "del-other")));
     }
 
+    // ---- FUP-191: an order escrow still linked to the cancelled delivery this one replaced ----
+
+    /// <summary>
+    /// The buyer confirms del-001 of ord-66 while the order escrow is still linked to del-old: del-old reads as
+    /// <paramref name="linkedStatus"/> (no row when null) and the order names <paramref name="activeDeliveryId"/>.
+    /// </summary>
+    private async Task<IEscrowRepository> ConfirmReplacementDeliveryAsync(string? linkedStatus, string? activeDeliveryId)
+    {
+        var mockEscrow = Substitute.For<IEscrowRepository>();
+        mockEscrow.GetByDeliveryIdAsync("del-001").Returns((Dictionary<string, object>?)null);
+        mockEscrow.GetByIdAsync("escrow-order-ord-66", true).Returns(OrderEscrow66(deliveryId: "del-old"));
+        var order = new Dictionary<string, object> { { "orderId", "ord-66" }, { "status", "in_transit" }, { "version", "4" } };
+        if (activeDeliveryId != null)
+        {
+            order["activeDeliveryId"] = activeDeliveryId;
+        }
+
+        _mockOrderRepo.GetByIdAsync("ord-66", true).Returns(order);
+        var function = new SyncFunction(
+            _mockSyncMeta, _mockCropRepo, _mockDynamoDb, "test-trips-table", "test-deliveries-table",
+            userRepo: _mockUserRepo, orderRepo: _mockOrderRepo, escrowRepo: mockEscrow);
+        SetupExistingDeliveryWithQrNonce("del-001", "trucker-001", "pickedUp", 1, "nonce-191", orderId: "ord-66");
+        // Set up after the confirmed delivery's row, so del-old's own read answers with its own row.
+        _mockDynamoDb.QueryAsync(Arg.Is<QueryRequest>(r => r.TableName == "test-deliveries-table"
+                && r.ExpressionAttributeValues != null
+                && r.ExpressionAttributeValues.ContainsKey(":id")
+                && r.ExpressionAttributeValues[":id"].S == "del-old"))
+            .Returns(new QueryResponse
+            {
+                Items = linkedStatus == null
+                    ? new List<Dictionary<string, AttributeValue>>()
+                    : new List<Dictionary<string, AttributeValue>>
+                    {
+                        new()
+                        {
+                            { "deliveryId", new AttributeValue { S = "del-old" } },
+                            { "orderId", new AttributeValue { S = "ord-66" } },
+                            { "status", new AttributeValue { S = linkedStatus } }
+                        }
+                    }
+            });
+
+        var response = await function.FunctionHandler(MakeAuthenticatedRequest(MakeSyncRequest(new SyncOperationRequest
+        {
+            OperationId = "op-deliver-191",
+            IdempotencyKey = "buyer-001:delivery:del-001:update:deliver-191",
+            EntityType = "delivery",
+            EntityId = "del-001",
+            Action = "update",
+            Data = new Dictionary<string, object>
+            {
+                { "status", "delivered" }, { "version", 1 }, { "scannedQrNonce", "nonce-191" }
+            }
+        }), "buyer-001", "buyer"), _context);
+
+        Assert.Equal(200, response.StatusCode);
+        Assert.Contains("success", response.Body);
+        return mockEscrow;
+    }
+
+    [Fact]
+    public async Task DeliveryConfirmed_OrderEscrowStillLinkedToTheCancelledDeliveryItReplaced_IsStamped()
+    {
+        // The re-link to the replacement failed: the DeliveryIndex names no escrow for it, and the order escrow
+        // still names the cancelled delivery, so the stamp stopped there and the farmer was never paid.
+        var escrow = await ConfirmReplacementDeliveryAsync(linkedStatus: "cancelled", activeDeliveryId: "del-001");
+
+        await escrow.Received(1).UpdateStatusAsync(
+            "escrow-order-ord-66", "2026-02-16T10:00:00Z", "escrowed", "escrowed",
+            Arg.Is<Dictionary<string, object>>(f =>
+                f.ContainsKey("deliveryConfirmedAt") && f.ContainsKey("disputeWindowEndsAt") && !f.ContainsKey("deliveryId")));
+        await _mockDynamoDb.Received().QueryAsync(Arg.Is<QueryRequest>(r => r.TableName == "test-deliveries-table"
+            && r.ExpressionAttributeValues[":id"].S == "del-old" && r.ConsistentRead == true));
+        await _mockOrderRepo.Received().GetByIdAsync("ord-66", true);
+    }
+
+    [Theory]
+    [InlineData("pickedUp", "del-001")] // the linked delivery is live: it keeps its escrow
+    [InlineData("delivered", "del-001")]
+    [InlineData(null, "del-001")] // no row for the linked delivery
+    [InlineData("cancelled", "del-old")] // an admin's cancel after pickup keeps the slot: never replaced
+    [InlineData("cancelled", "del-other")] // the order's slot holder is another delivery
+    [InlineData("cancelled", null)]
+    public async Task DeliveryConfirmed_OrderEscrowLinkedToADeliveryThisOneDidNotReplace_IsNotStamped(
+        string? linkedStatus, string? activeDeliveryId)
+    {
+        await DidNotStampAsync(await ConfirmReplacementDeliveryAsync(linkedStatus, activeDeliveryId));
+        Assert.DoesNotContain("ESCROW_DELIVERY_STAMP_FAILED", ((TestLambdaLogger)_context.Logger).Buffer.ToString());
+    }
+
     [Fact]
     public async Task DeliveryConfirmed_OrderEscrowOfAnotherOrder_IsNotStamped()
     {
@@ -3314,7 +3408,7 @@ public partial class SyncFunctionTests
         // quantity and name the pickup place and day off the row itself, so the create copies
         // them from the order, the listing and the trip it already reads.
         SetupTruckOrder();
-        _mockOrderRepo.GetByIdAsync(TestOrderId).Returns(new Dictionary<string, object>
+        _mockOrderRepo.GetByIdAsync(TestOrderId, true).Returns(new Dictionary<string, object>
         {
             { "orderId", TestOrderId }, { "buyerId", TestBuyerId }, { "farmerId", TestFarmerId },
             { "listingId", TestListingId }, { "tripId", TestTripId }, { "truckerId", TestTruckerId },
@@ -5144,7 +5238,7 @@ public partial class SyncFunctionTests
     {
         // The order was matched to a different trucker: an arbitrary authenticated
         // trucker must not be able to attach a delivery (escrow-linkage hijack).
-        _mockOrderRepo.GetByIdAsync(TestOrderId).Returns(new Dictionary<string, object>
+        _mockOrderRepo.GetByIdAsync(TestOrderId, true).Returns(new Dictionary<string, object>
         {
             { "orderId", TestOrderId },
             { "buyerId", TestBuyerId },
@@ -5165,7 +5259,7 @@ public partial class SyncFunctionTests
     [Fact]
     public async Task DeliveryCreate_TerminalOrder_ReturnsError()
     {
-        _mockOrderRepo.GetByIdAsync(TestOrderId).Returns(new Dictionary<string, object>
+        _mockOrderRepo.GetByIdAsync(TestOrderId, true).Returns(new Dictionary<string, object>
         {
             { "orderId", TestOrderId },
             { "buyerId", TestBuyerId },
@@ -5187,7 +5281,7 @@ public partial class SyncFunctionTests
     /// <summary>An order matched to the test trucker (the trucker-flow happy path).</summary>
     private void SetupTruckOrder(string status = "accepted", string truckerId = TestTruckerId)
     {
-        _mockOrderRepo.GetByIdAsync(TestOrderId).Returns(new Dictionary<string, object>
+        _mockOrderRepo.GetByIdAsync(TestOrderId, true).Returns(new Dictionary<string, object>
         {
             { "orderId", TestOrderId }, { "buyerId", TestBuyerId }, { "farmerId", TestFarmerId },
             { "listingId", TestListingId }, { "tripId", TestTripId },
@@ -5325,6 +5419,67 @@ public partial class SyncFunctionTests
             Arg.Is<Dictionary<string, AttributeValue>>(item => item["deliveryId"].S == "del-001"), null);
     }
 
+    // ---- FUP-581: a create seconds after the farmer's accept reads the order strongly consistent ----
+
+    /// <summary>The order as a lagging eventual read still shows it: funded, before the farmer's accept.</summary>
+    private void OrderLagsBeforeTheAccept(bool withTrucker)
+    {
+        var stale = new Dictionary<string, object>
+        {
+            { "orderId", TestOrderId }, { "buyerId", TestBuyerId }, { "farmerId", TestFarmerId },
+            { "status", "funded" }, { "version", "0" }
+        };
+        if (withTrucker)
+        {
+            stale["listingId"] = TestListingId;
+            stale["tripId"] = TestTripId;
+            stale["truckerId"] = TestTruckerId;
+        }
+
+        _mockOrderRepo.GetByIdAsync(TestOrderId).Returns(stale);
+    }
+
+    [Fact]
+    public async Task DeliveryCreate_SecondsAfterTheAccept_JudgesTheOrderOnAStronglyConsistentRead()
+    {
+        SetupTruckOrder(status: "accepted");
+        OrderLagsBeforeTheAccept(withTrucker: true);
+
+        var response = await _function.FunctionHandler(
+            MakeAuthenticatedRequest(MakeSyncRequest(MakeDeliveryCreateOp()), TestTruckerId), _context);
+
+        Assert.Contains("\"status\":\"success\"", response.Body);
+        await _mockOrderRepo.Received().GetByIdAsync(TestOrderId, true);
+        await _mockOrderRepo.DidNotReceive().GetByIdAsync(TestOrderId);
+    }
+
+    [Fact]
+    public async Task SelfPickupCreate_SecondsAfterTheAccept_JudgesTheOrderOnAStronglyConsistentRead()
+    {
+        SetupDeliveryPartyProfiles();
+        OrderLagsBeforeTheAccept(withTrucker: false);
+        var op = new SyncOperationRequest
+        {
+            OperationId = "op-sp-create-fup581",
+            IdempotencyKey = $"{TestBuyerId}:delivery:{TestSelfPickupDeliveryId}:create:581",
+            EntityType = "delivery",
+            EntityId = TestSelfPickupDeliveryId,
+            Action = "create",
+            Data = new Dictionary<string, object>
+            {
+                { "deliveryType", "self_pickup" }, { "orderId", TestOrderId }, { "listingId", TestListingId },
+                { "farmerId", TestFarmerId }, { "buyerId", TestBuyerId }, { "status", "pending" }
+            }
+        };
+
+        var response = await _function.FunctionHandler(
+            MakeAuthenticatedRequest(MakeSyncRequest(op), TestBuyerId, "buyer"), _context);
+
+        Assert.Contains("\"status\":\"success\"", response.Body);
+        await _mockOrderRepo.Received().GetByIdAsync(TestOrderId, true);
+        await _mockOrderRepo.DidNotReceive().GetByIdAsync(TestOrderId);
+    }
+
     private static UserDto PartyProfile(
         string userId, string role, string phone, string? displayName, string? fullName = null) => new()
         {
@@ -5441,7 +5596,7 @@ public partial class SyncFunctionTests
     [Fact]
     public async Task DeliveryCreate_PartyWithoutProfileName_UsesOrderName()
     {
-        _mockOrderRepo.GetByIdAsync(TestOrderId).Returns(new Dictionary<string, object>
+        _mockOrderRepo.GetByIdAsync(TestOrderId, true).Returns(new Dictionary<string, object>
         {
             { "orderId", TestOrderId }, { "buyerId", TestBuyerId }, { "farmerId", TestFarmerId },
             { "farmerName", "Abebe From Order" }, { "truckerId", TestTruckerId },
@@ -5466,7 +5621,7 @@ public partial class SyncFunctionTests
     [Fact]
     public async Task DeliveryCreate_PartyWithoutDisplayName_UsesFaydaName()
     {
-        _mockOrderRepo.GetByIdAsync(TestOrderId).Returns(new Dictionary<string, object>
+        _mockOrderRepo.GetByIdAsync(TestOrderId, true).Returns(new Dictionary<string, object>
         {
             { "orderId", TestOrderId }, { "buyerId", TestBuyerId }, { "farmerId", TestFarmerId },
             { "farmerName", "Abebe From Order" }, { "truckerId", TestTruckerId },
@@ -5490,7 +5645,7 @@ public partial class SyncFunctionTests
     [Fact]
     public async Task DeliveryCreate_OrderNameIsThePartyId_IsNotUsedAsTheName()
     {
-        _mockOrderRepo.GetByIdAsync(TestOrderId).Returns(new Dictionary<string, object>
+        _mockOrderRepo.GetByIdAsync(TestOrderId, true).Returns(new Dictionary<string, object>
         {
             { "orderId", TestOrderId }, { "buyerId", TestBuyerId }, { "farmerId", TestFarmerId },
             { "farmerName", TestFarmerId }, { "truckerId", TestTruckerId },
@@ -6867,6 +7022,46 @@ public partial class SyncFunctionTests
         // The order follows its delivery to delivered, then the dispute.
         Assert.Equal(new[] { "delivered", "disputed" }, orderStatuses);
         // The frozen escrow is not stamped as confirmed and not written at all.
+        await DidNotWriteTheEscrow(rig.EscrowRepo);
+    }
+
+    // FUP-191: the order escrow, disputed, still names the cancelled delivery this one replaced (the re-link
+    // failed), so the DeliveryIndex finds no escrow for the confirmed one. The order key finds it, and the
+    // confirmed delivery and its order follow the frozen money to disputed, as for a linked escrow.
+    [Fact]
+    public async Task DeliveryConfirmed_UnderADisputedEscrowStillLinkedToTheCancelledDeliveryItReplaced_TakesBothToDisputed()
+    {
+        var (rig, orderStatuses) = DisputedInTransitRig();
+        var escrow = await rig.EscrowRepo.GetByIdAsync(OrderEscrowId, true);
+        escrow!["deliveryId"] = "del-old";
+        rig.EscrowRepo.GetByDeliveryIdAsync("del-001").Returns((Dictionary<string, object>?)null);
+        (await _mockOrderRepo.GetByIdAsync("order-001", true))!["activeDeliveryId"] = "del-001";
+        rig.EscrowRepo.ClearReceivedCalls();
+        _mockDynamoDb.QueryAsync(Arg.Is<QueryRequest>(r => r.TableName == "test-deliveries-table"
+                && r.ExpressionAttributeValues != null
+                && r.ExpressionAttributeValues.ContainsKey(":id")
+                && r.ExpressionAttributeValues[":id"].S == "del-old"))
+            .Returns(new QueryResponse
+            {
+                Items = new List<Dictionary<string, AttributeValue>>
+                {
+                    new()
+                    {
+                        { "deliveryId", new AttributeValue { S = "del-old" } },
+                        { "orderId", new AttributeValue { S = "order-001" } },
+                        { "status", new AttributeValue { S = "cancelled" } }
+                    }
+                }
+            });
+
+        var response = await ConfirmInTransitDeliveryAsync(rig.Function);
+
+        var result = JsonDocument.Parse(response.Body).RootElement.GetProperty("results")[0];
+        Assert.Equal("success", result.GetProperty("status").GetString());
+        Assert.Equal("disputed", result.GetProperty("serverData").GetProperty("status").GetString());
+        await rig.EscrowRepo.Received(1).GetByIdAsync(OrderEscrowId, true);
+        await rig.DeliveryRepo.Received(1).TryMarkDisputedAsync("del-001", "buyer", "not_delivered");
+        Assert.Equal(new[] { "delivered", "disputed" }, orderStatuses);
         await DidNotWriteTheEscrow(rig.EscrowRepo);
     }
 

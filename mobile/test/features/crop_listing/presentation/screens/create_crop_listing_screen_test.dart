@@ -84,7 +84,7 @@ void main() {
     );
   });
 
-  Widget buildTestWidget() {
+  Widget buildTestWidget({bool isWeb = false}) {
     return MultiBlocProvider(
       providers: [
         BlocProvider<AuthBloc>.value(value: authBloc),
@@ -96,6 +96,7 @@ void main() {
         home: CreateCropListingScreen(
           gpsCaptureService: mockGpsService,
           photoPicker: FakeCropPhotoPicker(),
+          isWeb: isWeb,
         ),
       ),
     );
@@ -619,8 +620,16 @@ void main() {
       expect(event.placeId, 'gn-1');
     });
 
+    Finder inSnackBar(String text) =>
+        find.descendant(of: find.byType(SnackBar), matching: find.text(text));
+
     testWidgets('blocks save with a clear message when no coordinates',
         (tester) async {
+      when(() => mockGpsService.captureCurrentPosition()).thenAnswer(
+        (_) async => const GpsCaptureResult.unavailable(
+          GpsCaptureResult.noSignalReason,
+        ),
+      );
       await tester.pumpWidget(buildTestWidget());
       await tester.pumpAndSettle();
       await fillForm(tester);
@@ -628,12 +637,168 @@ void main() {
 
       verifyNever(() => cropListingBloc.add(any()));
       expect(
-        find.text(
+        inSnackBar(
           'GPS is unavailable. Pick your location from the list or turn on '
           'GPS.',
         ),
         findsOneWidget,
       );
+    });
+
+    // FUP-447: Save without a position says why there is no fix, with Open
+    // settings on the phone for a location blocked for good.
+    testWidgets('location off: Save says to turn it on', (tester) async {
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      await tester.pumpWidget(buildTestWidget());
+      await tester.pumpAndSettle();
+      await fillForm(tester);
+      await tapSave(tester);
+
+      verifyNever(() => cropListingBloc.add(any()));
+      expect(inSnackBar(l10n.cropLocationOff), findsOneWidget);
+      expect(find.byType(SnackBarAction), findsNothing);
+    });
+
+    testWidgets('blocked for good: Save offers the app settings',
+        (tester) async {
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      when(() => mockGpsService.captureCurrentPosition()).thenAnswer(
+        (_) async => const GpsCaptureResult.unavailable(
+          GpsCaptureResult.permanentlyDeniedReason,
+        ),
+      );
+      when(() => mockGpsService.openAppSettings())
+          .thenAnswer((_) async => true);
+      await tester.pumpWidget(buildTestWidget());
+      await tester.pumpAndSettle();
+      await fillForm(tester);
+      await tapSave(tester);
+
+      expect(inSnackBar(l10n.cropLocationBlocked), findsOneWidget);
+      // The snackbar slides in first.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(
+        find.widgetWithText(SnackBarAction, l10n.checkInOpenSettings),
+      );
+      await tester.pump();
+      verify(() => mockGpsService.openAppSettings()).called(1);
+    });
+
+    testWidgets('blocked on web: Save names the site settings, no action',
+        (tester) async {
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      when(() => mockGpsService.captureCurrentPosition()).thenAnswer(
+        (_) async => const GpsCaptureResult.unavailable(
+          GpsCaptureResult.permanentlyDeniedReason,
+        ),
+      );
+      await tester.pumpWidget(buildTestWidget(isWeb: true));
+      await tester.pumpAndSettle();
+      await fillForm(tester);
+      await tapSave(tester);
+
+      expect(inSnackBar(l10n.cropLocationBlockedWeb), findsOneWidget);
+      expect(find.byType(SnackBarAction), findsNothing);
+    });
+  });
+
+  // FUP-447 (SPK-01 1.5): under the location, why there is no fix and what
+  // to do, instead of "GPS unavailable" alone.
+  group('Location without a fix says why (FUP-447)', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    const reasonKey = Key('create_listing_location_reason');
+    const settingsKey = Key('create_listing_location_settings');
+
+    void noFix(String reason) =>
+        when(() => mockGpsService.captureCurrentPosition())
+            .thenAnswer((_) async => GpsCaptureResult.unavailable(reason));
+
+    final phone = {
+      GpsCaptureResult.locationOffReason: l10n.cropLocationOff,
+      GpsCaptureResult.permissionDeniedReason: l10n.cropLocationNotAllowed,
+      GpsCaptureResult.permanentlyDeniedReason: l10n.cropLocationBlocked,
+      GpsCaptureResult.noSignalReason: l10n.detailGpsPickFromList,
+    };
+
+    for (final MapEntry(key: reason, value: text) in phone.entries) {
+      testWidgets('$reason: names the cause and the way out', (tester) async {
+        noFix(reason);
+        await tester.pumpWidget(buildTestWidget());
+        await tester.pumpAndSettle();
+
+        expect(find.text('GPS unavailable'), findsOneWidget);
+        expect(tester.widget<Text>(find.byKey(reasonKey)).data, text);
+        expect(find.byIcon(Icons.refresh), findsOneWidget);
+        expect(
+          find.byKey(settingsKey),
+          reason == GpsCaptureResult.permanentlyDeniedReason
+              ? findsOneWidget
+              : findsNothing,
+          reason: 'only a permission denied for good needs the settings',
+        );
+      });
+    }
+
+    testWidgets('Open settings opens the app settings, then retry',
+        (tester) async {
+      noFix(GpsCaptureResult.permanentlyDeniedReason);
+      when(() => mockGpsService.openAppSettings())
+          .thenAnswer((_) async => true);
+      await tester.pumpWidget(buildTestWidget());
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.byKey(settingsKey));
+      await tester.tap(find.byKey(settingsKey));
+      await tester.pump();
+      verify(() => mockGpsService.openAppSettings()).called(1);
+
+      when(() => mockGpsService.captureCurrentPosition()).thenAnswer(
+        (_) async => const GpsCaptureResult.success(
+          latitude: 9.0,
+          longitude: 38.7,
+          accuracy: 10.0,
+        ),
+      );
+      await tester.tap(find.byIcon(Icons.refresh));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(reasonKey), findsNothing);
+      expect(find.byKey(settingsKey), findsNothing);
+      expect(find.textContaining('GPS Captured'), findsOneWidget);
+    });
+
+    testWidgets('on web, blocked names the site settings, no button',
+        (tester) async {
+      noFix(GpsCaptureResult.permanentlyDeniedReason);
+      await tester.pumpWidget(buildTestWidget(isWeb: true));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<Text>(find.byKey(reasonKey)).data,
+        l10n.cropLocationBlockedWeb,
+      );
+      expect(find.byKey(settingsKey), findsNothing);
+    });
+
+    test('every cause has its text in am and om', () {
+      for (final code in ['am', 'om']) {
+        final other = lookupAppLocalizations(Locale(code));
+        for (final cause in GpsUnavailableCause.values) {
+          for (final isWeb in [false, true]) {
+            final text = cropLocationCauseText(other, cause, isWeb: isWeb);
+            if (cause == GpsUnavailableCause.noSignal) {
+              expect(text, isNull);
+            } else {
+              expect(text, isNotEmpty);
+              expect(
+                text,
+                isNot(cropLocationCauseText(l10n, cause, isWeb: isWeb)),
+                reason: '$code $cause is translated',
+              );
+            }
+          }
+        }
+      }
     });
   });
 
