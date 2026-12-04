@@ -5176,10 +5176,11 @@ paths:
         ESCROW_016); `disputedBy` is the caller and the escrow's buyer or farmer (403
         ESCROW_019); not already disputed (409 ESCROW_020); status `escrowed` (422
         ESCROW_INVALID_TRANSITION); no manual payout open (409 ESCROW_038); no refund scheduled
-        (409 ESCROW_INVALID_TRANSITION); 48-hour window (400 ESCROW_018); reason, description,
-        evidence rules (400 ESCROW_017); goods picked up (422 ESCROW_041); a buyer's
-        `not_delivered` while the goods are still inside their drop-off deadline (422
-        ESCROW_INVALID_TRANSITION, the message names the time).
+        (409 ESCROW_INVALID_TRANSITION, `error.reason: refund_scheduled`); 48-hour window (400
+        ESCROW_018); reason, description, evidence rules (400 ESCROW_017); goods picked up (422
+        ESCROW_041); a buyer's `not_delivered` while the goods are still inside their drop-off
+        deadline (422 ESCROW_INVALID_TRANSITION, `error.reason: goods_on_the_way`, the message
+        names the time). Clients key these two on `error.reason`, not on the message.
 
         Side effects: escrow `disputed` with the dispute fields (in one transaction with an
         "order not closed" check); escrow-audit `dispute`; delivery `delivered` to `disputed`
@@ -11001,6 +11002,9 @@ components:
             retryAfterSeconds:
               type: integer
               description: Seconds to wait before retrying. Present on the login lockout (AUTH_015) and on ACCOUNT_005.
+            reason:
+              type: string
+              description: Which refusal a shared code is, for clients to key on instead of the message. Sent by POST /escrow/dispute as `refund_scheduled` and `goods_on_the_way` under ESCROW_INVALID_TRANSITION; absent everywhere else.
       example:
         error:
           code: AUTH_001

@@ -3915,7 +3915,11 @@
   },
   "errorOrderCancelPaymentBusy": "This order can't be cancelled now because its payment is under dispute or being settled. Wait for the outcome or contact support.",
   "@errorOrderCancelPaymentBusy": {
-    "description": "The server refused to cancel an accepted order (ORDER_CANCEL_NOT_ALLOWED) because its payment is frozen by a dispute, being settled or under review (FUP-77)"
+    "description": "The server refused to cancel an order (ORDER_CANCEL_NOT_ALLOWED) because a dispute froze or decided its payment, or it is being settled (FUP-77; reasons payment_disputed and payment_settling, FUP-180)"
+  },
+  "errorOrderCancelPaymentHeld": "This order can't be cancelled now because our team is checking its payment. Wait until the check is done or contact support.",
+  "@errorOrderCancelPaymentHeld": {
+    "description": "The server refused to cancel an order (ORDER_CANCEL_NOT_ALLOWED, reason payment_held) because its payment is held for review by the platform team (FUP-180). Neutral wording: never mention fraud or blame"
   },
   "errorOrderCancelNotAllowed": "This order can't be cancelled now. It can be cancelled only when the crops were not collected in time and nothing was picked up.",
   "@errorOrderCancelNotAllowed": {

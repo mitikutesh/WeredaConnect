@@ -3279,6 +3279,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'This order can\'t be cancelled now because its payment is under dispute or being settled. Wait for the outcome or contact support.';
 
   @override
+  String get errorOrderCancelPaymentHeld =>
+      'This order can\'t be cancelled now because our team is checking its payment. Wait until the check is done or contact support.';
+
+  @override
   String get errorOrderCancelNotAllowed =>
       'This order can\'t be cancelled now. It can be cancelled only when the crops were not collected in time and nothing was picked up.';
 

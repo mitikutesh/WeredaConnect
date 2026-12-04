@@ -393,6 +393,56 @@ void main() {
         );
       });
 
+      // FUP-180: which refusal a shared code is.
+      test('nested envelope yields the reason when the server sends one',
+          () async {
+        const path = '/escrow/dispute';
+        dioAdapter.onPost(
+          path,
+          (server) => server.reply(409, {
+            'error': {
+              'code': 'ESCROW_INVALID_TRANSITION',
+              'message': 'A refund to the buyer is scheduled for this escrow; '
+                  'it can no longer be disputed.',
+              'reason': 'refund_scheduled',
+            },
+          }),
+          data: Matchers.any,
+        );
+
+        await expectLater(
+          () => ApiClient().post<dynamic>(path, data: <String, dynamic>{}),
+          throwsA(
+            isA<ConflictException>()
+                .having((e) => e.code, 'code', 'ESCROW_INVALID_TRANSITION')
+                .having((e) => e.reason, 'reason', 'refund_scheduled'),
+          ),
+        );
+      });
+
+      test('a 422 envelope keeps its reason too', () async {
+        const path = '/escrow/dispute-422';
+        dioAdapter.onPost(
+          path,
+          (server) => server.reply(422, {
+            'error': {
+              'code': 'ESCROW_INVALID_TRANSITION',
+              'message': 'The goods are still on the way.',
+              'reason': 'goods_on_the_way',
+            },
+          }),
+          data: Matchers.any,
+        );
+
+        await expectLater(
+          () => ApiClient().post<dynamic>(path, data: <String, dynamic>{}),
+          throwsA(
+            isA<ServerException>()
+                .having((e) => e.reason, 'reason', 'goods_on_the_way'),
+          ),
+        );
+      });
+
       test('nested 400 envelope keeps its ESCROW_001 code', () async {
         const path = '/escrow/initiate-400';
         dioAdapter.onPost(
@@ -408,7 +458,8 @@ void main() {
           throwsA(
             isA<ValidationException>()
                 .having((e) => e.code, 'code', 'ESCROW_001')
-                .having((e) => e.message, 'message', 'Invalid amount.'),
+                .having((e) => e.message, 'message', 'Invalid amount.')
+                .having((e) => e.reason, 'reason', isNull),
           ),
         );
       });

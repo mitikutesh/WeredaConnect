@@ -103,9 +103,14 @@ public class EscrowServiceCancelDisputeRaceTests
     }
 
     [Theory]
-    [InlineData("disputed")]
-    [InlineData("refunded")]
-    public async Task Prepare_EscrowNotAPlainHold_IsBusy_AndHoldsNothing(string status)
+    [InlineData("disputed", OrderPaymentBusyReason.Disputed)]
+    [InlineData("dispute_resolved", OrderPaymentBusyReason.Disputed)]
+    [InlineData("held", OrderPaymentBusyReason.Held)]
+    [InlineData("initiated", OrderPaymentBusyReason.Settling)]
+    [InlineData("released", OrderPaymentBusyReason.Settling)]
+    [InlineData("refunded", OrderPaymentBusyReason.Settling)]
+    public async Task Prepare_EscrowNotAPlainHold_IsBusy_WithItsReason_AndHoldsNothing(
+        string status, OrderPaymentBusyReason reason)
     {
         _escrows.QueryByOrderIdAsync(OrderId, Arg.Any<int>()).Returns(new List<Dictionary<string, object>>());
         _escrows.GetByIdAsync(EscrowId, true).Returns(Escrow(status: status));
@@ -113,7 +118,65 @@ public class EscrowServiceCancelDisputeRaceTests
         var plan = await Service().PrepareOrderEscrowForCancelAsync(Order(), "system");
 
         plan.Readiness.Should().Be(OrderEscrowCancelReadiness.Busy);
+        plan.BusyReason.Should().Be(reason);
         plan.Held.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Prepare_APlainHold_HasNoBusyReason()
+    {
+        _escrows.QueryByOrderIdAsync(OrderId, Arg.Any<int>()).Returns(new List<Dictionary<string, object>>());
+        _escrows.GetByIdAsync(EscrowId, true).Returns(Escrow());
+
+        var plan = await Service().PrepareOrderEscrowForCancelAsync(Order(), "system");
+
+        plan.Readiness.Should().Be(OrderEscrowCancelReadiness.Ready);
+        plan.BusyReason.Should().BeNull();
+    }
+
+    // ===== FUP-180: the reason after a refused transaction =====
+
+    [Theory]
+    [InlineData("disputed", null, OrderPaymentBusyReason.Disputed)]
+    [InlineData("held", null, OrderPaymentBusyReason.Held)]
+    [InlineData("escrowed", "settlementLock", OrderPaymentBusyReason.Settling)]
+    [InlineData("escrowed", "deliveryConfirmedAt", OrderPaymentBusyReason.Settling)]
+    public async Task BusyReasonAfterRefusal_ReadsTheEscrowsAgain_AndNamesTheFirstThatIsNoLongerAPlainHold(
+        string status, string? marker, OrderPaymentBusyReason reason)
+    {
+        var planned = Escrow();
+        _escrows.GetByIdAsync(EscrowId, true)
+            .Returns(marker == null ? Escrow(status: status) : Escrow(status: status, extra: (marker, "2026-10-02T08:00:00Z")));
+
+        var found = await Service().BusyReasonAfterRefusalAsync(new[] { planned });
+
+        found.Should().Be(reason);
+    }
+
+    [Fact]
+    public async Task BusyReasonAfterRefusal_EveryEscrowAPlainHoldAgain_IsNull()
+    {
+        _escrows.GetByIdAsync(EscrowId, true).Returns(Escrow());
+
+        (await Service().BusyReasonAfterRefusalAsync(new[] { Escrow() })).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("released", OrderPaymentBusyReason.Settling)]
+    [InlineData("refunded", OrderPaymentBusyReason.Settling)]
+    [InlineData("held", null)]
+    public async Task BusyReasonAfterRefusal_ALedgerEscrowStillEscrowed_IsASettlementOnceItsCropLegIsDecided(
+        string cropLeg, OrderPaymentBusyReason? reason)
+    {
+        // ESC-20: the arm's condition also needs the crop leg held, so a decided leg on an escrowed row refused it.
+        var current = Escrow(extra: (LedgerEscrowFields.SettlementModel, LedgerEscrowFields.ModelLedger));
+        current[LedgerEscrowFields.LegStatus] = new Dictionary<string, object>
+        {
+            { LedgerEscrowFields.LegCrop, cropLeg }, { "transport", "held" }, { "commission", "held" }
+        };
+        _escrows.GetByIdAsync(EscrowId, true).Returns(current);
+
+        (await Service().BusyReasonAfterRefusalAsync(new[] { Escrow() })).Should().Be(reason);
     }
 
     // ===== The cancel: one transaction, then the ledger =====
@@ -213,6 +276,7 @@ public class EscrowServiceCancelDisputeRaceTests
 
         result.Error!.HttpStatus.Should().Be(409);
         result.Error.Code.Should().Be("ESCROW_INVALID_TRANSITION");
+        result.Error.Reason.Should().Be("refund_scheduled");
         result.Error.Message.Should().Contain("refund to the buyer is scheduled");
         await _idempotency.DidNotReceive().StoreAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>());
         await _escrows.DidNotReceive().UpdateStatusAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
@@ -232,15 +296,17 @@ public class EscrowServiceCancelDisputeRaceTests
 
         result.Error!.HttpStatus.Should().Be(409);
         result.Error.Code.Should().Be("ESCROW_INVALID_TRANSITION");
+        result.Error.Reason.Should().Be("refund_scheduled");
         result.Error.Message.Should().Contain("refund to the buyer is scheduled");
         await _idempotency.Received(1).DeleteAsync(request.IdempotencyKey);
         _auditRows.Should().BeEmpty();
     }
 
     [Theory]
-    [InlineData(true, "refund to the buyer is scheduled")]
-    [InlineData(false, "Try again")]
-    public async Task Dispute_MeetsTheCancelTransactionInFlight_IsAnsweredFromTheEscrow_NeverA500(bool armed, string message)
+    [InlineData(true, "refund to the buyer is scheduled", "refund_scheduled")]
+    [InlineData(false, "Try again", null)]
+    public async Task Dispute_MeetsTheCancelTransactionInFlight_IsAnsweredFromTheEscrow_NeverA500(
+        bool armed, string message, string? reason)
     {
         _escrows.GetByIdAsync(EscrowId).Returns(Escrow());
         _escrows.UpdateStatusAsync(EscrowId, EscrowCreatedAt, "disputed", "escrowed", Arg.Any<Dictionary<string, object>?>())
@@ -253,6 +319,7 @@ public class EscrowServiceCancelDisputeRaceTests
         result.Error!.HttpStatus.Should().Be(409);
         result.Error.Code.Should().Be("ESCROW_INVALID_TRANSITION");
         result.Error.Message.Should().Contain(message);
+        result.Error.Reason.Should().Be(reason);
         await _idempotency.Received(1).DeleteAsync(request.IdempotencyKey);
     }
 

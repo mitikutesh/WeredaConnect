@@ -202,6 +202,13 @@ public sealed record AuthError
     public required string Message { get; init; }
     public string? Field { get; init; }
     public int? RetryAfterSeconds { get; init; }
+
+    /// <summary>
+    /// FUP-180: which refusal a shared code is, for clients to key on instead of the message (for
+    /// example <c>refund_scheduled</c> on a dispute's <c>ESCROW_INVALID_TRANSITION</c>). Left out when
+    /// null, so every other error body is unchanged.
+    /// </summary>
+    public string? Reason { get; init; }
 }
 
 /// <summary>

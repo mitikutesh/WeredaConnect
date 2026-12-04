@@ -1,7 +1,7 @@
 # Order Lifecycle Contract (Status Levels & Escrow Semantics)
 
 ## Version
-2.29.0
+2.31.0
 
 ## Parties
 - **Mobile / Web** (client) — displays the status timeline, requests buyer/farmer/logistics transitions via `POST /sync`
@@ -519,8 +519,10 @@ and the trucker still get `ORDER_UNAUTHORIZED`). Decided before any write, in th
    a transient error).
 4. Every escrow of the order that still holds money is plain `escrowed` (no settlement lock, no open
    manual payout, no confirmed delivery), and the order's own escrow has not settled, else
-   `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.` When the held money has no
-   escrow record (the funding-time create failed), it is created first, as delivery linkage does.
+   `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.`, since 2.31.0 with the reason
+   token of the first escrow that refuses before the sentence (`payment_disputed`, `payment_settling` or
+   `payment_held`; `sync-protocol.md` 1.81.0). When the held money has no escrow record (the
+   funding-time create failed), it is created first, as delivery linkage does.
 
 A read or write that fails, or an escrow record that cannot be created, answers an unprefixed error
 ("... Please try again later.") and writes nothing: mobile retries it. Then, in the dispute verdict's
@@ -1205,6 +1207,7 @@ confirm step naming the old and the new total.
 
 ## Changelog
 
+- **2.31.0 (2026-12-04)**: Payment reasons of a refused cancel (FUP-180, `sync-protocol.md` 1.81.0): the money check of the transport-failure cancel and of a funded order's close names its reason before the unchanged sentence, `ORDER_CANCEL_NOT_ALLOWED: payment_disputed|payment_settling|payment_held: The payment is being settled or reviewed.`; after a transaction an escrow refused, the escrows are read again for it. 2.30.0 belongs to a change in flight.
 - **2.29.0 (2026-12-03)**: Notices of an admin's re-open (FUP-332, FUP-361, `notifications-api.md` 1.10.0): a `pending` exit of `reopen-pickup` or `reopen-no-show` tells the trucker (on a self-pickup the buyer collecting) and the farmer `pickup_reopened` with the new `pickupDeadlineAt`, and the buyer of a trip order `pickup_reopened_info` without one, once per re-open (read from the `pickupReopen` stamp); the no-show re-open's `awaiting_transport → accepted` no longer emits `order_confirmed`. No change to the endpoints, the writes or the stored fields.
 - **2.28.1 (2026-11-30)**: Fraud signal on a refused list (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): `GET /orders` with a `buyerId`, `farmerId` or `truckerId` that is not the caller records `ROLE_FORBIDDEN` on the caller, the named id as the entity; no app sends another user's id there. The answer is unchanged. Not a source: `GET /orders/{id}` of an order the caller is no party to (a push for another account on a shared phone reads it, and the web route `/orders/{orderId}` can be opened from the browser history).
 - **2.28.0 (2026-11-29)**: Rating reminder (GCR-12, `notifications-api.md` 1.9.0, `data-models.md` 1.26.0): the order cron's new hourly action `rating_reminders` reads the deliveries confirmed 48 to 51 hours ago (the deliveries' `StatusIndex`, oldest first) and stamps the new server-only `ratingReminderAt` once on an order whose buyer can still rate it and has not rated every ratee (Fields above); the order notifier tells the buyer `rating_reminder`. The ratings are read through the cron's Query grant on `RateeIdCreatedAtIndex` (`createdAt` at least an hour before the confirm, the rating id as the filter); no new grant, no flag. The marker is dropped from client payloads. The escrow rule a rating and the reminder share (`RatingRules.EscrowStatusAsync`) is the sync's existing one, unchanged. No status, money or client-model change.
