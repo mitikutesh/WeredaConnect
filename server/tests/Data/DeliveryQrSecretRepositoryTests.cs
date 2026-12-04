@@ -41,25 +41,44 @@ public class DeliveryQrSecretRepositoryTests
         put.UpdateExpression.Should().Be(
             "SET #nonce = :nonce, #issuedAt = :now, #exp = :exp REMOVE #missP, #missD");
         put.ExpressionAttributeValues[":now"].S.Should().NotBeNullOrEmpty();
-        put.ConditionExpression.Should().Be("attribute_not_exists(#nonce) OR #nonce <> :nonce");
+        put.ConditionExpression.Should().Be(NewNonceCondition);
         put.ExpressionAttributeNames["#missP"].Should().Be("codeMissesPickedUp");
         put.ExpressionAttributeNames["#missD"].Should().Be("codeMissesDelivered");
         put.ExpressionAttributeValues[":nonce"].S.Should().Be("nonce-2");
     }
 
+    private const string NewNonceCondition = "attribute_not_exists(#nonce) OR #nonce <> :nonce";
+
     [Fact]
     public async Task PutNonce_TheSameNonceAgain_KeepsTheMisses_AndItsFreshness()
     {
         _dynamoDb.UpdateItemAsync(
-                Arg.Is<UpdateItemRequest>(r => r.ConditionExpression != null), Arg.Any<CancellationToken>())
+                Arg.Is<UpdateItemRequest>(r => r.ConditionExpression == NewNonceCondition), Arg.Any<CancellationToken>())
             .ThrowsAsync(new ConditionalCheckFailedException("same nonce"));
 
         await _repo.PutNonceAsync("del-1", "nonce-1");
 
+        _updates.Should().HaveCount(2);
         var refresh = _updates.Last();
-        refresh.ConditionExpression.Should().BeNull();
+        refresh.ConditionExpression.Should().Be("#nonce = :nonce");
         refresh.UpdateExpression.Should().Be("SET #nonce = :nonce, #issuedAt = if_not_exists(#issuedAt, :now), #exp = :exp");
         refresh.ExpressionAttributeNames.Should().NotContainKey("#missP");
+        refresh.ExpressionAttributeValues[":nonce"].S.Should().Be("nonce-1");
+    }
+
+    [Fact]
+    public async Task PutNonce_TheSameNonceAgain_WhileANewerOneIsStoredInBetween_WritesNothing()
+    {
+        // Review nit on FUP-323: the first write sees nonce-1 stored (same nonce), then the farmer's new
+        // nonce-2 lands before the refresh. The refresh is conditional on nonce-1, so it fails and is
+        // dropped: nonce-2 keeps its value and its issuedAt.
+        _dynamoDb.UpdateItemAsync(Arg.Any<UpdateItemRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new ConditionalCheckFailedException("same nonce, then a newer one"));
+
+        var put = () => _repo.PutNonceAsync("del-1", "nonce-1");
+
+        await put.Should().NotThrowAsync();
+        _updates.Select(u => u.ConditionExpression).Should().Equal(NewNonceCondition, "#nonce = :nonce");
     }
 
     [Theory]

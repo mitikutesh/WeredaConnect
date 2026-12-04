@@ -81,6 +81,12 @@ public sealed class DeliveryQrSecretRepository : IDeliveryQrSecretRepository
                 request.ExpressionAttributeNames["#missP"] = CodeMissesAttribute("pickedUp")!;
                 request.ExpressionAttributeNames["#missD"] = CodeMissesAttribute("delivered")!;
             }
+            else
+            {
+                // Only while this nonce is still the stored one: a new nonce stored in between
+                // keeps its own value and issuedAt.
+                request.ConditionExpression = "#nonce = :nonce";
+            }
 
             return request;
         }
@@ -92,7 +98,16 @@ public sealed class DeliveryQrSecretRepository : IDeliveryQrSecretRepository
         catch (ConditionalCheckFailedException)
         {
             // The same nonce again: refresh the TTL, keep its freshness and the misses.
-            await _dynamoDb.UpdateItemAsync(Request(newNonce: false));
+            try
+            {
+                await _dynamoDb.UpdateItemAsync(Request(newNonce: false));
+            }
+            catch (ConditionalCheckFailedException)
+            {
+                // A new nonce was stored between the two writes: it is the farmer's current
+                // code, so this older one must not replace it (it would take the new one's
+                // issuedAt). Nothing to write.
+            }
         }
     }
 

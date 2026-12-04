@@ -1483,7 +1483,8 @@ as a delivery with `deliveryType: "self_pickup"`:
   open makes a new one) replaces it with a new `issuedAt`, clears both legs' typed-code misses and
   starts its own 14 days, as the trucker's renewed drop-off nonce does (2.7.0); the same nonce sent
   again (a retried or resent persist) keeps its `issuedAt`, so sending a code again never makes it
-  fresher. A new nonce is stored only while the delivery is `pending` (above), so the 14 days of the
+  fresher, and refreshes only while it is still the stored one (a new nonce stored between the two
+  writes is kept with its own `issuedAt`). A new nonce is stored only while the delivery is `pending` (above), so the 14 days of the
   drop-off on the farmer's nonce count from the last one stored before pickup. Before, `issuedAt`
   stayed the first QR's (`if_not_exists`), so a delivery waiting more than 14 days for its pickup was
   refused `DELIVERY_NONCE_EXPIRED: QR code has expired. Ask the farmer to show a fresh code.` for
@@ -1692,7 +1693,9 @@ as a delivery with `deliveryType: "self_pickup"`:
   sent without `accuracyM` (an older app, or a platform that gave none): it is judged by its distance
   alone, as before 2.29.0. The audit row adds `;coarse=true` (after `;mocked=true` when both). Any kind,
   `crops_ready` and `arrived_dropoff` (P.4) included. The parties' view is unchanged
-  (`distanceChecked: false`, no flag).
+  (`distanceChecked: false`, no flag). Known limit (FUP-708, an owner decision due before either
+  judgement's flag goes on): only the first check-in of a kind is kept, so a coarse first fix is final
+  and nobody is told; a later, better fix gets the first one's answer.
 - **What the parties read.** `GET /orders`, `GET /orders/{id}` and the `/sync` order rows return
   `pickupJudgement`, `pickupJudgedAt` and `checkIns` per kind as `{receivedAt, capturedAt?,
   distanceChecked, late}`: no coordinates, no accuracy, no sender. The stamped point is never returned.

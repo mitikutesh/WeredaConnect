@@ -5,7 +5,8 @@ import { CheckInEvidenceDetails } from "./CheckInEvidence";
 
 /* FUP-604 (delivery-verification-api.md 2.27.0 P.4): the trucker's drop-off check-in and, when one was kept, the first
  * attempt more than 5 km from every drop-off point, with what the parties' view leaves out: the fix, the sender and
- * whether the phone flagged the fix as a mock location (a mocked check-in never lets the system confirm the delivery,
+ * whether the check-in was not measured because the phone flagged the fix as a mock location or, FUP-445
+ * (2.29.0), because the fix was coarser than 1,000 m (such a check-in never lets the system confirm the delivery,
  * so a silent buyer becomes a dispute). On the transaction view and the dispute's Timeline tab. */
 export function DropoffEvidenceCard({ evidence }: { evidence: DropoffEvidence }) {
   const { t } = useLocale();
