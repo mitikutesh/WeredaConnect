@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:wereda_connect/core/database/schemas/payment.dart';
 import 'package:wereda_connect/core/database/schemas/sync_operation.dart';
 import 'package:wereda_connect/core/database/schemas/trip.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
+import 'package:wereda_connect/core/sync/marketplace_sync.dart';
 import 'package:wereda_connect/core/sync/sync_queue.dart';
 import 'package:wereda_connect/features/trip_listing/data/repositories/trip_listing_repository.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_bloc.dart';
@@ -16,6 +18,34 @@ import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_list
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_state.dart';
 
 import '../../../../helpers/wait_for.dart';
+
+/// FUP-414: an own-trip pull that answers when the test says so, as one on
+/// flaky 3G.
+class _HeldOwnTripSync extends Fake implements MarketplaceSync {
+  final answer = Completer<bool>();
+  final List<String> asked = [];
+
+  @override
+  Future<bool> pullOwnTrips({required String truckerId}) {
+    asked.add(truckerId);
+    return answer.future;
+  }
+}
+
+/// Counts the trucker's list reads that completed.
+class _CountingTripRepository extends TripListingRepository {
+  _CountingTripRepository(Isar isar)
+      : super(isar: isar, syncQueue: SyncQueue(isar));
+
+  int reads = 0;
+
+  @override
+  Future<List<Trip>> getTripsByTrucker(String truckerId) async {
+    final trips = await super.getTripsByTrucker(truckerId);
+    reads++;
+    return trips;
+  }
+}
 
 void main() {
   group('TripListingBloc', () {
@@ -502,6 +532,212 @@ void main() {
       final created = states[1] as TripCreated;
       expect(created.trip.fromWoreda, 'ቢሾፍቱ');
       expect(created.trip.toWoreda, 'አዲስ አበባ');
+    });
+
+    // FUP-414: My trips waited for the own-trip pull before it showed the
+    // stored trips: a spinner until the request timed out on flaky 3G.
+    group('FUP-414: the stored trips first', () {
+      late _HeldOwnTripSync sync;
+      late _CountingTripRepository counting;
+      late TripListingBloc bloc;
+      late List<TripListingState> states;
+
+      setUp(() {
+        sync = _HeldOwnTripSync();
+        counting = _CountingTripRepository(isar);
+        bloc = TripListingBloc(repository: counting, marketplaceSync: sync);
+        states = [];
+        final subscription = bloc.stream.listen(states.add);
+        addTearDown(subscription.cancel);
+        addTearDown(bloc.close);
+      });
+
+      Future<Trip> createTrip({String toWoreda = 'Addis Ababa'}) =>
+          repository.createTrip(
+            truckerId: 'trucker-001',
+            truckerName: 'Test Trucker',
+            truckerPhone: '+251911000000',
+            fromWoreda: 'Bishoftu',
+            toWoreda: toWoreda,
+            departureDate: DateTime.now().add(const Duration(days: 2)).toUtc(),
+            capacity: 150.0,
+            pricePerQuintal: 120.0,
+          );
+
+      /// What a pull that brought a funding stores: [tripId] is matched.
+      Future<void> pulledMatched(String tripId) => isar.writeTxn(() async {
+            final trip =
+                (await isar.trips.filter().tripIdEqualTo(tripId).findFirst())!
+                  ..status = TripStatus.matched
+                  ..version = 2;
+            await isar.trips.put(trip);
+          });
+
+      test(
+          'LoadTrips shows the stored trips while the pull is on its way, '
+          'and the pulled status once the pull changed a trip', () async {
+        final trip = await createTrip();
+
+        bloc.add(const LoadTrips(truckerId: 'trucker-001'));
+        await waitForStates(states, 2);
+
+        expect(states[0], isA<TripListingLoading>());
+        expect(
+          (states[1] as TripsLoaded).trips.single.status,
+          TripStatus.open,
+        );
+        expect(sync.answer.isCompleted, isFalse);
+        expect(sync.asked, ['trucker-001']);
+
+        await pulledMatched(trip.tripId);
+        sync.answer.complete(true);
+        await waitForStates(states, 3);
+
+        expect(
+          (states[2] as TripsLoaded).trips.single.status,
+          TripStatus.matched,
+        );
+      });
+
+      test('a pull that changed nothing paints nothing more', () async {
+        await createTrip();
+        bloc.add(const LoadTrips(truckerId: 'trucker-001'));
+        await waitForStates(states, 2);
+
+        sync.answer.complete(false);
+        await pumpEventQueue();
+
+        expect(states, hasLength(2));
+        expect(counting.reads, 1);
+      });
+
+      test('a pull that fails offline leaves the stored trips, no error',
+          () async {
+        await createTrip();
+        bloc.add(const LoadTrips(truckerId: 'trucker-001'));
+        await waitForStates(states, 2);
+
+        sync.answer.completeError(Exception('offline'));
+        await pumpEventQueue();
+
+        expect(states, hasLength(2));
+        expect(bloc.state, isA<TripsLoaded>());
+      });
+
+      test(
+          'a cancel made while the pull is on its way is not overwritten when '
+          'the pull answers', () async {
+        final trip = await createTrip();
+        final other = await createTrip(toWoreda: 'Adama');
+        bloc.add(const LoadTrips(truckerId: 'trucker-001'));
+        await waitForStates(states, 2);
+
+        bloc.add(CancelTrip(tripId: trip.tripId, truckerId: 'trucker-001'));
+        await waitForStates(states, 4);
+        final cancelled = states[3];
+        expect(cancelled, isA<TripCancelled>());
+        expect((cancelled as TripCancelled).tripId, trip.tripId);
+
+        await pulledMatched(other.tripId);
+        sync.answer.complete(true);
+        // The load reads the pulled trips again, then finds the cancel's
+        // state in place and leaves it.
+        await waitFor(() => counting.reads == 2);
+        await pumpEventQueue();
+
+        expect(counting.reads, 2);
+        expect(states, hasLength(4));
+        expect(bloc.state, same(cancelled));
+      });
+
+      test(
+          'with no trip stored (a fresh login) the spinner stays until the '
+          'pull is done, then shows what it stored', () async {
+        bloc.add(const LoadTrips(truckerId: 'trucker-001'));
+        await waitFor(() => sync.asked.isNotEmpty);
+        await pumpEventQueue();
+
+        // Not "No trips found", which would invite a duplicate post.
+        expect(states, [isA<TripListingLoading>()]);
+
+        final trip = await createTrip();
+        sync.answer.complete(true);
+        await waitForStates(states, 2);
+
+        expect((states[1] as TripsLoaded).trips.single.tripId, trip.tripId);
+        expect(counting.reads, 2);
+      });
+
+      test(
+          'with no trip stored, a pull that found none or failed ends the '
+          'spinner with the empty list', () async {
+        bloc.add(const LoadTrips(truckerId: 'trucker-001'));
+        await waitFor(() => sync.asked.isNotEmpty);
+        await pumpEventQueue();
+        expect(states, hasLength(1));
+
+        sync.answer.completeError(Exception('offline'));
+        await waitForStates(states, 2);
+
+        expect((states[1] as TripsLoaded).trips, isEmpty);
+        expect(counting.reads, 1);
+        expect(states, hasLength(2));
+      });
+
+      test(
+          'with no trip stored, a create shown while the spinner waits is '
+          'not overwritten when the pull answers', () async {
+        bloc.add(const LoadTrips(truckerId: 'trucker-001'));
+        await waitFor(() => sync.asked.isNotEmpty);
+
+        bloc.add(
+          CreateTrip(
+            truckerId: 'trucker-001',
+            truckerName: 'Test Trucker',
+            truckerPhone: '+251911000000',
+            fromWoreda: 'Bishoftu',
+            toWoreda: 'Adama',
+            departureDate: DateTime.now().add(const Duration(days: 2)).toUtc(),
+            capacity: 150.0,
+            pricePerQuintal: 120.0,
+          ),
+        );
+        // The create's own Loading equals the one showing, so it is not
+        // emitted again.
+        await waitForStates(states, 2);
+        final created = states[1];
+        expect(created, isA<TripCreated>());
+
+        sync.answer.complete(true);
+        await waitFor(() => counting.reads == 2);
+        await pumpEventQueue();
+
+        expect(states, hasLength(2));
+        expect(bloc.state, same(created));
+      });
+
+      test(
+          'FilterTrips shows the stored trips of the route at once, and the '
+          'pulled ones of the same route after', () async {
+        final trip = await createTrip();
+        await createTrip(toWoreda: 'Adama');
+
+        bloc.add(
+          const FilterTrips(truckerId: 'trucker-001', toWoreda: 'Addis Ababa'),
+        );
+        await waitForStates(states, 2);
+        final shown = states[1] as TripsLoaded;
+        expect(shown.trips.single.tripId, trip.tripId);
+        expect(shown.toWoredaFilter, 'Addis Ababa');
+
+        await pulledMatched(trip.tripId);
+        sync.answer.complete(true);
+        await waitForStates(states, 3);
+
+        final pulled = states[2] as TripsLoaded;
+        expect(pulled.trips.single.status, TripStatus.matched);
+        expect(pulled.toWoredaFilter, 'Addis Ababa');
+      });
     });
   });
 }
