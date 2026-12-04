@@ -357,12 +357,16 @@ public sealed record AdminUserDetailResponse
 
     /// <summary>
     /// FUP-317 (user-entity.md 2.3.0 section 14): the user's accepted profile edits, newest first, at most 50; empty
-    /// when there are none. Absent when the transaction-audit table is not configured or could not be read, and for a
-    /// deleting or deleted account (<see cref="ProfileHistoryHidden"/>).
+    /// when there are none. FUP-420 (2.5.0): with <c>profileHistoryBefore</c>, the 50 newest before that time. Absent
+    /// when the transaction-audit table is not configured or could not be read, and for a deleting or deleted account
+    /// (<see cref="ProfileHistoryHidden"/>).
     /// </summary>
     public List<AdminProfileEditDto>? ProfileHistory { get; init; }
 
-    /// <summary>FUP-317: true when the user has older edits than the ones listed; absent with the history.</summary>
+    /// <summary>
+    /// FUP-317: true when the user has older edits than the ones listed (FUP-420: the next page is read with the last
+    /// one's <see cref="AdminProfileEditDto.EditedAt"/> as <c>profileHistoryBefore</c>); absent with the history.
+    /// </summary>
     public bool? ProfileHistoryMore { get; init; }
 
     /// <summary>
@@ -578,6 +582,12 @@ public sealed record AdminTransactionDetailResponse
 
     /// <summary>FUP-287: the pickup judgement with its check-ins as evidence; absent for an order never stamped judgeable.</summary>
     public AdminPickupEvidenceDto? PickupEvidence { get; init; }
+
+    /// <summary>
+    /// FUP-604: the trucker's drop-off check-in and attempt as stored; empty for an order stamped for the drop-off
+    /// judgement with neither stored, absent for an order neither stamped nor storing one.
+    /// </summary>
+    public AdminDropoffEvidenceDto? DropoffEvidence { get; init; }
 
     /// <summary>
     /// GCR-07 (reputation-api.md 9.5): the conduct stamp of each party of the order; absent when the admin Lambda has
@@ -875,6 +885,13 @@ public sealed record AdminDisputeEvidenceResponse
 
     /// <summary>The handoffs that happened, in time order: the pickup, then the drop-off (or the self-pickup).</summary>
     public required List<AdminHandoffEvidenceDto> Handoffs { get; init; }
+
+    /// <summary>
+    /// FUP-604 (escrow-protocol.md 2.37.0): the order's drop-off check-in and attempt as stored, as on the transaction
+    /// view; empty for a stamped order with neither stored, absent without an order or for one neither stamped nor
+    /// storing one.
+    /// </summary>
+    public AdminDropoffEvidenceDto? DropoffEvidence { get; init; }
 
     /// <summary>
     /// The messages of the order's and the delivery's threads, oldest first; only with

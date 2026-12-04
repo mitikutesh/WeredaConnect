@@ -51,7 +51,10 @@ public sealed record AdminPickupEvidenceDto
     public AdminPickupReopenDto? LastReopen { get; init; }
 }
 
-/// <summary>FUP-287: one stored check-in (<c>checkIns.{kind}</c>) with everything the server kept.</summary>
+/// <summary>
+/// FUP-287: one stored check-in (<c>checkIns.{kind}</c>) with everything the server kept. FUP-604: also the drop-off
+/// check-in and attempt (<see cref="AdminDropoffEvidenceDto"/>).
+/// </summary>
 public sealed record AdminCheckInEvidenceDto
 {
     /// <summary>When the server received it (ISO 8601): the only time the judgement reads.</summary>
@@ -82,6 +85,29 @@ public sealed record AdminCheckInEvidenceDto
 
     /// <summary>A farmer's fix more than 5 km away: kept, counted as unmeasured.</summary>
     public bool OutOfRange { get; init; }
+
+    /// <summary>
+    /// FUP-604: the phone flagged the fix as a mock location (FUP-289, <c>mocked</c> on the stored entry): kept with
+    /// its distance, counted as unmeasured. Admin routes only; the parties' check-in view never carries it.
+    /// </summary>
+    public bool Mocked { get; init; }
+}
+
+/// <summary>
+/// FUP-604 (delivery-verification-api.md 2.27.0 P.4): the trucker's drop-off check-in and out-of-range attempt as the
+/// admin transaction and dispute views read them, with everything the server kept. The parties' order shows only
+/// <c>checkIns.arrived_dropoff</c> (times, <c>distanceChecked</c>, <c>late</c>). Admin routes only.
+/// </summary>
+public sealed record AdminDropoffEvidenceDto
+{
+    /// <summary>The stored drop-off check-in (<c>dropoffCheckIn</c>); absent when the trucker has not checked in.</summary>
+    public AdminCheckInEvidenceDto? CheckIn { get; init; }
+
+    /// <summary>
+    /// The trucker's first check-in more than 5 km from every drop-off point (<c>dropoffAttempt</c>, <c>outOfRange</c>);
+    /// it never counts as a check-in. Absent when none was kept.
+    /// </summary>
+    public AdminCheckInEvidenceDto? Attempt { get; init; }
 }
 
 /// <summary>FUP-287: the order's <c>pickupReopen</c> stamp, as the admin reads it.</summary>

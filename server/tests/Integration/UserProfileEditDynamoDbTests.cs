@@ -463,4 +463,57 @@ public sealed class UserProfileEditDynamoDbTests : IAsyncLifetime
         log.StatusCode.Should().Be(200, log.Body);
         log.Body.Should().Contain("profile_edited").And.NotContain("Abebe K.").And.NotContain("Abebe Kebede Tola");
     }
+
+    /// <summary>The admin user detail of <paramref name="userId"/>, with FUP-420's cursor when given.</summary>
+    private Task<APIGatewayProxyResponse> AdminDetailAsync(string userId, string? before = null)
+        => new AdminFunction(Ddb, Table, transactionAuditTable: AuditTable).FunctionHandler(
+            new APIGatewayProxyRequest
+            {
+                HttpMethod = "GET",
+                Path = $"/admin/users/{userId}",
+                QueryStringParameters = before == null
+                    ? null
+                    : new Dictionary<string, string> { [ProfileEditAudit.BeforeParam] = before },
+                RequestContext = new APIGatewayProxyRequest.ProxyRequestContext
+                {
+                    Authorizer = new APIGatewayCustomAuthorizerContext { { "sub", "admin-1" }, { "role", "admin" } }
+                }
+            }, _ctx);
+
+    [LocalDynamoDbFact]
+    public async Task TheAdmin_PagesBackToTheFirstEdit_OfAnAccountWithMoreThan50()
+    {
+        // FUP-420: 53 edits, a minute apart, written as the sync edit writes them.
+        var seeded = await SeedAsync("paged", "farmer");
+        var audit = new TransactionAuditRepository(Ddb, AuditTable);
+        var first = new DateTime(2026, 11, 1, 8, 0, 0, DateTimeKind.Utc);
+        for (var i = 0; i < 53; i++)
+        {
+            await audit.AppendAsync(ProfileEditAudit.Entry(
+                seeded, new Dictionary<string, string> { ["displayName"] = $"Name {i}" },
+                new AuditContext { Actor = seeded.UserId, ActorRole = "farmer" }, first.AddMinutes(i).ToString("o")));
+        }
+
+        var seen = new List<string>();
+        string? before = null;
+        var pages = 0;
+        bool more;
+        do
+        {
+            var response = await AdminDetailAsync(seeded.UserId, before);
+            response.StatusCode.Should().Be(200, response.Body);
+            using var doc = JsonDocument.Parse(response.Body);
+            var page = doc.RootElement.GetProperty("profileHistory").EnumerateArray()
+                .Select(e => e.GetProperty("editedAt").GetString()!).ToList();
+            more = doc.RootElement.GetProperty("profileHistoryMore").GetBoolean();
+            seen.AddRange(page);
+            before = page[^1];
+            pages++;
+        } while (more && pages < 5);
+
+        pages.Should().Be(2);
+        seen.Should().HaveCount(53).And.OnlyHaveUniqueItems();
+        seen.Should().BeInDescendingOrder(StringComparer.Ordinal);
+        seen[^1].Should().Be(first.ToString("o"), "the last page ends on the first edit");
+    }
 }

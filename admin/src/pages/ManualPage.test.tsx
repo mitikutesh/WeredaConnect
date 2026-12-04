@@ -188,7 +188,11 @@ describe("ManualPage", () => {
     renderManual("/manual/04-orders");
 
     expect(await screen.findByText("The manual could not be loaded. Reload the page.")).toBeTruthy();
-    expect(await screen.findByText("This chapter could not be loaded. Reload the page.")).toBeTruthy();
+    // useManualChapter retries a non-404 failure once, after the default 1 s delay: wait past it, or the error
+    // lands right at findByText's 1 s default and the test flakes.
+    expect(
+      await screen.findByText("This chapter could not be loaded. Reload the page.", {}, { timeout: 3000 }),
+    ).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Back to the contents" })).toBeNull();
   });
 
