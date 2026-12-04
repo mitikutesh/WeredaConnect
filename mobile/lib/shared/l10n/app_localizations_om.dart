@@ -6834,4 +6834,28 @@ class AppLocalizationsOm extends AppLocalizations {
 
   @override
   String get helpChapterUnavailable => 'Boqonnaan kun banamuu hin dandeenye.';
+
+  @override
+  String get errorProfileNameMissing =>
+      'Ibsi keessan ammaaf maqaa hin qabu, kanaaf kun hin olkaa\'amne. Ibsa, Piroofaayilii gulaali keessatti maqaa keessan itti dabalaatii irra deebi\'aa yaalaa.';
+
+  @override
+  String get errorProfileNameMissingKept =>
+      'Ammaaf hin ergamne: ibsi keessan maqaa hin qabu. Ibsa, Piroofaayilii gulaali keessatti maqaa keessan itti dabalaa. Jijjiiramni kun bilbila keessan irratti kuufameera, sana booda ni ergama.';
+
+  @override
+  String get deliveryErrorPartyNameMissing =>
+      'Geejjibni hin uumamne: namni ajaja kana irra jiru tokko ibsa isaa irratti ammaaf maqaa hin qabu. Erga maqaan Ibsa, Piroofaayilii gulaali keessatti dabalamee booda irra deebi\'aa yaalaa.';
+
+  @override
+  String get errorDeliveryPartyNameMissingKept =>
+      'Geejjibni ammaaf hin uumamne: namni ajaja kana irra jiru tokko ibsa isaa irratti maqaa hin qabu. Bilbila keessan irratti kuufameera. Erga maqaan Ibsa, Piroofaayilii gulaali keessatti dabalamee booda Irra Deebi\'ii Yaali tuqaa.';
+
+  @override
+  String get errorRatingInDispute =>
+      'Ajajni kun falmii keessa jira, kanaaf sadarkeessuun hin danda\'amu. Sadarkeen keessan hin olkaa\'amne.';
+
+  @override
+  String get errorRatingNotDelivered =>
+      'Sadarkeen hin olkaa\'amne: ajajni kun akka geejjibame hin galmoofne.';
 }

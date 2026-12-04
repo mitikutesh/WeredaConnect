@@ -8,6 +8,7 @@ import 'package:wereda_connect/core/database/schemas/crop_listing.dart';
 import 'package:wereda_connect/core/database/schemas/delivery.dart';
 import 'package:wereda_connect/core/database/schemas/message.dart';
 import 'package:wereda_connect/core/database/schemas/order.dart';
+import 'package:wereda_connect/core/database/schemas/rating.dart';
 import 'package:wereda_connect/core/database/schemas/sync_operation.dart';
 import 'package:wereda_connect/core/database/schemas/trip.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
@@ -68,6 +69,7 @@ void main() {
         MessageSchema,
         CropListingSchema,
         TripSchema,
+        RatingSchema,
       ],
       directory: tempDir.path,
       name: 'marketplace_revert_${DateTime.now().microsecondsSinceEpoch}',
@@ -791,6 +793,180 @@ void main() {
       await sync.revertRejected(op, 'MESSAGE_FORBIDDEN: no');
 
       expect(await loadMessage(), isNotNull);
+    });
+  });
+
+  // FUP-546 (sync-protocol.md 1.78.0, rating-api.md 1.9.0): a rating the
+  // server refused (in dispute, not delivered, not a party) can never be
+  // saved, so the phone forgets it and the order shows Rate again.
+  group('revertRejected for a refused rating (FUP-546)', () {
+    const ratingId = 'order-1:farmer-1';
+
+    Future<SyncOperation> savedRating() async {
+      await isar.writeTxn(() async {
+        await isar.ratings.put(
+          Rating()
+            ..ratingId = ratingId
+            ..orderId = 'order-1'
+            ..raterId = 'buyer-1'
+            ..rateeId = 'farmer-1'
+            ..rateeRole = 'farmer'
+            ..stars = 4
+            ..createdAt = DateTime.utc(2026, 11)
+            ..updatedAt = DateTime.utc(2026, 11)
+            ..version = 1,
+        );
+        await isar.ratings.put(
+          Rating()
+            ..ratingId = 'order-1:trucker-1'
+            ..orderId = 'order-1'
+            ..raterId = 'buyer-1'
+            ..rateeId = 'trucker-1'
+            ..rateeRole = 'trucker'
+            ..stars = 5
+            ..createdAt = DateTime.utc(2026, 11)
+            ..updatedAt = DateTime.utc(2026, 11)
+            ..version = 1,
+        );
+      });
+      return queue.enqueue(
+        userId: 'buyer-1',
+        entityType: 'rating',
+        entityId: ratingId,
+        action: 'create',
+        data: '{"ratingId":"$ratingId"}',
+        operationId: 'op-rating',
+      );
+    }
+
+    Future<List<String>> ratingIds() async => [
+          for (final rating in await isar.ratings.where().findAll())
+            rating.ratingId,
+        ];
+
+    for (final message in [
+      'RATING_FORBIDDEN: This order is in dispute and cannot be rated.',
+      'RATING_FORBIDDEN: You can only rate a delivered order.',
+      'RATING_FORBIDDEN: You can only rate your own orders.',
+    ]) {
+      test('removes the refused rating only: $message', () async {
+        final op = await savedRating();
+
+        await sync.revertRejected(op, message);
+
+        expect(await ratingIds(), ['order-1:trucker-1']);
+        verifyZeroInteractions(api);
+      });
+    }
+
+    test('any other rating refusal keeps it', () async {
+      final op = await savedRating();
+
+      await sync.revertRejected(op, 'RATING_VALIDATION: stars must be 1-5.');
+
+      expect(await ratingIds(), hasLength(2));
+      verifyZeroInteractions(api);
+    });
+  });
+
+  // FUP-546 review (sync-protocol.md 1.78.0): a rating refused as not
+  // delivered may still land while this phone holds that its order is or
+  // is about to be delivered; the executor then retries it and keeps it.
+  group('ratingAwaitsDelivery (FUP-546 review)', () {
+    const deliveryId = '550e8400-e29b-41d4-a716-446655440000';
+
+    Future<void> putDelivery(DeliveryStatus status, {String? orderId}) =>
+        isar.writeTxn(() async {
+          await isar.deliverys.put(
+            Delivery()
+              ..deliveryId = deliveryId
+              ..orderId = orderId ?? 'order-1'
+              ..tripId = 'trip-1'
+              ..listingId = 'listing-1'
+              ..farmerId = 'farmer-1'
+              ..farmerName = 'Farmer'
+              ..truckerId = 'trucker-1'
+              ..truckerName = 'Trucker'
+              ..buyerId = 'buyer-1'
+              ..buyerName = 'Buyer'
+              ..qrToken = 'qr'
+              ..status = status
+              ..createdAt = DateTime.utc(2026, 11)
+              ..updatedAt = DateTime.utc(2026, 11)
+              ..version = 2,
+          );
+        });
+
+    Future<SyncOperation> confirm() => queue.enqueue(
+          userId: 'buyer-1',
+          entityType: 'delivery',
+          entityId: deliveryId,
+          action: 'update',
+          data: '{"status":"delivered","version":2}',
+          operationId: 'op-confirm',
+        );
+
+    Future<SyncOperation> rating({String? data}) => queue.enqueue(
+          userId: 'buyer-1',
+          entityType: 'rating',
+          entityId: 'order-1:farmer-1',
+          action: 'create',
+          data: data ?? '{"orderId":"order-1","stars":4}',
+          operationId: 'op-rating',
+        );
+
+    test('nothing on the phone says delivered: no', () async {
+      expect(await sync.ratingAwaitsDelivery(await rating()), isFalse);
+    });
+
+    test("the buyer's confirm saved here (delivery delivered): yes", () async {
+      await putDelivery(DeliveryStatus.delivered);
+      await putOrder(status: OrderStatus.inTransit);
+
+      expect(await sync.ratingAwaitsDelivery(await rating()), isTrue);
+    });
+
+    test('an operation of the delivery still waits: yes', () async {
+      await putDelivery(DeliveryStatus.inTransit);
+      await confirm();
+
+      expect(await sync.ratingAwaitsDelivery(await rating()), isTrue);
+    });
+
+    for (final status in [
+      OrderStatus.delivered,
+      OrderStatus.disbursing,
+      OrderStatus.settled,
+    ]) {
+      test('the order reads ${status.name}: yes', () async {
+        await putOrder(status: status);
+
+        expect(await sync.ratingAwaitsDelivery(await rating()), isTrue);
+      });
+    }
+
+    test('a refused confirm that went back to the server: no', () async {
+      await putDelivery(DeliveryStatus.inTransit);
+      final op = await confirm();
+      await queue.markAsRejected(op.operationId);
+      await putOrder(status: OrderStatus.inTransit);
+
+      expect(await sync.ratingAwaitsDelivery(await rating()), isFalse);
+    });
+
+    test("another order's delivery does not count", () async {
+      await putDelivery(DeliveryStatus.delivered, orderId: 'order-2');
+
+      expect(await sync.ratingAwaitsDelivery(await rating()), isFalse);
+    });
+
+    test('the order comes from the id when the payload has none', () async {
+      await putOrder(status: OrderStatus.delivered);
+
+      expect(
+        await sync.ratingAwaitsDelivery(await rating(data: '{"stars":4}')),
+        isTrue,
+      );
     });
   });
 

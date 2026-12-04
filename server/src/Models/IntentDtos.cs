@@ -29,4 +29,12 @@ public sealed record ListIntentsResponse
 {
     public required List<IntentDto> Intents { get; init; }
     public required int Count { get; init; }
+
+    /// <summary>
+    /// FUP-305 (push-alerts-api.md 1.6.0): true when <see cref="Intents"/> is every active
+    /// request the server holds for the caller: every page of the partition was read and no
+    /// row was left out as unreadable. Only then may an app drop a local request the list
+    /// lacks.
+    /// </summary>
+    public required bool Complete { get; init; }
 }

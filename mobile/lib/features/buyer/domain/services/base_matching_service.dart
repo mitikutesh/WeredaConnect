@@ -9,8 +9,12 @@ import 'package:wereda_connect/features/buyer/domain/repositories/base_buyer_int
 abstract class BaseMatchingService {
   Future<List<CropMatchResult>> matchListingsForIntent(BuyerIntent intent);
 
+  /// Recounts and stores the match count of the buyer's active requests,
+  /// only those in [intentIds] when given (FUP-306: the requests a read-back
+  /// just restored). Never moves `lastSeenMatchCount`.
   Future<void> refreshMatchCounts(
     String buyerId,
-    BaseBuyerIntentRepository repository,
-  );
+    BaseBuyerIntentRepository repository, {
+    Set<String>? intentIds,
+  });
 }

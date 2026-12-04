@@ -69,6 +69,11 @@ class DeliveryPhotoSyncPreflight {
   /// Payload key counting the refused PUTs (a `_` key, never sent).
   static const String putRefusalsKey = '_putRefusals';
 
+  /// Payload key marking a photo uploaded once more after the server found
+  /// no object at its first key (a `_` key, never sent; FUP-406,
+  /// [uploadAgainIfMissing]).
+  static const String reuploadedKey = '_reuploaded';
+
   final DeliveryPhotoUploader _uploader;
   final PhotoFileReader _readFile;
   final OperationDataWriter _saveData;
@@ -137,6 +142,36 @@ class DeliveryPhotoSyncPreflight {
     await _save(operation, {
       deliveryPhotoRefKey: photoRef,
       deliveryPhotoLocalPathKey: path,
+      if (data[reuploadedKey] == true) reuploadedKey: true,
+    });
+    return true;
+  }
+
+  /// FUP-406 (sync-protocol.md 1.78.0): the server answered the attach
+  /// [deliveryPhotoMissingCode]. It checks the handoff (no photo yet, the
+  /// delivery not cancelled) before the object, so the key's upload is gone:
+  /// a phone that waited more than 30 days to attach outlived the uploads
+  /// expiry (FUP-140). While the phone still keeps the file, the operation
+  /// goes back to the file alone, so the next run uploads it again under a
+  /// new key, and answers true. Once only: the payload keeps
+  /// [reuploadedKey], and a second [deliveryPhotoMissingCode], a file that
+  /// is gone or any other refusal answers false, which leaves the refusal
+  /// to the queue (rejected for good, as before).
+  Future<bool> uploadAgainIfMissing(
+    SyncOperation operation,
+    String message,
+  ) async {
+    if (operation.entityType != deliveryPhotoEntityType ||
+        !message.startsWith(deliveryPhotoMissingCode)) {
+      return false;
+    }
+    final data = _decode(operation.data);
+    final path = data?[deliveryPhotoLocalPathKey];
+    if (path is! String || data![reuploadedKey] == true) return false;
+    if (await _readFile(path) == null) return false;
+    await _save(operation, {
+      deliveryPhotoLocalPathKey: path,
+      reuploadedKey: true,
     });
     return true;
   }

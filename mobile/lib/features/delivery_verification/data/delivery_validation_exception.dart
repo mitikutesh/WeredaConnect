@@ -73,6 +73,12 @@ class DeliveryErrorCode {
   /// sees it: the mobile sync queue holds the operation and prompts
   /// (FUP-43).
   static const stepUpRequired = stepUpRequiredCode;
+
+  /// A delivery create the server refused because one of its parties has no
+  /// name on their profile (`DELIVERY_PROFILE_INCOMPLETE`, FUP-570). Only web
+  /// sees it here: the mobile sync queue keeps the create and explains it
+  /// once its retries ran out.
+  static const partyNameMissing = 'DELIVERY_PROFILE_INCOMPLETE';
   static const generic = 'DELIVERY_GENERIC';
 }
 
