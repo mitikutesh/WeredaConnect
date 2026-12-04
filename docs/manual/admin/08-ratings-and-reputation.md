@@ -371,7 +371,7 @@ When a `DELIVERY_OVERDUE` is recorded, the event row is put into admin review (`
 |---|---|---|
 | (none) | `active` | Event recording, or admin restrict |
 | `active` | `ended` | Its `until` passed. Reads treat it as ended at once; the daily job writes the status |
-| `active` | `lifted` | Admin lift, or an excuse (records `liftedAt`, `liftedBy`) |
+| `active` | `lifted` | Admin lift, or an excuse (records `liftedAt`, `liftedBy`; an admin lift also `liftReason`) |
 | `active` (no end) | `active` (with end) | Admin uphold of the overdue review |
 
 ### 4.3 What a restricted farmer or trucker cannot do
@@ -512,7 +512,7 @@ Actions, `POST /admin/users/{userId}/reputation` with `action`, `reason` (3 to 5
 | `restrict` | `until` in the future, at most 365 days ahead. Refused while any restriction is in force (409 `REPUTATION_ALREADY_RESTRICTED`: lift it first) | Restriction of cause `admin`. Does not count toward the repeat rule |
 | `lift` | At least one restriction in force (else 409 `REPUTATION_NOT_RESTRICTED`) | Lifts every restriction in force, whatever the cause. Points stay, so the tier follows the points |
 
-The same tag, untag or restrict with the same end and reason answers `alreadyApplied: true` and writes nothing. Only farmers and truckers can be acted on (400 otherwise). Audit actions: `reputation_tagged`, `reputation_untagged`, `reputation_restricted`, `reputation_lifted`.
+The same tag, untag or restrict with the same end and reason answers `alreadyApplied: true` and writes nothing. Only farmers and truckers can be acted on (400 otherwise). Audit actions: `reputation_tagged`, `reputation_untagged`, `reputation_restricted`, `reputation_lifted`. Each change has exactly one audit row, at the change's own time: if its write failed, sending the same tag, untag or restrict again writes it, and so does a second lift (still 409 `REPUTATION_NOT_RESTRICTED`) for the last lift. A lift keeps its reason on the rows it lifted (`liftReason`), so that row carries it.
 
 While `reputationPenalties` is off, every write answers `503 REPUTATION_UNAVAILABLE` ("Reputation penalties are switched off in this environment, so reputation cannot be changed.") and the panel shows the buttons disabled with that notice.
 

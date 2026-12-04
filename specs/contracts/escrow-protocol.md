@@ -1,7 +1,7 @@
 # Escrow Protocol Contract (Telebirr Integration)
 
 ## Version
-2.35.0
+2.36.0
 
 ## Parties
 - **Mobile** (client) -- initiates payment intents, displays escrow status, submits disputes
@@ -5421,7 +5421,8 @@ recorded split needs no `notes`, because it records nothing new. `farmer_wins` a
 
 - The verdict's escrow-audit row is still written best-effort after the verdict: a failed write logs a
   warning and a replay does not write it again, so a lost row loses the split's reason with it (the
-  outcome label still carries `notes` when no disposition was chosen). FUP-271.
+  outcome label still carries `notes` when no disposition was chosen). FUP-271. Closed in 2.36.0: the row
+  is put once at the verdict's time and a replay writes it with the reason stored on the escrow.
 
 ---
 
@@ -6937,12 +6938,64 @@ repeats the step; a stamp that keeps failing is still covered by the entry's `AD
 hours (1.13.0). A cancellation with any other code (a `ValidationError` is a bug, not a race) still escapes to
 the sweep's failure line.
 
+## Additions in 2.36.0 (the verdict's escrow-audit row at its own key, FUP-271)
+
+Server only, no wire change, no new grant. Before, `POST /admin/disputes/{id}/resolve` wrote the verdict's
+escrow-audit row `admin_dispute_resolved` after the verdict with a plain put and a random `auditId`: a
+failed write was only logged, and a replay never wrote the row again, so a lost write lost the verdict's
+audit entry and, for a split, its reason (FUP-174).
+
+- **One row per verdict, at the verdict's key.** The row's key is the escrow id and `timestamp` =
+  `disputeResolvedAt`, the time the verdict write stored (the row had that `timestamp` before too; only the
+  put changes). The put is conditional (`attribute_not_exists(escrowId)`) and the `auditId` is
+  deterministic, `audit-admin_dispute_resolved-{that time's digits}`, as for the other fixed-key rows
+  (ESC-02). The row is unchanged otherwise: `disputed` to `dispute_resolved`, the actor the admin who
+  decided, metadata the verdict, or for a split
+  `partial_refund;farmerAmount=..;truckerAmount=..;buyerRefund=..;reason=..`.
+- **The split's reason is stored with the split.** The verdict's conditional write also sets
+  `verdictReason`, the trimmed `notes` of a split, next to `verdictAmounts`. Stored on the escrow rather
+  than read back from the outcome label: the label's `reason` is the disposition's reason when the split
+  also took one (FRD-18), so it is not always the split's; the escrow attribute is written in the same
+  conditional write as the verdict, so it exists exactly when the split does. Neither choice needed a new
+  grant (the admin Lambda already updates the escrow row and reads transaction-audit). No escrow DTO
+  returns `verdictReason`; the admin reads the reason in the audit row, as before.
+- **A replay writes the row again.** The same verdict again that gets past the refusals (any status after
+  `disputed` for `farmer_wins` and `buyer_wins`; a split while it is `dispute_resolved`, as 2.15.0) puts the
+  row from what the escrow stored: `disputeResolvedAt`, `disputeResolvedBy` as the actor, the recorded
+  verdict, `verdictAmounts` and `verdictReason`. When the first write landed the put is refused and nothing
+  is written; when it was lost the replay writes it, so a verdict has exactly one row. Only an escrow whose
+  dispute was raised (`disputedBy` set) gets the row: the FRD-03 refund of an escrow held for release
+  records `buyer_wins` on an escrow never disputed, and a resolve sent to it writes no `disputed` to
+  `dispute_resolved` row (the same rule as the outcome label's repair). A refused replay (`422 ADMIN_015`
+  or `ADMIN_016`, `409`, and the `503 ESCROW_012` when the order or delivery cannot be read) writes
+  nothing, as before. A replay that applies a disposition puts the row before the disposition runs, so the
+  disposition's own `503 ESCROW_012` answers (its audit failed, or a leg did not move) come after the row
+  is written; the same verdict again then finds it present. The outcome label keeps its own repair
+  (FRD-18).
+- **Rows written before 2.36.0** have a random `auditId` but the same key (`timestamp` =
+  `disputeResolvedAt`), so a replay's conditional put is refused and no verdict gets a second row. A split
+  recorded before 2.36.0 has no `verdictReason`: if its row was lost, a replay writes it without
+  `;reason=..`.
+- **Readers.** The admin escrow audit trail (`GET /admin/escrows/{id}/audit`), the Audit Log feed, the
+  dispute evidence and the transaction view read escrow-audit rows by escrow id and `timestamp` and show
+  the `auditId` as a plain value; none counts `admin_dispute_resolved` rows or keys on the `auditId`. The
+  key is unchanged, so they list the same one row per verdict.
+
+### Not in 2.36.0 (known limits)
+
+- A split is replayed only while it is `dispute_resolved`; once the sweep has paid it, the same split again
+  is `400 ADMIN_021` before the replay (2.15.0), so a row lost then stays lost. The hourly sweep does not
+  write the verdict's row. TASK FUP-656.
+- The transaction-audit row `admin_dispute_resolved` keeps its random key and is not written again by a
+  replay.
+
 ---
 
 ## Changelog
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.36.0 | 2026-12-03 | The verdict's escrow-audit row at its own key (FUP-271, server only, no wire change, no new grant; "Additions in 2.36.0"). `POST /admin/disputes/{id}/resolve` puts `admin_dispute_resolved` once at `timestamp` = `disputeResolvedAt` with a deterministic `auditId` (conditional put), stores a split's trimmed `notes` on the escrow as `verdictReason` in the verdict's conditional write, and a replay that gets past the refusals puts the row again from the stored verdict, split and reason, so a row the first write lost is written and none is written twice (rows from before 2.36.0 share the key); an escrow never disputed (the FRD-03 held refund) gets none. 2.34.0 and 2.35.0 are other changes' numbers |
 | 2.35.0 | 2026-12-03 | Server only ("Additions in 2.35.0"). An order escrow still linked to a cancelled delivery whose replacement was never linked to it (FUP-191, the 2.9.0 known limit): the sync stamp at the replacement's confirmation, the refund sweep's safety net, the admin queue review and the order-money sweep's repair check the order's `activeDeliveryId` (read strongly consistent, the same order) when the linked delivery is `cancelled`, so such an escrow is stamped once its replacement is `delivered` and never refunded, and one already `disputed` takes the confirmed replacement and its order to `disputed` as a linked one does; the stamp does not link it, and the release then blocks `delivery_cancelled` for an admin, the buyer's sync dispute of the replacement is refused as another delivery's and T9 never auto-confirms it (owner question FUP-651). The hold-cap stamp's transaction cancelled by a conflicting write or throttling (FUP-356, 2.20.0) logs `ORDER_ESCROW_HOLD_CAP_STAMP_SKIPPED ... reason=transaction_cancelled codes=<codes>` (info) instead of the `ESCROW_SETTLEMENT_FAILED ... auto_refund_exception` money alarm; the next run repeats it. 2.34.0 is another change's number |
 | 2.34.0 | 2026-12-03 | One portal reference, one payment or one leg (FUP-216, FUP-270, FUP-311, "Additions in 2.34.0"): the FUP-02 unapplied refund writes the `payout-ref#` item of 2.12.0 in its transaction (`escrowId` `escrow-order-{orderId}`, `ref` `unapplied-refund#{paymentOrderId}`), so a reference held by a payout leg or another refund is refused `409 ESCROW_047` and a leg's record, or its correction, with a refund's reference is refused too; the `ESCROW_047` message names a refund in a second fixed form; gateway references stay out (reasons given). The `backfill_payout_references` action also reads the escrow-audit refund rows (cursor `refunds|...`, `refunds` in the answer), puts each leg's item in a transaction with a ConditionCheck that the leg still carries its reference (`changed`, `PAYOUT_REF_BACKFILL_CHANGED`), and its marker key is `migration:fup-216:backfill_payout_references`. escrow-cron gains `dynamodb:ConditionCheckItem` on the ledger table. Admin console: both forms mapped in en, am and om |
 | 2.33.0 | 2026-11-27 | Held escrows in the party views (FUP-79, client only, "Additions in 2.33.0"): the order list follows `nextToken` on `GET /escrow/history?status=held` up to 4 pages of 50 (the server applies `limit` before the filter, so a held escrow older than the party's 50 newest was missed); mobile then re-reads by id each cached `held` row the pages did not list, so a hold an admin ended no longer reads "Under Review" offline; the delivery detail dispute needs no change (a hold happens only after the dispute window). Failed queued payments (FUP-182, mobile): the payment history lists the signed-in buyer's failed intents for 24 hours from the failure with their localized reason and a "Failed" label; the intent read is filtered by `buyerId`, so another user's waiting or failed intents are never listed on a shared phone; a failed intent is cleaned up 24 hours after its failure. No server, endpoint or field change |

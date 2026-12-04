@@ -1023,6 +1023,89 @@ public class AdminReputationTests
             $"reason=Repeated complaints from three buyers.;until={ReputationPolicy.Iso(T0.AddDays(30))};replayedBy=admin-2");
     }
 
+    // ===== FUP-591: a lift has no replay, so the next lift, refused, writes the row the lift's own write lost =====
+
+    [Fact]
+    public async Task ALiftWhoseAuditWriteFailed_IsAuditedByTheNextLift_Once_AndTheAnswerStays409()
+    {
+        await Ok(Post("/admin/users/trucker-1/reputation", Action("restrict", until: T0.AddDays(60))));
+        _clock.Now = T0.AddHours(1);
+        _failingAuditWrites = 1;
+
+        (await Ok(Post("/admin/users/trucker-1/reputation", Action("lift", "The buyers withdrew their complaints."))))
+            .GetProperty("reputation").GetProperty("tier").GetString().Should().Be("good", "the lift stands without its audit row");
+        var lifted = _repo.RowsOf("trucker-1").Single(r => r.Code == ReputationCodes.Restriction);
+        lifted.Status.Should().Be(ReputationStatuses.Lifted);
+        lifted.LiftReason.Should().Be("The buyers withdrew their complaints.");
+        _auditRows.Select(a => a.Item["action"].S).Should().Equal("reputation_restricted");
+
+        // Another admin lifts again later (a retry, a second tab), with another reason: nothing to lift.
+        _clock.Now = T0.AddHours(2);
+        for (var i = 0; i < 2; i++)
+        {
+            var refused = await Function().FunctionHandler(
+                Request("POST", "/admin/users/trucker-1/reputation", Action("lift", "Lifting it again."), sub: "admin-2"), _ctx);
+            refused.StatusCode.Should().Be(409, refused.Body);
+            refused.Body.Should().Contain(AdminFunction.ReputationNotRestrictedCode);
+        }
+
+        var audit = _auditRows.Where(a => a.Item["action"].S == "reputation_lifted").Should()
+            .ContainSingle("the first refused lift wrote the missing row, the second found it").Subject;
+        audit.ConditionExpression.Should().Be("attribute_not_exists(transactionId)");
+        audit.Item["transactionId"].S.Should().Be("trucker-1");
+        audit.Item["timestamp"].S.Should().Be(lifted.LiftedAt).And.Be(ReputationPolicy.Iso(T0.AddHours(1)), "the lift's own time");
+        audit.Item["actor"].S.Should().Be("admin-1", "the admin who lifted, not the one who tried again");
+        audit.Item.Should().NotContainKey("fromState", "the refused lift does not know the state before the lift");
+        audit.Item["toState"].S.Should().Be("tier=good;points=0");
+        audit.Item["metadata"].S.Should().Be(
+            $"reason=The buyers withdrew their complaints.;lifted={lifted.EventId};cause=admin;was={ReputationPolicy.Iso(T0.AddDays(60))}"
+            + ";replayedBy=admin-2");
+        audit.Item.Should().NotContainKey("ipAddress");
+        _repo.RowsOf("trucker-1").Single(r => r.Code == ReputationCodes.Restriction).Version.Should().Be(lifted.Version,
+            "the refused lift writes no reputation row");
+    }
+
+    [Fact]
+    public async Task ALiftThatWasAudited_IsNotAuditedAgain_ByTheNextLift()
+    {
+        await Ok(Post("/admin/users/trucker-1/reputation", Action("restrict", until: T0.AddDays(60))));
+        _clock.Now = T0.AddHours(1);
+        await Ok(Post("/admin/users/trucker-1/reputation", Action("lift", "The buyers withdrew their complaints.")));
+
+        _clock.Now = T0.AddHours(2);
+        await Error(Post("/admin/users/trucker-1/reputation", Action("lift")), 409, "REPUTATION_NOT_RESTRICTED");
+
+        _auditRows.Select(a => a.Item["action"].S).Should().Equal("reputation_restricted", "reputation_lifted");
+        _auditRows[1].Item.Should().ContainKey("fromState", "the lift's own row stays as it wrote it");
+    }
+
+    [Fact]
+    public async Task AnExcusesLift_IsNotTakenForAnAdminLift_SoTheDecisionKeepsItsOwnRow()
+    {
+        await Penalty("farmer-1", "CANCEL#o1", T0.AddDays(-3), ReputationCodes.LateCancel);
+        await Penalty("farmer-1", "CANCEL#o2", T0.AddDays(-2), ReputationCodes.LateCancel, "buyer-2");
+        await Penalty("farmer-1", "CANCEL#o3", T0.AddDays(-1), ReputationCodes.LateCancel, "buyer-3");
+        _failingAuditWrites = 1;
+
+        await Ok(Post(DecisionPath("farmer-1", "CANCEL#o1"), Decision("excuse")));
+        var lifted = _repo.RowsOf("farmer-1").Single(r => r.Code == ReputationCodes.Restriction);
+        lifted.Status.Should().Be(ReputationStatuses.Lifted, "the excuse brought the points under the restriction");
+        lifted.LiftReason.Should().BeNull();
+        _auditRows.Should().BeEmpty();
+
+        // A lift finds nothing in force, and the excuse's lift (at the decision's key) is not a lift to audit.
+        _clock.Now = T0.AddMinutes(5);
+        await Error(Post("/admin/users/farmer-1/reputation", Action("lift")), 409, "REPUTATION_NOT_RESTRICTED");
+        _auditRows.Should().BeEmpty();
+
+        // The decision's own replay still writes the decision's row there.
+        (await Ok(Post(DecisionPath("farmer-1", "CANCEL#o1"), Decision("excuse"))))
+            .GetProperty("alreadyDecided").GetBoolean().Should().BeTrue();
+        var audit = _auditRows.Should().ContainSingle().Subject;
+        audit.Item["action"].S.Should().Be("reputation_excused");
+        audit.Item["timestamp"].S.Should().Be(lifted.LiftedAt);
+    }
+
     // ===== privacy: nothing admin-only reaches the party's own view =====
 
     [Fact]

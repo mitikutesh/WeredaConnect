@@ -104,6 +104,12 @@ internal static class LedgerEscrowFields
     /// <summary>ESC-20 (P.8): the admin's split, a map of <c>farmerAmount</c>, <c>truckerAmount</c> and <c>buyerRefund</c>.</summary>
     public const string VerdictAmounts = "verdictAmounts";
 
+    /// <summary>
+    /// FUP-271 (escrow-protocol.md 2.36.0): the split's reason (the trimmed <c>notes</c>), stored with the split so a
+    /// replay can write the verdict's escrow-audit row with it when the first write was lost.
+    /// </summary>
+    public const string VerdictReason = "verdictReason";
+
     public const string LegCrop = "crop";
     public const string LegTransport = "transport";
     public const string LegCommission = "commission";
