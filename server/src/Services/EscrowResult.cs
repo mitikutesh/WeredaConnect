@@ -9,6 +9,13 @@ public sealed record EscrowResultError
     public required string Code { get; init; }
     public required string Message { get; init; }
     public string? Field { get; init; }
+
+    /// <summary>
+    /// FUP-180: which refusal a shared code is (<c>error.reason</c>, escrow-protocol.md 2.39.0), for
+    /// example <c>refund_scheduled</c> under <c>ESCROW_INVALID_TRANSITION</c>. Clients key on it, not on
+    /// the message. Null for every other error.
+    /// </summary>
+    public string? Reason { get; init; }
 }
 
 /// <summary>
@@ -41,13 +48,15 @@ public sealed class EscrowResult<T>
 
     public static EscrowResult<T> Duplicate(T value) => new(value, isDuplicate: true);
 
-    public static EscrowResult<T> Failure(int httpStatus, string code, string message, string? field = null) =>
+    public static EscrowResult<T> Failure(
+        int httpStatus, string code, string message, string? field = null, string? reason = null) =>
         new(new EscrowResultError
         {
             HttpStatus = httpStatus,
             Code = code,
             Message = message,
-            Field = field
+            Field = field,
+            Reason = reason
         });
 
     public static EscrowResult<T> Failure(EscrowResultError error) => new(error);

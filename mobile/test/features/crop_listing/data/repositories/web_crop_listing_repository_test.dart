@@ -492,6 +492,23 @@ void main() {
     });
   });
 
+  // FUP-541: web keeps no queue, so no listing is "Not sent yet", and
+  // nothing is asked of the server for it.
+  test('WebCropListingRepository: no listing change waits on web', () async {
+    final api = _MockApiClient();
+    final repository = WebCropListingRepository(
+      api: api,
+      photoUploader: FakeCropPhotoUploader(),
+    );
+
+    expect(await repository.hasChangeWaiting('crop-1'), isFalse);
+    expect(
+      await repository.listingsWithChangeWaiting(['crop-1', 'crop-2']),
+      isEmpty,
+    );
+    verifyZeroInteractions(api);
+  });
+
   // SIM-56: the farmer's edit goes straight to the server, the changed fields
   // only, at the version of the listing the form showed.
   group('WebCropListingRepository.updateListing', () {

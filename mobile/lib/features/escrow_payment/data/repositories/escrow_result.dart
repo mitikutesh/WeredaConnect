@@ -111,22 +111,23 @@ OrderCheckoutFailed orderCheckoutFailureOf(ApiException e) {
 /// `FRAUD_ACCOUNT_HELD` (a 403) is kept too: the account is under review, which
 /// is not "sign in again".
 ///
-/// One refinement (FUP-77): a dispute refused because the buyer's refund is
-/// already scheduled comes as the shared `ESCROW_INVALID_TRANSITION`; it is
-/// told apart by the server's text and read as
-/// [escrowDisputeRefundScheduledCode], so the screen can say why. The same
-/// for a buyer's "not delivered" dispute of goods still on the road
-/// (persona simulation BUG-8, escrow-protocol.md 2.28.0):
-/// [escrowDisputeGoodsOnTheWayCode].
+/// One refinement (FUP-77): two dispute refusals come as the shared
+/// `ESCROW_INVALID_TRANSITION`, so the screen can say why only if they are
+/// told apart: the buyer's refund is already scheduled
+/// ([escrowDisputeRefundScheduledCode]), and a buyer's "not delivered"
+/// dispute of goods still on the road (persona simulation BUG-8,
+/// escrow-protocol.md 2.28.0, [escrowDisputeGoodsOnTheWayCode]). Keyed on
+/// the server's `error.reason` (FUP-180, 2.39.0); an answer without one (a
+/// server before 2.39.0) falls back to the pinned wording.
 String escrowCodeOf(ApiException e, String fallback) {
   final code = e.code;
-  if (code == 'ESCROW_INVALID_TRANSITION' &&
-      e.message.contains(_refundScheduledToken)) {
-    return escrowDisputeRefundScheduledCode;
-  }
-  if (code == 'ESCROW_INVALID_TRANSITION' &&
-      e.message.contains(_goodsOnTheWayToken)) {
-    return escrowDisputeGoodsOnTheWayCode;
+  if (code == 'ESCROW_INVALID_TRANSITION') {
+    switch (e.reason ?? _disputeReasonFromText(e.message)) {
+      case escrowRefundScheduledReason:
+        return escrowDisputeRefundScheduledCode;
+      case escrowGoodsOnTheWayReason:
+        return escrowDisputeGoodsOnTheWayCode;
+    }
   }
   return code != null &&
           (code.startsWith('ESCROW_') || code == fraudAccountHeldCode)
@@ -134,25 +135,37 @@ String escrowCodeOf(ApiException e, String fallback) {
       : fallback;
 }
 
+/// The `error.reason` values of the two refusals (escrow-protocol.md 2.39.0).
+const String escrowRefundScheduledReason = 'refund_scheduled';
+const String escrowGoodsOnTheWayReason = 'goods_on_the_way';
+
+/// What a server before escrow-protocol.md 2.39.0 means by the text alone
+/// (2.8.0 and 2.28.0 pin the phrases), or null.
+String? _disputeReasonFromText(String message) {
+  if (message.contains(_refundScheduledPhrase)) {
+    return escrowRefundScheduledReason;
+  }
+  if (message.contains(_goodsOnTheWayPhrase)) return escrowGoodsOnTheWayReason;
+  return null;
+}
+
 /// Client-side code for `409 ESCROW_INVALID_TRANSITION` on
 /// `POST /escrow/dispute` when the refusal is "a refund to the buyer is
-/// scheduled" (FUP-32). The server has no code of its own for it
-/// (escrow-protocol.md 2.8.0 pins the wording).
+/// scheduled" (FUP-32, `reason: refund_scheduled`).
 const String escrowDisputeRefundScheduledCode =
     'ESCROW_INVALID_TRANSITION_REFUND_SCHEDULED';
 
-const String _refundScheduledToken = 'refund to the buyer is scheduled';
+const String _refundScheduledPhrase = 'refund to the buyer is scheduled';
 
 /// Client-side code for `422 ESCROW_INVALID_TRANSITION` on
 /// `POST /escrow/dispute` when a buyer reports goods that are still on the
-/// road as not delivered before the delivery deadline (escrow-protocol.md
-/// 2.28.0 pins the start of the wording). The server reuses the shared code
-/// because apps released before this one show an unknown code as a generic
-/// failure.
+/// road as not delivered before the delivery deadline
+/// (`reason: goods_on_the_way`). The server reuses the shared code because
+/// apps released before 2.28.0 show an unknown code as a generic failure.
 const String escrowDisputeGoodsOnTheWayCode =
     'ESCROW_INVALID_TRANSITION_GOODS_ON_THE_WAY';
 
-const String _goodsOnTheWayToken = 'The goods are still on the way';
+const String _goodsOnTheWayPhrase = 'The goods are still on the way';
 
 /// Whether the server's answer to a queued escrow call can never change for
 /// the same request, so sending it again only burns retries (FUP-70).

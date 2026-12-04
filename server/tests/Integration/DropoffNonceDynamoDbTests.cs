@@ -10,8 +10,9 @@ namespace WeredaConnect.Server.Tests.Integration;
 /// to the farmer's nonce; a registration (the code made at pickup, or sent again when the QR opens)
 /// never replaces a stored code, so a second device or a late queued registration cannot void the
 /// code the buyer holds; only a renewal replaces it, restarting its freshness and the drop-off
-/// misses; typed-code attempts on the drop-off leg are held by the trucker's nonce. Every conditional
-/// write runs for real (a wrong expression name or condition fails here, not in a mock).
+/// misses; typed-code attempts on the drop-off leg are held by the trucker's nonce. FUP-323: the farmer's
+/// new nonce starts its own freshness, the same nonce again keeps it. Every conditional write runs for
+/// real (a wrong expression name or condition fails here, not in a mock).
 /// </summary>
 [Collection(LocalDynamoDbCollection.Name)]
 [Trait("Category", "Integration")]
@@ -42,6 +43,30 @@ public sealed class DropoffNonceDynamoDbTests
             ConsistentRead = true
         });
         row.Item.Should().BeNullOrEmpty();
+    }
+
+    [LocalDynamoDbFact]
+    public async Task FUP323_TheFarmersNewNonce_StartsItsOwnFreshness_TheSameNonceAgainKeepsIt()
+    {
+        var id = DeliveryId("farmer-fresh");
+        await Repo.PutNonceAsync(id, "farmer-1");
+        await Repo.TryTakeCodeAttemptAsync(id, "pickedUp", "op-p1:aa", "farmer-1", 5);
+        var first = await Repo.GetAsync(id);
+
+        // The QR opened again with the same nonce (a resent persist): nothing gets fresher, the miss stays.
+        await Task.Delay(5);
+        await Repo.PutNonceAsync(id, "farmer-1");
+        var again = await Repo.GetAsync(id);
+        again!.IssuedAt.Should().Be(first!.IssuedAt);
+        again.CodeMissesPickedUp.Should().Be(1);
+
+        // The farmer's Regenerate: a new nonce, its own 14 days, the old code's misses gone.
+        await Task.Delay(5);
+        await Repo.PutNonceAsync(id, "farmer-2");
+        var regenerated = await Repo.GetAsync(id);
+        regenerated!.Nonce.Should().Be("farmer-2");
+        regenerated.CodeMissesPickedUp.Should().Be(0);
+        string.CompareOrdinal(regenerated.IssuedAt, first.IssuedAt).Should().BePositive();
     }
 
     [LocalDynamoDbFact]

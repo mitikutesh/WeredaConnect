@@ -359,7 +359,7 @@ After the write: pattern signals on the buyer (`AMOUNT_ANOMALY`, `NEW_ACCOUNT_LA
 
 Farmer accept with commitments off (`status: accepted` from `funded`): the order's escrow must not be `held` (`ORDER_VALIDATION: This order is under review and cannot be accepted. Contact support.`; with `FRAUD_HOLD_ENABLED` the write itself checks it). `pickupDeadlineAt` is stamped: the later of trip departure and accept time plus 48 hours, or accept time plus 7 days without a trip.
 
-Farmer reject or buyer cancel of a `funded` order (commitments off): the order is closed and the escrow refund armed in one transaction (refund reasons `order_rejected`, `order_cancelled`), then the listing stock is restored. Busy escrow (disputed or settling): `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.`.
+Farmer reject or buyer cancel of a `funded` order (commitments off): the order is closed and the escrow refund armed in one transaction (refund reasons `order_rejected`, `order_cancelled`), then the listing stock is restored. Busy escrow (disputed or settling): `ORDER_CANCEL_NOT_ALLOWED: payment_disputed: The payment is being settled or reviewed.` or the same with `payment_settling`.
 
 `pickup_confirmed` and `in_transit` need the active delivery to be there (`ORDER_VALIDATION: The order has no active delivery; ...`, `The delivery is not picked up yet ...`). `delivered` with an active delivery that is not `delivered`: `ORDER_VALIDATION: The delivery has not been confirmed yet ...`.
 
@@ -395,7 +395,7 @@ With reputation penalties on, an accept from a restricted user gives `REPUTATION
 | `awaiting_transport` | Transport-failure cancel | Transport-failure cancel |
 | `pickup_confirmed` or later | Not an edge | Not an edge |
 
-Transport-failure cancel, in order: version must match exactly (else `conflict`); before the pickup deadline `ORDER_CANCEL_NOT_ALLOWED: The crops can still be collected until {time}.`; a pickup already judged from check-ins `ORDER_CANCEL_NOT_ALLOWED: The pickup is judged from the arrival check-ins; you will be told the outcome.`; picked-up crops `ORDER_CANCEL_NOT_ALLOWED: The crops were already picked up.`; busy escrow `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.`. Then pending deliveries are cancelled and the order is cancelled with the refund armed in one transaction. Written fields: `cancelReason` (`transport_failed_buyer_cancelled` or `farmer_cancelled`), `cancelledBy`, `faultParty`, and the client's text as `cancelNote`. Side effects: audit `order_cancelled`, slot released, stock restored, booking released; a buyer cancel while contact was open writes `CONTACT_THEN_TRANSPORT_CANCEL`, and from the 3rd such cancel in 30 days `TRANSPORT_CANCEL_REPEAT`.
+Transport-failure cancel, in order: version must match exactly (else `conflict`); before the pickup deadline `ORDER_CANCEL_NOT_ALLOWED: The crops can still be collected until {time}.`; a pickup already judged from check-ins `ORDER_CANCEL_NOT_ALLOWED: The pickup is judged from the arrival check-ins; you will be told the outcome.`; picked-up crops `ORDER_CANCEL_NOT_ALLOWED: The crops were already picked up.`; busy escrow `ORDER_CANCEL_NOT_ALLOWED: <reason>: The payment is being settled or reviewed.` (`payment_disputed`, `payment_settling` or `payment_held`; no reason when an escrow that changed after the check cannot be read again). Then pending deliveries are cancelled and the order is cancelled with the refund armed in one transaction. Written fields: `cancelReason` (`transport_failed_buyer_cancelled` or `farmer_cancelled`), `cancelledBy`, `faultParty`, and the client's text as `cancelNote`. Side effects: audit `order_cancelled`, slot released, stock restored, booking released; a buyer cancel while contact was open writes `CONTACT_THEN_TRANSPORT_CANCEL`, and from the 3rd such cancel in 30 days `TRANSPORT_CANCEL_REPEAT`.
 
 Reserved cancel codes a client cannot write as `cancelReason` (moved to `cancelNote`): `transport_failed_buyer_cancelled`, `escrow_refunded`, `buyer_withdrew`, `unpaid_expired`, `farmer_response_expired`, `farmer_cancelled`, `farmer_no_show`, `transport_not_arranged`, `listing_out_of_stock`, `buyer_no_show`, `account_deleted`, and any text starting with `Auto-cancelled`.
 
@@ -533,7 +533,7 @@ An arrival check-in written onto the order. Routed only when `COMMITMENTS_ENABLE
 | `kind` | string | `arrived_pickup`, `crops_ready`, `arrived_dropoff`. |
 | `capturedAt` | string | Optional ISO 8601; kept only when at most 5 minutes ahead and 30 days old. |
 | `latitude`, `longitude` | number | Together. Latitude 3 to 15, longitude 32.5 to 48.5. Required for the two arrival kinds. |
-| `accuracyM` | number | 0 to 5000. |
+| `accuracyM` | number | 0 to 5000. Over 1,000 the check-in is taken but kept unmeasured (`coarse`). |
 | `mocked` | boolean | |
 | `version` | | Allowed, unused. |
 

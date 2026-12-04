@@ -185,16 +185,15 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
   Future<void> _loadNotSent() async {
     if (!widget.ownerMode || !mounted) return;
     final read = ++_notSentReads;
-    final waiting = <String>{};
+    final Set<String> waiting;
     try {
       final bloc = context.read<CropListingBloc>();
       final state = bloc.state;
       if (state is! CropListingsLoaded) return;
-      for (final listing in _visible(state)) {
-        if (await bloc.repository.hasChangeWaiting(listing.listingId)) {
-          waiting.add(listing.listingId);
-        }
-      }
+      // FUP-541: one read of the queue for the whole list.
+      waiting = await bloc.repository.listingsWithChangeWaiting(
+        _visible(state).map((listing) => listing.listingId),
+      );
     } on Object catch (e) {
       // Secondary detail: the cards stay without the mark.
       debugPrint('[MyCrops] queue read failed: $e');

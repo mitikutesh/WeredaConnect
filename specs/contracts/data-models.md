@@ -1,7 +1,7 @@
 # Data Models Contract
 
-**Version**: 1.28.0
-**Last Updated**: 2026-12-03
+**Version**: 1.29.0
+**Last Updated**: 2026-12-04
 **Status**: IMPLEMENTED
 **Owner**: @Mobile
 
@@ -382,7 +382,7 @@ the mobile queue and `web` from the web queue, is named by the queue when it sen
 | `pickupOverdueNotifiedAt` | String? | No | Stamped when `pickupDeadlineAt` passed on an accepted order (2.0.0) | order cron |
 | `pickupJudgement` | String? | No | ESC-34 (order-lifecycle 2.15.0, behind `pickupClassification`): `pending` from the accept until the pickup is judged, then `scanned`, `trucker_no_show`, `farmer_no_show`, `buyer_no_show`, `both_present_no_scan` or `unchecked_check_in`; absent on orders accepted without the flag | server at the accept, then the order cron |
 | `pickupJudgedAt` | String? | No | When the order cron judged the pickup (2.15.0) | order cron |
-| `checkIns` | Map? | No | The arrival check-ins per kind (`arrived_pickup`, `crops_ready`; since 1.17.0 `arrived_dropoff`, read from the stored `dropoffCheckIn`), each `{receivedAt, capturedAt?, distanceChecked, late}` as returned; stored with the fix, the sender and (FUP-289) `mocked`, which no party read returns: only the admin's transaction and dispute views (`pickupEvidence`, and since 1.28.0 `dropoffEvidence`, `delivery-verification-api.md` 2.27.0) (2.15.0, `delivery-verification-api.md` 2.6.0) | `handoff_check_in` |
+| `checkIns` | Map? | No | The arrival check-ins per kind (`arrived_pickup`, `crops_ready`; since 1.17.0 `arrived_dropoff`, read from the stored `dropoffCheckIn`), each `{receivedAt, capturedAt?, distanceChecked, late}` as returned; stored with the fix, the sender, (FUP-289) `mocked` and (FUP-445, 1.29.0) `coarse`, which no party read returns: only the admin's transaction and dispute views (`pickupEvidence`, and since 1.28.0 `dropoffEvidence`, `delivery-verification-api.md` 2.27.0) (2.15.0, `delivery-verification-api.md` 2.6.0) | `handoff_check_in` |
 | `dropoffJudgement` | String? | No | ESC-36 (order-lifecycle 2.18.0, behind `dropoffClassification`): `pending` from the order's first move out of `accepted` after a trucker's pickup until T8 or T9 judges it, then `closed`, `auto_confirmed`, `silent_buyer`, `delivery_overdue`, `dropoff_out_of_range` or `queued`; absent on orders picked up without the flag and on self-pickups | server at the pickup, then the order cron |
 | `dropoffJudgedAt` | String? | No | When the order cron judged the drop-off (2.18.0) | order cron |
 | `dropoffDeadlineAt` | String? | No | T8: the delivery's `pickedUpAt` plus 72 hours (2.18.0) | server at the pickup |
@@ -530,6 +530,7 @@ See `specs/contracts/sync-protocol.md` for detailed API specification.
 | 1.26.0 | 2026-11-29 | The order row gains the server-only rating reminder marker `ratingReminderAt` (order-lifecycle 2.28.0, notifications-api 1.9.0; GCR-12): written once by the order cron 48 to 51 hours after the delivery was confirmed while the buyer has not rated every ratee, dropped from client payloads, never returned in the `OrderDto`; it names no ratee. No client schema change | @Server |
 | 1.27.0 | 2026-12-03 | The `payout-ref#` reference item in escrow-idempotency is also written by the FUP-02 manual refund of an unapplied payment (escrow-protocol 2.34.0, FUP-216): `escrowId` `escrow-order-{orderId}`, `ref` `unapplied-refund#{paymentOrderId}`; the payout reference backfill writes it for the refunds recorded before. No client field changes | @Server |
 | 1.28.0 | 2026-12-03 | The admin reads a check-in's stored `mocked` flag and the stored `dropoffCheckIn` and `dropoffAttempt` (FUP-604, `delivery-verification-api.md` 2.27.0, `escrow-protocol.md` 2.37.0): `pickupEvidence` check-ins add `mocked`, and the admin transaction and dispute reads add `dropoffEvidence`. Admin routes only; no party read, sync result or client schema changes. 1.27.0 is FUP-216's | @Server @Admin |
+| 1.29.0 | 2026-12-04 | A stored check-in entry (`checkIns.{kind}`, `dropoffCheckIn`, `dropoffAttempt`) may carry `coarse: true` (FUP-445, `delivery-verification-api.md` 2.29.0, `escrow-protocol.md` 2.40.0): its fix was coarser than 1,000 m, so it is stored with `distanceChecked: false`; written only when true, read by the admin's transaction and dispute views only. No party read, sync result or client schema changes | @Server @Admin |
 
 ---
 

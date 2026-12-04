@@ -308,8 +308,8 @@ public static class PickupReopen
 
     /// <summary>
     /// One stored check-in entry (<see cref="PickupJudgement.Entry"/>: a pickup kind, the drop-off check-in or the
-    /// drop-off attempt) as the admin reads it, with the fix, the sender and, FUP-604, <c>mocked</c>. Null for no entry
-    /// or one without a receipt time. Admin routes only.
+    /// drop-off attempt) as the admin reads it, with the fix, the sender and, FUP-604, <c>mocked</c> (FUP-445: and
+    /// <c>coarse</c>). Null for no entry or one without a receipt time. Admin routes only.
     /// </summary>
     public static AdminCheckInEvidenceDto? CheckInEvidenceOf(IReadOnlyDictionary<string, object>? entry)
         => entry == null || Str(entry, PickupJudgement.EntryReceivedAt).Length == 0
@@ -326,7 +326,8 @@ public static class PickupReopen
                 DistanceChecked = PickupJudgement.Bool(entry, PickupJudgement.EntryDistanceChecked),
                 Late = PickupJudgement.Bool(entry, PickupJudgement.EntryLate),
                 OutOfRange = PickupJudgement.Bool(entry, PickupJudgement.EntryOutOfRange),
-                Mocked = PickupJudgement.Bool(entry, PickupJudgement.EntryMocked)
+                Mocked = PickupJudgement.Bool(entry, PickupJudgement.EntryMocked),
+                Coarse = PickupJudgement.Bool(entry, PickupJudgement.EntryCoarse)
             };
 
     private static IReadOnlyDictionary<string, object>? StampOf(IReadOnlyDictionary<string, object> order)

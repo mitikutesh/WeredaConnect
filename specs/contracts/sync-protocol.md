@@ -1,7 +1,7 @@
 # Sync Protocol Contract
 
 ## Version
-1.80.0
+1.81.0
 
 ## Parties
 - **Mobile** (client) — enqueues operations offline, syncs when connected
@@ -1509,7 +1509,9 @@ is being settled or held for review (1.13.0, escrow-protocol.md 1.25.0). The cli
 its payment is under dispute or being settled. Wait for the outcome or contact support." (en, am, om)
 instead of the pickup rule text. The phrase is now part of the contract: a server that rewords it must keep
 it, or the clients fall back to the pickup rule text. Still permanent, and the local cancel is still undone.
-Every other `ORDER_CANCEL_NOT_ALLOWED` keeps its text.
+Every other `ORDER_CANCEL_NOT_ALLOWED` keeps its text. Since 1.81.0 (FUP-180) the server also names the
+reason in a token before the sentence and the clients key on the token; the phrase stays for the apps
+between 1.49.0 and 1.81.0 and as the clients' fallback ("Payment reasons of a refused cancel").
 
 **`ORDER_KYC_REQUIRED` reason tokens.** In `ORDER_KYC_REQUIRED: <reason>: <text>` (1.5.0) a `<reason>` is
 lower-case words joined by underscores.
@@ -1538,13 +1540,58 @@ with nothing written:
 
 | Answer | When | Client |
 |---|---|---|
-| `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.` | The money is frozen by a dispute, being settled, in the manual payout queue or past a confirmed delivery | Permanent like every `ORDER_*` refusal: the local change is undone; the 1.49.0 payment text is shown where the client reads the phrase |
+| `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.` (since 1.81.0 with `payment_disputed` or `payment_settling` before the sentence) | The money is frozen by a dispute, being settled, in the manual payout queue or past a confirmed delivery | Permanent like every `ORDER_*` refusal: the local change is undone; the 1.49.0 payment text is shown where the client reads the phrase |
 | `The order's payment could not be read. Please try again later.` | The escrow read failed | Unprefixed, retried |
 | `The order's payment changed while the order was updated. Please try again later.` | The escrow kept changing over 3 writes | Unprefixed, retried |
 | `The order could not be updated right now. Please try again later.` | The transaction was cancelled by a conflicting transaction or throttling | Unprefixed, retried |
 
 A `conflict` (the order moved) and a success answer as before. With nothing in the way the success,
 `serverVersion` and `serverData` are the same as before.
+
+---
+
+## Payment reasons of a refused cancel (1.81.0, FUP-180)
+
+A cancel or close refused for the order's money now says why. The reason is a token between the code
+and the 1.49.0 sentence, the way `ORDER_KYC_REQUIRED: <reason>: <text>` (1.5.0) and
+`REPUTATION_RESTRICTED: counterparty: ...` (1.48.0) carry theirs:
+
+`ORDER_CANCEL_NOT_ALLOWED: <reason>: The payment is being settled or reviewed.`
+
+It is sent by the transport-failure cancel family (the buyer's cancel of an `accepted` order after its
+pickup deadline, 1.13.0; the buyer's and the farmer's cancel in `awaiting_transport` and the farmer's
+committed cancel, 1.29.0) and by a `funded` order's close (the farmer's reject, the buyer's cancel and
+`farmerResponse: decline`, 1.51.0). The escrow that decides is the first one the server's check finds
+that is not a plain hold (`escrow-protocol.md` 1.25.0 and 2.11.0).
+
+| Token | The escrow that refuses | Mobile and web text |
+|---|---|---|
+| `payment_disputed` | `disputed` or `dispute_resolved` | `errorOrderCancelPaymentBusy` (1.49.0, unchanged) |
+| `payment_settling` | anything else that owns the money: `escrowed` with a settlement lock, an open manual payout, a confirmed delivery or (a funded close) a ledger crop leg already decided; `initiated` or `released`; the order's own escrow already settled | `errorOrderCancelPaymentBusy` |
+| `payment_held` | `held` for review (FRD-03, `FRAUD_HOLD_ENABLED`, on in dev only). Only the transport-failure cancel family: a funded close goes ahead fenced on the hold instead (1.51.0) | `errorOrderCancelPaymentHeld` (new; en, am, om): "This order can't be cancelled now because our team is checking its payment. Wait until the check is done or contact support." |
+
+- When a transport-failure cancel's transaction is refused by an escrow that changed after the check
+  (the 1.25.0 race), the server reads the escrows it planned to arm again (strongly consistent) and
+  names the first the refund arm's condition now refuses: one that is no longer a plain hold, or a
+  ledger escrow still `escrowed` whose crop leg is decided (`payment_settling`). If all of them are
+  plain holds again, or that read fails, the refusal goes out without a token, word for word as before
+  1.81.0. A funded close plans again after such a refusal (1.51.0) and names what the new plan finds;
+  after 3 plans whose write was refused it answers the unprefixed transient `The order's payment changed
+  while the order was updated. Please try again later.` Nothing is written in any of these cases.
+- Why a token and not a JSON field or a code of its own: every client layer that handles a `/sync`
+  refusal (the phone's queue, the notice it raises, the web's direct answer) passes only the `message`
+  string, and the protocol already carries reasons as tokens in it, so a token reaches all of them with
+  no change. A new code would take the payment text away from the apps since 1.49.0, which key on
+  `ORDER_CANCEL_NOT_ALLOWED` and the phrase. With the token the code, the phrase and the permanence
+  (the `ORDER_*` revert) are unchanged, so those apps show what they showed before.
+- Clients from this version key on the token. A token is read only right after
+  `ORDER_CANCEL_NOT_ALLOWED: ` and only as lower-case words joined by underscores. An answer without a
+  token this build knows (a server before 1.81.0, or a reason added later) falls back to the phrase and
+  shows `errorOrderCancelPaymentBusy`. The pickup refusals (`The crops can still be collected until ...`,
+  `The crops were already picked up.`, the pickup judgement, the parties deciding) carry no token and keep
+  `errorOrderCancelNotAllowed`.
+- Who meets it: the buyer and the farmer, as listed above. The trucker never does: their decline and
+  drop-out move the order to `awaiting_transport`, not to a close.
 
 ---
 
@@ -2120,6 +2167,7 @@ not-delivered and dispute rating texts retried, an expired upload given up.
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.81.0 | 2026-12-04 | Payment reasons of a refused cancel (FUP-180, `escrow-protocol.md` 2.39.0, `order-lifecycle.md` 2.31.0): a cancel or close refused for the order's money is `ORDER_CANCEL_NOT_ALLOWED: <reason>: The payment is being settled or reviewed.` with `payment_disputed`, `payment_settling` or `payment_held`; after the 1.25.0 race the escrows are read again for the reason, and an answer whose reason cannot be read goes out as before. The code, the 1.49.0 phrase and the revert are unchanged, so older apps show what they showed. Mobile and web key on the token, fall back to the phrase, and show a new text for `payment_held` (en, am, om). A token, not a field: every client layer passes the message only. |
 | 1.80.0 | 2026-12-04 | A removed listing's photo files, mobile (FUP-488, no wire change): every path that removes a `crop_listing` row on the phone (refused create; 404, 403 or deleted row on the revert read; a deleted row from a conflict or the crop pull; the farmer's own pull; another user's row the crop pull drops) also deletes that listing's photo files, except any file a crop listing row still points at. Was: the files stayed on the phone. Web unchanged. See "A removed listing's photo files" |
 | 1.78.0 | 2026-12-03 | Names, ratings and expired photo uploads, client only (FUP-570, FUP-546, FUP-406; `rating-api.md` 1.9.0, `delivery-verification-api.md` 2.26.0). Mobile: a `CROP_`, `TRIP_`, `ORDER_` or `DELIVERY_PROFILE_INCOMPLETE` stays retried and is told once, when its last retry is spent, as kept on the phone; a profile edit that saves a name gives the failed operations their retries back in the same run. A `RATING_FORBIDDEN` is permanent, removes the local rating and leaves the "Sync failed" count, told with its own text for the dispute and not-delivered refusals; the not-delivered refusal is retried and kept instead while the phone holds that the order is or is about to be delivered. The name refusal is told once per entity while the app runs; failed operations go again on Retry. A `DELIVERY_PHOTO_MISSING` on a photo the phone still keeps uploads it once more under a new key, without a retry; a second miss or a file that is gone is given up as before. Web: the `*_PROFILE_INCOMPLETE` refusals say to add a name (a delivery names no one), and the two rating refusals have their own texts. No server change. See Names, ratings and expired photo uploads |
 | 1.77.0 | 2026-12-03 | Arrival check-ins, mobile (FUP-332, no wire change): a queued `handoff_check_in` of the pickup keeps the order's `pickupDeadlineAt` at the tap in the never-sent `_pickupDeadlineAt`; a sent one made under another deadline is no longer the local mark once the order's read has no check-in of its kind (an admin's no-show re-open cleared the check-ins with a new window), so the button comes back. One queued before it counts as before. Web reads the server's copy only and is unchanged. See "Arrival check-ins", Clients |
@@ -2205,5 +2253,5 @@ not-delivered and dispute rating texts retried, an expired upload given up.
 
 ---
 
-**Last Updated**: 2026-12-03
-**Version**: 1.78.0
+**Last Updated**: 2026-12-04
+**Version**: 1.81.0

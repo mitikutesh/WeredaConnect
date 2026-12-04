@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -7,11 +10,15 @@ import 'package:wereda_connect/core/models/trip_capacity.dart';
 import 'package:wereda_connect/core/models/trip_departure.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/core/sync/listing_report_rules.dart';
+import 'package:wereda_connect/core/sync/sync_queue.dart'
+    if (dart.library.html) 'package:wereda_connect/core/sync/sync_queue_web.dart';
 import 'package:wereda_connect/core/utils/board_day.dart';
 import 'package:wereda_connect/core/utils/etb_format.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/listing_report/presentation/report_listing_sheet.dart';
+import 'package:wereda_connect/features/reputation/domain/owner_reputation.dart';
+import 'package:wereda_connect/features/trip_listing/domain/trip_change_waiting.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_bloc.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_event.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_state.dart';
@@ -24,6 +31,7 @@ import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/contact_locked_note.dart';
 import 'package:wereda_connect/shared/widgets/fieldway.dart';
 import 'package:wereda_connect/shared/widgets/fw_detail_header.dart';
+import 'package:wereda_connect/shared/widgets/low_reputation_pill.dart';
 import 'package:wereda_connect/shared/widgets/offline_banner.dart';
 import 'package:wereda_connect/shared/widgets/status_chip.dart';
 
@@ -34,6 +42,12 @@ import 'package:wereda_connect/shared/widgets/status_chip.dart';
 /// answer first, the black pickup note with its Open link, and Start trip
 /// or Cancel trip pinned at the foot. A buyer browsing the trip sees the trucker's name and when
 /// contact opens instead (ESC-48).
+///
+/// FUP-207: a buyer also sees the trucker's rating and the "Low reputation"
+/// label from the trip's owner copy, as on the trip card (ESC-31). FUP-541:
+/// the owner's trip whose create is still in this phone's queue says "Not
+/// sent yet" in the header, as an own crop listing does (BUG-36); one with a
+/// waiting cancel, start or delivery keeps its status with a neutral note.
 class TripDetailScreen extends StatelessWidget {
   final Trip trip;
 
@@ -98,7 +112,23 @@ class TripDetailScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _RouteHeader(trip: trip),
+                        if (isOwner)
+                          _OwnTripNotSent(
+                            trip: trip,
+                            builder: (notSent) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _RouteHeader(
+                                  trip: trip,
+                                  notSent: notSent == TripChangeWaiting.create,
+                                ),
+                                if (notSent case final change?)
+                                  _NotSentNote(change: change),
+                              ],
+                            ),
+                          )
+                        else
+                          _RouteHeader(trip: trip),
                         if (trip.capacity > 0)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
@@ -114,6 +144,9 @@ class TripDetailScreen extends StatelessWidget {
                                   // or another trucker sees only their own
                                   // listings.
                                   reporterId: isBuyer ? authState.userId : null,
+                                  // FUP-207: the reputation is for buyers,
+                                  // as on the trip card they browse.
+                                  showReputation: isBuyer,
                                 ),
                         ),
                       ],
@@ -162,6 +195,12 @@ class _OwnerBody extends StatelessWidget {
 
 /// A buyer's view of someone else's trip: who drives, and that the phone
 /// opens on the order once the farmer accepted it (ESC-48), never before.
+///
+/// FUP-207: with [showReputation] (a buyer), a trip that carries the
+/// trucker's public reputation copy also shows their rating with its count
+/// beside the role and, for the public tier low, the "Low reputation" label
+/// with one plain line, read from the row as the trip card does (ESC-31):
+/// no call, and offline too. A trip without the copy looks as before.
 class _VisitorBody extends StatelessWidget {
   final Trip trip;
 
@@ -169,11 +208,22 @@ class _VisitorBody extends StatelessWidget {
   /// else.
   final String? reporterId;
 
-  const _VisitorBody({required this.trip, this.reporterId});
+  /// Whether the trucker's rating and label are shown (buyers only).
+  final bool showReputation;
+
+  const _VisitorBody({
+    required this.trip,
+    this.reporterId,
+    this.showReputation = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final reputation =
+        showReputation ? OwnerReputation.ofTrip(trip) : OwnerReputation.none;
+    final rating = reputation.rating;
+    const muted = TextStyle(fontSize: 13, color: AppTheme.slate);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -207,13 +257,32 @@ class _VisitorBody extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      l10n.trucker,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppTheme.slate,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(child: Text(l10n.trucker, style: muted)),
+                        if (rating != null) ...[
+                          const Text(' · ', style: muted),
+                          const Icon(
+                            Icons.star,
+                            size: 13,
+                            color: AppTheme.orange,
+                          ),
+                          const SizedBox(width: 2),
+                          Text(
+                            '${rating.toStringAsFixed(1)} '
+                            '(${reputation.count})',
+                            key: const Key('trip_detail_trucker_rating'),
+                            style: muted,
+                          ),
+                        ],
+                      ],
                     ),
+                    if (reputation.isLow) ...[
+                      const SizedBox(height: 6),
+                      const LowReputationPill(),
+                      const SizedBox(height: 4),
+                      Text(l10n.reputationLowInfo, style: muted),
+                    ],
                   ],
                 ),
               ),
@@ -414,13 +483,76 @@ class _PrimaryAction extends StatelessWidget {
   }
 }
 
+/// FUP-541: which change of the owner's trip is still in this phone's
+/// queue, read now and again whenever the queue changes, so the mark goes
+/// once the change was sent. Never on web, which keeps no queue.
+class _OwnTripNotSent extends StatefulWidget {
+  final Trip trip;
+  final Widget Function(TripChangeWaiting? notSent) builder;
+
+  const _OwnTripNotSent({required this.trip, required this.builder});
+
+  @override
+  State<_OwnTripNotSent> createState() => _OwnTripNotSentState();
+}
+
+class _OwnTripNotSentState extends State<_OwnTripNotSent> {
+  TripChangeWaiting? _notSent;
+  int _reads = 0;
+  StreamSubscription<({int pending, int failed})>? _queueSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    if (kIsWeb) return;
+    try {
+      _queueSub = context.read<SyncQueue>().watchCounts().listen(
+            (_) => _load(),
+            onError: (Object _) {},
+          );
+    } on Object {
+      // No queue above this screen (widget tests): read once.
+    }
+  }
+
+  @override
+  void dispose() {
+    _queueSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    if (!mounted) return;
+    final read = ++_reads;
+    final TripChangeWaiting? waiting;
+    try {
+      waiting = await context
+          .read<TripListingBloc>()
+          .repository
+          .changeWaiting(widget.trip.tripId);
+    } on Object catch (e) {
+      // Secondary detail: the header stays without the mark.
+      debugPrint('[TripDetail] queue read failed: $e');
+      return;
+    }
+    if (!mounted || read != _reads) return;
+    if (waiting != _notSent) setState(() => _notSent = waiting);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_notSent);
+}
+
 /// The trip's header on the white page (TripDetailM): Back beside the day
 /// and the price per 100 kg over the route, and the status when the trip is
-/// no longer open.
+/// no longer open. [notSent] (the owner's trip whose create waits, FUP-541)
+/// shows "Not sent yet" in place of the status.
 class _RouteHeader extends StatelessWidget {
   final Trip trip;
+  final bool notSent;
 
-  const _RouteHeader({required this.trip});
+  const _RouteHeader({required this.trip, this.notSent = false});
 
   @override
   Widget build(BuildContext context) {
@@ -469,7 +601,17 @@ class _RouteHeader extends StatelessWidget {
               ],
             ),
           ),
-          if (trip.status != TripStatus.open || datePassed) ...[
+          if (notSent) ...[
+            const SizedBox(width: 12),
+            FwPill(
+              key: const Key('trip_not_sent_pill'),
+              label: l10n.listingNotSentYet,
+              icon: Icons.cloud_upload_outlined,
+              // The orange tint, as the same mark on My Trips.
+              background: AppTheme.orangeTint,
+              foreground: AppTheme.orangeInk,
+            ),
+          ] else if (trip.status != TripStatus.open || datePassed) ...[
             const SizedBox(width: 12),
             StatusChip(
               label: datePassed
@@ -481,6 +623,66 @@ class _RouteHeader extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// FUP-541: under the owner's header while the trip's [change] is still in
+/// this phone's queue. A create: buyers see the trip once it is sent, as
+/// under an own crop listing (BUG-36). A cancel, start or delivery: the
+/// server holds the trip, so a small "Not sent yet" mark and a neutral line
+/// that it goes out when the phone has network.
+class _NotSentNote extends StatelessWidget {
+  final TripChangeWaiting change;
+
+  const _NotSentNote({required this.change});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    const style = TextStyle(fontSize: 13, height: 1.4);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      child: switch (change) {
+        TripChangeWaiting.create => Text(
+            l10n.listingNotSentYetNote,
+            key: const Key('trip_not_sent_note'),
+            style: style.copyWith(
+              fontWeight: FontWeight.w600,
+              color: AppTheme.orangeInk,
+            ),
+          ),
+        TripChangeWaiting.statusChange => Column(
+            key: const Key('trip_change_not_sent_note'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.cloud_upload_outlined,
+                    size: 16,
+                    color: AppTheme.orangeInk,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      l10n.listingNotSentYet,
+                      style: style.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.orangeInk,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                l10n.savedOnPhoneWillSend,
+                style: style.copyWith(color: AppTheme.slate),
+              ),
+            ],
+          ),
+      },
     );
   }
 }

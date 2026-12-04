@@ -2817,6 +2817,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Listings marked \"Not sent yet\" are saved on this phone only. Buyers see them once they are sent.';
 
   @override
+  String get myTripsNotSentNote =>
+      'Trips marked \"Not sent yet\" are saved on this phone only. Buyers see them once they are sent.';
+
+  @override
+  String get myTripsChangeNotSentNote =>
+      'Changes marked \"Not sent yet\" are saved on this phone. They are sent when the phone has network.';
+
+  @override
   String get authNetworkTooSlow =>
       'The network is too slow right now. Move to a place with better signal and try again.';
 
@@ -3277,6 +3285,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get errorOrderCancelPaymentBusy =>
       'This order can\'t be cancelled now because its payment is under dispute or being settled. Wait for the outcome or contact support.';
+
+  @override
+  String get errorOrderCancelPaymentHeld =>
+      'This order can\'t be cancelled now because our team is checking its payment. Wait until the check is done or contact support.';
 
   @override
   String get errorOrderCancelNotAllowed =>

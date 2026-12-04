@@ -332,6 +332,7 @@ Rules:
 - The window opens 24 hours before `pickupDate` (trip orders). A self-pickup order is open from the acceptance.
 - A check-in received after `pickupDeadlineAt` is kept as late evidence and never counted (`CHECKIN_TOO_LATE: The pickup deadline passed before this check-in reached the server. It was kept for review.`).
 - A fix flagged as a mock location is kept unmeasured and records `GPS_MOCKED` on the sender.
+- A fix with accuracy coarser than 1,000 m is kept unmeasured too, with no signal. A check-in without an accuracy (older apps) is measured by its distance alone.
 
 Check-in refusals: `CHECKIN_VALIDATION`, `CHECKIN_NOT_PARTY` ("Only the order's farmer says the crops are ready." or "Only the order's trucker (or the buyer collecting it) says they have arrived."), `CHECKIN_NOT_OPEN` (order not found, check-ins not open for this order, or no longer waiting for pickup), `CHECKIN_TOO_EARLY` (`Check-ins open at <time>, 24 hours before the pickup day.`), `CHECKIN_TOO_FAR` ("You are X km from the farm (at most 5 km)."), `CHECKIN_TOO_LATE`.
 
@@ -345,7 +346,7 @@ At `pickupDeadlineAt` plus 1 minute (the settle margin), the order cron judges t
 | No counted `arrived_pickup`, trip order | `trucker_no_show` | pending delivery cancelled first, then `awaiting_transport` (`transportFailure: trucker_no_show`, `truckerResponse: no_show`, `faultParty: trucker`, T5 starts). Trip capacity released. | held; the buyer chooses | `NO_SHOW` on the trucker (rule R10) |
 | No counted `arrived_pickup`, self-pickup | `buyer_no_show` | `cancelled` (`cancelReason: buyer_no_show`, `cancelledBy: system`, `faultParty: buyer`), stock restored | full refund armed in the same transaction | none |
 | Counted measured arrival, no counted `crops_ready` | `farmer_no_show` | `cancelled` (`farmer_no_show`, `farmerResponse: no_show`, `cancelledBy: system`, `faultParty: farmer`), stock and capacity back | full refund armed in the same transaction | `NO_SHOW` on the farmer (rule R11), the trucker or self-pickup buyer as reporter |
-| Arrival not measurable (no farm point, or a mocked fix), no `crops_ready` | `unchecked_check_in` | stays `accepted`, admin queue | held | none automatic |
+| Arrival not measurable (no farm point, a mocked fix, or a fix coarser than 1,000 m), no `crops_ready` | `unchecked_check_in` | stays `accepted`, admin queue | held | none automatic |
 | Both counted, nothing scanned | `both_present_no_scan` | stays `accepted`, admin queue | held | none automatic |
 
 If the absent party has a late check-in on record, the order also enters the admin queue as `late_pickup_evidence`.
@@ -418,10 +419,11 @@ Sources: server/src/Helpers/DropoffJudgement.cs (PickupStamp, LateStampGrace, Co
 
 Common rules of every paid cancel:
 
-- The buyer's cancel of an `accepted` order, the cancels from `awaiting_transport` and the farmer's committed cancel go through one path. Its checks, in order: the client's version matches a strongly consistent read (else `conflict` with the server row); the pickup deadline (only for the buyer's cancel of an `accepted` order: else `ORDER_CANCEL_NOT_ALLOWED: The crops can still be collected until <time>.`); nothing picked up (else `ORDER_CANCEL_NOT_ALLOWED: The crops were already picked up.`); every escrow holding the money is plainly `escrowed` (else `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.`). Then the pending delivery is cancelled first, the order cancel and the refund arm are written in one transaction, the delivery slot is released, stock restored and booking released.
+- The buyer's cancel of an `accepted` order, the cancels from `awaiting_transport` and the farmer's committed cancel go through one path. Its checks, in order: the client's version matches a strongly consistent read (else `conflict` with the server row); the pickup deadline (only for the buyer's cancel of an `accepted` order: else `ORDER_CANCEL_NOT_ALLOWED: The crops can still be collected until <time>.`); nothing picked up (else `ORDER_CANCEL_NOT_ALLOWED: The crops were already picked up.`); every escrow holding the money is plainly `escrowed` (else `ORDER_CANCEL_NOT_ALLOWED: <reason>: The payment is being settled or reviewed.`, the reason named after the first escrow that is not: `payment_disputed` for `disputed` or `dispute_resolved`, `payment_held` for `held`, `payment_settling` for anything else). Then the pending delivery is cancelled first, the order cancel and the refund arm are written in one transaction, the delivery slot is released, stock restored and booking released.
 - A read or write that fails answers an unprefixed "... Please try again later." and writes nothing; the app retries.
 - After a refund is armed, no dispute can freeze that escrow.
-- A cancel whose money is frozen by a dispute or under settlement is refused (sync) or left for a later run (cron, `ORDER_DEADLINE_REFUND_WAITING`, looked at again after 1 hour).
+- A cancel whose money is frozen by a dispute or under settlement is refused (sync) or left for a later run (cron, `ORDER_DEADLINE_REFUND_WAITING`, looked at again after 1 hour). A funded order's reject or cancel names its reason the same way (`payment_disputed` or `payment_settling`; a `held` escrow does not refuse it, the close is fenced on the hold). On the one path of the first rule, if an escrow changed between the check and the write, the server reads it again for the reason; when it cannot tell, the refusal has no reason and the app shows the general payment text. A funded order's close in the same race plans again and names what the new plan finds; after 3 plans whose write an escrow refused, it answers an unprefixed "The order's payment changed while the order was updated. Please try again later." and the app retries.
+- The app shows "This order can't be cancelled now because its payment is under dispute or being settled. Wait for the outcome or contact support." for `payment_disputed` and `payment_settling`, and "This order can't be cancelled now because our team is checking its payment. Wait until the check is done or contact support." for `payment_held`. Older apps show the first text for all three.
 
 Sources: server/src/Functions/SyncFunction.cs (ProcessOrderUpdateAsync, ProcessTransportFailureCancelAsync, TryCloseOrderWithRefundAsync, ReleaseTransportCancelSlotAsync), server/src/Functions/SyncFunction.Commitments.cs (RouteCommittedCancelAsync, CommittedCancelSpec), server/src/Functions/OrderCronFunction.cs (CancelExpiredByStatusAsync, ExpireFarmerAsync, ExpireBuyerChoiceAsync, CancelWithRefundAsync), server/src/Services/OrderFundingService.cs (EndOutOfStockAsync), server/src/Helpers/ReputationDerivation.cs, server/src/Helpers/ReputationPolicy.cs, specs/contracts/order-lifecycle.md (Side Effects, escrow rows)
 
@@ -652,7 +654,7 @@ Tab "Admin queue" (`source=queue`) reads the `AdminQueueIndex`: orders whose row
 |---|---|---|
 | `hold_cap` | escrow cron | The order escrow was held 21 days after funding and the order is still not done. Nothing moves by itself (chapter 06). |
 | `both_present_no_scan` | pickup judgement | Both checked in, nothing scanned. Order stays `accepted`, money held. |
-| `unchecked_check_in` | pickup judgement | A farmer no-show rests on an arrival that could not be measured. The pickup card on the transaction page says when the fix was flagged as a mock location. |
+| `unchecked_check_in` | pickup judgement | A farmer no-show rests on an arrival that could not be measured. The pickup card on the transaction page says when the fix was flagged as a mock location or was coarser than 1,000 m. |
 | `late_pickup_evidence` | pickup judgement, late check-in or late scan | The absent party's evidence arrived after the judgement. |
 | `delivery_overdue`, `dropoff_out_of_range`, `silent_buyer` | drop-off judgement (`queued`) | The money could be neither frozen nor confirmed. The buyer, farmer and trucker are told once that the delivery is under review (`dispute_opened`, reason `queued`). |
 
@@ -772,7 +774,7 @@ Sources: server/src/Functions/OrderNotifyStreamFunction.cs, server/src/Services/
 | `ORDER_PROFILE_UNAVAILABLE`, `ORDER_PROFILE_INCOMPLETE` | Buyer profile unreadable or without a name. |
 | `ORDER_RESPONSE_NOT_PENDING` | The farmer or trucker request is not open (not asked yet or already answered). |
 | `ORDER_DEADLINE_PASSED` | The answer window closed; also a pickup scan on a judged order. |
-| `ORDER_CANCEL_NOT_ALLOWED` | A cancel not allowed now (parties deciding, before the pickup deadline, already picked up, money busy, pickup judged). |
+| `ORDER_CANCEL_NOT_ALLOWED` | A cancel not allowed now (parties deciding, before the pickup deadline, already picked up, money busy, pickup judged). Money busy names its reason after the code: `payment_disputed`, `payment_settling` or `payment_held`. |
 | `AUTH_040` | A fresh sign-in is needed (drop-out, farmer's committed cancel, payment step-up). |
 | `APP_UPDATE_REQUIRED` | App build below `MIN_ORDER_APP_BUILD`. |
 | `FRAUD_ACCOUNT_HELD` | Buyer risk tier CRITICAL: no new order or payment. |

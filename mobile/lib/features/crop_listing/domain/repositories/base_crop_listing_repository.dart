@@ -95,6 +95,11 @@ abstract class BaseCropListingRepository {
   /// Always false on web, which keeps no queue.
   Future<bool> hasChangeWaiting(String listingId);
 
+  /// [hasChangeWaiting] for a whole list in one read of the queue: the ids
+  /// among [listingIds] with a change still waiting (FUP-541, My Crops'
+  /// "Not sent yet" mark). Always empty on web.
+  Future<Set<String>> listingsWithChangeWaiting(Iterable<String> listingIds);
+
   /// The `data` of a SIM-56 edit: the listing id, the changed fields only,
   /// and the base [version]. Shared by the Isar and web repositories.
   static Map<String, dynamic> editPayload({

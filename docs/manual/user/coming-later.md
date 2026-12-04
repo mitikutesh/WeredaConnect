@@ -56,7 +56,7 @@ Notifications that only exist with this switch: **Farmer accepted**, **Transport
 
 ## FRAUD_HOLD_ENABLED (chapters 02, 07)
 
-- A payment can show **Under Review** (**Payment paused while the platform reviews it. The money stays safe.**) with the bell entry **Payment under review**. While it shows, the farmer cannot accept that order and only **Reject** is offered. In production the payment is not marked this way today. The message **Your account is under review, so this action is paused. Contact support.** does not depend on this switch and is described in the chapters.
+- A payment can show **Under Review** (**Payment paused while the platform reviews it. The money stays safe.**) with the bell entry **Payment under review**. While it shows, the farmer cannot accept that order and only **Reject** is offered. A cancel of an accepted order while the payment is under review is refused with **This order can't be cancelled now because our team is checking its payment. Wait until the check is done or contact support.** (chapter 04). In production the payment is not marked this way today. The message **Your account is under review, so this action is paused. Contact support.** does not depend on this switch and is described in the chapters.
 
 ## COMMITMENTS_ENABLED (chapters 04, 05, 06, 08: the buyer's side)
 
@@ -99,9 +99,10 @@ Goes into: 06, a new section "Penalty points and your reputation"; 08 ratings se
 
 ## REPUTATION_PUBLIC_TAGS_ENABLED (chapters 04, 06)
 
-Goes into: 04 "Open a crop listing"; 06 "Where ratings are shown".
+Goes into: 04 "Open a crop listing" and "Browse trips"; 06 "Where ratings are shown".
 
 - On listings and trips buyers see, beside the rating: the share of orders completed in the last 90 days ("(number)% of orders completed"), the date of that information, and the **Low reputation** label with **Recently cancelled or missed several paid orders.**
+- On a trip's page a buyer sees the trucker's rating with the number of ratings and, for a trucker with a low reputation, the **Low reputation** label with **Recently cancelled or missed several paid orders.**
 - The rating shown to buyers is then the rating after the deduction for penalty points.
 
 ## CONDUCT_REWARDS_ENABLED (chapter 06)

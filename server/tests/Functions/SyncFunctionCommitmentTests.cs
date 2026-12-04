@@ -309,7 +309,8 @@ public class SyncFunctionCommitmentTests
         var result = await SendAsync(FarmerId, new Dictionary<string, object> { { "farmerResponse", "decline" }, { "version", 2 } });
 
         result.GetProperty("status").GetString().Should().Be("error");
-        result.GetProperty("message").GetString().Should().Be("ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.");
+        result.GetProperty("message").GetString().Should()
+            .Be("ORDER_CANCEL_NOT_ALLOWED: payment_disputed: The payment is being settled or reviewed.");
         _written.Should().BeNull();
         await _crops.DidNotReceiveWithAnyArgs().TryRestoreStockAsync(default!, default!, default);
         await _trips.DidNotReceiveWithAnyArgs().TryReleaseCapacityAsync(default!, default!, default);

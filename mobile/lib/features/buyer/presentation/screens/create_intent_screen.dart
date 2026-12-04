@@ -14,6 +14,7 @@ import 'package:wereda_connect/core/utils/etb_format.dart';
 import 'package:wereda_connect/core/utils/kg_entry.dart';
 import 'package:wereda_connect/core/utils/board_day.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/services/place_repository.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/crop_glyph.dart';
@@ -162,7 +163,10 @@ class _CreateIntentScreenState extends State<CreateIntentScreen> {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(content: Text(l10n.intentSaved)),
             );
-            Navigator.pushReplacement(
+            // FUP-624: a role change may have closed this screen while the
+            // request was saved; a replace then would put the matches in
+            // the shell's place.
+            pushReplacementIfCurrent(
               context,
               MaterialPageRoute<void>(
                 builder: (_) => BlocProvider.value(

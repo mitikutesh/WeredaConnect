@@ -15,6 +15,7 @@ import 'package:wereda_connect/features/crop_listing/presentation/bloc/crop_list
 import 'package:wereda_connect/features/crop_listing/presentation/bloc/crop_listing_event.dart';
 import 'package:wereda_connect/features/crop_listing/presentation/widgets/crop_form_parts.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/fieldway.dart';
 import 'package:wereda_connect/shared/widgets/fw_detail_header.dart';
@@ -148,7 +149,7 @@ class _EditCropListingScreenState extends State<EditCropListingScreen> {
       if (!mounted) return;
       // Saved and sent, or saved on the phone to send later (E-5).
       showSavedOrSent(context, sent: l10n.listingSaved).ignore();
-      navigator.pop(EditListingResult.saved(saved));
+      popIfCurrent(context, EditListingResult.saved(saved));
     } on ListingChangeWaitingException {
       // An earlier change of this listing has not gone out yet (the phone's
       // queue): saving on top of it could undo an order's stock.
@@ -163,7 +164,7 @@ class _EditCropListingScreenState extends State<EditCropListingScreen> {
       if (code == AppErrorCode.conflict) {
         // The listing changed since the form read it (an order took stock):
         // nothing was written; the detail reads it again and says so.
-        navigator.pop(const EditListingResult.changedElsewhere());
+        popIfCurrent(context, const EditListingResult.changedElsewhere());
         return;
       }
       setState(() => _isSubmitting = false);

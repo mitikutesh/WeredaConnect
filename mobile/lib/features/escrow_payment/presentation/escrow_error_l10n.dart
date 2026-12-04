@@ -53,11 +53,14 @@ String localizeEscrowError(
     'ESCROW_041' => l10n.escrowErrorDisputeBeforePickup,
     'ESCROW_INVALID_TRANSITION' => l10n.escrowErrorInvalidTransition,
     // FUP-77: a dispute refused because the buyer's refund is scheduled
-    // (escrowCodeOf reads it from the server's text).
+    // (escrowCodeOf reads the server's error.reason `refund_scheduled`, or
+    // the server's text when an older server sends no reason).
     'ESCROW_INVALID_TRANSITION_REFUND_SCHEDULED' =>
       l10n.escrowErrorDisputeRefundScheduled,
     // Persona simulation BUG-8: a buyer's "not delivered" dispute while the
-    // goods are on the road (escrowCodeOf reads it from the server's text).
+    // goods are on the road (escrowCodeOf reads the server's error.reason
+    // `goods_on_the_way`, or the server's text when an older server sends no
+    // reason).
     'ESCROW_INVALID_TRANSITION_GOODS_ON_THE_WAY' =>
       _goodsOnTheWay(l10n, fallback),
     'ESCROW_OFFLINE' => l10n.escrowErrorOffline,

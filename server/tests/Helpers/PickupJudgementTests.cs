@@ -141,6 +141,27 @@ public class PickupJudgementTests
             .Should().Be(PickupJudgement.Outcome.FarmerNoShow);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FUP445_AFarmerNoShow_ThatRestsOnACoarseArrival_GoesToTheAdminQueue_NotToPoints(bool selfPickup)
+    {
+        // 1.2 km from the farm by its position, but a 3,000 m fix could be anywhere within the 5 km line.
+        var coarse = new ParsedCheckIn("ord-1", PickupJudgement.Kind.ArrivedPickup, null, 8.7600, 38.9785, 3000);
+        Dictionary<string, object> Judged(ParsedCheckIn checkIn) => Order(selfPickup,
+            (PickupJudgement.Kind.ArrivedPickup, PickupJudgement.Entry(checkIn, "collector-1", Deadline.AddHours(-3), 1.2, late: false)));
+
+        // Still an arrival (never a trucker or buyer no-show), but not one a farmer no-show can rest on.
+        PickupJudgement.Decide(Judged(coarse), pickedUp: false, Deadline)
+            .Should().Be(PickupJudgement.Outcome.UncheckedCheckIn);
+        // At 1,000 m or better the arrival is measured, as a live ping's position counts (live-trip-api invariant 6).
+        PickupJudgement.Decide(Judged(coarse with { AccuracyM = 1000 }), pickedUp: false, Deadline)
+            .Should().Be(PickupJudgement.Outcome.FarmerNoShow);
+        // An older app that sends no accuracy is judged as before, by the distance alone.
+        PickupJudgement.Decide(Judged(coarse with { AccuracyM = null }), pickedUp: false, Deadline)
+            .Should().Be(PickupJudgement.Outcome.FarmerNoShow);
+    }
+
     [Fact]
     public void SelfPickup_TheBuyerTakesTheTruckersColumn()
     {
@@ -362,6 +383,57 @@ public class PickupJudgementTests
         var honest = PickupJudgement.Entry(checkIn with { Mocked = false }, "trucker-1", Deadline.AddHours(-2), 0.9, late: false);
         honest.Should().NotContainKey(PickupJudgement.EntryMocked, "only a mocked fix stores the flag");
         honest[PickupJudgement.EntryDistanceChecked].Should().Be(true);
+    }
+
+    [Theory]
+    [InlineData(PickupJudgement.Kind.ArrivedPickup)]
+    [InlineData(PickupJudgement.Kind.CropsReady)]
+    [InlineData(PickupJudgement.Kind.ArrivedDropoff)]
+    public void FUP445_ACoarseFix_IsKeptUnmeasured_WithItsFlag(string kind)
+    {
+        var checkIn = new ParsedCheckIn("ord-1", kind, null, 8.76, 38.9785, 1000.5);
+
+        var entry = PickupJudgement.Entry(checkIn, "someone", Deadline.AddHours(-2), 0.9, late: false);
+
+        PickupJudgement.IsCoarse(checkIn).Should().BeTrue();
+        entry[PickupJudgement.EntryDistanceChecked].Should().Be(false, "a fix coarser than 1,000 m is never measured");
+        entry[PickupJudgement.EntryCoarse].Should().Be(true);
+        entry[PickupJudgement.EntryAccuracyM].Should().Be(1000.5, "the accuracy is kept as evidence");
+        entry[PickupJudgement.EntryDistanceKm].Should().Be(0.9, "the distance is kept as evidence");
+        entry.Should().NotContainKey(PickupJudgement.EntryMocked);
+        entry.Should().NotContainKey(PickupJudgement.EntryOutOfRange);
+
+        foreach (var precise in new[] { checkIn with { AccuracyM = 1000 }, checkIn with { AccuracyM = null } })
+        {
+            var kept = PickupJudgement.Entry(precise, "someone", Deadline.AddHours(-2), 0.9, late: false);
+            kept.Should().NotContainKey(PickupJudgement.EntryCoarse, "only a coarse fix stores the flag");
+            kept[PickupJudgement.EntryDistanceChecked].Should().Be(true);
+        }
+    }
+
+    [Fact]
+    public void FUP445_ACoarseFixThatIsAlsoMocked_KeepsBothFlags()
+    {
+        var checkIn = new ParsedCheckIn("ord-1", PickupJudgement.Kind.ArrivedPickup, null, 8.76, 38.9785, 2500, Mocked: true);
+
+        var entry = PickupJudgement.Entry(checkIn, "trucker-1", Deadline.AddHours(-2), 0.9, late: false);
+
+        entry[PickupJudgement.EntryDistanceChecked].Should().Be(false);
+        entry[PickupJudgement.EntryMocked].Should().Be(true);
+        entry[PickupJudgement.EntryCoarse].Should().Be(true);
+    }
+
+    [Fact]
+    public void FUP445_ThePartiesRead_NoCoarseFlag()
+    {
+        var coarse = new ParsedCheckIn("ord-1", PickupJudgement.Kind.ArrivedPickup, null, 8.76, 38.9785, 3000);
+        var order = Order(false, (PickupJudgement.Kind.ArrivedPickup, PickupJudgement.Entry(coarse, "trucker-1", Deadline.AddHours(-2), 0.9, late: false)));
+
+        var result = PickupJudgement.ForClient(new SyncOperationResult { OperationId = "op", Status = "conflict", ServerData = order });
+
+        var entry = (Dictionary<string, object>)((Dictionary<string, object>)result.ServerData![PickupJudgement.CheckInsField])[PickupJudgement.Kind.ArrivedPickup];
+        entry.Keys.Should().BeEquivalentTo(PickupJudgement.EntryReceivedAt, PickupJudgement.EntryDistanceChecked, PickupJudgement.EntryLate);
+        entry[PickupJudgement.EntryDistanceChecked].Should().Be(false);
     }
 
     [Fact]

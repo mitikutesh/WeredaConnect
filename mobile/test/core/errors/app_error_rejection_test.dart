@@ -154,7 +154,8 @@ void main() {
     });
 
     // FUP-77: a dispute froze the money (or it is being settled), so the
-    // pickup rule is the wrong explanation.
+    // pickup rule is the wrong explanation. This is how a server before
+    // sync-protocol.md 1.81.0 says it: the phrase, no reason token.
     test('an order cancel refused for its payment names the payment', () {
       const message =
           'ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.';
@@ -182,6 +183,99 @@ void main() {
         isFalse,
       );
       expect(isOrderCancelPaymentBusyMessage(null), isFalse);
+      // No token, so it is never read as held.
+      expect(orderCancelRefusalReason(message), isNull);
+      expect(isOrderCancelPaymentHeldMessage(message), isFalse);
+    });
+
+    // FUP-180: the server names the reason before the sentence.
+    group('the payment reason tokens (sync-protocol.md 1.81.0)', () {
+      String refusal(String reason) => 'ORDER_CANCEL_NOT_ALLOWED: $reason: '
+          'The payment is being settled or reviewed.';
+
+      for (final (reason, code) in [
+        ('payment_disputed', AppErrorCode.orderCancelPaymentBusy),
+        ('payment_settling', AppErrorCode.orderCancelPaymentBusy),
+        ('payment_held', AppErrorCode.orderCancelPaymentHeld),
+      ]) {
+        test('$reason is read from its token on the phone and on web', () {
+          final message = refusal(reason);
+          expect(orderCancelRefusalReason(message), reason);
+          expect(
+            syncRejectionErrorCode(
+              entityType: 'order',
+              action: 'update',
+              message: message,
+            ),
+            code,
+          );
+          expect(mapErrorToCode(SyncRejectedException(message)), code);
+          // Still a permanent order refusal: the queue reverts the local
+          // cancel.
+          expect(isRevertableRejectionMessage(message), isTrue);
+        });
+      }
+
+      test('the token decides, not the sentence', () {
+        // A later server may reword the sentence; the token still says it.
+        const held = 'ORDER_CANCEL_NOT_ALLOWED: payment_held: Under review.';
+        const disputed = 'ORDER_CANCEL_NOT_ALLOWED: payment_disputed: Frozen.';
+        expect(isOrderCancelPaymentHeldMessage(held), isTrue);
+        expect(isOrderCancelPaymentBusyMessage(held), isTrue);
+        expect(isOrderCancelPaymentBusyMessage(disputed), isTrue);
+        expect(isOrderCancelPaymentHeldMessage(disputed), isFalse);
+      });
+
+      test('a reason this build does not know falls back to the phrase', () {
+        expect(
+          syncRejectionErrorCode(
+            entityType: 'order',
+            action: 'update',
+            message: refusal('payment_reversed'),
+          ),
+          AppErrorCode.orderCancelPaymentBusy,
+        );
+        expect(
+          syncRejectionErrorCode(
+            entityType: 'order',
+            action: 'update',
+            message: 'ORDER_CANCEL_NOT_ALLOWED: pickup_judged: Wait.',
+          ),
+          AppErrorCode.orderCancelNotAllowed,
+        );
+      });
+
+      test('the pickup refusals carry no token', () {
+        for (final message in [
+          'ORDER_CANCEL_NOT_ALLOWED: The crops were already picked up.',
+          'ORDER_CANCEL_NOT_ALLOWED: The crops can still be collected until '
+              '2026-10-12 08:00 UTC.',
+        ]) {
+          expect(orderCancelRefusalReason(message), isNull, reason: message);
+          expect(isOrderCancelPaymentBusyMessage(message), isFalse);
+        }
+        // Only a cancel refusal has these tokens.
+        expect(
+          orderCancelRefusalReason(
+            'ORDER_REFUSED: payment_held: The payment is being settled or '
+            'reviewed.',
+          ),
+          isNull,
+        );
+        expect(orderCancelRefusalReason(null), isNull);
+      });
+
+      test('the held refusal has its own text in en, am and om', () async {
+        for (final locale in ['en', 'am', 'om']) {
+          final l10n = await AppLocalizations.delegate.load(Locale(locale));
+          final text =
+              localizeErrorCode(AppErrorCode.orderCancelPaymentHeld, l10n);
+          expect(text, l10n.errorOrderCancelPaymentHeld, reason: locale);
+          expect(text.trim(), isNotEmpty, reason: locale);
+          expect(text, isNot(l10n.errorOrderCancelPaymentBusy), reason: locale);
+          expect(text, isNot(l10n.errorOrderCancelNotAllowed), reason: locale);
+        }
+      });
     });
 
     test('the payment refusal has its own text in en, am and om', () async {

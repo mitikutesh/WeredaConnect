@@ -132,8 +132,21 @@ public static class PickupJudgement
     /// </summary>
     public const string EntryMocked = "mocked";
 
+    /// <summary>
+    /// FUP-445: a fix coarser than <see cref="MeasuredAccuracyM"/> (a cell tower guess, an approximate location): kept
+    /// as evidence, never measured, as <see cref="EntryMocked"/> is. Stored only when true.
+    /// </summary>
+    public const string EntryCoarse = "coarse";
+
     /// <summary>The check-in radius around the pickup point, as the built pickup GPS rule.</summary>
     public const double RadiusKm = 5.0;
+
+    /// <summary>
+    /// FUP-445: a check-in fix counts as measured only with <c>accuracyM</c> at most this, the precision a live ping
+    /// needs for the effects of its position (live-trip-api.md invariant 6): a coarser fix could pass or fail the
+    /// 5 km line on its error alone. A fix sent without <c>accuracyM</c> (an older app) is judged by its distance alone.
+    /// </summary>
+    public const double MeasuredAccuracyM = CheckInEffects.MaxAccuracyM;
 
     /// <summary>The window opens this long before <c>pickupDate</c> (spec 4.8).</summary>
     public static readonly TimeSpan OpensBeforePickup = TimeSpan.FromHours(24);
@@ -385,16 +398,21 @@ public static class PickupJudgement
 
     /// <summary>
     /// Whether a check-in counts as measured (<see cref="EntryDistanceChecked"/>): a fix within
-    /// <see cref="RadiusKm"/> of the point it was measured against, not flagged as a mock location (FUP-289).
+    /// <see cref="RadiusKm"/> of the point it was measured against, not flagged as a mock location (FUP-289) and
+    /// not coarser than <see cref="MeasuredAccuracyM"/> (FUP-445).
     /// </summary>
     public static bool Measured(ParsedCheckIn checkIn, double? distanceKm)
-        => !checkIn.Mocked && distanceKm is { } km && km <= RadiusKm;
+        => !checkIn.Mocked && !IsCoarse(checkIn) && distanceKm is { } km && km <= RadiusKm;
+
+    /// <summary>FUP-445: the fix's <c>accuracyM</c> is coarser than <see cref="MeasuredAccuracyM"/>. False without one.</summary>
+    public static bool IsCoarse(ParsedCheckIn checkIn) => checkIn.AccuracyM is { } accuracy && accuracy > MeasuredAccuracyM;
 
     /// <summary>
     /// The stored entry of one check-in (<see cref="CheckInsField"/>). A fix more than
     /// <see cref="RadiusKm"/> away (only a farmer's reaches here: an arrival that far is refused) is kept
     /// with <see cref="EntryOutOfRange"/> and counts as unmeasured. FUP-289: so does a fix the phone flagged
-    /// as a mock location, kept with <see cref="EntryMocked"/>.
+    /// as a mock location, kept with <see cref="EntryMocked"/>. FUP-445: and a coarse fix, kept with
+    /// <see cref="EntryCoarse"/>.
     /// </summary>
     public static Dictionary<string, object> Entry(
         ParsedCheckIn checkIn, string callerId, DateTime receivedAt, double? distanceKm, bool late)
@@ -415,6 +433,11 @@ public static class PickupJudgement
         if (checkIn.Mocked)
         {
             entry[EntryMocked] = true;
+        }
+
+        if (IsCoarse(checkIn))
+        {
+            entry[EntryCoarse] = true;
         }
 
         if (PlausibleCapturedAt(checkIn.CapturedAt, receivedAt) is { } captured)
@@ -452,7 +475,8 @@ public static class PickupJudgement
     /// <item>no arrival: <see cref="Outcome.TruckerNoShow"/> (a self-pickup: <see cref="Outcome.BuyerNoShow"/>),
     /// whatever the farmer did;</item>
     /// <item>arrival, no "crops are ready": <see cref="Outcome.FarmerNoShow"/>, or
-    /// <see cref="Outcome.UncheckedCheckIn"/> when the arrival could not be measured (no point, or a mocked fix, FUP-289);</item>
+    /// <see cref="Outcome.UncheckedCheckIn"/> when the arrival could not be measured (no point, a mocked fix, FUP-289, or a
+    /// coarse one, FUP-445);</item>
     /// <item>both: <see cref="Outcome.BothPresentNoScan"/>.</item>
     /// </list>
     /// </summary>

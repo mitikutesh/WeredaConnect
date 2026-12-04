@@ -130,12 +130,13 @@ public partial class SyncFunctionTransportCancelTests
     // ===== The money is frozen or moving: the close is refused, nothing is written =====
 
     [Theory]
-    [InlineData("disputed", null)]
-    [InlineData("dispute_resolved", null)]
-    [InlineData("escrowed", "settlementLock")]
-    [InlineData("escrowed", "manualPayout")]
-    [InlineData("escrowed", "deliveryConfirmedAt")]
-    public async Task FundedReject_WhoseMoneyIsFrozenOrMoving_IsRefused_AndNothingIsWritten(string escrowStatus, string? marker)
+    [InlineData("disputed", null, "payment_disputed")]
+    [InlineData("dispute_resolved", null, "payment_disputed")]
+    [InlineData("escrowed", "settlementLock", "payment_settling")]
+    [InlineData("escrowed", "manualPayout", "payment_settling")]
+    [InlineData("escrowed", "deliveryConfirmedAt", "payment_settling")]
+    public async Task FundedReject_WhoseMoneyIsFrozenOrMoving_IsRefused_WithItsReason_AndNothingIsWritten(
+        string escrowStatus, string? marker, string reason)
     {
         _order = Order(status: "funded", version: 4);
         _escrow = marker switch
@@ -147,8 +148,10 @@ public partial class SyncFunctionTransportCancelTests
 
         var result = await RejectAsync();
 
+        // FUP-180: the reason token before the 1.49.0 sentence, which older apps still find.
         result.GetProperty("status").GetString().Should().Be("error");
-        result.GetProperty("message").GetString().Should().Be("ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.");
+        result.GetProperty("message").GetString().Should()
+            .Be($"ORDER_CANCEL_NOT_ALLOWED: {reason}: The payment is being settled or reviewed.");
         await _orders.DidNotReceive().TryUpdateWithAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>(), Arg.Any<int>(),
             Arg.Any<string>(), Arg.Any<IReadOnlyList<TransactWriteItem>>());
         await NothingClosedAsync();
@@ -162,7 +165,8 @@ public partial class SyncFunctionTransportCancelTests
 
         var result = await CancelAsync(BuyerId);
 
-        result.GetProperty("message").GetString().Should().Be("ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.");
+        result.GetProperty("message").GetString().Should()
+            .Be("ORDER_CANCEL_NOT_ALLOWED: payment_disputed: The payment is being settled or reviewed.");
         await NothingClosedAsync();
     }
 
@@ -179,7 +183,8 @@ public partial class SyncFunctionTransportCancelTests
 
         var result = await RejectAsync();
 
-        result.GetProperty("message").GetString().Should().Be("ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.");
+        result.GetProperty("message").GetString().Should()
+            .Be("ORDER_CANCEL_NOT_ALLOWED: payment_disputed: The payment is being settled or reviewed.");
         await _orders.Received(1).TryUpdateWithAsync(OrderId, Arg.Any<Dictionary<string, object>>(), 4, "funded",
             Arg.Any<IReadOnlyList<TransactWriteItem>>());
         await NothingClosedAsync();

@@ -151,7 +151,7 @@ How the farmer's QR is made (fully offline):
 
 The scanning phone only checks the QR's structure: size at most 700 characters, all fields present, each id at most 100 characters, and the delivery id must be the delivery being confirmed. It cannot check the HMAC (it does not have the farmer's device key). The real check is on the server: the scanned nonce must equal the stored nonce, compared in fixed time.
 
-The "Regenerate" button on the farmer's screen (before pickup) makes a new nonce and replaces the stored one. That also clears the typed-code misses (section 3.2).
+The "Regenerate" button on the farmer's screen (before pickup) makes a new nonce and replaces the stored one, and so does opening Show QR Code again. That also clears the typed-code misses (section 3.2) and starts the new code's own 14 days (section 3.3). The same nonce sent again (a retried sync) keeps its time.
 
 Sources: mobile/lib/features/delivery_verification/data/services/qr_verification_service.dart (generateQrToken, parseQrToken), mobile/lib/features/delivery_verification/data/delivery_constants.dart, mobile/lib/features/delivery_verification/presentation/screens/qr_generate_screen.dart, server/src/Functions/SyncFunction.cs (update branch: isFarmerNoncePersist, droppedPickupNonce), server/src/Data/DeliveryQrSecretRepository.cs
 
@@ -191,7 +191,7 @@ When a `pickedUp` (or a self-pickup `delivered`) reaches the server:
 4. Nonce check:
    - No scanned nonce and no typed code: `DELIVERY_NONCE_MISSING`, soft `QR_HANDOFF_FAILURE` signal.
    - Scanned nonce differs: `DELIVERY_NONCE_MISMATCH`, soft signal.
-   - The stored nonce is older than 14 days: `DELIVERY_NONCE_EXPIRED: QR code has expired. Ask the farmer to show a fresh code.`
+   - The stored nonce was stored more than 14 days ago: `DELIVERY_NONCE_EXPIRED: QR code has expired. Ask the farmer to show a fresh code.` The 14 days count from the farmer's current code: Regenerate stores a new one with its own 14 days. A scan queued on the trucker's phone against the old code then gets `DELIVERY_NONCE_MISMATCH`; the trucker scans the new code.
    - The nonce was already used for this leg by another operation: `DELIVERY_NONCE_REPLAY`, soft signal.
    - The farmer's nonce has not reached the server yet: `deferred` with `DELIVERY_NONCE_PENDING: Waiting for the farmer's QR code to sync. Will retry automatically.` The phone keeps the operation without using a retry. After 14 days from the later of the delivery's creation and the scan time, it becomes `DELIVERY_NONCE_MISSING: The farmer's QR code never reached the server for this pickup. Contact support.`
 5. GPS: if `gpsPickup` is sent, it must be within 5 km of the listing's location (`DELIVERY_GPS_PROXIMITY: pickup_far`) and inside Ethiopia (latitude 3 to 15, longitude 33 to 48, else `DELIVERY_VALIDATION`). A trucker's pickup without a fix is accepted and writes `PICKUP_NO_FIX` on the trucker (weight 0, review only).
@@ -241,7 +241,7 @@ When on, an order that becomes `accepted` is stamped for judgement, with the lis
 | `arrived_pickup` ("I have arrived") | Order's trucker; on self-pickup the buyer | 24 hours before the pickup day | Required, within 5 km of the farm (`CHECKIN_TOO_FAR` otherwise) |
 | `crops_ready` ("Crops are ready") | Order's farmer | 24 hours before the pickup day | Optional; a far fix is kept unmeasured |
 
-The first check-in of each kind is kept with the server's receipt time; a repeat gets the first one's answer. A check-in that arrives after the deadline is kept as late evidence and never counted; if it contradicts the judgement, the order enters the admin queue (`late_pickup_evidence`). A fix the phone flagged as a mock location is kept unmeasured and writes `GPS_MOCKED` (weight 25) on the sender. Error codes: `CHECKIN_VALIDATION`, `CHECKIN_NOT_PARTY`, `CHECKIN_TOO_EARLY`, `CHECKIN_TOO_FAR`, `CHECKIN_NOT_OPEN`, `CHECKIN_TOO_LATE`.
+The first check-in of each kind is kept with the server's receipt time; a repeat gets the first one's answer. A check-in that arrives after the deadline is kept as late evidence and never counted; if it contradicts the judgement, the order enters the admin queue (`late_pickup_evidence`). A fix the phone flagged as a mock location is kept unmeasured and writes `GPS_MOCKED` (weight 25) on the sender. A fix with accuracy coarser than 1,000 m is kept unmeasured too, with no signal: a farmer no-show resting on such an arrival goes to the admin queue (`unchecked_check_in`). A check-in without an accuracy (older apps) is measured by its distance alone. Error codes: `CHECKIN_VALIDATION`, `CHECKIN_NOT_PARTY`, `CHECKIN_TOO_EARLY`, `CHECKIN_TOO_FAR`, `CHECKIN_NOT_OPEN`, `CHECKIN_TOO_LATE`.
 
 A pickup scan of an order already judged a no-show is refused with `ORDER_DEADLINE_PASSED` and nothing is written. If the scan carries the farmer's real nonce, the order enters the admin queue (`late_pickup_evidence`) and the alarmed log line `ORDER_TRANSPORT_CANCEL_PICKUP_REFUSED` is written, because the goods may have left the farm. The judgement itself runs in the order cron and is described with the order lifecycle.
 
@@ -320,6 +320,7 @@ The trucker's drop-off check-in (sync `handoff_check_in`, id `{orderId}#arrived_
 5. The first check-in is kept with the server's receipt time. It moves the next deadline from T8 to T9 (receipt plus `silent-buyer-hours`, default 48 hours).
 6. A check-in received after T8 is kept as late evidence and never counted, until an admin decides the dispute (`CHECKIN_TOO_LATE`).
 7. A mocked fix is kept unmeasured, so T9 never auto-confirms on it, and writes `GPS_MOCKED` on the trucker.
+8. A fix with accuracy coarser than 1,000 m is kept unmeasured too (no signal), so T9 opens a `silent_buyer` dispute instead of confirming.
 
 Sources: server/src/Functions/SyncFunction.DropoffCheckIn.cs, server/src/Helpers/DropoffJudgement.cs (PickupStamp, LateStampGrace, PhotoRequiredCode), server/src/Helpers/OrderTimings.cs
 
@@ -447,9 +448,9 @@ A "mocked" fix is one the phone's platform flagged (`Position.isMocked`; always 
 | Admin trail | Shown with the "Mock location" flag and counted in the summary |
 | Admin pickup and drop-off check-in cards | The check-in says "The phone flagged this fix as a mock location: kept, counted as not measured" (chapter 12, section 13.4) |
 
-A "coarse" fix has accuracy worse than 1,000 m (a cell tower guess). It is stored and drawn on the track, but it never moves a delivery, never stamps truck nearby, is skipped for jump checks and for leg speeds, and does not count as GPS evidence.
+A "coarse" fix has accuracy worse than 1,000 m (a cell tower guess). It is stored and drawn on the track, but it never moves a delivery, never stamps truck nearby, is skipped for jump checks and for leg speeds, and does not count as GPS evidence. An arrival, crops ready or drop-off check-in with a coarse fix is taken (the 5 km rule is unchanged) but kept unmeasured, like a mocked one, with no fraud signal; the admin pickup and drop-off check-in cards say "The fix was coarser than 1,000 m: kept, counted as not measured".
 
-Sources: server/src/Functions/SyncFunction.HandoffCheckIn.cs (RecordMockedCheckInAsync), server/src/Functions/SyncFunction.DropoffCheckIn.cs, server/src/Helpers/CheckInEffects.cs (MaxAccuracyM, PreciseEnough), server/src/Helpers/TruckerGpsEvidence.cs (RoadCheckIns), mobile/lib/features/delivery_verification/data/services/gps_capture_service.dart
+Sources: server/src/Functions/SyncFunction.HandoffCheckIn.cs (RecordMockedCheckInAsync), server/src/Functions/SyncFunction.DropoffCheckIn.cs, server/src/Helpers/PickupJudgement.cs (Measured, IsCoarse, MeasuredAccuracyM), server/src/Helpers/CheckInEffects.cs (MaxAccuracyM, PreciseEnough), server/src/Helpers/TruckerGpsEvidence.cs (RoadCheckIns), mobile/lib/features/delivery_verification/data/services/gps_capture_service.dart
 
 ### 7.4 GPS at the handoffs
 
@@ -552,7 +553,7 @@ All three tools require the admin group (Cognito group claim). Anyone else gets 
 
 Page: Transactions, then a transaction (`GET /admin/transactions/{orderId}`). The delivery card shows the delivery status, the pickup location and time, the drop-off location and time, and the Pickup photo, Drop-off photo and (when present) Arrival photo, each openable full size. The admin sees phone numbers here, unlike the parties. Photo links are signed for 15 minutes; a signing failure leaves them off without failing the page. A late-attached arrival photo appears in the timeline as "Arrival photo attached late (evidence)".
 
-The dispute page has a Photos tab and a Timeline tab with the handoffs (QR scan or typed code, who, when) and, for an order the drop-off judgement covers, the "Drop-off check-in" card ("No check-in" when the trucker never checked in), also on the transaction page (the fix, the distance to the nearest drop-off point, the sender, and whether it was late, out of range or mocked).
+The dispute page has a Photos tab and a Timeline tab with the handoffs (QR scan or typed code, who, when) and, for an order the drop-off judgement covers, the "Drop-off check-in" card ("No check-in" when the trucker never checked in), also on the transaction page (the fix, the distance to the nearest drop-off point, the sender, and whether it was late, out of range, mocked or coarser than 1,000 m).
 
 Sources: server/src/Functions/AdminFunction.DeliveryPhotos.cs, admin/src/pages/TransactionDetailPage.tsx, admin/src/components/disputes/EvidenceTabs.tsx, admin/src/i18n/en.json (transactions.*)
 
@@ -720,7 +721,7 @@ The pickup is probably waiting for the farmer's QR nonce. If the farmer's phone 
 Five wrong codes lock typed codes for that leg. At pickup, the farmer's Regenerate makes a new code and clears the lock. At the drop-off, the trucker's "New drop-off code" clears it. Scanning the QR always still works. If the drop-off was checked against the farmer's code (older app, `DELIVERY_CODE_LOCKED_DROPOFF`), only a scan or support can help.
 
 **The buyer says "QR code expired".**
-The stored nonce is older than 14 days. At pickup the farmer shows a fresh code (Regenerate). At the drop-off the trucker makes a new drop-off code.
+The stored code was stored more than 14 days ago. At pickup the farmer shows a fresh code (Regenerate), which starts its own 14 days, and the trucker scans that one. At the drop-off the trucker makes a new drop-off code.
 
 **Why did a delivery move to "in transit" without the trucker tapping anything?**
 A trucker check-in at least 2 km from the pickup point, with accuracy of 1,000 m or better, moves a picked-up delivery to `inTransit`. The audit row shows the system as actor with `source=check_in` and the distance.

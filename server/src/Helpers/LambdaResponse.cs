@@ -86,9 +86,12 @@ public static class LambdaResponse
     }
 
     /// <summary>
-    /// Error response with AUTH_* code, message, and optional field reference.
+    /// Error response with AUTH_* code, message, and optional field reference. <paramref name="reason"/>
+    /// (FUP-180) names which refusal a shared code is (<c>error.reason</c>).
     /// </summary>
-    public static APIGatewayProxyResponse Error(int statusCode, string code, string message, string? field = null, int? retryAfterSeconds = null)
+    public static APIGatewayProxyResponse Error(
+        int statusCode, string code, string message, string? field = null, int? retryAfterSeconds = null,
+        string? reason = null)
     {
         var errorResponse = new AuthErrorResponse
         {
@@ -97,7 +100,8 @@ public static class LambdaResponse
                 Code = code,
                 Message = message,
                 Field = field,
-                RetryAfterSeconds = retryAfterSeconds
+                RetryAfterSeconds = retryAfterSeconds,
+                Reason = reason
             }
         };
 

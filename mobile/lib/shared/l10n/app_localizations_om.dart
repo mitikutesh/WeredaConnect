@@ -2840,6 +2840,14 @@ class AppLocalizationsOm extends AppLocalizations {
       'Tarreewwan \"Ammallee hin ergamne\" jedhan bilbila kana irratti qofa olkaa\'amaniiru. Erga ergamanii booda bitoonni ni argu.';
 
   @override
+  String get myTripsNotSentNote =>
+      'Imala \"Ammallee hin ergamne\" jedhan bilbila kana irratti qofa olkaa\'amaniiru. Erga ergamanii booda bitoonni ni argu.';
+
+  @override
+  String get myTripsChangeNotSentNote =>
+      'Jijjiiramoonni \"Ammallee hin ergamne\" jedhan bilbila kana irratti olkaa\'amaniiru. Yeroo bilbilli neetworkii argatu ni ergamu.';
+
+  @override
   String get authNetworkTooSlow =>
       'Neetworkiin amma baay\'ee suuta jira. Bakka neetworkiin gaarii jirutti deemaatii irra deebi\'aa yaalaa.';
 
@@ -3309,6 +3317,10 @@ class AppLocalizationsOm extends AppLocalizations {
   @override
   String get errorOrderCancelPaymentBusy =>
       'Kaffaltiin isaa komii irra waan jiruuf ykn xumuramaa waan jiruuf ajajni kun amma haqamuu hin danda\'u. Bu\'aa isaa eegaa ykn deeggarsa qunnamaa.';
+
+  @override
+  String get errorOrderCancelPaymentHeld =>
+      'Kaffaltiin ajaja kanaa gareen keenyaan sakatta\'amaa waan jiruuf ajajni kun amma haqamuu hin danda\'u. Hanga sakatta\'iinsi xumuramutti eegaa ykn deeggarsa qunnamaa.';
 
   @override
   String get errorOrderCancelNotAllowed =>

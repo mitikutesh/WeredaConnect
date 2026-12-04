@@ -1059,7 +1059,7 @@ Look at the reason. `buyer_fayda`: the buyer must verify with Fayda. `farmer_fay
 The password proof lasts 300 seconds. A payment queued offline and sent later, or several payments spread out, will each ask again. MEDIUM and HIGH risk buyers are asked at every amount.
 
 **A shared phone received another user's notification.**
-The first user's logout did not reach the server. The next registration on that phone moves the push endpoint to the new user and removes the old row.
+The first user's logout did not reach the server. The next registration on that phone moves the push endpoint to the new user and removes the old row. One that still arrives (held while the phone was offline) may show in the tray, but the app ignores an order or reputation notification meant for another account: it fetches nothing and a tap opens nothing. A chat notification opens only for its recipient too.
 
 **The user is locked out of offline sign-in on their phone.**
 That is the phone's own counter (1, 5, 15, 60 minutes, then cache wiped after 5 failures). Connecting to the internet and signing in online always works if the server account is fine.
@@ -2258,6 +2258,7 @@ Rules:
 - The window opens 24 hours before `pickupDate` (trip orders). A self-pickup order is open from the acceptance.
 - A check-in received after `pickupDeadlineAt` is kept as late evidence and never counted (`CHECKIN_TOO_LATE: The pickup deadline passed before this check-in reached the server. It was kept for review.`).
 - A fix flagged as a mock location is kept unmeasured and records `GPS_MOCKED` on the sender.
+- A fix with accuracy coarser than 1,000 m is kept unmeasured too, with no signal. A check-in without an accuracy (older apps) is measured by its distance alone.
 
 Check-in refusals: `CHECKIN_VALIDATION`, `CHECKIN_NOT_PARTY` ("Only the order's farmer says the crops are ready." or "Only the order's trucker (or the buyer collecting it) says they have arrived."), `CHECKIN_NOT_OPEN` (order not found, check-ins not open for this order, or no longer waiting for pickup), `CHECKIN_TOO_EARLY` (`Check-ins open at <time>, 24 hours before the pickup day.`), `CHECKIN_TOO_FAR` ("You are X km from the farm (at most 5 km)."), `CHECKIN_TOO_LATE`.
 
@@ -2271,7 +2272,7 @@ At `pickupDeadlineAt` plus 1 minute (the settle margin), the order cron judges t
 | No counted `arrived_pickup`, trip order | `trucker_no_show` | pending delivery cancelled first, then `awaiting_transport` (`transportFailure: trucker_no_show`, `truckerResponse: no_show`, `faultParty: trucker`, T5 starts). Trip capacity released. | held; the buyer chooses | `NO_SHOW` on the trucker (rule R10) |
 | No counted `arrived_pickup`, self-pickup | `buyer_no_show` | `cancelled` (`cancelReason: buyer_no_show`, `cancelledBy: system`, `faultParty: buyer`), stock restored | full refund armed in the same transaction | none |
 | Counted measured arrival, no counted `crops_ready` | `farmer_no_show` | `cancelled` (`farmer_no_show`, `farmerResponse: no_show`, `cancelledBy: system`, `faultParty: farmer`), stock and capacity back | full refund armed in the same transaction | `NO_SHOW` on the farmer (rule R11), the trucker or self-pickup buyer as reporter |
-| Arrival not measurable (no farm point, or a mocked fix), no `crops_ready` | `unchecked_check_in` | stays `accepted`, admin queue | held | none automatic |
+| Arrival not measurable (no farm point, a mocked fix, or a fix coarser than 1,000 m), no `crops_ready` | `unchecked_check_in` | stays `accepted`, admin queue | held | none automatic |
 | Both counted, nothing scanned | `both_present_no_scan` | stays `accepted`, admin queue | held | none automatic |
 
 If the absent party has a late check-in on record, the order also enters the admin queue as `late_pickup_evidence`.
@@ -2344,10 +2345,11 @@ Sources: server/src/Helpers/DropoffJudgement.cs (PickupStamp, LateStampGrace, Co
 
 Common rules of every paid cancel:
 
-- The buyer's cancel of an `accepted` order, the cancels from `awaiting_transport` and the farmer's committed cancel go through one path. Its checks, in order: the client's version matches a strongly consistent read (else `conflict` with the server row); the pickup deadline (only for the buyer's cancel of an `accepted` order: else `ORDER_CANCEL_NOT_ALLOWED: The crops can still be collected until <time>.`); nothing picked up (else `ORDER_CANCEL_NOT_ALLOWED: The crops were already picked up.`); every escrow holding the money is plainly `escrowed` (else `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.`). Then the pending delivery is cancelled first, the order cancel and the refund arm are written in one transaction, the delivery slot is released, stock restored and booking released.
+- The buyer's cancel of an `accepted` order, the cancels from `awaiting_transport` and the farmer's committed cancel go through one path. Its checks, in order: the client's version matches a strongly consistent read (else `conflict` with the server row); the pickup deadline (only for the buyer's cancel of an `accepted` order: else `ORDER_CANCEL_NOT_ALLOWED: The crops can still be collected until <time>.`); nothing picked up (else `ORDER_CANCEL_NOT_ALLOWED: The crops were already picked up.`); every escrow holding the money is plainly `escrowed` (else `ORDER_CANCEL_NOT_ALLOWED: <reason>: The payment is being settled or reviewed.`, the reason named after the first escrow that is not: `payment_disputed` for `disputed` or `dispute_resolved`, `payment_held` for `held`, `payment_settling` for anything else). Then the pending delivery is cancelled first, the order cancel and the refund arm are written in one transaction, the delivery slot is released, stock restored and booking released.
 - A read or write that fails answers an unprefixed "... Please try again later." and writes nothing; the app retries.
 - After a refund is armed, no dispute can freeze that escrow.
-- A cancel whose money is frozen by a dispute or under settlement is refused (sync) or left for a later run (cron, `ORDER_DEADLINE_REFUND_WAITING`, looked at again after 1 hour).
+- A cancel whose money is frozen by a dispute or under settlement is refused (sync) or left for a later run (cron, `ORDER_DEADLINE_REFUND_WAITING`, looked at again after 1 hour). A funded order's reject or cancel names its reason the same way (`payment_disputed` or `payment_settling`; a `held` escrow does not refuse it, the close is fenced on the hold). On the one path of the first rule, if an escrow changed between the check and the write, the server reads it again for the reason; when it cannot tell, the refusal has no reason and the app shows the general payment text. A funded order's close in the same race plans again and names what the new plan finds; after 3 plans whose write an escrow refused, it answers an unprefixed "The order's payment changed while the order was updated. Please try again later." and the app retries.
+- The app shows "This order can't be cancelled now because its payment is under dispute or being settled. Wait for the outcome or contact support." for `payment_disputed` and `payment_settling`, and "This order can't be cancelled now because our team is checking its payment. Wait until the check is done or contact support." for `payment_held`. Older apps show the first text for all three.
 
 Sources: server/src/Functions/SyncFunction.cs (ProcessOrderUpdateAsync, ProcessTransportFailureCancelAsync, TryCloseOrderWithRefundAsync, ReleaseTransportCancelSlotAsync), server/src/Functions/SyncFunction.Commitments.cs (RouteCommittedCancelAsync, CommittedCancelSpec), server/src/Functions/OrderCronFunction.cs (CancelExpiredByStatusAsync, ExpireFarmerAsync, ExpireBuyerChoiceAsync, CancelWithRefundAsync), server/src/Services/OrderFundingService.cs (EndOutOfStockAsync), server/src/Helpers/ReputationDerivation.cs, server/src/Helpers/ReputationPolicy.cs, specs/contracts/order-lifecycle.md (Side Effects, escrow rows)
 
@@ -2578,7 +2580,7 @@ Tab "Admin queue" (`source=queue`) reads the `AdminQueueIndex`: orders whose row
 |---|---|---|
 | `hold_cap` | escrow cron | The order escrow was held 21 days after funding and the order is still not done. Nothing moves by itself (chapter 06). |
 | `both_present_no_scan` | pickup judgement | Both checked in, nothing scanned. Order stays `accepted`, money held. |
-| `unchecked_check_in` | pickup judgement | A farmer no-show rests on an arrival that could not be measured. The pickup card on the transaction page says when the fix was flagged as a mock location. |
+| `unchecked_check_in` | pickup judgement | A farmer no-show rests on an arrival that could not be measured. The pickup card on the transaction page says when the fix was flagged as a mock location or was coarser than 1,000 m. |
 | `late_pickup_evidence` | pickup judgement, late check-in or late scan | The absent party's evidence arrived after the judgement. |
 | `delivery_overdue`, `dropoff_out_of_range`, `silent_buyer` | drop-off judgement (`queued`) | The money could be neither frozen nor confirmed. The buyer, farmer and trucker are told once that the delivery is under review (`dispute_opened`, reason `queued`). |
 
@@ -2698,7 +2700,7 @@ Sources: server/src/Functions/OrderNotifyStreamFunction.cs, server/src/Services/
 | `ORDER_PROFILE_UNAVAILABLE`, `ORDER_PROFILE_INCOMPLETE` | Buyer profile unreadable or without a name. |
 | `ORDER_RESPONSE_NOT_PENDING` | The farmer or trucker request is not open (not asked yet or already answered). |
 | `ORDER_DEADLINE_PASSED` | The answer window closed; also a pickup scan on a judged order. |
-| `ORDER_CANCEL_NOT_ALLOWED` | A cancel not allowed now (parties deciding, before the pickup deadline, already picked up, money busy, pickup judged). |
+| `ORDER_CANCEL_NOT_ALLOWED` | A cancel not allowed now (parties deciding, before the pickup deadline, already picked up, money busy, pickup judged). Money busy names its reason after the code: `payment_disputed`, `payment_settling` or `payment_held`. |
 | `AUTH_040` | A fresh sign-in is needed (drop-out, farmer's committed cancel, payment step-up). |
 | `APP_UPDATE_REQUIRED` | App build below `MIN_ORDER_APP_BUILD`. |
 | `FRAUD_ACCOUNT_HELD` | Buyer risk tier CRITICAL: no new order or payment. |
@@ -2900,7 +2902,7 @@ How the farmer's QR is made (fully offline):
 
 The scanning phone only checks the QR's structure: size at most 700 characters, all fields present, each id at most 100 characters, and the delivery id must be the delivery being confirmed. It cannot check the HMAC (it does not have the farmer's device key). The real check is on the server: the scanned nonce must equal the stored nonce, compared in fixed time.
 
-The "Regenerate" button on the farmer's screen (before pickup) makes a new nonce and replaces the stored one. That also clears the typed-code misses (section 3.2).
+The "Regenerate" button on the farmer's screen (before pickup) makes a new nonce and replaces the stored one, and so does opening Show QR Code again. That also clears the typed-code misses (section 3.2) and starts the new code's own 14 days (section 3.3). The same nonce sent again (a retried sync) keeps its time.
 
 Sources: mobile/lib/features/delivery_verification/data/services/qr_verification_service.dart (generateQrToken, parseQrToken), mobile/lib/features/delivery_verification/data/delivery_constants.dart, mobile/lib/features/delivery_verification/presentation/screens/qr_generate_screen.dart, server/src/Functions/SyncFunction.cs (update branch: isFarmerNoncePersist, droppedPickupNonce), server/src/Data/DeliveryQrSecretRepository.cs
 
@@ -2940,7 +2942,7 @@ When a `pickedUp` (or a self-pickup `delivered`) reaches the server:
 4. Nonce check:
    - No scanned nonce and no typed code: `DELIVERY_NONCE_MISSING`, soft `QR_HANDOFF_FAILURE` signal.
    - Scanned nonce differs: `DELIVERY_NONCE_MISMATCH`, soft signal.
-   - The stored nonce is older than 14 days: `DELIVERY_NONCE_EXPIRED: QR code has expired. Ask the farmer to show a fresh code.`
+   - The stored nonce was stored more than 14 days ago: `DELIVERY_NONCE_EXPIRED: QR code has expired. Ask the farmer to show a fresh code.` The 14 days count from the farmer's current code: Regenerate stores a new one with its own 14 days. A scan queued on the trucker's phone against the old code then gets `DELIVERY_NONCE_MISMATCH`; the trucker scans the new code.
    - The nonce was already used for this leg by another operation: `DELIVERY_NONCE_REPLAY`, soft signal.
    - The farmer's nonce has not reached the server yet: `deferred` with `DELIVERY_NONCE_PENDING: Waiting for the farmer's QR code to sync. Will retry automatically.` The phone keeps the operation without using a retry. After 14 days from the later of the delivery's creation and the scan time, it becomes `DELIVERY_NONCE_MISSING: The farmer's QR code never reached the server for this pickup. Contact support.`
 5. GPS: if `gpsPickup` is sent, it must be within 5 km of the listing's location (`DELIVERY_GPS_PROXIMITY: pickup_far`) and inside Ethiopia (latitude 3 to 15, longitude 33 to 48, else `DELIVERY_VALIDATION`). A trucker's pickup without a fix is accepted and writes `PICKUP_NO_FIX` on the trucker (weight 0, review only).
@@ -2990,7 +2992,7 @@ When on, an order that becomes `accepted` is stamped for judgement, with the lis
 | `arrived_pickup` ("I have arrived") | Order's trucker; on self-pickup the buyer | 24 hours before the pickup day | Required, within 5 km of the farm (`CHECKIN_TOO_FAR` otherwise) |
 | `crops_ready` ("Crops are ready") | Order's farmer | 24 hours before the pickup day | Optional; a far fix is kept unmeasured |
 
-The first check-in of each kind is kept with the server's receipt time; a repeat gets the first one's answer. A check-in that arrives after the deadline is kept as late evidence and never counted; if it contradicts the judgement, the order enters the admin queue (`late_pickup_evidence`). A fix the phone flagged as a mock location is kept unmeasured and writes `GPS_MOCKED` (weight 25) on the sender. Error codes: `CHECKIN_VALIDATION`, `CHECKIN_NOT_PARTY`, `CHECKIN_TOO_EARLY`, `CHECKIN_TOO_FAR`, `CHECKIN_NOT_OPEN`, `CHECKIN_TOO_LATE`.
+The first check-in of each kind is kept with the server's receipt time; a repeat gets the first one's answer. A check-in that arrives after the deadline is kept as late evidence and never counted; if it contradicts the judgement, the order enters the admin queue (`late_pickup_evidence`). A fix the phone flagged as a mock location is kept unmeasured and writes `GPS_MOCKED` (weight 25) on the sender. A fix with accuracy coarser than 1,000 m is kept unmeasured too, with no signal: a farmer no-show resting on such an arrival goes to the admin queue (`unchecked_check_in`). A check-in without an accuracy (older apps) is measured by its distance alone. Error codes: `CHECKIN_VALIDATION`, `CHECKIN_NOT_PARTY`, `CHECKIN_TOO_EARLY`, `CHECKIN_TOO_FAR`, `CHECKIN_NOT_OPEN`, `CHECKIN_TOO_LATE`.
 
 A pickup scan of an order already judged a no-show is refused with `ORDER_DEADLINE_PASSED` and nothing is written. If the scan carries the farmer's real nonce, the order enters the admin queue (`late_pickup_evidence`) and the alarmed log line `ORDER_TRANSPORT_CANCEL_PICKUP_REFUSED` is written, because the goods may have left the farm. The judgement itself runs in the order cron and is described with the order lifecycle.
 
@@ -3069,6 +3071,7 @@ The trucker's drop-off check-in (sync `handoff_check_in`, id `{orderId}#arrived_
 5. The first check-in is kept with the server's receipt time. It moves the next deadline from T8 to T9 (receipt plus `silent-buyer-hours`, default 48 hours).
 6. A check-in received after T8 is kept as late evidence and never counted, until an admin decides the dispute (`CHECKIN_TOO_LATE`).
 7. A mocked fix is kept unmeasured, so T9 never auto-confirms on it, and writes `GPS_MOCKED` on the trucker.
+8. A fix with accuracy coarser than 1,000 m is kept unmeasured too (no signal), so T9 opens a `silent_buyer` dispute instead of confirming.
 
 Sources: server/src/Functions/SyncFunction.DropoffCheckIn.cs, server/src/Helpers/DropoffJudgement.cs (PickupStamp, LateStampGrace, PhotoRequiredCode), server/src/Helpers/OrderTimings.cs
 
@@ -3196,9 +3199,9 @@ A "mocked" fix is one the phone's platform flagged (`Position.isMocked`; always 
 | Admin trail | Shown with the "Mock location" flag and counted in the summary |
 | Admin pickup and drop-off check-in cards | The check-in says "The phone flagged this fix as a mock location: kept, counted as not measured" (chapter 12, section 13.4) |
 
-A "coarse" fix has accuracy worse than 1,000 m (a cell tower guess). It is stored and drawn on the track, but it never moves a delivery, never stamps truck nearby, is skipped for jump checks and for leg speeds, and does not count as GPS evidence.
+A "coarse" fix has accuracy worse than 1,000 m (a cell tower guess). It is stored and drawn on the track, but it never moves a delivery, never stamps truck nearby, is skipped for jump checks and for leg speeds, and does not count as GPS evidence. An arrival, crops ready or drop-off check-in with a coarse fix is taken (the 5 km rule is unchanged) but kept unmeasured, like a mocked one, with no fraud signal; the admin pickup and drop-off check-in cards say "The fix was coarser than 1,000 m: kept, counted as not measured".
 
-Sources: server/src/Functions/SyncFunction.HandoffCheckIn.cs (RecordMockedCheckInAsync), server/src/Functions/SyncFunction.DropoffCheckIn.cs, server/src/Helpers/CheckInEffects.cs (MaxAccuracyM, PreciseEnough), server/src/Helpers/TruckerGpsEvidence.cs (RoadCheckIns), mobile/lib/features/delivery_verification/data/services/gps_capture_service.dart
+Sources: server/src/Functions/SyncFunction.HandoffCheckIn.cs (RecordMockedCheckInAsync), server/src/Functions/SyncFunction.DropoffCheckIn.cs, server/src/Helpers/PickupJudgement.cs (Measured, IsCoarse, MeasuredAccuracyM), server/src/Helpers/CheckInEffects.cs (MaxAccuracyM, PreciseEnough), server/src/Helpers/TruckerGpsEvidence.cs (RoadCheckIns), mobile/lib/features/delivery_verification/data/services/gps_capture_service.dart
 
 ### 7.4 GPS at the handoffs
 
@@ -3301,7 +3304,7 @@ All three tools require the admin group (Cognito group claim). Anyone else gets 
 
 Page: Transactions, then a transaction (`GET /admin/transactions/{orderId}`). The delivery card shows the delivery status, the pickup location and time, the drop-off location and time, and the Pickup photo, Drop-off photo and (when present) Arrival photo, each openable full size. The admin sees phone numbers here, unlike the parties. Photo links are signed for 15 minutes; a signing failure leaves them off without failing the page. A late-attached arrival photo appears in the timeline as "Arrival photo attached late (evidence)".
 
-The dispute page has a Photos tab and a Timeline tab with the handoffs (QR scan or typed code, who, when) and, for an order the drop-off judgement covers, the "Drop-off check-in" card ("No check-in" when the trucker never checked in), also on the transaction page (the fix, the distance to the nearest drop-off point, the sender, and whether it was late, out of range or mocked).
+The dispute page has a Photos tab and a Timeline tab with the handoffs (QR scan or typed code, who, when) and, for an order the drop-off judgement covers, the "Drop-off check-in" card ("No check-in" when the trucker never checked in), also on the transaction page (the fix, the distance to the nearest drop-off point, the sender, and whether it was late, out of range, mocked or coarser than 1,000 m).
 
 Sources: server/src/Functions/AdminFunction.DeliveryPhotos.cs, admin/src/pages/TransactionDetailPage.tsx, admin/src/components/disputes/EvidenceTabs.tsx, admin/src/i18n/en.json (transactions.*)
 
@@ -3469,7 +3472,7 @@ The pickup is probably waiting for the farmer's QR nonce. If the farmer's phone 
 Five wrong codes lock typed codes for that leg. At pickup, the farmer's Regenerate makes a new code and clears the lock. At the drop-off, the trucker's "New drop-off code" clears it. Scanning the QR always still works. If the drop-off was checked against the farmer's code (older app, `DELIVERY_CODE_LOCKED_DROPOFF`), only a scan or support can help.
 
 **The buyer says "QR code expired".**
-The stored nonce is older than 14 days. At pickup the farmer shows a fresh code (Regenerate). At the drop-off the trucker makes a new drop-off code.
+The stored code was stored more than 14 days ago. At pickup the farmer shows a fresh code (Regenerate), which starts its own 14 days, and the trucker scans that one. At the drop-off the trucker makes a new drop-off code.
 
 **Why did a delivery move to "in transit" without the trucker tapping anything?**
 A trucker check-in at least 2 km from the pickup point, with accuracy of 1,000 m or better, moves a picked-up delivery to `inTransit`. The audit row shows the system as actor with `source=check_in` and the distance.
@@ -4476,12 +4479,14 @@ Sources: `server/src/Services/EscrowService.cs` (DisputeAsync, ValidDisputeReaso
 | 6 | Escrow is not already `disputed` | `409 ESCROW_020` "A dispute already exists for this escrow." |
 | 7 | Escrow status is `escrowed` | `422 ESCROW_INVALID_TRANSITION` (held: "This payment is under review, so it cannot be disputed now."; dispute_resolved: "The dispute on this payment is already decided, so it cannot be disputed again.") |
 | 8 | No settlement waits in Manual Payouts | `409 ESCROW_038` "This payment is already being paid out by an admin, so it can no longer be disputed. Contact support." |
-| 9 | No refund is scheduled (order cancelled or rejected, or admin refunding) | `409 ESCROW_INVALID_TRANSITION` "A refund to the buyer is scheduled for this escrow; it can no longer be disputed." |
+| 9 | No refund is scheduled (order cancelled or rejected, or admin refunding) | `409 ESCROW_INVALID_TRANSITION` "A refund to the buyer is scheduled for this escrow; it can no longer be disputed.", with `error.reason: refund_scheduled` |
 | 10 | If the delivery is confirmed: within 48 hours of `deliveryConfirmedAt` | `400 ESCROW_018` "Dispute window has expired. Must be within 48 hours of delivery confirmation." |
 | 11 | Reason is one of the six codes; description at most 1000; evidence refs at most 5 of at most 200 | `400 ESCROW_017` |
 | 12 | If the delivery is not confirmed: the goods were picked up | `422 ESCROW_041` "A dispute can be opened only after the goods are picked up. Before pickup, cancel or reject the order instead." |
-| 13 | Buyer reporting `not_delivered` while the goods are on the road (delivery `pickedUp` or `inTransit`) before the drop-off deadline | `422 ESCROW_INVALID_TRANSITION` "The goods are still on the way. You can report them as not delivered after `yyyy-MM-dd HH:mm` UTC. For any other problem, choose another reason." |
+| 13 | Buyer reporting `not_delivered` while the goods are on the road (delivery `pickedUp` or `inTransit`) before the drop-off deadline | `422 ESCROW_INVALID_TRANSITION` "The goods are still on the way. You can report them as not delivered after `yyyy-MM-dd HH:mm` UTC. For any other problem, choose another reason.", with `error.reason: goods_on_the_way` |
 | 14 | Write race lost (a settlement took the lock, the order was closed, the payout was queued) | `409 ESCROW_INVALID_TRANSITION` or the matching refusal above; never a 500 |
+
+Steps 9 and 13 share their code with other refusals, so the error carries `reason`. The app keys its text on it; an app older than this field still finds these two by their wording, which therefore stays as it is.
 
 "Picked up" in step 12 means the order is at `pickup_confirmed`, `in_transit`, `delivered`, `disputed`, `dispute_resolved`, `disbursing` or `settled`, or its active delivery is `pickedUp`, `inTransit`, `delivered` or `disputed`. An escrow with no order and no delivery that can be read is allowed. If the order or delivery cannot be read, the answer is `503 ESCROW_012` and nothing is written.
 
@@ -4601,7 +4606,7 @@ The evidence comes from `GET /admin/disputes/{escrowId}/evidence`:
 | `order`, `delivery` | The order and delivery. No phone number and no QR token are shown. Handoff photo links expire after 15 minutes; reload for new ones. |
 | `timeline` | The stitched timeline of the order, the delivery and the escrow audit trail |
 | `handoffs` | Pickup and drop-off (or self-pickup): QR scanned or code typed, by whom, when it was done on the phone, GPS fix status, accuracy, and the distance to the listing or the trip's destination |
-| `dropoffEvidence` | The trucker's stored drop-off check-in and out-of-range attempt: the fix, the sender, the distance to the nearest drop-off point, and whether it was measured, late, out of range or flagged as a mock location. `{}` for an order the drop-off judgement covers with neither stored (a `delivery_overdue` dispute), shown as "No check-in"; absent for an order it never covered. Shown on the Timeline tab as "Drop-off check-in" |
+| `dropoffEvidence` | The trucker's stored drop-off check-in and out-of-range attempt: the fix, the sender, the distance to the nearest drop-off point, and whether it was measured, late, out of range, flagged as a mock location or coarser than 1,000 m. `{}` for an order the drop-off judgement covers with neither stored (a `delivery_overdue` dispute), shown as "No check-in"; absent for an order it never covered. Shown on the Timeline tab as "Drop-off check-in" |
 | `messages` | Only with `?include=messages`: the message threads of the order and the delivery, between every pair of parties, at most 100 newest messages per thread (`messagesTruncated` says when a thread has more) |
 
 Rules of the messages read:
@@ -5139,7 +5144,7 @@ Sources: `infra/lib/stacks/monitoring-stack.ts` (moneyLogAlarm, EscrowSettlement
 | `ESCROW_047` | 409 | This Telebirr transaction ID is already recorded on another payout leg or on an unapplied payment's refund |
 | `ESCROW_048` | 400 | Correction reason not 10 to 500 characters |
 | `ESCROW_049` | 409 | Not a double escrow, or it changed since the page loaded |
-| `ESCROW_INVALID_TRANSITION` | 409 / 422 | The escrow is not in a status that allows this (also the refund-scheduled and goods-on-the-way dispute refusals) |
+| `ESCROW_INVALID_TRANSITION` | 409 / 422 | The escrow is not in a status that allows this (also the refund-scheduled and goods-on-the-way dispute refusals, told apart by `error.reason`: `refund_scheduled`, `goods_on_the_way`) |
 | `ESCROW_VALIDATION` | 400 | A required field is missing or invalid (escrowId, trigger, disputedBy, reason length) |
 | `AUTH_040` | 403 | Fresh sign-in needed for an amount at or above the step-up threshold |
 
@@ -7004,9 +7009,10 @@ Sources: mobile/lib/features/notifications/data/notification_repository.dart (ma
 - At most 10 devices per user receive one notification.
 - Notifications about one order share a tag (`order-{orderId}`), so a newer one replaces the older one in the tray.
 - A tap opens the order (or My reputation for reputation types).
+- Each notification names the user it was sent to. On a shared phone the app ignores one meant for the account signed in before: it fetches nothing and a tap opens nothing. A notification from a server version before this field is handled as before.
 - If the function is within 5 seconds of its time limit, it stops sending device notifications for the rest of that batch. Inbox rows are still written.
 
-Sources: server/src/Functions/OrderNotifyStreamFunction.cs (DefaultPushTtlSeconds, TruckNearbyPushTtlSeconds, MinPushTtlSeconds, MaxPushTtlSeconds, MaxEndpointsPerUser, PushTimeReserve, PushTtlSeconds, BuildFcmMessage, LookupLanguagesAsync), server/src/Helpers/PushText.cs (MaxTitleLength, MaxBodyLength, MaxNameLength, EthiopiaOffset)
+Sources: server/src/Functions/OrderNotifyStreamFunction.cs (DefaultPushTtlSeconds, TruckNearbyPushTtlSeconds, MinPushTtlSeconds, MaxPushTtlSeconds, MaxEndpointsPerUser, PushTimeReserve, PushTtlSeconds, BuildFcmMessage, LookupLanguagesAsync), server/src/Helpers/PushText.cs (MaxTitleLength, MaxBodyLength, MaxNameLength, EthiopiaOffset), mobile/lib/core/notifications/push_notification_service.dart (isOrderPushFor)
 
 ### 6.2 New chat message notifications
 
@@ -8371,9 +8377,9 @@ Cancel delivery (shown when the delivery is `pickedUp` or `inTransit`):
 - Otherwise type a reason (10 to 500), "Review", confirm "Cancel this delivery? This cannot be undone." Only the delivery is cancelled: no money moves, the order keeps its status, and the order cannot get a new delivery afterwards. The buyer, the farmer and the trucker get the notification "Delivery cancelled". Endpoint: `POST /admin/deliveries/{id}/cancel`.
 - Codes: `DELIVERY_ADMIN_CANCEL_INVALID` (reason), `DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (not on the road, or the order says the goods arrived), `DELIVERY_ADMIN_CANCEL_MONEY_HELD`, `DELIVERY_ADMIN_CANCEL_CHANGED`, `ADMIN_018` delivery not found.
 
-Pickup judgement card: the judgement (Waiting for the pickup deadline, Picked up, The trucker did not show up, The farmer did not show up, The buyer did not come to collect, Both checked in nothing scanned, The arrival could not be measured), judged at, deadline, farm point, and each arrival check-in with its GPS fix, distance to the farm point (measured within 5 km), lateness, and the last re-open. A check-in whose fix the phone flagged as a mock location says "The phone flagged this fix as a mock location: kept, counted as not measured", so "The arrival could not be measured" shows its reason on the card (the same flag is the sender's `GPS_MOCKED` row in Fraud Review).
+Pickup judgement card: the judgement (Waiting for the pickup deadline, Picked up, The trucker did not show up, The farmer did not show up, The buyer did not come to collect, Both checked in nothing scanned, The arrival could not be measured), judged at, deadline, farm point, and each arrival check-in with its GPS fix, distance to the farm point (measured within 5 km), lateness, and the last re-open. A check-in whose fix the phone flagged as a mock location says "The phone flagged this fix as a mock location: kept, counted as not measured", so "The arrival could not be measured" shows its reason on the card (the same flag is the sender's `GPS_MOCKED` row in Fraud Review). A check-in whose fix was coarser than 1,000 m says "The fix was coarser than 1,000 m: kept, counted as not measured" (no Fraud Review row).
 
-Drop-off check-in card (transaction page, and the dispute's Timeline tab): the trucker's "Arrival at the drop-off" check-in ("No check-in" when there is none, as on a `delivery_overdue` dispute) and, when one was kept, the "Attempt more than 5 km from every drop-off point", each with the same lines as a pickup check-in, the distance to the nearest drop-off point, and the mock location line. A mocked drop-off check-in is never counted as measured, so the system does not confirm the delivery for a silent buyer and opens a `silent_buyer` dispute instead: the card tells you why.
+Drop-off check-in card (transaction page, and the dispute's Timeline tab): the trucker's "Arrival at the drop-off" check-in ("No check-in" when there is none, as on a `delivery_overdue` dispute) and, when one was kept, the "Attempt more than 5 km from every drop-off point", each with the same lines as a pickup check-in, the distance to the nearest drop-off point, and the mock location and coarse fix lines. A mocked or coarse drop-off check-in is never counted as measured, so the system does not confirm the delivery for a silent buyer and opens a `silent_buyer` dispute instead: the card tells you why.
 
 Re-open (after you reconciled what happened with the parties, for example a scan that reached the server late):
 
@@ -9959,7 +9965,7 @@ After the write: pattern signals on the buyer (`AMOUNT_ANOMALY`, `NEW_ACCOUNT_LA
 
 Farmer accept with commitments off (`status: accepted` from `funded`): the order's escrow must not be `held` (`ORDER_VALIDATION: This order is under review and cannot be accepted. Contact support.`; with `FRAUD_HOLD_ENABLED` the write itself checks it). `pickupDeadlineAt` is stamped: the later of trip departure and accept time plus 48 hours, or accept time plus 7 days without a trip.
 
-Farmer reject or buyer cancel of a `funded` order (commitments off): the order is closed and the escrow refund armed in one transaction (refund reasons `order_rejected`, `order_cancelled`), then the listing stock is restored. Busy escrow (disputed or settling): `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.`.
+Farmer reject or buyer cancel of a `funded` order (commitments off): the order is closed and the escrow refund armed in one transaction (refund reasons `order_rejected`, `order_cancelled`), then the listing stock is restored. Busy escrow (disputed or settling): `ORDER_CANCEL_NOT_ALLOWED: payment_disputed: The payment is being settled or reviewed.` or the same with `payment_settling`.
 
 `pickup_confirmed` and `in_transit` need the active delivery to be there (`ORDER_VALIDATION: The order has no active delivery; ...`, `The delivery is not picked up yet ...`). `delivered` with an active delivery that is not `delivered`: `ORDER_VALIDATION: The delivery has not been confirmed yet ...`.
 
@@ -9995,7 +10001,7 @@ With reputation penalties on, an accept from a restricted user gives `REPUTATION
 | `awaiting_transport` | Transport-failure cancel | Transport-failure cancel |
 | `pickup_confirmed` or later | Not an edge | Not an edge |
 
-Transport-failure cancel, in order: version must match exactly (else `conflict`); before the pickup deadline `ORDER_CANCEL_NOT_ALLOWED: The crops can still be collected until {time}.`; a pickup already judged from check-ins `ORDER_CANCEL_NOT_ALLOWED: The pickup is judged from the arrival check-ins; you will be told the outcome.`; picked-up crops `ORDER_CANCEL_NOT_ALLOWED: The crops were already picked up.`; busy escrow `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.`. Then pending deliveries are cancelled and the order is cancelled with the refund armed in one transaction. Written fields: `cancelReason` (`transport_failed_buyer_cancelled` or `farmer_cancelled`), `cancelledBy`, `faultParty`, and the client's text as `cancelNote`. Side effects: audit `order_cancelled`, slot released, stock restored, booking released; a buyer cancel while contact was open writes `CONTACT_THEN_TRANSPORT_CANCEL`, and from the 3rd such cancel in 30 days `TRANSPORT_CANCEL_REPEAT`.
+Transport-failure cancel, in order: version must match exactly (else `conflict`); before the pickup deadline `ORDER_CANCEL_NOT_ALLOWED: The crops can still be collected until {time}.`; a pickup already judged from check-ins `ORDER_CANCEL_NOT_ALLOWED: The pickup is judged from the arrival check-ins; you will be told the outcome.`; picked-up crops `ORDER_CANCEL_NOT_ALLOWED: The crops were already picked up.`; busy escrow `ORDER_CANCEL_NOT_ALLOWED: <reason>: The payment is being settled or reviewed.` (`payment_disputed`, `payment_settling` or `payment_held`; no reason when an escrow that changed after the check cannot be read again). Then pending deliveries are cancelled and the order is cancelled with the refund armed in one transaction. Written fields: `cancelReason` (`transport_failed_buyer_cancelled` or `farmer_cancelled`), `cancelledBy`, `faultParty`, and the client's text as `cancelNote`. Side effects: audit `order_cancelled`, slot released, stock restored, booking released; a buyer cancel while contact was open writes `CONTACT_THEN_TRANSPORT_CANCEL`, and from the 3rd such cancel in 30 days `TRANSPORT_CANCEL_REPEAT`.
 
 Reserved cancel codes a client cannot write as `cancelReason` (moved to `cancelNote`): `transport_failed_buyer_cancelled`, `escrow_refunded`, `buyer_withdrew`, `unpaid_expired`, `farmer_response_expired`, `farmer_cancelled`, `farmer_no_show`, `transport_not_arranged`, `listing_out_of_stock`, `buyer_no_show`, `account_deleted`, and any text starting with `Auto-cancelled`.
 
@@ -10133,7 +10139,7 @@ An arrival check-in written onto the order. Routed only when `COMMITMENTS_ENABLE
 | `kind` | string | `arrived_pickup`, `crops_ready`, `arrived_dropoff`. |
 | `capturedAt` | string | Optional ISO 8601; kept only when at most 5 minutes ahead and 30 days old. |
 | `latitude`, `longitude` | number | Together. Latitude 3 to 15, longitude 32.5 to 48.5. Required for the two arrival kinds. |
-| `accuracyM` | number | 0 to 5000. |
+| `accuracyM` | number | 0 to 5000. Over 1,000 the check-in is taken but kept unmeasured (`coarse`). |
 | `mocked` | boolean | |
 | `version` | | Allowed, unused. |
 

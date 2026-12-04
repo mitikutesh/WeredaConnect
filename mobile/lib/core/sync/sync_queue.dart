@@ -569,6 +569,44 @@ class SyncQueue {
     return waiting > 0;
   }
 
+  /// The actions (`create`, `update`, ...) of the operations of
+  /// [entityType] still waiting to reach the server, as
+  /// [hasWaitingOperationsFor] counts them, for each of [entityIds] that has
+  /// one, in one read of the queue for the whole list (FUP-541: My Crops and
+  /// My Trips mark the rows not sent yet without one query per row, and My
+  /// Trips tells a waiting create from a waiting status change). An id with
+  /// nothing waiting is not in the map.
+  Future<Map<String, Set<String>>> waitingActionsFor(
+    String entityType,
+    Iterable<String> entityIds,
+  ) async {
+    final wanted = entityIds.toSet();
+    if (wanted.isEmpty) return {};
+    final waiting = await _isar.syncOperations
+        .filter()
+        .entityTypeEqualTo(entityType)
+        .group(
+          (q) => q
+              .statusEqualTo(SyncStatus.pending)
+              .or()
+              .statusEqualTo(SyncStatus.syncing)
+              .or()
+              .group(
+                (failed) => failed
+                    .statusEqualTo(SyncStatus.failed)
+                    .retryCountLessThan(maxRetries, include: true),
+              ),
+        )
+        .findAll();
+    final actions = <String, Set<String>>{};
+    for (final op in waiting) {
+      if (wanted.contains(op.entityId)) {
+        (actions[op.entityId] ??= <String>{}).add(op.action);
+      }
+    }
+    return actions;
+  }
+
   /// The operations of one entity still waiting to be sent (pending, or
   /// failed with retries left), oldest first. One on its way is not among
   /// them. Used to find a queued drop-off code registration (ESC-35).

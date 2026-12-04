@@ -5116,6 +5116,18 @@ abstract class AppLocalizations {
   /// **'Listings marked \"Not sent yet\" are saved on this phone only. Buyers see them once they are sent.'**
   String get myCropsNotSentNote;
 
+  /// FUP-541. My Trips, note under the list when one of the trucker's own trips is marked 'Not sent yet' (the listingNotSentYet text, quoted): its create or status change is still in this phone's queue. am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'Trips marked \"Not sent yet\" are saved on this phone only. Buyers see them once they are sent.'**
+  String get myTripsNotSentNote;
+
+  /// FUP-541. My Trips, note under the list when one of the trucker's own trips has a cancel (or another status change) still in this phone's queue: the trip keeps its status and shows a small 'Not sent yet' mark (the listingNotSentYet text, quoted). Neutral: the trip is on the server and buyers see it as before until the change goes out. am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'Changes marked \"Not sent yet\" are saved on this phone. They are sent when the phone has network.'**
+  String get myTripsChangeNotSentNote;
+
   /// BUG-35 (persona sim 2026-11-19). Login error on a phone that is online but the server did not answer in time, and that has never logged in before (no offline login possible). Not the 'log in online first' text. am and om machine drafted, native review owed
   ///
   /// In en, this message translates to:
@@ -5878,11 +5890,17 @@ abstract class AppLocalizations {
   /// **'You get back everything you paid, including transport and the platform commission.'**
   String get cancelOrderTransportFailedBody;
 
-  /// The server refused to cancel an accepted order (ORDER_CANCEL_NOT_ALLOWED) because its payment is frozen by a dispute, being settled or under review (FUP-77)
+  /// The server refused to cancel an order (ORDER_CANCEL_NOT_ALLOWED) because a dispute froze or decided its payment, or it is being settled (FUP-77; reasons payment_disputed and payment_settling, FUP-180)
   ///
   /// In en, this message translates to:
   /// **'This order can\'t be cancelled now because its payment is under dispute or being settled. Wait for the outcome or contact support.'**
   String get errorOrderCancelPaymentBusy;
+
+  /// The server refused to cancel an order (ORDER_CANCEL_NOT_ALLOWED, reason payment_held) because its payment is held for review by the platform team (FUP-180). Neutral wording: never mention fraud or blame
+  ///
+  /// In en, this message translates to:
+  /// **'This order can\'t be cancelled now because our team is checking its payment. Wait until the check is done or contact support.'**
+  String get errorOrderCancelPaymentHeld;
 
   /// The server (ORDER_CANCEL_NOT_ALLOWED) or the app refused to cancel an accepted order: its pickup deadline has not passed, or the crops were picked up (ESC-06)
   ///
