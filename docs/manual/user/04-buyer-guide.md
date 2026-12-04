@@ -157,7 +157,7 @@ A request stays active until you mark it fulfilled or delete it. When you place 
 - With a truck, you cannot order more than the truck has room for.
 - You cannot order on a trip that has already left.
 - You cannot order your own listing.
-- Your profile must have a name. If it does not, add it in **Profile**, **Edit profile**.
+- Your profile must have a name. If it does not, the order is not sent and the app says **Not sent yet: your profile has no name.** Add your name in **Profile**, **Edit profile**. The order then goes by itself.
 - One payment through Telebirr must be between 100 and 500,000 ETB. An order with a total outside this range cannot be paid.
 - The choice between a truck and collecting yourself is fixed when you place the order. You cannot add a truck, change the truck or switch to collecting yourself later. To change it, cancel the order and place a new one.
 

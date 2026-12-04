@@ -640,10 +640,11 @@ const String _immutableFieldText =
     'is immutable and cannot be changed on update.';
 
 /// Whether a /sync per-operation error message is an FRD-08 refusal no retry
-/// can pass. Not a role gate (see [_roleGatePattern]), not
-/// `RATING_FORBIDDEN` for an order that is not delivered yet (it can pass
-/// later), and not the QR nonce codes other than [deliveryNonceMissingCode]
-/// (a nonce regenerated offline passes once it syncs).
+/// can pass. Not a role gate (see [_roleGatePattern]), not the other
+/// `RATING_FORBIDDEN` texts (permanent since FUP-546 under their own rule,
+/// [isRatingRefusalMessage]), and not the QR nonce codes other than
+/// [deliveryNonceMissingCode] (a nonce regenerated offline passes once it
+/// syncs).
 bool isUnretryableFraudSignalMessage(String? message) =>
     message != null &&
     ((_unauthorizedCodePattern.hasMatch(message) &&
@@ -653,6 +654,33 @@ bool isUnretryableFraudSignalMessage(String? message) =>
                 message.startsWith('TRIP_VALIDATION:') ||
                 message.startsWith('DELIVERY_VALIDATION:')) &&
             message.contains(_immutableFieldText)));
+
+/// Sync rejection prefix of every refused rating create the order decides
+/// (rating-api.md Error Codes): not the caller's order, not delivered yet, or
+/// in dispute.
+const String ratingForbiddenCode = 'RATING_FORBIDDEN';
+
+/// Whether a /sync per-operation error message refuses a rating create for
+/// its order (`RATING_FORBIDDEN: ...`, FUP-546, sync-protocol.md 1.78.0).
+/// Keyed on the code: the server sends the same operation the same answer
+/// until the order moves on, so the rating is never resent, and the phone's
+/// copy is removed. The text only picks the words
+/// ([isRatingInDisputeMessage], [isRatingNotDeliveredMessage]).
+bool isRatingRefusalMessage(String? message) =>
+    message != null && message.startsWith(ratingForbiddenCode);
+
+/// Whether a rating was refused because the order's money is in dispute
+/// (`RATING_FORBIDDEN: This order is in dispute and cannot be rated.`,
+/// rating-api.md 1.6.0). The code is shared, so the sentence tells it apart.
+bool isRatingInDisputeMessage(String? message) =>
+    isRatingRefusalMessage(message) && message!.contains('in dispute');
+
+/// Whether a rating was refused because the order is not delivered yet
+/// (`RATING_FORBIDDEN: You can only rate a delivered order (delivered,
+/// disbursing or settled).`, rating-api.md 1.1.0).
+bool isRatingNotDeliveredMessage(String? message) =>
+    isRatingRefusalMessage(message) &&
+    message!.contains('only rate a delivered order');
 
 /// What a server before sync-protocol.md 1.72.0 sent under `CROP_VALIDATION`
 /// and `TRIP_VALIDATION`, and one before 1.73.0 under `ORDER_VALIDATION` and
@@ -688,6 +716,25 @@ bool isOrderProfileRefusalMessage(String? message) =>
         message.startsWith(orderProfileIncompleteCode) ||
         (message.startsWith('ORDER_VALIDATION:') &&
             _oldServerProfileTexts.any(message.contains)));
+
+/// Whether a /sync per-operation error message refuses a crop listing, trip
+/// or order create because the sender's own profile has no name
+/// (`CROP_PROFILE_INCOMPLETE`, `TRIP_PROFILE_INCOMPLETE`, sync-protocol.md
+/// 1.72.0; [orderProfileIncompleteCode], 1.73.0). Retried: the same create
+/// passes once the user adds a name. Since 1.78.0 (FUP-570) the user is told
+/// so.
+bool isOwnProfileIncompleteMessage(String? message) =>
+    message != null &&
+    (message.startsWith('CROP_PROFILE_INCOMPLETE') ||
+        message.startsWith('TRIP_PROFILE_INCOMPLETE') ||
+        message.startsWith(orderProfileIncompleteCode));
+
+/// Whether a /sync per-operation error message refuses a delivery create
+/// because no name is known for one of its parties (the buyer, the farmer or
+/// the trucker; `DELIVERY_PROFILE_INCOMPLETE`, sync-protocol.md 1.73.0).
+/// Retried like [isOwnProfileIncompleteMessage]; the texts do not say who.
+bool isDeliveryProfileIncompleteMessage(String? message) =>
+    message != null && message.startsWith('DELIVERY_PROFILE_INCOMPLETE');
 
 /// Whether a /sync per-operation error message refuses a crop listing or trip
 /// for its contents (FUP-74, sync-protocol.md 1.72.0): any `CROP_VALIDATION`

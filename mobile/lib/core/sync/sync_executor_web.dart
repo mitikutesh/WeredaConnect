@@ -40,6 +40,19 @@ typedef OperationSyncedHandler = Future<void> Function(
   SyncOperation operation,
 );
 
+/// Mobile hook that readies a refused operation to go once more (FUP-406);
+/// never called on web, which attaches a handoff photo right after its
+/// upload and keeps no queue.
+typedef RefusalRecovery = Future<bool> Function(
+  SyncOperation operation,
+  String message,
+);
+
+/// Mobile check that keeps a rating refused as not delivered while its order
+/// is about to be delivered (FUP-546); never called on web, which sends a
+/// rating on its own `/sync` call and stores nothing before the answer.
+typedef RatingDeliveryCheck = Future<bool> Function(SyncOperation operation);
+
 /// Status of a sync batch execution.
 enum SyncBatchStatus {
   success,
@@ -98,6 +111,8 @@ class SyncExecutor {
     PickupRejectedHandler? onPickupRejected,
     OperationPreflight? preflight,
     OperationSyncedHandler? onOperationSynced,
+    RefusalRecovery? recoverRefused,
+    RatingDeliveryCheck? ratingAwaitsDelivery,
   });
 
   Stream<SyncBatchResult> get onSyncResult => const Stream.empty();

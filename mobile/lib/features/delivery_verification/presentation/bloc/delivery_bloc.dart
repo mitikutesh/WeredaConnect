@@ -69,7 +69,7 @@ class DeliveryBloc extends Bloc<DeliveryEvent, DeliveryState> {
       );
     }
     // Web calls /sync directly, so the server's cancel, dispute, typed code
-    // (T-1) and GPS (FUP-439) refusals arrive here.
+    // (T-1), GPS (FUP-439) and party name (FUP-570) refusals arrive here.
     if (e is SyncRejectedException) {
       final code = isDeliveryCancelRefusalMessage(e.message)
           ? DeliveryErrorCode.cancelNotAllowed
@@ -77,8 +77,10 @@ class DeliveryBloc extends Bloc<DeliveryEvent, DeliveryState> {
               ? DeliveryErrorCode.disputeRefused
               : isDeliveryDisputeExpiredMessage(e.message)
                   ? DeliveryErrorCode.disputeExpired
-                  : deliveryCodeErrorOf(e.message) ??
-                      deliveryGpsErrorOf(e.message);
+                  : isDeliveryProfileIncompleteMessage(e.message)
+                      ? DeliveryErrorCode.partyNameMissing
+                      : deliveryCodeErrorOf(e.message) ??
+                          deliveryGpsErrorOf(e.message);
       if (code != null) return DeliveryError(message: e.message, code: code);
     }
     return DeliveryError(
