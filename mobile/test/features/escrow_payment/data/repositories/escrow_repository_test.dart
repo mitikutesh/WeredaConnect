@@ -1392,6 +1392,38 @@ void main() {
         );
       });
 
+      // FUP-180: a server since escrow-protocol.md 2.39.0 names the refusal.
+      test(
+          'a dispute refused with reason refund_scheduled gets the refund code',
+          () async {
+        when(() => connectivityMonitor.isConnected())
+            .thenAnswer((_) async => true);
+        when(
+          () => apiClient.post<Map<String, dynamic>>(
+            any(),
+            data: any<dynamic>(named: 'data'),
+          ),
+        ).thenThrow(
+          const ConflictException(
+            'Reworded later.',
+            409,
+            'ESCROW_INVALID_TRANSITION',
+            'refund_scheduled',
+          ),
+        );
+
+        final result = await repository.raiseDispute(
+          escrowId: 'esc-001',
+          disputedBy: 'buyer-001',
+          reason: 'damaged_goods',
+        );
+
+        expect(
+          (result as EscrowError).code,
+          escrowDisputeRefundScheduledCode,
+        );
+      });
+
       test(
           'keeps the server code on a 422: ESCROW_039 is the live refusal of '
           'the delivery path (FUP-36)', () async {

@@ -1059,7 +1059,7 @@ Look at the reason. `buyer_fayda`: the buyer must verify with Fayda. `farmer_fay
 The password proof lasts 300 seconds. A payment queued offline and sent later, or several payments spread out, will each ask again. MEDIUM and HIGH risk buyers are asked at every amount.
 
 **A shared phone received another user's notification.**
-The first user's logout did not reach the server. The next registration on that phone moves the push endpoint to the new user and removes the old row.
+The first user's logout did not reach the server. The next registration on that phone moves the push endpoint to the new user and removes the old row. One that still arrives (held while the phone was offline) may show in the tray, but the app ignores an order or reputation notification meant for another account: it fetches nothing and a tap opens nothing. A chat notification opens only for its recipient too.
 
 **The user is locked out of offline sign-in on their phone.**
 That is the phone's own counter (1, 5, 15, 60 minutes, then cache wiped after 5 failures). Connecting to the internet and signing in online always works if the server account is fine.
@@ -2345,10 +2345,11 @@ Sources: server/src/Helpers/DropoffJudgement.cs (PickupStamp, LateStampGrace, Co
 
 Common rules of every paid cancel:
 
-- The buyer's cancel of an `accepted` order, the cancels from `awaiting_transport` and the farmer's committed cancel go through one path. Its checks, in order: the client's version matches a strongly consistent read (else `conflict` with the server row); the pickup deadline (only for the buyer's cancel of an `accepted` order: else `ORDER_CANCEL_NOT_ALLOWED: The crops can still be collected until <time>.`); nothing picked up (else `ORDER_CANCEL_NOT_ALLOWED: The crops were already picked up.`); every escrow holding the money is plainly `escrowed` (else `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.`). Then the pending delivery is cancelled first, the order cancel and the refund arm are written in one transaction, the delivery slot is released, stock restored and booking released.
+- The buyer's cancel of an `accepted` order, the cancels from `awaiting_transport` and the farmer's committed cancel go through one path. Its checks, in order: the client's version matches a strongly consistent read (else `conflict` with the server row); the pickup deadline (only for the buyer's cancel of an `accepted` order: else `ORDER_CANCEL_NOT_ALLOWED: The crops can still be collected until <time>.`); nothing picked up (else `ORDER_CANCEL_NOT_ALLOWED: The crops were already picked up.`); every escrow holding the money is plainly `escrowed` (else `ORDER_CANCEL_NOT_ALLOWED: <reason>: The payment is being settled or reviewed.`, the reason named after the first escrow that is not: `payment_disputed` for `disputed` or `dispute_resolved`, `payment_held` for `held`, `payment_settling` for anything else). Then the pending delivery is cancelled first, the order cancel and the refund arm are written in one transaction, the delivery slot is released, stock restored and booking released.
 - A read or write that fails answers an unprefixed "... Please try again later." and writes nothing; the app retries.
 - After a refund is armed, no dispute can freeze that escrow.
-- A cancel whose money is frozen by a dispute or under settlement is refused (sync) or left for a later run (cron, `ORDER_DEADLINE_REFUND_WAITING`, looked at again after 1 hour).
+- A cancel whose money is frozen by a dispute or under settlement is refused (sync) or left for a later run (cron, `ORDER_DEADLINE_REFUND_WAITING`, looked at again after 1 hour). A funded order's reject or cancel names its reason the same way (`payment_disputed` or `payment_settling`; a `held` escrow does not refuse it, the close is fenced on the hold). On the one path of the first rule, if an escrow changed between the check and the write, the server reads it again for the reason; when it cannot tell, the refusal has no reason and the app shows the general payment text. A funded order's close in the same race plans again and names what the new plan finds; after 3 plans whose write an escrow refused, it answers an unprefixed "The order's payment changed while the order was updated. Please try again later." and the app retries.
+- The app shows "This order can't be cancelled now because its payment is under dispute or being settled. Wait for the outcome or contact support." for `payment_disputed` and `payment_settling`, and "This order can't be cancelled now because our team is checking its payment. Wait until the check is done or contact support." for `payment_held`. Older apps show the first text for all three.
 
 Sources: server/src/Functions/SyncFunction.cs (ProcessOrderUpdateAsync, ProcessTransportFailureCancelAsync, TryCloseOrderWithRefundAsync, ReleaseTransportCancelSlotAsync), server/src/Functions/SyncFunction.Commitments.cs (RouteCommittedCancelAsync, CommittedCancelSpec), server/src/Functions/OrderCronFunction.cs (CancelExpiredByStatusAsync, ExpireFarmerAsync, ExpireBuyerChoiceAsync, CancelWithRefundAsync), server/src/Services/OrderFundingService.cs (EndOutOfStockAsync), server/src/Helpers/ReputationDerivation.cs, server/src/Helpers/ReputationPolicy.cs, specs/contracts/order-lifecycle.md (Side Effects, escrow rows)
 
@@ -2677,7 +2678,7 @@ Sources: server/src/Functions/OrderNotifyStreamFunction.cs, server/src/Services/
 | `ORDER_PROFILE_UNAVAILABLE`, `ORDER_PROFILE_INCOMPLETE` | Buyer profile unreadable or without a name. |
 | `ORDER_RESPONSE_NOT_PENDING` | The farmer or trucker request is not open (not asked yet or already answered). |
 | `ORDER_DEADLINE_PASSED` | The answer window closed; also a pickup scan on a judged order. |
-| `ORDER_CANCEL_NOT_ALLOWED` | A cancel not allowed now (parties deciding, before the pickup deadline, already picked up, money busy, pickup judged). |
+| `ORDER_CANCEL_NOT_ALLOWED` | A cancel not allowed now (parties deciding, before the pickup deadline, already picked up, money busy, pickup judged). Money busy names its reason after the code: `payment_disputed`, `payment_settling` or `payment_held`. |
 | `AUTH_040` | A fresh sign-in is needed (drop-out, farmer's committed cancel, payment step-up). |
 | `APP_UPDATE_REQUIRED` | App build below `MIN_ORDER_APP_BUILD`. |
 | `FRAUD_ACCOUNT_HELD` | Buyer risk tier CRITICAL: no new order or payment. |
@@ -4455,12 +4456,14 @@ Sources: `server/src/Services/EscrowService.cs` (DisputeAsync, ValidDisputeReaso
 | 6 | Escrow is not already `disputed` | `409 ESCROW_020` "A dispute already exists for this escrow." |
 | 7 | Escrow status is `escrowed` | `422 ESCROW_INVALID_TRANSITION` (held: "This payment is under review, so it cannot be disputed now."; dispute_resolved: "The dispute on this payment is already decided, so it cannot be disputed again.") |
 | 8 | No settlement waits in Manual Payouts | `409 ESCROW_038` "This payment is already being paid out by an admin, so it can no longer be disputed. Contact support." |
-| 9 | No refund is scheduled (order cancelled or rejected, or admin refunding) | `409 ESCROW_INVALID_TRANSITION` "A refund to the buyer is scheduled for this escrow; it can no longer be disputed." |
+| 9 | No refund is scheduled (order cancelled or rejected, or admin refunding) | `409 ESCROW_INVALID_TRANSITION` "A refund to the buyer is scheduled for this escrow; it can no longer be disputed.", with `error.reason: refund_scheduled` |
 | 10 | If the delivery is confirmed: within 48 hours of `deliveryConfirmedAt` | `400 ESCROW_018` "Dispute window has expired. Must be within 48 hours of delivery confirmation." |
 | 11 | Reason is one of the six codes; description at most 1000; evidence refs at most 5 of at most 200 | `400 ESCROW_017` |
 | 12 | If the delivery is not confirmed: the goods were picked up | `422 ESCROW_041` "A dispute can be opened only after the goods are picked up. Before pickup, cancel or reject the order instead." |
-| 13 | Buyer reporting `not_delivered` while the goods are on the road (delivery `pickedUp` or `inTransit`) before the drop-off deadline | `422 ESCROW_INVALID_TRANSITION` "The goods are still on the way. You can report them as not delivered after `yyyy-MM-dd HH:mm` UTC. For any other problem, choose another reason." |
+| 13 | Buyer reporting `not_delivered` while the goods are on the road (delivery `pickedUp` or `inTransit`) before the drop-off deadline | `422 ESCROW_INVALID_TRANSITION` "The goods are still on the way. You can report them as not delivered after `yyyy-MM-dd HH:mm` UTC. For any other problem, choose another reason.", with `error.reason: goods_on_the_way` |
 | 14 | Write race lost (a settlement took the lock, the order was closed, the payout was queued) | `409 ESCROW_INVALID_TRANSITION` or the matching refusal above; never a 500 |
+
+Steps 9 and 13 share their code with other refusals, so the error carries `reason`. The app keys its text on it; an app older than this field still finds these two by their wording, which therefore stays as it is.
 
 "Picked up" in step 12 means the order is at `pickup_confirmed`, `in_transit`, `delivered`, `disputed`, `dispute_resolved`, `disbursing` or `settled`, or its active delivery is `pickedUp`, `inTransit`, `delivered` or `disputed`. An escrow with no order and no delivery that can be read is allowed. If the order or delivery cannot be read, the answer is `503 ESCROW_012` and nothing is written.
 
@@ -5117,7 +5120,7 @@ Sources: `infra/lib/stacks/monitoring-stack.ts` (moneyLogAlarm, EscrowSettlement
 | `ESCROW_047` | 409 | This Telebirr transaction ID is already recorded on another payout leg or on an unapplied payment's refund |
 | `ESCROW_048` | 400 | Correction reason not 10 to 500 characters |
 | `ESCROW_049` | 409 | Not a double escrow, or it changed since the page loaded |
-| `ESCROW_INVALID_TRANSITION` | 409 / 422 | The escrow is not in a status that allows this (also the refund-scheduled and goods-on-the-way dispute refusals) |
+| `ESCROW_INVALID_TRANSITION` | 409 / 422 | The escrow is not in a status that allows this (also the refund-scheduled and goods-on-the-way dispute refusals, told apart by `error.reason`: `refund_scheduled`, `goods_on_the_way`) |
 | `ESCROW_VALIDATION` | 400 | A required field is missing or invalid (escrowId, trigger, disputedBy, reason length) |
 | `AUTH_040` | 403 | Fresh sign-in needed for an amount at or above the step-up threshold |
 
@@ -6982,9 +6985,10 @@ Sources: mobile/lib/features/notifications/data/notification_repository.dart (ma
 - At most 10 devices per user receive one notification.
 - Notifications about one order share a tag (`order-{orderId}`), so a newer one replaces the older one in the tray.
 - A tap opens the order (or My reputation for reputation types).
+- Each notification names the user it was sent to. On a shared phone the app ignores one meant for the account signed in before: it fetches nothing and a tap opens nothing. A notification from a server version before this field is handled as before.
 - If the function is within 5 seconds of its time limit, it stops sending device notifications for the rest of that batch. Inbox rows are still written.
 
-Sources: server/src/Functions/OrderNotifyStreamFunction.cs (DefaultPushTtlSeconds, TruckNearbyPushTtlSeconds, MinPushTtlSeconds, MaxPushTtlSeconds, MaxEndpointsPerUser, PushTimeReserve, PushTtlSeconds, BuildFcmMessage, LookupLanguagesAsync), server/src/Helpers/PushText.cs (MaxTitleLength, MaxBodyLength, MaxNameLength, EthiopiaOffset)
+Sources: server/src/Functions/OrderNotifyStreamFunction.cs (DefaultPushTtlSeconds, TruckNearbyPushTtlSeconds, MinPushTtlSeconds, MaxPushTtlSeconds, MaxEndpointsPerUser, PushTimeReserve, PushTtlSeconds, BuildFcmMessage, LookupLanguagesAsync), server/src/Helpers/PushText.cs (MaxTitleLength, MaxBodyLength, MaxNameLength, EthiopiaOffset), mobile/lib/core/notifications/push_notification_service.dart (isOrderPushFor)
 
 ### 6.2 New chat message notifications
 
@@ -9937,7 +9941,7 @@ After the write: pattern signals on the buyer (`AMOUNT_ANOMALY`, `NEW_ACCOUNT_LA
 
 Farmer accept with commitments off (`status: accepted` from `funded`): the order's escrow must not be `held` (`ORDER_VALIDATION: This order is under review and cannot be accepted. Contact support.`; with `FRAUD_HOLD_ENABLED` the write itself checks it). `pickupDeadlineAt` is stamped: the later of trip departure and accept time plus 48 hours, or accept time plus 7 days without a trip.
 
-Farmer reject or buyer cancel of a `funded` order (commitments off): the order is closed and the escrow refund armed in one transaction (refund reasons `order_rejected`, `order_cancelled`), then the listing stock is restored. Busy escrow (disputed or settling): `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.`.
+Farmer reject or buyer cancel of a `funded` order (commitments off): the order is closed and the escrow refund armed in one transaction (refund reasons `order_rejected`, `order_cancelled`), then the listing stock is restored. Busy escrow (disputed or settling): `ORDER_CANCEL_NOT_ALLOWED: payment_disputed: The payment is being settled or reviewed.` or the same with `payment_settling`.
 
 `pickup_confirmed` and `in_transit` need the active delivery to be there (`ORDER_VALIDATION: The order has no active delivery; ...`, `The delivery is not picked up yet ...`). `delivered` with an active delivery that is not `delivered`: `ORDER_VALIDATION: The delivery has not been confirmed yet ...`.
 
@@ -9973,7 +9977,7 @@ With reputation penalties on, an accept from a restricted user gives `REPUTATION
 | `awaiting_transport` | Transport-failure cancel | Transport-failure cancel |
 | `pickup_confirmed` or later | Not an edge | Not an edge |
 
-Transport-failure cancel, in order: version must match exactly (else `conflict`); before the pickup deadline `ORDER_CANCEL_NOT_ALLOWED: The crops can still be collected until {time}.`; a pickup already judged from check-ins `ORDER_CANCEL_NOT_ALLOWED: The pickup is judged from the arrival check-ins; you will be told the outcome.`; picked-up crops `ORDER_CANCEL_NOT_ALLOWED: The crops were already picked up.`; busy escrow `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.`. Then pending deliveries are cancelled and the order is cancelled with the refund armed in one transaction. Written fields: `cancelReason` (`transport_failed_buyer_cancelled` or `farmer_cancelled`), `cancelledBy`, `faultParty`, and the client's text as `cancelNote`. Side effects: audit `order_cancelled`, slot released, stock restored, booking released; a buyer cancel while contact was open writes `CONTACT_THEN_TRANSPORT_CANCEL`, and from the 3rd such cancel in 30 days `TRANSPORT_CANCEL_REPEAT`.
+Transport-failure cancel, in order: version must match exactly (else `conflict`); before the pickup deadline `ORDER_CANCEL_NOT_ALLOWED: The crops can still be collected until {time}.`; a pickup already judged from check-ins `ORDER_CANCEL_NOT_ALLOWED: The pickup is judged from the arrival check-ins; you will be told the outcome.`; picked-up crops `ORDER_CANCEL_NOT_ALLOWED: The crops were already picked up.`; busy escrow `ORDER_CANCEL_NOT_ALLOWED: <reason>: The payment is being settled or reviewed.` (`payment_disputed`, `payment_settling` or `payment_held`; no reason when an escrow that changed after the check cannot be read again). Then pending deliveries are cancelled and the order is cancelled with the refund armed in one transaction. Written fields: `cancelReason` (`transport_failed_buyer_cancelled` or `farmer_cancelled`), `cancelledBy`, `faultParty`, and the client's text as `cancelNote`. Side effects: audit `order_cancelled`, slot released, stock restored, booking released; a buyer cancel while contact was open writes `CONTACT_THEN_TRANSPORT_CANCEL`, and from the 3rd such cancel in 30 days `TRANSPORT_CANCEL_REPEAT`.
 
 Reserved cancel codes a client cannot write as `cancelReason` (moved to `cancelNote`): `transport_failed_buyer_cancelled`, `escrow_refunded`, `buyer_withdrew`, `unpaid_expired`, `farmer_response_expired`, `farmer_cancelled`, `farmer_no_show`, `transport_not_arranged`, `listing_out_of_stock`, `buyer_no_show`, `account_deleted`, and any text starting with `Auto-cancelled`.
 

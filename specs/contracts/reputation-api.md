@@ -1,7 +1,7 @@
 # Reputation API Contract
 
 ## Version
-1.16.1
+1.16.2
 
 ## Status
 PARTLY BUILT (1.16.0). BUILT in FUP-591 (1.16.0, server, behind `reputationPenalties`; no wire change, no new grant): a `lift` stores its reason on the rows it lifts, and a second `lift`, refused, writes the last lift's audit row when that lift's own write failed (section 9). BUILT in FUP-208 and FUP-196 (1.15.0, server and infra; no wire change): the reads of sections 2 and 3 give a row without `ratingsAggregatedAt` its walked rating (section 2 "As built"), and an admin `change_role` rebuilds the stored rating for the new role (`rating-api.md` 1.8.0 step 5). BUILT in FUP-200 (1.14.0, server, behind `reputationPenalties`, off everywhere; no wire change): the repeat restriction signal of sections 1.5 and 1.7. BUILT in GCR-10 (1.13.0, server and infra, behind `conductRewards`, off everywhere; no wire change): banked credit (section 1.6). BUILT in GCR-07 and FUP-576 (1.12.0, server, admin app and infra, no new grant): the verified handoffs figure on the admin read (9.1, whatever `conductRewards` says), the conduct stamps of the order's parties on the admin transaction view (9.5), and the alarm on `CONDUCT_READ_FAILED` (1.9). BUILT in FUP-195 and FUP-199 (1.11.0, server and app): the `appeal_decided` notice of an admin's decision (section 10) and the admin audit row a replay writes when the first write failed (section 9). BUILT in GCR-04 (1.10.0, server, behind `conductRewards`, off everywhere): the verified handoffs figure of section 1.9, `verifiedPct` and `verifiedOrders90d` on the reads of sections 2 and 3. BUILT in GCR-03 (1.9.0, server, not flagged): the conduct stamp of section 1.8 (no read returns a stamp; GCR-04 reads them into the figure). BUILT in FUP-162 (1.8.0): the rating aggregate stamp of the rows without `ratingsAggregatedAt` (section 2 "As built"). BUILT in FUP-160 (1.7.0): the one-off owner stamp of section 7. BUILT in ESC-28: the events, the policy and the aggregate (section 1),
@@ -785,9 +785,14 @@ the crop detail screen.
   `ownerRatingCount` (nothing while the count is 0) and make no `GET /ratings` call. The crop
   detail also shows `ownerReliabilityPct` and "As of {date}" from `ownerReputationAt`. Without the
   copy the screens that read `GET /ratings` before still do, so no rating disappears.
+- The buyer's trip detail (1.16.2, FUP-207) shows the same rating with its count beside the
+  trucker's name and, for the public tier `low`, the label with its line "Recently cancelled or
+  missed several paid orders."; like the trip card, no reliability and no "As of". Without the
+  copy it shows no rating (no `GET /ratings` call), as before.
 - The red "Low reputation" label shows for the public tier `low` (a `restricted` that ever reached
   a client reads as low too; no other tier name is shown), to buyers only. A farmer on My Crops or
-  their own listing, and a trucker on their own trips, see their rating without the label; their
+  their own listing sees their rating without the label. A trucker on their own trips sees
+  neither: My Trips and their own trip's detail show no rating and no label (1.16.2). Their
   standing is on My reputation.
 - Before an order is placed from a party with the label, the buyer gets one confirm naming the
   farmer, the trucker or both, with Back and Order anyway. It reads the cached row, so it works
@@ -1435,6 +1440,7 @@ platform pair).
 
 | Version | Date | Change |
 |---|---|---|
+| 1.16.2 | 2026-12-04 | Docs only (FUP-207, apps): section 7 "As built in the apps" adds the buyer's trip detail, which shows the trucker's effective rating with its count and, for the public tier `low`, the Low reputation label with its line (no reliability, no "As of"), and corrects the owner line: a trucker on their own trips (My Trips and the trip detail) sees no rating and no label. No wire change |
 | 1.16.1 | 2026-12-04 | Docs only (FUP-530): the section 7 ESC-30 "as built" note on the new-listing alert's neutral score now says that since FUP-185 (`match-api.md` 1.5.1) the alert reads `reputationPublicTags` and scores with the stamped `ownerReliabilityPct` when it is on. No behaviour change. |
 | 1.16.0 | 2026-12-03 | FUP-591 BUILT (server, behind `reputationPenalties`; no endpoint or field change, no new grant). Section 9.4: a `lift` stores its `reason` on each row it lifts as `liftReason`. Section 9: a `lift` refused with `409 REPUTATION_NOT_RESTRICTED` puts the last lift's audit row at that lift's key (`liftedAt`, conditional), from its rows (`liftedBy`, `liftReason`, the rows it lifted), with `replayedBy`; a lift whose own audit write failed now gets its one row, as every other admin change has since 1.11.0. Rows an excuse lifted (no `liftReason`) are never audited as a lift |
 | 1.15.0 | 2026-12-03 | FUP-208 and FUP-196 BUILT (server and infra, not flagged, no wire change). Sections 2 and 3: for a farmer or trucker whose row has no `ratingsAggregatedAt`, `ratingAverage` and `ratingCount` come from the `GET /ratings` summary walk (current role, linked-account ratings skipped) instead of `ratingCount: 0`; `ratingDeduction` and `effectiveRating` stay out until the row is stamped; a failed walk logs `REPUTATION_RATING_WALK_FAILED` and answers without a rating. The reputation Lambda gains `RATINGS_TABLE` and Query on `RateeIdCreatedAtIndex`. An admin `change_role` now rebuilds the stored rating for the new role (`rating-api.md` 1.8.0 step 5), so these reads show only the ratings received in it. The app's Profile fallback to `GET /ratings` (section 13) stays for servers without this change (TASK FUP-621). Footer version fixed (it said 1.13.0) |
@@ -1458,5 +1464,5 @@ platform pair).
 
 ---
 
-**Last Updated**: 2026-12-03
-**Version**: 1.16.0
+**Last Updated**: 2026-12-04
+**Version**: 1.16.2

@@ -70,6 +70,12 @@ rebound. If that delete fails the call returns `500`, leaves `CustomUserData` al
 registration retries the claim) and disables the endpoint, so the previous user's pushes stop
 and their publishers prune the row (`push-alerts-api.md` 1.4.0, section 1).
 
+FUP-609: FCM may still hand the phone a push for the previous user (held while the phone was
+offline, or sent before the takeover). Every order and reputation push names its recipient
+(`data.recipientId`, `notifications-api.md` 1.11.0), and the app drops one for another account
+than the one signed in now: it pulls nothing and a tap opens nothing. A chat push is checked
+against its thread id instead (FUP-90).
+
 **Intent sync**
 ```
 device saves/edits/cancels intent → enqueue SyncOperation(entityType="buyer_intent")
@@ -104,7 +110,8 @@ sync / cron / webhook / admin writes an order, delivery or escrow row
            read the recipient's preferredLanguage and endpoints (users, device-tokens)
            title/body = PushText.Render(type, params, language)
            SNS.Publish(endpointArn, {notification:{title, body, tag:order-<orderId>},
-                                     data:{type:order, event, orderId, entityId, entity, notificationId}},
+                                     data:{type:order, event, orderId, entityId, entity, recipientId,
+                                           notificationId}},
                        AWS.SNS.MOBILE.FCM.TTL = seconds to the deadline (min 60) | 86400)
 
 device → GET /notifications?since=<cursor of the last pull>   # on open, resume and push
@@ -173,4 +180,4 @@ which this crop is an accepted substitute. The substitute map is symmetric in pr
 
 ---
 
-**Last Updated**: 2026-11-06 (FUP-121 shared-phone endpoint takeover in sections 3, 4 and 7)
+**Last Updated**: 2026-12-04 (FUP-609 the order push names its recipient, section 4)

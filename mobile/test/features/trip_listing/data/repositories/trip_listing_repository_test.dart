@@ -12,6 +12,7 @@ import 'package:wereda_connect/core/database/schemas/trip.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
 import 'package:wereda_connect/core/sync/sync_queue.dart';
 import 'package:wereda_connect/features/trip_listing/data/repositories/trip_listing_repository.dart';
+import 'package:wereda_connect/features/trip_listing/domain/trip_change_waiting.dart';
 import 'package:wereda_connect/shared/services/place_repository.dart';
 
 void main() {
@@ -1230,6 +1231,145 @@ void main() {
                   contains('cancelled'),
                 ),
           ),
+        );
+      });
+    });
+
+    // FUP-541: My Trips and the trip detail mark the trucker's trip whose
+    // change is still in the phone's queue, a create apart from a status
+    // change.
+    group('a change still waiting to reach the server', () {
+      Future<Trip> create() => repository.createTrip(
+            truckerId: 'trucker-001',
+            truckerName: 'Test Trucker',
+            truckerPhone: '+251911000000',
+            fromWoreda: 'Bishoftu',
+            toWoreda: 'Addis Ababa',
+            departureDate: DateTime.now().add(const Duration(days: 2)).toUtc(),
+            capacity: 150.0,
+            pricePerQuintal: 120.0,
+          );
+
+      Future<void> sendAll() async {
+        for (final op in await syncQueue.getPendingOperations()) {
+          await syncQueue.markAsSynced(op.operationId);
+        }
+      }
+
+      test('a trip created on this phone waits as a create until it was sent',
+          () async {
+        final trip = await create();
+        expect(
+          await repository.changeWaiting(trip.tripId),
+          TripChangeWaiting.create,
+        );
+
+        final op = (await syncQueue.getPendingOperations()).single;
+        await syncQueue.markAsSyncing(op.operationId);
+        expect(
+          await repository.changeWaiting(trip.tripId),
+          TripChangeWaiting.create,
+        );
+
+        await syncQueue.markAsSynced(op.operationId);
+        expect(await repository.changeWaiting(trip.tripId), isNull);
+      });
+
+      test('a cancel of a trip the server holds waits as a status change',
+          () async {
+        final trip = await create();
+        await sendAll();
+
+        await repository.cancelTrip(
+          tripId: trip.tripId,
+          truckerId: 'trucker-001',
+        );
+
+        expect(
+          await repository.changeWaiting(trip.tripId),
+          TripChangeWaiting.statusChange,
+        );
+        expect(
+          await repository.changesWaiting([trip.tripId]),
+          {trip.tripId: TripChangeWaiting.statusChange},
+        );
+      });
+
+      test('a trip created and cancelled offline still waits as a create',
+          () async {
+        final trip = await create();
+        await repository.cancelTrip(
+          tripId: trip.tripId,
+          truckerId: 'trucker-001',
+        );
+
+        expect(
+          await repository.changeWaiting(trip.tripId),
+          TripChangeWaiting.create,
+        );
+      });
+
+      test('a change failed out of retries still waits, a refused one not',
+          () async {
+        final failed = await create();
+        final refused = await create();
+        final ops = await syncQueue.getPendingOperations();
+        final failedOp = ops.singleWhere((o) => o.entityId == failed.tripId);
+        final refusedOp = ops.singleWhere((o) => o.entityId == refused.tripId);
+        for (var i = 0; i < SyncQueue.maxRetries; i++) {
+          await syncQueue.markAsFailed(failedOp.operationId);
+        }
+        await syncQueue.markAsRejected(refusedOp.operationId);
+
+        expect(
+          await repository.changeWaiting(failed.tripId),
+          TripChangeWaiting.create,
+        );
+        expect(await repository.changeWaiting(refused.tripId), isNull);
+        expect(
+          await repository.changesWaiting([failed.tripId, refused.tripId]),
+          {failed.tripId: TripChangeWaiting.create},
+        );
+      });
+
+      test('the batch read answers only for the trips asked, and only trips',
+          () async {
+        final created = await create();
+        final sent = await create();
+        final cancelled = await create();
+        final other = await create();
+        for (final op in await syncQueue.getPendingOperations()) {
+          if (op.entityId != created.tripId && op.entityId != other.tripId) {
+            await syncQueue.markAsSynced(op.operationId);
+          }
+        }
+        await repository.cancelTrip(
+          tripId: cancelled.tripId,
+          truckerId: 'trucker-001',
+        );
+        // A crop listing operation with the same id is not a trip's.
+        await syncQueue.enqueue(
+          userId: 'farmer-001',
+          entityType: 'crop_listing',
+          entityId: sent.tripId,
+          action: 'create',
+          data: '{}',
+          operationId: 'crop-op-1',
+        );
+
+        expect(
+          await repository.changesWaiting(
+            [created.tripId, sent.tripId, cancelled.tripId],
+          ),
+          {
+            created.tripId: TripChangeWaiting.create,
+            cancelled.tripId: TripChangeWaiting.statusChange,
+          },
+        );
+        expect(await repository.changesWaiting(const []), isEmpty);
+        expect(
+          await repository.changesWaiting([other.tripId, 'unknown']),
+          {other.tripId: TripChangeWaiting.create},
         );
       });
     });

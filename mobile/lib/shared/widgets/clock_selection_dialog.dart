@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'package:wereda_connect/core/utils/ethiopian_clock.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/providers/settings_provider.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 
@@ -47,7 +48,7 @@ class ClockSelectionDialog extends StatelessWidget {
         onChanged: (value) async {
           if (value == null) return;
           await settings.setClockPreference(value);
-          if (context.mounted) Navigator.of(context).pop();
+          if (context.mounted) popIfCurrent(context);
         },
         child: Column(
           mainAxisSize: MainAxisSize.min,

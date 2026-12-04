@@ -127,9 +127,14 @@ enum AppErrorCode {
   /// failure (`ORDER_CANCEL_NOT_ALLOWED`, or the local guard); nothing changed.
   orderCancelNotAllowed,
 
-  /// A cancel refused because of the order's money: a dispute froze the
-  /// payment, or it is being settled or reviewed (FUP-77). Nothing changed.
+  /// A cancel refused because of the order's money: a dispute froze or
+  /// decided the payment, or it is being settled (FUP-77; `payment_disputed`,
+  /// `payment_settling`, FUP-180). Nothing changed.
   orderCancelPaymentBusy,
+
+  /// A cancel refused because the payment is held for review
+  /// (`payment_held`, FUP-180). Nothing changed.
+  orderCancelPaymentHeld,
 
   /// ESC-48: a message went into a thread whose contact is not open
   /// (`MESSAGE_CONTACT_LOCKED`); it was not sent.
@@ -417,6 +422,9 @@ AppErrorCode mapErrorToCode(Object error) {
         when isOrderTransportAttemptsExceededMessage(message) =>
       AppErrorCode.transportAttemptsExceeded,
     SyncRejectedException(:final message)
+        when isOrderCancelPaymentHeldMessage(message) =>
+      AppErrorCode.orderCancelPaymentHeld,
+    SyncRejectedException(:final message)
         when isOrderCancelPaymentBusyMessage(message) =>
       AppErrorCode.orderCancelPaymentBusy,
     SyncRejectedException(:final message)
@@ -556,6 +564,7 @@ String localizeErrorCode(
     AppErrorCode.deliveryGpsDropoffFar => l10n.deliveryErrorGpsDropoffFar,
     AppErrorCode.orderCancelNotAllowed => l10n.errorOrderCancelNotAllowed,
     AppErrorCode.orderCancelPaymentBusy => l10n.errorOrderCancelPaymentBusy,
+    AppErrorCode.orderCancelPaymentHeld => l10n.errorOrderCancelPaymentHeld,
     AppErrorCode.contactLocked => l10n.contactClosedNote,
     AppErrorCode.deadlinePassed => l10n.errorDeadlinePassed,
     AppErrorCode.responseNotPending => l10n.errorResponseNotPending,
@@ -682,6 +691,9 @@ AppErrorCode syncRejectionErrorCode({
       return AppErrorCode.tripNotEligible;
     }
     if (action == 'create') return AppErrorCode.orderNotPlaced;
+    if (isOrderCancelPaymentHeldMessage(message)) {
+      return AppErrorCode.orderCancelPaymentHeld;
+    }
     if (isOrderCancelPaymentBusyMessage(message)) {
       return AppErrorCode.orderCancelPaymentBusy;
     }

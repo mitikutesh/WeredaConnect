@@ -1131,6 +1131,6 @@ public class EscrowFunction
         }
 
         var error = result.Error!;
-        return LambdaResponse.Error(error.HttpStatus, error.Code, error.Message, error.Field);
+        return LambdaResponse.Error(error.HttpStatus, error.Code, error.Message, error.Field, reason: error.Reason);
     }
 }

@@ -465,19 +465,27 @@ void main() {
       const pendingIcon = Key('listing_card_pending_icon');
       late MockCropListingRepository crops;
 
+      /// The queue holds a waiting change for [ids] (FUP-541: one batch read
+      /// for the whole list).
+      void waiting(Set<String> ids) =>
+          when(() => crops.listingsWithChangeWaiting(any())).thenAnswer(
+            (call) async => {
+              for (final id in call.positionalArguments.single as Iterable)
+                if (ids.contains(id)) id as String,
+            },
+          );
+
       setUp(() {
         crops = MockCropListingRepository();
         when(() => cropListingBloc.repository).thenReturn(crops);
-        when(() => crops.hasChangeWaiting(any()))
-            .thenAnswer((_) async => false);
+        waiting(const {});
       });
 
       testWidgets(
           'the waiting listing says "Not sent yet" with an upload icon, the '
           'sent one stays "Active", and a note says buyers do not see it yet',
           (tester) async {
-        when(() => crops.hasChangeWaiting('queued'))
-            .thenAnswer((_) async => true);
+        waiting({'queued'});
         loaded([_own(id: 'queued'), _own(id: 'sent')]);
 
         await tester.pumpWidget(buildTestWidget(ownerMode: true));
@@ -500,6 +508,28 @@ void main() {
         expect(find.text(privacyNote), findsOneWidget);
       });
 
+      // FUP-541: one read of the queue for the list, not one per listing.
+      testWidgets('the whole list is read from the queue at once',
+          (tester) async {
+        waiting({'b'});
+        loaded([_own(id: 'a'), _own(id: 'b'), _own(id: 'c')]);
+
+        await tester.pumpWidget(buildTestWidget(ownerMode: true));
+        await tester.pumpAndSettle();
+
+        final asked = verify(
+          () => crops.listingsWithChangeWaiting(captureAny()),
+        ).captured;
+        expect(asked, isNotEmpty);
+        for (final ids in asked) {
+          expect((ids as Iterable).toSet(), {'a', 'b', 'c'});
+        }
+        verifyNever(() => crops.hasChangeWaiting(any()));
+        final cards =
+            tester.widgetList<OwnListingCard>(find.byType(OwnListingCard));
+        expect(cards.map((c) => c.statusPending), [false, true, false]);
+      });
+
       testWidgets('nothing waiting: no mark and no note', (tester) async {
         loaded([_own(id: 'sent')]);
 
@@ -513,7 +543,8 @@ void main() {
 
       testWidgets('a queue that cannot be read leaves the cards unmarked',
           (tester) async {
-        when(() => crops.hasChangeWaiting(any())).thenThrow(Exception('isar'));
+        when(() => crops.listingsWithChangeWaiting(any()))
+            .thenThrow(Exception('isar'));
         loaded([_own(id: 'queued')]);
 
         await tester.pumpWidget(buildTestWidget(ownerMode: true));
@@ -525,7 +556,7 @@ void main() {
 
       testWidgets('the buyer market never reads the queue or shows the mark',
           (tester) async {
-        when(() => crops.hasChangeWaiting(any())).thenAnswer((_) async => true);
+        waiting({'queued'});
         loaded([_listing(id: 'queued')]);
 
         await tester.pumpWidget(buildTestWidget());
@@ -533,11 +564,12 @@ void main() {
 
         expect(find.text('Not sent yet'), findsNothing);
         expect(find.byKey(pendingIcon), findsNothing);
+        verifyNever(() => crops.listingsWithChangeWaiting(any()));
         verifyNever(() => crops.hasChangeWaiting(any()));
       });
 
       testWidgets('the mark is translated', (tester) async {
-        when(() => crops.hasChangeWaiting(any())).thenAnswer((_) async => true);
+        waiting({'queued'});
         loaded([_own(id: 'queued')]);
 
         await tester.pumpWidget(

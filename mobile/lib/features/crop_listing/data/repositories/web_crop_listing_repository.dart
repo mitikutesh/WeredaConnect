@@ -311,6 +311,13 @@ class WebCropListingRepository extends BaseCropListingRepository {
   @override
   Future<bool> hasChangeWaiting(String listingId) async => false;
 
+  /// No queue on web, so no listing waits (FUP-541).
+  @override
+  Future<Set<String>> listingsWithChangeWaiting(
+    Iterable<String> listingIds,
+  ) async =>
+      <String>{};
+
   @override
   Future<CropListing?> getListingById(String listingId) async {
     try {

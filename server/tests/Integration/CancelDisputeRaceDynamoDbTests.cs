@@ -218,7 +218,9 @@ public sealed class CancelDisputeRaceDynamoDbTests
         var result = await CancelAsync(trade.OrderId);
 
         freeze!.Outcome.Should().Be(DeliveryDisputeFreeze.Frozen);
-        result.GetProperty("message").GetString().Should().Be("ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.");
+        // FUP-180: the escrow read again names the dispute.
+        result.GetProperty("message").GetString().Should()
+            .Be("ORDER_CANCEL_NOT_ALLOWED: payment_disputed: The payment is being settled or reviewed.");
         var order = await OrderRepo.GetByIdAsync(trade.OrderId, consistentRead: true);
         Str(order, "status").Should().Be("accepted");
         Str(order, "version").Should().Be("4");

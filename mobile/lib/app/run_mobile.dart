@@ -656,10 +656,23 @@ class WeredaConnectApp extends StatelessWidget {
                   }
 
                   PushNotificationService(api: ApiClient()).init(
+                    // FUP-609: an order or reputation push for another
+                    // account (a shared phone) neither pulls nor opens.
+                    signedInUserId: () => switch (auth.state) {
+                      AuthAuthenticated(:final userId) => userId,
+                      _ => null,
+                    },
                     onOrderPush: pullOrderEvent,
                     onOpenOrder: (orderId) async {
-                      if (auth.state is! AuthAuthenticated) return;
+                      final signedIn = auth.state;
+                      if (signedIn is! AuthAuthenticated) return;
                       await pullOrderIfMissing(orders, sync, orderId);
+                      // Signed out, or another account in, while it read.
+                      final now = auth.state;
+                      if (now is! AuthAuthenticated ||
+                          now.userId != signedIn.userId) {
+                        return;
+                      }
                       await navigatorKey.currentState
                           ?.push(orderDetailRoute(orders, orderId));
                     },

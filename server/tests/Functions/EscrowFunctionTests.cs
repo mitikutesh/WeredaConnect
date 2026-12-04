@@ -496,6 +496,37 @@ public class EscrowFunctionTests
     }
 
     [Fact]
+    public async Task HandleDispute_RefundScheduled_SendsTheReasonWithTheSharedCodeAndThePinnedText()
+    {
+        // FUP-180 (escrow-protocol 2.39.0): apps key on error.reason; older ones still find the phrase.
+        _mockEscrowRepo.GetByIdAsync("escrow-001").Returns(new Dictionary<string, object>
+        {
+            { "escrowId", "escrow-001" }, { "deliveryId", "del-001" },
+            { "buyerId", BuyerId }, { "farmerId", FarmerId },
+            { "amount", 5000m }, { "currency", "ETB" }, { "status", "escrowed" },
+            { "refundReason", "order_cancelled" },
+            { "createdAt", "2026-02-17T10:00:00Z" }, { "updatedAt", "2026-02-17T10:00:00Z" },
+            { "expiresAt", "2026-02-24T10:00:00Z" }, { "version", 1 }
+        });
+        var body = JsonSerializer.Serialize(new DisputeEscrowRequest
+        {
+            EscrowId = "escrow-001",
+            DisputedBy = BuyerId,
+            Reason = "damaged_goods",
+            IdempotencyKey = $"{BuyerId}:escrow-001:dispute:1708171200000"
+        }, AppJsonContext.Default.DisputeEscrowRequest);
+
+        var response = await _function.FunctionHandler(MakePostRequest("/escrow/dispute", body, BuyerId), _context);
+
+        Assert.Equal(409, response.StatusCode);
+        using var doc = JsonDocument.Parse(response.Body);
+        var error = doc.RootElement.GetProperty("error");
+        Assert.Equal("ESCROW_INVALID_TRANSITION", error.GetProperty("code").GetString());
+        Assert.Equal("refund_scheduled", error.GetProperty("reason").GetString());
+        Assert.Contains("refund to the buyer is scheduled", error.GetProperty("message").GetString());
+    }
+
+    [Fact]
     public async Task FunctionHandler_PostRefund_Routes()
     {
         var escrowItem = new Dictionary<string, object>

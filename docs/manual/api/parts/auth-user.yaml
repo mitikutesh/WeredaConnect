@@ -1705,6 +1705,9 @@ components:
             retryAfterSeconds:
               type: integer
               description: Seconds to wait before retrying. Present on the login lockout (AUTH_015) and on ACCOUNT_005.
+            reason:
+              type: string
+              description: Which refusal a shared code is, for clients to key on instead of the message. Sent by POST /escrow/dispute as `refund_scheduled` and `goods_on_the_way` under ESCROW_INVALID_TRANSITION; absent everywhere else.
       example:
         error:
           code: AUTH_001

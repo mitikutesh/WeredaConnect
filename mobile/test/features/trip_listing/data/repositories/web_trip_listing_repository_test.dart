@@ -99,6 +99,17 @@ void main() {
     });
   });
 
+  // FUP-541: web keeps no queue, so no trip of the trucker is "Not sent
+  // yet", and nothing is asked of the server for it.
+  test('WebTripListingRepository: no trip change waits on web', () async {
+    final api = _MockApiClient();
+    final repository = WebTripListingRepository(api: api);
+
+    expect(await repository.changeWaiting('trip-1'), isNull);
+    expect(await repository.changesWaiting(['trip-1', 'trip-2']), isEmpty);
+    verifyZeroInteractions(api);
+  });
+
   // The server answers 20 trips a page: a buyer must see ALL open trips
   // (role rule), a trucker all of their own, so every page is read.
   test('open and own trips follow nextToken to the last page', () async {

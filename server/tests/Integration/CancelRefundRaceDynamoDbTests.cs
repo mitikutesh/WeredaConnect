@@ -34,7 +34,8 @@ public sealed class CancelRefundRaceDynamoDbTests
 {
     private const string AdminId = "admin-fup53";
     private const string CreatedAt = "2026-10-01T10:00:00.0000000Z";
-    private const string CancelRefused = "ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.";
+    // FUP-180: every refusal here is a dispute that froze the money, named before the 1.49.0 sentence.
+    private const string CancelRefused = "ORDER_CANCEL_NOT_ALLOWED: payment_disputed: The payment is being settled or reviewed.";
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -329,6 +330,7 @@ public sealed class CancelRefundRaceDynamoDbTests
             }, party);
             dispute.Error!.HttpStatus.Should().Be(409);
             dispute.Error.Code.Should().Be("ESCROW_INVALID_TRANSITION");
+            dispute.Error.Reason.Should().Be("refund_scheduled");
             dispute.Error.Message.Should().Contain("refund to the buyer is scheduled");
         }
 
@@ -692,9 +694,10 @@ public sealed class CancelRefundRaceDynamoDbTests
 
         var result = await MoneyService(racing).DisputeAsync(Dispute(trade, key), _buyerId);
 
-        // The existing scheduled-refund answer, word for word (the clients read its wording).
+        // The existing scheduled-refund answer, word for word (apps before FUP-180 read its wording).
         result.Error!.HttpStatus.Should().Be(409);
         result.Error.Code.Should().Be("ESCROW_INVALID_TRANSITION");
+        result.Error.Reason.Should().Be("refund_scheduled");
         result.Error.Message.Should().Be("A refund to the buyer is scheduled for this escrow; it can no longer be disputed.");
         var escrow = await EscrowAsync(trade);
         Str(escrow, "status").Should().Be("escrowed");
@@ -735,6 +738,7 @@ public sealed class CancelRefundRaceDynamoDbTests
         var result = await MoneyService(racing).DisputeAsync(Dispute(trade, DisputeKey(trade)), _buyerId);
 
         result.Error!.HttpStatus.Should().Be(409);
+        result.Error.Reason.Should().Be("refund_scheduled");
         result.Error.Message.Should().Be("A refund to the buyer is scheduled for this escrow; it can no longer be disputed.");
         Str(await EscrowAsync(trade), "status").Should().Be("escrowed");
     }

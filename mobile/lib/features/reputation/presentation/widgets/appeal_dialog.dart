@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:wereda_connect/features/reputation/data/reputation_repository.dart';
 import 'package:wereda_connect/features/reputation/domain/models/reputation_event.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 
 /// Picks the optional appeal photo and returns its bytes, or null when the
@@ -158,7 +159,7 @@ class _AppealDialogState extends State<AppealDialog> {
         photo: _photo,
       );
       _sent = true;
-      if (mounted) Navigator.of(context).pop(appeal);
+      if (mounted) popIfCurrent(context, appeal);
     } on AppealException catch (e) {
       if (!mounted) return;
       if (e.failure == AppealFailure.closed ||

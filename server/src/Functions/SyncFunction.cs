@@ -8533,8 +8533,9 @@ public partial class SyncFunction
     /// on its escrow (<see cref="EscrowService.PlanOrderRefundAsync"/>,
     /// <see cref="EscrowService.CloseOrderWithRefundAsync"/>), so no dispute can freeze the money
     /// between the order write and the arm. Returns the order as written, or the answer to stop with:
-    /// <c>ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.</c> when a dispute froze
-    /// the money or a settlement owns it (nothing written), a conflict when the order moved, a
+    /// <c>ORDER_CANCEL_NOT_ALLOWED: payment_disputed|payment_settling: The payment is being settled or
+    /// reviewed.</c> when a dispute froze the money or a settlement owns it (nothing written,
+    /// <see cref="PaymentBusyCancelRefusal"/>), a conflict when the order moved, a
     /// transient error when a read or the write failed or the escrow kept changing. Both null when no
     /// record holds the money (or no escrow service is wired): the caller writes the order as before
     /// and schedules the refund after, best-effort.
@@ -8567,7 +8568,7 @@ public partial class SyncFunction
             {
                 context.Logger.LogInformation(
                     $"Close of funded order {MoneyAlarmLog.LogId(orderId)} refused ({reason}): its escrow is disputed or being settled.");
-                return (CancelNotAllowed(operation, "The payment is being settled or reviewed."), null);
+                return (PaymentBusyCancelRefusal(operation, plan.BusyReason), null);
             }
 
             if (plan.Readiness == OrderRefundReadiness.Nothing)
@@ -8760,7 +8761,7 @@ public partial class SyncFunction
         switch (plan.Readiness)
         {
             case OrderEscrowCancelReadiness.Busy:
-                return CancelNotAllowed(operation, "The payment is being settled or reviewed.");
+                return PaymentBusyCancelRefusal(operation, plan.BusyReason);
             case OrderEscrowCancelReadiness.Unavailable:
                 return TransientOrderError(operation,
                     "The payment could not be prepared for a refund. Please try again later.");
@@ -8848,7 +8849,7 @@ public partial class SyncFunction
                     // after it, and a replacement can be created.
                     context.Logger.LogInformation(
                         $"Transport cancel of order {MoneyAlarmLog.LogId(orderId)} refused: its escrow changed after the check.");
-                    return CancelNotAllowed(operation, "The payment is being settled or reviewed.");
+                    return PaymentBusyCancelRefusal(operation, await BusyReasonAfterRefusalAsync(plan.Held, orderId, context));
                 }
 
                 if (write.Outcome != OrderLinkedWriteOutcome.OrderChanged || attempt >= TransportCancelOrderAttempts)
@@ -9188,6 +9189,54 @@ public partial class SyncFunction
         Status = "error",
         Message = $"ORDER_CANCEL_NOT_ALLOWED: {message}"
     };
+
+    /// <summary>
+    /// FUP-77, FUP-180: the sentence of a cancel refused for the order's money. Apps before
+    /// sync-protocol.md 1.81.0 find the refusal by the phrase <c>payment is being settled or reviewed</c>,
+    /// so it stays word for word.
+    /// </summary>
+    private const string PaymentBusySentence = "The payment is being settled or reviewed.";
+
+    /// <summary>
+    /// FUP-180: a cancel or close refused for the order's money,
+    /// <c>ORDER_CANCEL_NOT_ALLOWED: &lt;reason&gt;: The payment is being settled or reviewed.</c>
+    /// (sync-protocol.md 1.81.0). The reason token sits before the sentence, as in
+    /// <c>ORDER_KYC_REQUIRED: &lt;reason&gt;: ...</c>, so the code and the phrase older apps read are
+    /// unchanged. Without a reason (none could be read) the 1.49.0 answer is sent as it was.
+    /// </summary>
+    private static SyncOperationResult PaymentBusyCancelRefusal(
+        SyncOperationRequest operation, OrderPaymentBusyReason? reason) =>
+        CancelNotAllowed(operation, reason is { } known
+            ? $"{PaymentBusyToken(known)}: {PaymentBusySentence}"
+            : PaymentBusySentence);
+
+    /// <summary>FUP-180: the reason tokens of <see cref="PaymentBusyCancelRefusal"/>.</summary>
+    private static string PaymentBusyToken(OrderPaymentBusyReason reason) => reason switch
+    {
+        OrderPaymentBusyReason.Disputed => "payment_disputed",
+        OrderPaymentBusyReason.Held => "payment_held",
+        _ => "payment_settling"
+    };
+
+    /// <summary>
+    /// FUP-180: why a transport cancel's transaction was refused by its escrows, read again. A read
+    /// that fails gives no reason (the refusal then goes out without a token); nothing is written
+    /// either way.
+    /// </summary>
+    private async Task<OrderPaymentBusyReason?> BusyReasonAfterRefusalAsync(
+        IReadOnlyList<Dictionary<string, object>> held, string orderId, ILambdaContext context)
+    {
+        try
+        {
+            return await _orderEscrowService!.BusyReasonAfterRefusalAsync(held);
+        }
+        catch (Exception ex)
+        {
+            context.Logger.LogWarning(
+                $"Transport cancel of order {MoneyAlarmLog.LogId(orderId)}: its escrow could not be read again: [{ex.GetType().Name}]");
+            return null;
+        }
+    }
 
     /// <summary>
     /// FUP-20: a live payment with a method the gateway cannot fund. Deterministic, so permanent

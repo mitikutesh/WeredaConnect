@@ -19,12 +19,18 @@ public partial class SyncFunctionTransportCancelTests
     [Fact]
     public async Task Race_DisputeFrozeTheEscrowAfterTheCheck_RefusesTheCancel_AndNothingAfterItRuns()
     {
-        CancelWriteReturns(_ => new OrderLinkedWriteResult(OrderLinkedWriteOutcome.LinkedItemRefused));
+        CancelWriteReturns(_ =>
+        {
+            _escrow = Escrow(status: "disputed");
+            return new OrderLinkedWriteResult(OrderLinkedWriteOutcome.LinkedItemRefused);
+        });
 
         var result = await CancelAsync(BuyerId, function: MakeFunctionWithFraud());
 
+        // FUP-180: the escrow is read again for the reason.
         result.GetProperty("status").GetString().Should().Be("error");
-        result.GetProperty("message").GetString().Should().Be("ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.");
+        result.GetProperty("message").GetString().Should()
+            .Be("ORDER_CANCEL_NOT_ALLOWED: payment_disputed: The payment is being settled or reviewed.");
         // One attempt: an escrow refusal is not retried like a version conflict.
         await _orders.Received(1).TryUpdateWithAsync(OrderId, Arg.Any<Dictionary<string, object>>(), 4, "accepted",
             Arg.Any<IReadOnlyList<TransactWriteItem>>());
@@ -53,15 +59,68 @@ public partial class SyncFunctionTransportCancelTests
                 return new OrderLinkedWriteResult(OrderLinkedWriteOutcome.OrderChanged);
             }
 
+            _escrow = Escrow(status: "disputed");
             return new OrderLinkedWriteResult(OrderLinkedWriteOutcome.LinkedItemRefused);
         });
 
         var result = await CancelAsync(BuyerId);
 
-        result.GetProperty("message").GetString().Should().Be("ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.");
+        result.GetProperty("message").GetString().Should()
+            .Be("ORDER_CANCEL_NOT_ALLOWED: payment_disputed: The payment is being settled or reviewed.");
         await _orders.Received(1).TryUpdateWithAsync(OrderId, Arg.Any<Dictionary<string, object>>(), 5, "accepted",
             Arg.Any<IReadOnlyList<TransactWriteItem>>());
         await _orders.DidNotReceive().ReleaseDeliverySlotAsync(Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Theory]
+    [InlineData("held", null, "payment_held")]
+    [InlineData("escrowed", "settlementLock", "payment_settling")]
+    [InlineData("escrowed", "manualPayout", "payment_settling")]
+    public async Task Race_TheEscrowChangedAfterTheCheck_TheRefusalNamesWhatItIsNow(
+        string status, string? marker, string reason)
+    {
+        CancelWriteReturns(_ =>
+        {
+            _escrow = marker == null ? Escrow(status: status) : Escrow(status: status, extra: (marker, "open"));
+            return new OrderLinkedWriteResult(OrderLinkedWriteOutcome.LinkedItemRefused);
+        });
+
+        var result = await CancelAsync(BuyerId);
+
+        result.GetProperty("message").GetString().Should()
+            .Be($"ORDER_CANCEL_NOT_ALLOWED: {reason}: The payment is being settled or reviewed.");
+        await _orders.DidNotReceive().ReleaseDeliverySlotAsync(Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Race_TheEscrowIsAPlainHoldAgainWhenReadAgain_RefusesWithTheSentenceAlone()
+    {
+        // A lock taken and dropped between the transaction and the read: no reason to name, so the
+        // 1.49.0 answer goes out as it was (clients read its phrase).
+        CancelWriteReturns(_ => new OrderLinkedWriteResult(OrderLinkedWriteOutcome.LinkedItemRefused));
+
+        var result = await CancelAsync(BuyerId);
+
+        result.GetProperty("message").GetString().Should().Be("ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.");
+        await _orders.DidNotReceive().ReleaseDeliverySlotAsync(Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Race_TheEscrowCannotBeReadAgain_RefusesWithTheSentenceAlone_AndWritesNothingMore()
+    {
+        CancelWriteReturns(_ =>
+        {
+            _escrows.GetByIdAsync(EscrowId, true).ThrowsAsync(new ProvisionedThroughputExceededException("slow down"));
+            return new OrderLinkedWriteResult(OrderLinkedWriteOutcome.LinkedItemRefused);
+        });
+
+        var result = await CancelAsync(BuyerId);
+
+        result.GetProperty("status").GetString().Should().Be("error");
+        result.GetProperty("message").GetString().Should().Be("ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.");
+        Logs.Should().Contain("could not be read again");
+        await _orders.DidNotReceive().ReleaseDeliverySlotAsync(Arg.Any<string>(), Arg.Any<string>());
+        await _escrowAudit.DidNotReceive().AppendAsync(Arg.Any<Dictionary<string, object>>());
     }
 
     [Fact]

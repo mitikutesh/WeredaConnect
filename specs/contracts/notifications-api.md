@@ -1,7 +1,7 @@
 # Notifications API Contract
 
 ## Version
-1.10.0
+1.11.0
 
 ## Parties
 - **Mobile** (client): pulls the inbox, renders the entries and the Action-needed cards, receives the Android push, opens the order on tap
@@ -122,6 +122,7 @@ envelope as the chat and match pushes. The FCM payload:
     "orderId": "ord-7f3a",
     "entityId": "ord-7f3a",
     "entity": "order",
+    "recipientId": "usr-5b2e",
     "notificationId": "2026-10-26T08:15:02Z#order_request#ord-7f3a"
   }
 }
@@ -169,6 +170,14 @@ Rules:
   the phone, from the background and after a cold start (a buyer, who never gets one, is not sent
   there). The foreground handler pulls the inbox with `since` (and the order, when there is one)
   instead of showing a tray entry, with one follow-up pull 3 seconds later.
+- `recipientId` (1.11.0, FUP-609) is the `userId` of the recipient: the user the inbox row belongs
+  to, on every push of this contract (reputation types included). The phone handles a push only
+  for the account signed in now. One for another account on a shared phone (held by FCM while the
+  phone was offline, or sent before FUP-121 rebinds the endpoint to the new account) pulls neither
+  the inbox nor the order in the foreground, and a tap on it opens nothing, from the background or
+  after a cold start. A push without the field (a server before 1.11.0) is handled as before. A
+  user id is the Cognito `sub`, never a phone number. The chat push needs no such field: its
+  thread id already names both parties (`messaging.md`, FUP-90).
 - Inbox-only events send no push: `dispute_received` (the disputer's own receipt) and
   `under_review` (an escrow frozen for fraud review).
 - Never a phone number in `title`, `body` or `data`. Names are the display names the order row
@@ -537,6 +546,7 @@ is the server's rendering of the same `type` + `params` at send time and is not 
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.11.0 | 2026-12-04 | `data.recipientId` (FUP-609, section 2): every push names its recipient's `userId`, and the phone drops an order or reputation push for another account than the one signed in now (`PushNotificationService.isOrderPushFor`), foreground and tapped, so a shared phone no longer reads `GET /orders/{orderId}` of the previous account's order under the new one (`403 ORDER_FORBIDDEN`). A push without the field, from an older server, is handled as before, so the server and the app may ship in either order. Additive; no new type, no inbox change, web unchanged (no push). `GET /orders/{id}` by a non-party stays out of the fraud signals for now (`fraud-detection-architecture.md` 3.56.0, section 15) |
 | 1.10.0 | 2026-12-03 | Three types. `pickup_reopened` (FUP-332, FUP-361): to the trucker (on a self-pickup the buyer collecting) and the farmer when an admin re-opens a judged pickup with a new window (`pickupReopen` with `exit: pending`, from `reopen-pickup` or `reopen-no-show`), once per re-open, `deadlineAt` = the new `pickupDeadlineAt`, action-required; `pickup_reopened_info` to the buyer of a trip order for the same re-open, without a deadline, not action-required; the no-show re-open's `awaiting_transport → accepted` no longer emits `order_confirmed`; a `handoff_confirmed` re-open emits nothing of its own. Behind `pickupClassification` in practice (the judgement exists only with it on). `delivery_cancelled` (FUP-342): to the delivery's buyer, farmer and trucker when an admin cancels the delivery after pickup (`cancelReason: admin_cancelled`, FUP-19), once per delivery, entity `delivery`, not action-required, no flag. Infra: a third filter on the deliveries source (that `MODIFY` only); the orders filter already passes the re-open; no new grant. Push text in en, am and om, inbox text on both clients (am and om machine drafted, native review owed, FUP-631). Client: the order detail asks for the check-ins again after a re-open (`sync-protocol.md` 1.77.0) |
 | 1.9.0 | 2026-11-29 | `rating_reminder` (GCR-12, `good-conduct-rewards.md` section 6): to the buyer only, once per order, 48 hours after the delivery was confirmed while the farmer or, on a trip order, the trucker has no rating for it. Derived from the orders `MODIFY` that adds the new server-only marker `ratingReminderAt` (`order-lifecycle.md` 2.28.0), which the order cron's hourly `rating_reminders` stamps; never while the order is in or was in a dispute, for a buyer whose account is being deleted, or once every ratee that can still be rated is rated (section 3). Not behind a flag. The existing orders filter passes it; infra: one EventBridge rule, the order cron's reserved concurrency 6 to 7, no new grant (the ratings are read through the cron's Query grant on `RateeIdCreatedAtIndex`). No params beyond the usual order ones; the text names nobody. Push text in en, am and om, inbox text on both clients (am and om machine drafted, native review owed). Not action-required.. Also (GCR-10, `reputation-api.md` 1.13.0 section 1.6): no `penalty_recorded` for a penalty inserted with `earnedBack` equal to its `points` (a banked credit took its point); no wire change |
 | 1.8.0 | 2026-11-27 | `appeal_decided` (FUP-195, `reputation-api.md` 1.11.0): to the party (a farmer or a trucker, never a buyer) when an admin excuses or upholds one of their events. Derived from the reputation-events `MODIFY` of the event row: the decision write stamps `decidedVersion` and the rules keep the record whose `decidedVersion` equals `version`, with no open appeal (the new image is all the stream carries). Infra: a second filter on the reputation-events source (`MODIFY`, `decidedVersion` present, `appealStatus` absent); no new grant. Params `eventId`, `code`, `decision` (`excused` or `upheld`), `note` (the admin's note, phone-length digit runs cut). Entity `reputation`, no `orderId`; the inbox entry opens My reputation. Push text in en, am and om says the decision, never the note; inbox text on both clients shows the note (am and om machine drafted, native review owed). Not action-required. |
@@ -554,6 +564,6 @@ is the server's rendering of the same `type` + `params` at send time and is not 
 
 ---
 
-**Last Updated**: 2026-12-03
-**Version**: 1.10.0
+**Last Updated**: 2026-12-04
+**Version**: 1.11.0
 **Status**: Draft

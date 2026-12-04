@@ -542,6 +542,36 @@ void main() {
         expect(await waitingUpdates(), hasLength(1));
       });
 
+      // FUP-541: My Crops reads the whole list at once.
+      test('the batch read gives the listings with a change waiting', () async {
+        final edited = await seed();
+        final refused = await seed();
+        final untouched = await seed();
+        await repository.updateListing(
+          listing: edited,
+          farmerId: 'farmer-001',
+          quantity: 12,
+        );
+        await repository.updateListing(
+          listing: refused,
+          farmerId: 'farmer-001',
+          description: 'Call 0911223344',
+        );
+        final refusedOp = (await syncQueue.getPendingOperations())
+            .singleWhere((op) => op.entityId == refused.listingId);
+        await syncQueue.markAsRejected(refusedOp.operationId);
+
+        expect(
+          await repository.listingsWithChangeWaiting([
+            edited.listingId,
+            refused.listingId,
+            untouched.listingId,
+          ]),
+          {edited.listingId},
+        );
+        expect(await repository.listingsWithChangeWaiting(const []), isEmpty);
+      });
+
       test(
           'scenario A: a copy that kept its version number but not its stock '
           'is not edited', () async {
