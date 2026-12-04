@@ -664,8 +664,15 @@ class WeredaConnectApp extends StatelessWidget {
                     },
                     onOrderPush: pullOrderEvent,
                     onOpenOrder: (orderId) async {
-                      if (auth.state is! AuthAuthenticated) return;
+                      final signedIn = auth.state;
+                      if (signedIn is! AuthAuthenticated) return;
                       await pullOrderIfMissing(orders, sync, orderId);
+                      // Signed out, or another account in, while it read.
+                      final now = auth.state;
+                      if (now is! AuthAuthenticated ||
+                          now.userId != signedIn.userId) {
+                        return;
+                      }
                       await navigatorKey.currentState
                           ?.push(orderDetailRoute(orders, orderId));
                     },

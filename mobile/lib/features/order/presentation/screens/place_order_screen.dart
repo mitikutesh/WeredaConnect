@@ -34,6 +34,7 @@ import 'package:wereda_connect/features/reputation/domain/owner_reputation.dart'
 import 'package:wereda_connect/features/reputation/presentation/widgets/low_reputation_order_dialog.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/widgets/trip_status_kind.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/services/place_normalizer.dart';
 import 'package:wereda_connect/shared/services/place_repository.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
@@ -444,7 +445,9 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
             if (!context.mounted) return;
             _logOrderCreated(context);
             _fulfillIntentIfCovered(context, l10n);
-            Navigator.pushReplacement(
+            // FUP-624: a role change may have closed this screen during the
+            // wait; a replace then would put the payment in the shell's place.
+            pushReplacementIfCurrent(
               context,
               MaterialPageRoute<void>(
                 builder: (_) => PaymentInstructionsScreen(
