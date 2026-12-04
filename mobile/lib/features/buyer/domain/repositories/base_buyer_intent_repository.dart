@@ -22,8 +22,10 @@ abstract class BaseBuyerIntentRepository {
   /// after a web reload or on a new phone. Never overwrites what the device
   /// has (its own changes win). FUP-305: when the server's answer is
   /// complete (`IntentWire.isComplete`), an active request it no longer
-  /// lists leaves the device, but only one a read-back listed before
-  /// ([BuyerIntent.serverListed]) and with no change still to send. Returns
+  /// lists leaves the device, but only one the server was known to hold
+  /// before the read (a read-back listed it, [BuyerIntent.serverListed], or
+  /// on mobile the server accepted its `create`) and with no change still to
+  /// send. Returns
   /// the ids of the requests it added, empty when none. Throws when the read
   /// fails (offline, an old server), changing nothing; callers treat it as
   /// best effort and go on with what the device has. Empty, with no

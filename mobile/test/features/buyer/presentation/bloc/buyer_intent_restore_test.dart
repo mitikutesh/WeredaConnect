@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:wereda_connect/core/models/buyer_intent.dart';
+import 'package:wereda_connect/core/sync/marketplace_sync.dart';
 import 'package:wereda_connect/features/buyer/domain/repositories/base_buyer_intent_repository.dart';
 import 'package:wereda_connect/features/buyer/domain/services/base_matching_service.dart';
 import 'package:wereda_connect/features/buyer/presentation/bloc/buyer_intent_bloc.dart';
@@ -15,6 +16,8 @@ import '../../../../helpers/wait_for.dart';
 class _MockRepository extends Mock implements BaseBuyerIntentRepository {}
 
 class _MockMatching extends Mock implements BaseMatchingService {}
+
+class _MockMarketplaceSync extends Mock implements MarketplaceSync {}
 
 BuyerIntent _intent(String id) => BuyerIntent()
   ..intentId = id
@@ -323,8 +326,9 @@ void main() {
       expect(states.whereType<BuyerIntentError>(), isEmpty);
     });
 
-    test('pull to refresh counts restored requests before its own pull',
-        () async {
+    test(
+        'pull to refresh counts restored requests once, in its own full '
+        'count (the web reads the catalogue once)', () async {
       when(() => repo.refreshFromServer('buyer-1')).thenAnswer((_) async {
         onDevice.add(_intent('from-server'));
         return ['from-server'];
@@ -335,13 +339,48 @@ void main() {
 
       verifyInOrder([
         () => repo.refreshFromServer('buyer-1'),
-        () => matching.refreshMatchCounts(
-              'buyer-1',
-              repo,
-              intentIds: {'from-server'},
-            ),
         () => matching.refreshMatchCounts('buyer-1', repo),
       ]);
+      verifyNever(
+        () => matching.refreshMatchCounts(
+          'buyer-1',
+          repo,
+          intentIds: {'from-server'},
+        ),
+      );
+    });
+
+    test(
+        'pull to refresh whose pull fails counts the restored requests '
+        'against the cache, and only them', () async {
+      final sync = _MockMarketplaceSync();
+      when(sync.pullAll).thenThrow(Exception('offline'));
+      final offline = BuyerIntentBloc(
+        repository: repo,
+        matchingService: matching,
+        marketplaceSync: sync,
+      );
+      addTearDown(offline.close);
+      final seen = <BuyerIntentState>[];
+      final listening = offline.stream.listen(seen.add);
+      addTearDown(listening.cancel);
+      when(() => repo.refreshFromServer('buyer-1')).thenAnswer((_) async {
+        onDevice.add(_intent('from-server'));
+        return ['from-server'];
+      });
+
+      offline.add(const RefreshAllMatches(buyerId: 'buyer-1'));
+      await waitForStates(seen, 1);
+
+      expect((seen.single as ActiveIntentsLoaded).isStale, isTrue);
+      verify(
+        () => matching.refreshMatchCounts(
+          'buyer-1',
+          repo,
+          intentIds: {'from-server'},
+        ),
+      ).called(1);
+      verifyNever(() => matching.refreshMatchCounts('buyer-1', repo));
     });
   });
 

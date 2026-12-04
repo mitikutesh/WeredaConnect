@@ -402,6 +402,27 @@ void main() {
         expect(await activeIds('buyer-2'), ['theirs']);
       });
 
+      test('a request fulfilled while the read is out keeps its record',
+          () async {
+        // Settled as removable before the read; the write reads it again
+        // and leaves a request that is no longer active.
+        await restored('a');
+        when(() => api.get<Map<String, dynamic>>('/intents'))
+            .thenAnswer((_) async {
+          await repo.fulfillIntent('a');
+          final delete = (await queue.operationsFor('buyer_intent', 'a'))
+              .single
+              .operationId;
+          await queue.markAsSynced(delete);
+          return _body([]);
+        });
+
+        await repo.refreshFromServer('buyer-1');
+
+        final kept = await repo.getIntentById('a');
+        expect(kept!.status, BuyerIntentStatus.fulfilled);
+      });
+
       test('a request fulfilled on this phone keeps its local record',
           () async {
         await restored('done');

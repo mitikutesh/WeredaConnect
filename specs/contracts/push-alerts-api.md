@@ -216,11 +216,13 @@ device has, and nothing is removed.
   fulfilled in this session; a request created in this session stays even when its sync
   failed. After a complete answer, a session request an earlier read-back listed and this
   one lacks leaves the list (the web sends each change at once, so none waits in a queue).
-- Match counts (FUP-306): a request the read-back added has no match count, so right after
-  a read-back that added any, the app counts the matches of those requests only: on mobile
-  against the marketplace already on the phone (no pull), on the web with the one catalogue
-  read (`GET /crops`) its counts always use. The "new matches" snapshot is not moved, so the
-  badge shows them as new.
+- Match counts (FUP-306): a request the read-back added has no match count. On a My Requests
+  load, right after a read-back that added any, the app counts the matches of those requests
+  only: on mobile against the marketplace already on the phone (no pull), on the web with the
+  one catalogue read (`GET /crops`) its counts always use. On a pull to refresh, the refresh's
+  own count of every request after its pull covers them, and when that pull fails they alone
+  are counted against the cached marketplace. Loads that share one read-back count once. The
+  "new matches" snapshot is not moved, so the badge shows them as new.
 
 ---
 
