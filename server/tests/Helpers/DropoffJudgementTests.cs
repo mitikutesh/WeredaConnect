@@ -395,4 +395,41 @@ public class DropoffJudgementTests
         DropoffJudgement.NearestKm(9.031, 38.74, points)!.Value.Should().BeLessThan(0.2);
         DropoffJudgement.NearestKm(9.031, 38.74, Array.Empty<TrackPoint>()).Should().BeNull();
     }
+
+    // ===== FUP-604: the admin's evidence =====
+
+    [Fact]
+    public void TheAdminEvidence_CarriesTheCheckInAndTheAttempt_WithMocked_EmptyWhenStampedWithoutEither()
+    {
+        // A stamped order with nothing stored (the T8 delivery_overdue case): empty evidence, read as "No check-in".
+        var empty = DropoffJudgement.EvidenceOf(Order())!;
+        empty.CheckIn.Should().BeNull();
+        empty.Attempt.Should().BeNull();
+        // An entry without a receipt time is no check-in.
+        DropoffJudgement.EvidenceOf(Order(checkIn: new Dictionary<string, object> { { PickupJudgement.EntryBy, "trucker-1" } }))!
+            .CheckIn.Should().BeNull();
+        // An order never stamped judgeable, with nothing stored: no evidence at all.
+        var unstamped = Order();
+        unstamped.Remove(DropoffJudgement.Field);
+        DropoffJudgement.EvidenceOf(unstamped).Should().BeNull();
+
+        var mocked = CheckIn(T8.AddHours(-2), measured: false);
+        mocked[PickupJudgement.EntryMocked] = true;
+        mocked[PickupJudgement.EntryBy] = "trucker-1";
+        mocked[PickupJudgement.EntryDistanceKm] = "1.2";
+        var order = Order(checkIn: mocked);
+        var attempt = CheckIn(T8.AddHours(-3), measured: false);
+        attempt[PickupJudgement.EntryOutOfRange] = true;
+        order[DropoffJudgement.AttemptField] = attempt;
+
+        var evidence = DropoffJudgement.EvidenceOf(order)!;
+
+        evidence.CheckIn!.Mocked.Should().BeTrue();
+        evidence.CheckIn.DistanceChecked.Should().BeFalse();
+        evidence.CheckIn.DistanceKm.Should().Be(1.2);
+        evidence.CheckIn.By.Should().Be("trucker-1");
+        evidence.CheckIn.ReceivedAt.Should().Be(Iso(T8.AddHours(-2)));
+        evidence.Attempt!.OutOfRange.Should().BeTrue();
+        evidence.Attempt.Mocked.Should().BeFalse();
+    }
 }

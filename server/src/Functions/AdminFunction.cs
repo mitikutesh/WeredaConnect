@@ -228,7 +228,7 @@ public partial class AdminFunction
                 ("GET", ["admin", "listing-reports"]) => await HandleListListingReportsAsync(request, context),
                 ("POST", ["admin", "listing-reports", _, "review"]) => await HandleReviewListingReportsAsync(segments[2], request, context),
                 ("GET", ["admin", "users"]) => await HandleListUsersAsync(request, context),
-                ("GET", ["admin", "users", _]) => await HandleGetUserAsync(segments[2], context),
+                ("GET", ["admin", "users", _]) => await HandleGetUserAsync(segments[2], request, context),
                 ("POST", ["admin", "users", _, "action"]) => await HandleUserActionAsync(segments[2], request, context),
                 ("GET", ["admin", "health", "overview"]) => await HandleHealthOverviewAsync(context),
                 ("GET", ["admin", "compliance", "summary"]) => await HandleComplianceSummaryAsync(context),
@@ -2340,8 +2340,23 @@ public partial class AdminFunction
         return LambdaResponse.Ok(response, AppJsonContext.Default.AdminUserListResponse);
     }
 
-    private async Task<APIGatewayProxyResponse> HandleGetUserAsync(string userId, ILambdaContext context)
+    private async Task<APIGatewayProxyResponse> HandleGetUserAsync(
+        string userId, APIGatewayProxyRequest request, ILambdaContext context)
     {
+        // FUP-420: an older page of the profile history, before the oldest edit the admin was shown.
+        string? before = null;
+        if (request.QueryStringParameters != null
+            && request.QueryStringParameters.TryGetValue(ProfileEditAudit.BeforeParam, out var rawBefore))
+        {
+            if (!ProfileEditAudit.TryBefore(rawBefore, out var parsed))
+            {
+                return LambdaResponse.Error(400, "ADMIN_005",
+                    $"{ProfileEditAudit.BeforeParam} must be an ISO 8601 round-trip time, the editedAt of an edit.", ProfileEditAudit.BeforeParam);
+            }
+
+            before = parsed;
+        }
+
         var userRepo = new UserRepository(_dynamoDb, _usersTable);
         var user = await userRepo.GetUserByIdAsync(userId);
         if (user == null)
@@ -2352,7 +2367,7 @@ public partial class AdminFunction
         // FRD-07: the reason is admin-only, so it travels next to the user, not on the party DTO.
         // FUP-317: a deleting or deleted account's old names are not shown (account-deletion.md: names go; ACC-05).
         var hidden = !string.IsNullOrEmpty(user.DeletionState);
-        var (history, more) = hidden ? (null, false) : await ProfileHistoryAsync(userId, context);
+        var (history, more) = hidden ? (null, false) : await ProfileHistoryAsync(userId, before, context);
         var response = new AdminUserDetailResponse
         {
             User = user,
@@ -2366,10 +2381,11 @@ public partial class AdminFunction
 
     /// <summary>
     /// FUP-317: the user's newest profile edits from their <c>profile-{userId}</c> transaction-audit rows, newest
-    /// first. Null when the table is not configured or the read fails: the user detail still answers.
+    /// first, or (FUP-420) the newest ones older than <paramref name="before"/>: one bounded Query either way. Null
+    /// when the table is not configured or the read fails: the user detail still answers.
     /// </summary>
     private async Task<(List<AdminProfileEditDto>? History, bool More)> ProfileHistoryAsync(
-        string userId, ILambdaContext context)
+        string userId, string? before, ILambdaContext context)
     {
         var txRepo = TxAuditRepo();
         if (txRepo == null)
@@ -2380,7 +2396,7 @@ public partial class AdminFunction
         try
         {
             var (rows, more) = await txRepo.GetLatestByTransactionAsync(
-                ProfileEditAudit.TransactionId(userId), ProfileEditAudit.HistoryPageSize);
+                ProfileEditAudit.TransactionId(userId), ProfileEditAudit.HistoryPageSize, before);
             return (rows.Where(r => GetString(r, "action") == ProfileEditAudit.Action)
                 .Select(ProfileEditAudit.FromRow)
                 .ToList(), more);
@@ -3083,6 +3099,7 @@ public partial class AdminFunction
             Delivery = delivery,
             Timeline = BuildTimeline(order, delivery, escrow, auditEntries, unifiedEvents),
             PickupEvidence = await PickupEvidenceAsync(orderRow, deliveryRow, escrowItem),
+            DropoffEvidence = DropoffJudgement.EvidenceOf(orderRow),
             Conduct = await ConductAsync(order, context)
         };
 

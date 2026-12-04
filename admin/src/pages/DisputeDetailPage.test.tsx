@@ -705,6 +705,52 @@ describe("DisputeDetailPage evidence (FRD-14)", () => {
     expect(within(panel).getByText("Disputed")).toBeTruthy();
   });
 
+  /* FUP-604: the trucker's drop-off check-in as stored, with why a check-in on a mocked fix was not measured. */
+  it("the Timeline tab shows the drop-off check-in and attempt, naming a mocked fix, and nothing without them", async () => {
+    mocks.evidence.data = {
+      ...evidence(),
+      dropoffEvidence: {
+        checkIn: {
+          receivedAt: "2026-10-27T07:50:00Z",
+          by: "trucker-1",
+          latitude: 9.0101,
+          longitude: 38.7612,
+          distanceKm: 1.2,
+          distanceChecked: false,
+          late: false,
+          outOfRange: false,
+          mocked: true,
+        },
+        attempt: {
+          receivedAt: "2026-10-27T07:20:00Z",
+          by: "trucker-1",
+          distanceKm: 12.4,
+          distanceChecked: false,
+          late: false,
+          outOfRange: true,
+        },
+      },
+    };
+    const user = await openTab("Timeline");
+
+    const panel = screen.getByRole("tabpanel");
+    expect(within(panel).getByRole("heading", { name: "Drop-off check-in" })).toBeTruthy();
+    const checkIn = within(panel).getByRole("region", { name: "Arrival at the drop-off (trucker)" });
+    expect(checkIn.textContent).toContain("9.01010, 38.76120");
+    expect(checkIn.textContent).toContain("1.20 km");
+    expect(checkIn.textContent).toContain("Not measured");
+    expect(checkIn.textContent).toContain("The phone flagged this fix as a mock location");
+    const attempt = within(panel).getByRole("region", { name: "Attempt more than 5 km from every drop-off point (trucker)" });
+    expect(attempt.textContent).toContain("12.40 km");
+    expect(attempt.textContent).toContain("More than 5 km from every drop-off point");
+    expect(attempt.textContent).not.toContain("mock location");
+
+    mocks.evidence.data = evidence();
+    await user.click(screen.getByRole("tab", { name: "Trip trail" }));
+    await user.click(screen.getByRole("tab", { name: "Timeline" }));
+    expect(screen.queryByRole("heading", { name: "Drop-off check-in" })).toBeNull();
+  });
+
   it("a handoff without GPS or a known maker says so, and no handoff yet says the goods were not picked up", async () => {
     mocks.evidence.data = {
       ...evidence(),

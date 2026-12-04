@@ -10,17 +10,42 @@ import { UserDetailPage } from "./UserDetailPage";
 
 type MutateOptions = { onError?: (err: unknown) => void };
 
+/* FUP-420: what the older history query answers once the admin asks for it (an infinite query's fields). */
+type OlderState = {
+  data?: { pages: { edits: unknown[]; more: boolean }[] };
+  isError: boolean;
+  isFetching: boolean;
+  hasNextPage: boolean;
+  fetchNextPage: () => void;
+  refetch: () => void;
+};
+
+const idle = (): OlderState => ({
+  data: undefined,
+  isError: false,
+  isFetching: false,
+  hasNextPage: false,
+  fetchNextPage: vi.fn(),
+  refetch: vi.fn(),
+});
+
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn<(vars: unknown, opts?: MutateOptions) => void>(),
   detail: { user: { userId: "user-1", displayName: "Abebe", role: "farmer", suspended: false } } as Record<
     string,
     unknown
   >,
+  older: undefined as unknown,
+  olderCalls: [] as { id: string; before: string | null; enabled: boolean }[],
 }));
 
 vi.mock("@/hooks/useQuery", () => ({
   useUserDetail: () => ({ data: mocks.detail, isLoading: false }),
   useUserAction: () => ({ mutate: mocks.mutate, isPending: false }),
+  useOlderProfileHistory: (id: string, before: string | null, enabled: boolean) => {
+    mocks.olderCalls.push({ id, before, enabled });
+    return enabled ? mocks.older : idle();
+  },
 }));
 
 /* ESC-32: the reputation panel has its own tests (ReputationPanel.test.tsx); here it only has to be on the page. */
@@ -53,6 +78,8 @@ describe("UserDetailPage", () => {
   beforeEach(() => {
     mocks.mutate.mockReset();
     mocks.detail = { user: { userId: "user-1", displayName: "Abebe", role: "farmer", suspended: false } };
+    mocks.older = idle();
+    mocks.olderCalls = [];
   });
 
   /* FRD-07: the suspend reason is admin-only; the server sends it next to the user. */
@@ -158,7 +185,7 @@ describe("UserDetailPage", () => {
       expect(items[1].textContent).toContain("Abebe → Abebe K.");
       expect(items[1].textContent).toContain("Woreda");
       expect(items[1].textContent).toContain("Adama → Meki");
-      expect(screen.queryByText("Only the latest 50 edits are shown.")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Load older edits" })).toBeNull();
     });
 
     it("shows (none) for a field the account never had", () => {
@@ -172,16 +199,94 @@ describe("UserDetailPage", () => {
       expect(historyItems()[0].textContent).toContain("(none) → Meki");
     });
 
-    it("says when only the latest 50 edits are listed", () => {
+    /* FUP-420: older edits 50 at a time, each page read before the oldest edit shown. */
+    const olderEdit = {
+      editedAt: "2026-10-01T09:00:00.000Z",
+      actor: "user-1",
+      changes: [{ field: "displayName", from: "Abebe", to: "Abebe K." }],
+    };
+
+    function withMore() {
       mocks.detail = {
         user: liveUser,
         profileHistory: [{ editedAt: "2026-11-13T09:00:00.000Z", actor: "user-1", changes: [] }],
         profileHistoryMore: true,
       };
+    }
+
+    it("reads nothing older until the admin asks, then reads before the oldest edit shown", async () => {
+      const user = userEvent.setup();
+      withMore();
+      mocks.older = { ...idle(), data: { pages: [{ edits: [olderEdit], more: false }] } };
       renderPage();
 
-      expect(screen.getByText("Only the latest 50 edits are shown.")).toBeTruthy();
       expect(screen.getByText("Details not available.")).toBeTruthy();
+      expect(mocks.olderCalls.every((call) => !call.enabled)).toBe(true);
+      await user.click(screen.getByRole("button", { name: "Load older edits" }));
+
+      expect(mocks.olderCalls.at(-1)).toEqual({ id: "user-1", before: "2026-11-13T09:00:00.000Z", enabled: true });
+      const items = historyItems();
+      expect(items).toHaveLength(2);
+      expect(items[1].textContent).toContain("Abebe → Abebe K.");
+      expect(items[1].textContent).toContain("1 Oct 2026");
+      // That was the first edit: nothing older to load.
+      expect(screen.queryByRole("button", { name: "Load older edits" })).toBeNull();
+    });
+
+    it("keeps offering older edits while the server says there are more", async () => {
+      const user = userEvent.setup();
+      withMore();
+      const fetchNextPage = vi.fn();
+      mocks.older = { ...idle(), data: { pages: [{ edits: [olderEdit], more: true }] }, hasNextPage: true, fetchNextPage };
+      renderPage();
+
+      await user.click(screen.getByRole("button", { name: "Load older edits" }));
+      await user.click(screen.getByRole("button", { name: "Load older edits" }));
+
+      expect(fetchNextPage).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows the button as loading while a page is read", async () => {
+      const user = userEvent.setup();
+      withMore();
+      mocks.older = { ...idle(), isFetching: true };
+      renderPage();
+
+      await user.click(screen.getByRole("button", { name: "Load older edits" }));
+
+      expect((screen.getByRole("button", { name: "Loading..." }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("says when older edits could not be loaded, and tries again on the button", async () => {
+      const user = userEvent.setup();
+      withMore();
+      const refetch = vi.fn();
+      mocks.older = { ...idle(), isError: true, refetch };
+      renderPage();
+
+      await user.click(screen.getByRole("button", { name: "Load older edits" }));
+      expect(screen.getByRole("alert").textContent).toBe("Older edits could not be loaded.");
+      await user.click(screen.getByRole("button", { name: "Load older edits" }));
+
+      expect(refetch).toHaveBeenCalledTimes(1);
+      // The first page stays listed.
+      expect(historyItems()).toHaveLength(1);
+    });
+
+    it("offers no older edits on a deleted account", () => {
+      mocks.detail = { user: liveUser, profileHistoryHidden: true, profileHistoryMore: true };
+      renderPage();
+
+      expect(screen.queryByRole("button", { name: "Load older edits" })).toBeNull();
+    });
+
+    it.each([
+      ["am", "የቆዩ ለውጦችን ጫን"],
+      ["om", "Jijjiirama durii fe'i"],
+    ] as const)("names the button in %s", async (locale, label) => {
+      const { t } = await import("@/lib/i18n");
+      expect(t("users.profileHistoryLoadOlder", locale)).toBe(label);
+      expect(t("users.profileHistoryOlderFailed", locale)).not.toBe("users.profileHistoryOlderFailed");
     });
 
     it("says there are no edits", () => {

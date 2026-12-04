@@ -431,6 +431,21 @@ describe("pickup judgement strings exist in every locale", () => {
   });
 });
 
+/* FUP-604 and FUP-420: the drop-off check-in card, the mocked fix line, and the profile history's older pages. */
+describe("drop-off evidence and profile history strings exist in every locale", () => {
+  const keys = [
+    ...Object.keys(en.dropoff).map((k) => `dropoff.${k}`),
+    "pickup.mocked",
+    "users.profileHistoryLoadOlder",
+    "users.profileHistoryOlderFailed",
+  ];
+  for (const locale of locales) {
+    it(`${locale} has every key`, () => {
+      expect(keys.filter((key) => t(key, locale) === key)).toEqual([]);
+    });
+  }
+});
+
 /* The admin commission change of one unpaid order: every form text, the rate row, the error codes and the timeline
  * label in every locale, with the placeholders the form fills in. */
 describe("commission change strings exist in every locale", () => {

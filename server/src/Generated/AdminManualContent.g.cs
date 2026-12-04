@@ -2556,7 +2556,7 @@ Tab "Admin queue" (`source=queue`) reads the `AdminQueueIndex`: orders whose row
 |---|---|---|
 | `hold_cap` | escrow cron | The order escrow was held 21 days after funding and the order is still not done. Nothing moves by itself (chapter 06). |
 | `both_present_no_scan` | pickup judgement | Both checked in, nothing scanned. Order stays `accepted`, money held. |
-| `unchecked_check_in` | pickup judgement | A farmer no-show rests on an arrival that could not be measured. |
+| `unchecked_check_in` | pickup judgement | A farmer no-show rests on an arrival that could not be measured. The pickup card on the transaction page says when the fix was flagged as a mock location. |
 | `late_pickup_evidence` | pickup judgement, late check-in or late scan | The absent party's evidence arrived after the judgement. |
 | `delivery_overdue`, `dropoff_out_of_range`, `silent_buyer` | drop-off judgement (`queued`) | The money could be neither frozen nor confirmed. |
 
@@ -3171,6 +3171,7 @@ A "mocked" fix is one the phone's platform flagged (`Position.isMocked`; always 
 | Arrival check-in at pickup | Kept unmeasured; a farmer no-show resting on it goes to the admin queue; `GPS_MOCKED` on the sender |
 | Drop-off check-in | Kept unmeasured, so T9 never auto-confirms on it (a `silent_buyer` dispute instead); `GPS_MOCKED` on the trucker |
 | Admin trail | Shown with the "Mock location" flag and counted in the summary |
+| Admin pickup and drop-off check-in cards | The check-in says "The phone flagged this fix as a mock location: kept, counted as not measured" (chapter 12, section 13.4) |
 
 A "coarse" fix has accuracy worse than 1,000 m (a cell tower guess). It is stored and drawn on the track, but it never moves a delivery, never stamps truck nearby, is skipped for jump checks and for leg speeds, and does not count as GPS evidence.
 
@@ -3277,7 +3278,7 @@ All three tools require the admin group (Cognito group claim). Anyone else gets 
 
 Page: Transactions, then a transaction (`GET /admin/transactions/{orderId}`). The delivery card shows the delivery status, the pickup location and time, the drop-off location and time, and the Pickup photo, Drop-off photo and (when present) Arrival photo, each openable full size. The admin sees phone numbers here, unlike the parties. Photo links are signed for 15 minutes; a signing failure leaves them off without failing the page. A late-attached arrival photo appears in the timeline as "Arrival photo attached late (evidence)".
 
-The dispute page has a Photos tab and a Timeline tab with the handoffs (QR scan or typed code, who, when).
+The dispute page has a Photos tab and a Timeline tab with the handoffs (QR scan or typed code, who, when) and, for an order the drop-off judgement covers, the "Drop-off check-in" card ("No check-in" when the trucker never checked in), also on the transaction page (the fix, the distance to the nearest drop-off point, the sender, and whether it was late, out of range or mocked).
 
 Sources: server/src/Functions/AdminFunction.DeliveryPhotos.cs, admin/src/pages/TransactionDetailPage.tsx, admin/src/components/disputes/EvidenceTabs.tsx, admin/src/i18n/en.json (transactions.*)
 
@@ -4575,6 +4576,7 @@ The evidence comes from `GET /admin/disputes/{escrowId}/evidence`:
 | `order`, `delivery` | The order and delivery. No phone number and no QR token are shown. Handoff photo links expire after 15 minutes; reload for new ones. |
 | `timeline` | The stitched timeline of the order, the delivery and the escrow audit trail |
 | `handoffs` | Pickup and drop-off (or self-pickup): QR scanned or code typed, by whom, when it was done on the phone, GPS fix status, accuracy, and the distance to the listing or the trip's destination |
+| `dropoffEvidence` | The trucker's stored drop-off check-in and out-of-range attempt: the fix, the sender, the distance to the nearest drop-off point, and whether it was measured, late, out of range or flagged as a mock location. `{}` for an order the drop-off judgement covers with neither stored (a `delivery_overdue` dispute), shown as "No check-in"; absent for an order it never covered. Shown on the Timeline tab as "Drop-off check-in" |
 | `messages` | Only with `?include=messages`: the message threads of the order and the delivery, between every pair of parties, at most 100 newest messages per thread (`messagesTruncated` says when a thread has more) |
 
 Rules of the messages read:
@@ -7896,7 +7898,7 @@ What you see:
 
 | Tab | Contents |
 |---|---|
-| Timeline | The order, delivery and escrow events, and the handoffs: who scanned or typed the code, the GPS fix and its accuracy, distance from the listing or trip destination, whether it was made offline and sent later, the app platform |
+| Timeline | The order, delivery and escrow events, and the handoffs: who scanned or typed the code, the GPS fix and its accuracy, distance from the listing or trip destination, whether it was made offline and sent later, the app platform. When the order has one, the "Drop-off check-in" card (section 13.4) between the handoffs and the events |
 | Trip trail | The truck's check-ins between pickup and drop-off on a map and in a table, pauses, gaps, impossible jumps, mock locations, and a "What the trail says" summary. The console states its own thresholds: a jump over 130 km/h is impossible, a gap is more than 90 minutes without a check-in, a coarse fix is worse than 1,000 m, a late check-in arrived more than 15 minutes after it was taken, a stop off the stop list is more than 5 km from every planned stop and QR scan. |
 | Photos | The pickup, drop-off and arrival photos. Links expire after 15 minutes; reload for new ones. |
 | Messages | Hidden until you press "Show the messages". Every read is written to the audit log under your account (`admin_dispute_messages_read`). Only the newest 100 messages of each thread are shown. |
@@ -8210,12 +8212,14 @@ Endpoint: `GET /admin/users/{id}`.
 |---|---|
 | Profile | Name, Phone, Role, Woreda, Joined, and while suspended the suspend reason ("Fraud confirmed in Fraud Review" for `fraud_confirmed`) |
 | Transaction History | Always shows "No data available". The page does not load the user's orders. Use Transactions search by name instead. |
-| Profile history | The latest 50 edits of name, woreda and company name, newest first, with old and new values. Hidden for a deleting or deleted account. |
+| Profile history | The edits of name, woreda and company name, newest first, with old and new values, 50 at a time. "Load older edits" (shown while older ones exist) adds the next 50, back to the account's first edit; if a page cannot be loaded the card says "Older edits could not be loaded." and the button tries again. Hidden for a deleting or deleted account. |
 | Reputation | Section 12.4 |
 
 The page does not show Fayda status, the rating aggregate outside the reputation card, or the user's listings.
 
-Sources: admin/src/pages/UserDetailPage.tsx, server/src/Functions/AdminFunction.cs (HandleGetUserAsync, ProfileHistoryAsync)
+The button sends `GET /admin/users/{id}?profileHistoryBefore={time}` with the time of the oldest edit shown. Only that round-trip form (`2026-11-13T09:00:00.0000000Z`, or with an offset) is taken; any other value is refused `400 ADMIN_005`. If the server ignores the time (one deployed before this change answers the first page again), the console shows "Older edits could not be loaded." instead of listing the same edits twice.
+
+Sources: admin/src/pages/UserDetailPage.tsx, admin/src/lib/profileHistory.ts, admin/src/hooks/useQuery.ts (useOlderProfileHistory), server/src/Functions/AdminFunction.cs (HandleGetUserAsync, ProfileHistoryAsync), server/src/Helpers/ProfileEditAudit.cs (HistoryPageSize, BeforeParam, TryBefore)
 
 ### 12.3 User actions
 
@@ -8304,10 +8308,11 @@ Endpoint: `GET /admin/transactions/{orderId}`. The server joins the order, its e
 | Ledger | As on the escrow page |
 | Delivery | Status, pickup and drop-off GPS and times, pickup, drop-off and arrival photos (15-minute links), "Cancel delivery" |
 | Pickup judgement | Section 13.4 |
+| Drop-off check-in | Section 13.4. Only for an order the drop-off judgement covers (stamped at pickup with `dropoffClassification` on, off everywhere today) |
 | Handoff conduct | Each party's conduct stamp: steps taken out of steps offered, whether the order counts and why not. Written when the order settles. Rules: chapter 08. |
 | Timeline | Order, delivery and escrow events in time order with actor, from and to state, GPS, Telebirr reference, IP address and detail. Admin reasons appear here as the detail. |
 
-Sources: server/src/Functions/AdminFunction.cs (HandleGetTransactionAsync, BuildTimeline, PickupEvidenceAsync), admin/src/pages/TransactionDetailPage.tsx, admin/src/components/transactions/TransactionTimeline.tsx, ConductCard.tsx
+Sources: server/src/Functions/AdminFunction.cs (HandleGetTransactionAsync, BuildTimeline, PickupEvidenceAsync), server/src/Helpers/DropoffJudgement.cs (EvidenceOf), admin/src/pages/TransactionDetailPage.tsx, admin/src/components/transactions/TransactionTimeline.tsx, ConductCard.tsx, DropoffEvidenceCard.tsx
 
 ### 13.3 Change commission
 
@@ -8339,7 +8344,9 @@ Cancel delivery (shown when the delivery is `pickedUp` or `inTransit`):
 - Otherwise type a reason (10 to 500), "Review", confirm "Cancel this delivery? This cannot be undone." Only the delivery is cancelled: no money moves, the order keeps its status, and the order cannot get a new delivery afterwards. The buyer, the farmer and the trucker get the notification "Delivery cancelled". Endpoint: `POST /admin/deliveries/{id}/cancel`.
 - Codes: `DELIVERY_ADMIN_CANCEL_INVALID` (reason), `DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (not on the road, or the order says the goods arrived), `DELIVERY_ADMIN_CANCEL_MONEY_HELD`, `DELIVERY_ADMIN_CANCEL_CHANGED`, `ADMIN_018` delivery not found.
 
-Pickup judgement card: the judgement (Waiting for the pickup deadline, Picked up, The trucker did not show up, The farmer did not show up, The buyer did not come to collect, Both checked in nothing scanned, The arrival could not be measured), judged at, deadline, farm point, and each arrival check-in with its GPS fix, distance to the farm point (measured within 5 km), lateness, and the last re-open.
+Pickup judgement card: the judgement (Waiting for the pickup deadline, Picked up, The trucker did not show up, The farmer did not show up, The buyer did not come to collect, Both checked in nothing scanned, The arrival could not be measured), judged at, deadline, farm point, and each arrival check-in with its GPS fix, distance to the farm point (measured within 5 km), lateness, and the last re-open. A check-in whose fix the phone flagged as a mock location says "The phone flagged this fix as a mock location: kept, counted as not measured", so "The arrival could not be measured" shows its reason on the card (the same flag is the sender's `GPS_MOCKED` row in Fraud Review).
+
+Drop-off check-in card (transaction page, and the dispute's Timeline tab): the trucker's "Arrival at the drop-off" check-in ("No check-in" when there is none, as on a `delivery_overdue` dispute) and, when one was kept, the "Attempt more than 5 km from every drop-off point", each with the same lines as a pickup check-in, the distance to the nearest drop-off point, and the mock location line. A mocked drop-off check-in is never counted as measured, so the system does not confirm the delivery for a silent buyer and opens a `silent_buyer` dispute instead: the card tells you why.
 
 Re-open (after you reconciled what happened with the parties, for example a scan that reached the server late):
 
@@ -8349,7 +8356,7 @@ Re-open (after you reconciled what happened with the parties, for example a scan
 
 No money moves. Back to pending, the trucker (or the buyer collecting) and the farmer get the notification "Pickup open again" with the new deadline; the buyer of a trip order gets it without a deadline. A no-show re-open also takes the trip booking back and excuses the trucker's NO_SHOW reputation event; the console then says what happened to that event. Other no-show judgements (farmer or buyer no-show) cannot be re-opened here. Endpoints: `POST /admin/orders/{orderId}/reopen-pickup`, `POST /admin/orders/{orderId}/reopen-no-show`. Codes: `PICKUP_REOPEN_INVALID`, `PICKUP_REOPEN_NOT_ALLOWED`, `PICKUP_REOPEN_CHANGED`, `PICKUP_REOPEN_MONEY_NOT_HELD`, `PICKUP_REOPEN_TRIP_UNAVAILABLE`. Rules: chapter 05 (Delivery).
 
-Sources: admin/src/components/transactions/CancelDelivery.tsx, ReopenPickup.tsx, PickupEvidenceCard.tsx, admin/src/lib/deliveryCancel.ts, admin/src/lib/pickup.ts (DEADLINE_HOURS), server/src/Functions/AdminFunction.DeliveryCancel.cs, AdminFunction.PickupReopen.cs, AdminFunction.NoShowReopen.cs, server/src/Helpers/PickupReopen.cs (MinDeadlineHours, MaxDeadlineHours)
+Sources: admin/src/components/transactions/CancelDelivery.tsx, ReopenPickup.tsx, PickupEvidenceCard.tsx, CheckInEvidence.tsx, DropoffEvidenceCard.tsx, admin/src/lib/deliveryCancel.ts, admin/src/lib/pickup.ts (DEADLINE_HOURS), server/src/Functions/AdminFunction.DeliveryCancel.cs, AdminFunction.PickupReopen.cs, AdminFunction.NoShowReopen.cs, server/src/Helpers/PickupReopen.cs (MinDeadlineHours, MaxDeadlineHours)
 
 ---
 
