@@ -36,7 +36,9 @@ public class MoneyAlarmLogTests
         // FUP-06: a manual payout leg overdue for the first time.
         "MANUAL_PAYOUT_NEWLY_OVERDUE",
         // FUP-436: the edge twins of the trucker, release-blocked and ledger row overdue lines.
-        "TRUCKER_PAYOUT_NEWLY_OVERDUE", "RELEASE_BLOCKED_NEWLY_OVERDUE", "LEDGER_ROW_NEWLY_OVERDUE"
+        "TRUCKER_PAYOUT_NEWLY_OVERDUE", "RELEASE_BLOCKED_NEWLY_OVERDUE", "LEDGER_ROW_NEWLY_OVERDUE",
+        // FUP-466 and FUP-467: the edge twins of the admin queue and the overdue dispute wait lines.
+        "ADMIN_QUEUE_NEWLY_OVERDUE", "DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE"
     };
 
     /// <summary>A client value that spells every alarm token.</summary>
@@ -248,6 +250,41 @@ public class MoneyAlarmLogTests
             .Should().Equal("RELEASE_BLOCKED_NEWLY_OVERDUE");
         TokensIn(MoneyAlarmLog.LedgerRowNewlyOverdue($"escrow-order-{Hostile}", $"release#trucker#{Hostile}", "failed", 25))
             .Should().Equal("LEDGER_ROW_NEWLY_OVERDUE");
+    }
+
+    [Fact]
+    public void TheFup466And467EdgeLines_HaveTheirLevelLinesFields_AndOnlyTheirOwnToken()
+    {
+        // FUP-466: the admin queue twin, with the optional escrowId of an order-less escrow.
+        MoneyAlarmLog.AdminQueueNewlyOverdue("ord-1", "hold_cap", 30)
+            .Should().Be("ADMIN_QUEUE_NEWLY_OVERDUE orderId=ord-1 reason=hold_cap ageHours=30");
+        MoneyAlarmLog.AdminQueueNewlyOverdue(null, "no_order", -2, "escrow-init-1")
+            .Should().Be("ADMIN_QUEUE_NEWLY_OVERDUE orderId=- reason=no_order ageHours=0 escrowId=escrow-init-1");
+        // FUP-467: the wait twin, the level line's fields (whole days, or unknown).
+        MoneyAlarmLog.DisputeVerdictWaitNewlyOverdue("escrow-order-ord-1", "release", TimeSpan.FromDays(8.6), "order:mismatch:in_transit")
+            .Should().Be("DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE escrowId=escrow-order-ord-1 op=release ageDays=8 legs=order:mismatch:in-transit");
+        MoneyAlarmLog.DisputeVerdictWaitNewlyOverdue("e-1", "refund", null, null)
+            .Should().Be("DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE escrowId=e-1 op=refund ageDays=unknown legs=-");
+
+        var pairs = new (string Level, string Edge, string LevelToken, string EdgeToken)[]
+        {
+            (MoneyAlarmLog.AdminQueueOverdue("o", "hold_cap", 1, "e"), MoneyAlarmLog.AdminQueueNewlyOverdue("o", "hold_cap", 1, "e"),
+                MoneyAlarmLog.AdminQueueOverdueToken, MoneyAlarmLog.AdminQueueNewlyOverdueToken),
+            (MoneyAlarmLog.DisputeVerdictWaitOverdue("e", "release", TimeSpan.FromDays(8), "l"),
+                MoneyAlarmLog.DisputeVerdictWaitNewlyOverdue("e", "release", TimeSpan.FromDays(8), "l"),
+                MoneyAlarmLog.DisputeVerdictWaitOverdueToken, MoneyAlarmLog.DisputeVerdictWaitNewlyOverdueToken)
+        };
+        foreach (var (level, edge, levelToken, edgeToken) in pairs)
+        {
+            level.Should().StartWith(levelToken + " ").And.NotContain(edgeToken);
+            edge.Should().StartWith(edgeToken + " ").And.NotContain(levelToken);
+            edge[(edgeToken.Length + 1)..].Should().Be(level[(levelToken.Length + 1)..]);
+        }
+
+        TokensIn(MoneyAlarmLog.AdminQueueNewlyOverdue(Hostile, "hold_cap", 25, $"escrow-{Hostile}"))
+            .Should().Equal("ADMIN_QUEUE_NEWLY_OVERDUE");
+        TokensIn(MoneyAlarmLog.DisputeVerdictWaitNewlyOverdue($"escrow-order-{Hostile}", "release", TimeSpan.FromDays(9), Hostile))
+            .Should().Equal("DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE");
     }
 
     [Fact]
