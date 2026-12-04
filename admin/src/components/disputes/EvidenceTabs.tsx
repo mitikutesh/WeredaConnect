@@ -3,6 +3,7 @@ import { MapPin } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { HandoffPhoto, TransactionTimeline } from "@/components/transactions/TransactionTimeline";
+import { DropoffEvidenceCard } from "@/components/transactions/DropoffEvidenceCard";
 import { useLocale } from "@/hooks/useLocale";
 import { useDisputeMessages } from "@/hooks/useQuery";
 import type { DisputeEvidence, EvidenceMessage, Handoff } from "@/lib/evidence";
@@ -232,8 +233,8 @@ export function StampedHandoffEvidence({ escrow, evidence }: { escrow: Row; evid
 
 /**
  * FRD-14: the Timeline tab of the dispute page. The handoffs first (QR scan or typed code, who, the
- * GPS and the distance to the planned point), then the stitched order, delivery and escrow timeline
- * of the transaction view.
+ * GPS and the distance to the planned point), then (FUP-604) the trucker's drop-off check-in and attempt
+ * as stored, then the stitched order, delivery and escrow timeline of the transaction view.
  */
 export function TimelineTab({ evidence }: { evidence: DisputeEvidence }) {
   const { t } = useLocale();
@@ -252,6 +253,7 @@ export function TimelineTab({ evidence }: { evidence: DisputeEvidence }) {
           </ul>
         )}
       </Card>
+      {evidence.dropoffEvidence && <DropoffEvidenceCard evidence={evidence.dropoffEvidence} />}
       <Card>
         <h3 className="mb-4 text-[15px] font-extrabold">{t("transactions.timeline")}</h3>
         <TransactionTimeline timeline={evidence.timeline as unknown as Record<string, unknown>[]} />

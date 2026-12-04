@@ -58,12 +58,12 @@ Each contract file follows this structure:
 |----------|------|---------|---------|
 | Sync Protocol | `sync-protocol.md` | 1.77.0 | Mobile, Backend |
 | Authentication API | `auth-api.md` | 2.17.0 | Mobile, Backend, Infrastructure |
-| User Entity (profile read and edit: `GET /user/profile`, the `/sync` `user` entity) | `user-entity.md` | 2.4.0 | Mobile, Web, Backend, Admin, Infrastructure |
+| User Entity (profile read and edit: `GET /user/profile`, the `/sync` `user` entity) | `user-entity.md` | 2.5.0 | Mobile, Web, Backend, Admin, Infrastructure |
 | Rating API | `rating-api.md` | 1.8.0 | Mobile, Web, Backend, Infrastructure, Admin |
 | Reputation API (penalty events, tiers, appeals, gates; events, aggregate, reads, appeal, gates and admin endpoints BUILT on the server; app BUILT behind the flags, ESC-31; the GCR-03 conduct stamp BUILT on the server, 1.9.0; the GCR-04 verified handoffs figure BUILT on the server behind `conductRewards`, 1.10.0; the `appeal_decided` notice and the replay-written admin audit row, 1.11.0; the verified figure on the admin read and the conduct stamps on the admin transaction view, GCR-07, 1.12.0; banked credit BUILT on the server behind `conductRewards`, GCR-10, 1.13.0; the repeat restriction signal BUILT on the server behind `reputationPenalties`, FUP-200, 1.14.0; the walked rating for an unstamped row on the reads and the rating rebuild on an admin role change, FUP-208 and FUP-196, 1.15.0; the refused lift writes the last lift's lost audit row, FUP-591, 1.16.0) | `reputation-api.md` | 1.16.0 | Mobile, Web, Backend, Admin, Infrastructure |
 | Order Lifecycle (status levels & escrow semantics) | `order-lifecycle.md` | 2.29.0 | Mobile, Backend, Admin |
-| Escrow Protocol (Telebirr escrow, payouts, disputes, money alarms) | `escrow-protocol.md` | 2.36.0 | Mobile, Web, Backend, Admin, Infrastructure, Telebirr Gateway |
-| Delivery Verification API | `delivery-verification-api.md` | 2.25.0 | Mobile, Web, Backend, Infrastructure, Admin |
+| Escrow Protocol (Telebirr escrow, payouts, disputes, money alarms) | `escrow-protocol.md` | 2.37.0 | Mobile, Web, Backend, Admin, Infrastructure, Telebirr Gateway |
+| Delivery Verification API | `delivery-verification-api.md` | 2.27.0 | Mobile, Web, Backend, Infrastructure, Admin |
 | Account Deletion | `account-deletion.md` | 1.8.1 | Mobile, Backend, Infrastructure, Admin |
 | Crop Listing API | `crop-listing-api.md` | 1.19.1 | Mobile, Web, Backend, Infrastructure |
 | Trip Listing API | `trip-listing-api.md` | 2.13.0 | Mobile, Backend |
@@ -73,7 +73,7 @@ Each contract file follows this structure:
 | Notifications API (order, delivery, money and reputation inbox + push) | `notifications-api.md` | 1.10.0 | Mobile, Web, Backend, Infrastructure |
 | Live Trip (`location_ping` check-ins, track, admin trail, `truck_nearby`) | `live-trip-api.md` | 1.1.3 | Mobile, Web, Backend, Infrastructure, Admin |
 | In-App Messaging (context-scoped chat) | `messaging.md` | 1.6.1 | Mobile, Backend, Admin |
-| Data Models | `data-models.md` | 1.27.0 | Mobile, Backend |
+| Data Models | `data-models.md` | 1.28.0 | Mobile, Backend |
 | Listing Reports (`listing_report` sync entity, admin queue) | `listing-report-api.md` | 1.0.0 | Mobile, Web, Backend, Admin, Infrastructure |
 | Admin Manual (`GET /admin/manual/{slug}`, the administrator manual in the admin console) | `admin-manual-api.md` | 1.0.0 | Admin, Backend, Infrastructure, Docs |
 

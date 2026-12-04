@@ -631,7 +631,7 @@ Tab "Admin queue" (`source=queue`) reads the `AdminQueueIndex`: orders whose row
 |---|---|---|
 | `hold_cap` | escrow cron | The order escrow was held 21 days after funding and the order is still not done. Nothing moves by itself (chapter 06). |
 | `both_present_no_scan` | pickup judgement | Both checked in, nothing scanned. Order stays `accepted`, money held. |
-| `unchecked_check_in` | pickup judgement | A farmer no-show rests on an arrival that could not be measured. |
+| `unchecked_check_in` | pickup judgement | A farmer no-show rests on an arrival that could not be measured. The pickup card on the transaction page says when the fix was flagged as a mock location. |
 | `late_pickup_evidence` | pickup judgement, late check-in or late scan | The absent party's evidence arrived after the judgement. |
 | `delivery_overdue`, `dropoff_out_of_range`, `silent_buyer` | drop-off judgement (`queued`) | The money could be neither frozen nor confirmed. |
 

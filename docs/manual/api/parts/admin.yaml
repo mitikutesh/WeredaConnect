@@ -499,7 +499,9 @@ paths:
         URLs valid 15 minutes; no phone numbers and no QR token on this route), the stitched timeline (order,
         delivery and escrow-audit legs plus transaction-audit rows), and the handoffs (pickup, drop-off or
         self-pickup: when, who, QR or typed code, GPS fix and status, distance in km to the planned point).
-        A missing order, delivery or audit leg is left out, never an error. Key reads and bounded Queries only.
+        The order's stored drop-off check-in and out-of-range attempt as `dropoffEvidence`: `{}` for an order
+        stamped for the drop-off judgement with neither stored, absent for an order neither stamped nor storing one. A missing order, delivery or audit leg is left out, never an error. Key reads and bounded
+        Queries only.
 
         With `include=messages` the order's and the delivery's message threads are read too (one thread per pair
         of parties, at most 100 messages per thread, oldest first). That read is audited first: a
@@ -1105,9 +1107,11 @@ paths:
       description: |
         The user profile, the admin-only `suspendReason` (as the admin typed it, or `fraud_confirmed` after a
         Fraud Review reject), and the user's newest accepted profile edits (at most 50, newest first, from the
-        `profile-{userId}` transaction-audit rows). `profileHistory` is absent when the transaction-audit table is
-        not configured or its read failed. For an account being deleted or deleted, the history is withheld and
-        `profileHistoryHidden: true`. Read only.
+        `profile-{userId}` transaction-audit rows). With `profileHistoryBefore`, the 50 newest edits saved before
+        that time instead, so the admin pages back to the first edit by sending the `editedAt` of the oldest edit
+        shown while `profileHistoryMore` is true; one bounded Query a page. `profileHistory` is absent when the
+        transaction-audit table is not configured or its read failed. For an account being deleted or deleted, the
+        history is withheld and `profileHistoryHidden: true`. Read only.
       security:
         - adminJwt: []
       x-roles: [admin]
@@ -1119,6 +1123,17 @@ paths:
           description: The user id.
           schema:
             type: string
+        - name: profileHistoryBefore
+          in: query
+          required: false
+          description: >-
+            An older page of the profile history: only edits saved before this time, normally the `editedAt`
+            of the oldest edit shown. Only the ISO 8601 round-trip form, parsed strictly: seven fraction
+            digits, then `Z` or an offset such as `+03:00`.
+          schema:
+            type: string
+            maxLength: 33
+            example: '2026-11-13T09:00:00.0000000Z'
       responses:
         '200':
           description: The user.
@@ -1126,6 +1141,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AdminUserDetail'
+        '400':
+          description: '`ADMIN_005` (`field: profileHistoryBefore`): the cursor is not in the ISO 8601 round-trip form. Nothing is read.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
         '403':
@@ -1486,8 +1507,10 @@ paths:
         (by the escrow's `deliveryId`, else from a delivery transaction-audit row) with phone numbers, the QR token
         and the handoff photos as presigned GET URLs valid 15 minutes; one chronological timeline merging the
         transaction-audit rows, order and delivery timestamps (only for a leg with no audit rows) and the
-        escrow-audit trail; `pickupEvidence` (the pickup judgement, check-ins with distance and sender, the
-        re-open exits available now, the last re-open), null for an order never stamped judgeable; and `conduct`
+        escrow-audit trail; `pickupEvidence` (the pickup judgement, check-ins with distance, sender and whether the
+        fix was mocked, the re-open exits available now, the last re-open), null for an order never stamped
+        judgeable; `dropoffEvidence` (the stored drop-off check-in and out-of-range attempt; `{}` for an order stamped for the
+        drop-off judgement with neither stored, absent for an order neither stamped nor storing one); and `conduct`
         (the conduct stamp of each party, absent when no reputation table is configured; `readFailed: true` when a
         party's stamp could not be read). Read only.
       security:
@@ -3224,6 +3247,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AdminHandoffEvidence'
+        dropoffEvidence:
+          $ref: '#/components/schemas/AdminDropoffEvidence'
         messages:
           type: array
           description: Only with include=messages. Oldest first.
@@ -3492,7 +3517,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AdminProfileEdit'
-        profileHistoryMore: {type: boolean, description: More than 50 edits exist.}
+        profileHistoryMore: {type: boolean, description: 'Older edits exist than this page; read them with profileHistoryBefore.'}
         profileHistoryHidden: {type: boolean, description: True for an account being deleted or deleted.}
 
     AdminUserActionRequest:
@@ -3608,7 +3633,7 @@ components:
 
     AdminCheckInEvidence:
       type: object
-      required: [receivedAt, distanceChecked, late, outOfRange]
+      required: [receivedAt, distanceChecked, late, outOfRange, mocked]
       properties:
         receivedAt: {type: string}
         capturedAt: {type: string}
@@ -3620,6 +3645,18 @@ components:
         distanceChecked: {type: boolean}
         late: {type: boolean}
         outOfRange: {type: boolean}
+        mocked: {type: boolean, description: 'The phone flagged the fix as a mock location; counted as not measured.'}
+
+    AdminDropoffEvidence:
+      type: object
+      description: >-
+        The stored drop-off check-in and out-of-range attempt; each left out when not stored, so an order stamped
+        for the drop-off judgement with neither stored is `{}` ("No check-in").
+      properties:
+        checkIn:
+          $ref: '#/components/schemas/AdminCheckInEvidence'
+        attempt:
+          $ref: '#/components/schemas/AdminCheckInEvidence'
 
     AdminPickupReopenStamp:
       type: object
@@ -3714,6 +3751,8 @@ components:
             $ref: '#/components/schemas/AdminTimelineEvent'
         pickupEvidence:
           $ref: '#/components/schemas/AdminPickupEvidence'
+        dropoffEvidence:
+          $ref: '#/components/schemas/AdminDropoffEvidence'
         conduct:
           $ref: '#/components/schemas/AdminConduct'
 

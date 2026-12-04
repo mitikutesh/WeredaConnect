@@ -17,6 +17,18 @@ export interface CheckInEvidence {
   distanceChecked: boolean;
   late: boolean;
   outOfRange: boolean;
+  /** FUP-604: the phone flagged the fix as a mock location (FUP-289); counted as not measured. Absent from an older server. */
+  mocked?: boolean;
+}
+
+/**
+ * FUP-604 (delivery-verification-api.md 2.27.0 P.4): the trucker's drop-off check-in and out-of-range attempt as
+ * stored (`dropoffEvidence` on GET /admin/transactions/{orderId} and GET /admin/disputes/{escrowId}/evidence).
+ */
+export interface DropoffEvidence {
+  checkIn?: CheckInEvidence;
+  /** the first check-in more than 5 km from every drop-off point; never counted as a check-in */
+  attempt?: CheckInEvidence;
 }
 
 export interface PickupEvidence {
