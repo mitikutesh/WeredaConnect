@@ -474,6 +474,83 @@ describe("TransactionDetailPage pickup judgement (FUP-287)", () => {
     renderPage();
 
     expect(screen.queryByRole("heading", { name: "Pickup judgement" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Drop-off check-in" })).toBeNull();
+  });
+
+  /* FUP-604: a check-in whose fix the phone flagged as a mock location says why it was not measured. */
+  it("says an arrival was not measured because its fix was mocked, and nothing for an honest one", () => {
+    mocks.detail.data = detail({
+      ...judged,
+      checkIns: {
+        arrived_pickup: { ...judged.checkIns.arrived_pickup, distanceChecked: false, mocked: true },
+        crops_ready: { ...judged.checkIns.crops_ready, mocked: false },
+      },
+    });
+
+    renderPage();
+
+    const arrival = screen.getByRole("region", { name: "Arrival at the farm (trucker)" });
+    expect(arrival.textContent).toContain("Not measured");
+    expect(arrival.textContent).toContain("The phone flagged this fix as a mock location: kept, counted as not measured");
+    expect(screen.getByRole("region", { name: "Crops are ready (farmer)" }).textContent).not.toContain("mock location");
+  });
+
+  it("shows the trucker's drop-off check-in with its mocked fix, and says when there is none yet", () => {
+    mocks.detail.data = {
+      ...detail(undefined, "in_transit"),
+      dropoffEvidence: {
+        attempt: {
+          receivedAt: "2026-11-24T09:00:00Z",
+          by: "trucker-9",
+          latitude: 9.0101,
+          longitude: 38.7612,
+          distanceKm: 12.4,
+          distanceChecked: false,
+          late: false,
+          outOfRange: true,
+          mocked: true,
+        },
+      },
+    };
+
+    renderPage();
+
+    expect(screen.getByRole("heading", { name: "Drop-off check-in" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Arrival at the drop-off (trucker)" }).textContent).toContain("No check-in");
+    const attempt = screen.getByRole("region", { name: "Attempt more than 5 km from every drop-off point (trucker)" });
+    expect(attempt.textContent).toContain("Distance to the nearest drop-off point");
+    expect(attempt.textContent).toContain("12.40 km");
+    expect(attempt.textContent).toContain("More than 5 km from every drop-off point: kept as evidence, never counted as a check-in");
+    expect(attempt.textContent).toContain("mock location");
+  });
+
+  /* A T8 delivery_overdue order: the drop-off judgement covers it and nothing is stored, so the server sends {}. */
+  it("says No check-in for an order the drop-off judgement covers with nothing stored", () => {
+    mocks.detail.data = { ...detail(undefined, "disputed"), dropoffEvidence: {} };
+
+    renderPage();
+
+    expect(screen.getByRole("heading", { name: "Drop-off check-in" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Arrival at the drop-off (trucker)" }).textContent).toContain("No check-in");
+    expect(screen.queryByRole("region", { name: "Attempt more than 5 km from every drop-off point (trucker)" })).toBeNull();
+  });
+
+  it.each([
+    ["am", "ማውረጃው ላይ የመገኘት ማረጋገጫ", "ማውረጃው ላይ መድረስ (አሽከርካሪ)"],
+    ["om", "Mirkaneessa argamuu bakka buufannaa", "Bakka buufannaa ga'uu (konkolaachisaa)"],
+  ] as const)("renders the drop-off check-in in %s", (locale, heading, region) => {
+    mocks.locale = locale;
+    mocks.detail.data = {
+      ...detail(undefined, "in_transit"),
+      dropoffEvidence: {
+        checkIn: { receivedAt: "2026-11-24T10:00:00Z", distanceChecked: false, late: false, outOfRange: false, mocked: true },
+      },
+    };
+
+    renderPage();
+
+    expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
+    expect(screen.getByRole("region", { name: region }).textContent).not.toContain("mock location");
   });
 
   it.each([

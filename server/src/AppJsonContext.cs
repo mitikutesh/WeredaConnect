@@ -252,6 +252,8 @@ namespace WeredaConnect.Server;
 // FUP-287: the pickup judgement's evidence and its re-open
 [JsonSerializable(typeof(AdminPickupEvidenceDto))]
 [JsonSerializable(typeof(AdminCheckInEvidenceDto))]
+// FUP-604: the drop-off check-in and attempt on the admin transaction and dispute views
+[JsonSerializable(typeof(AdminDropoffEvidenceDto))]
 // GCR-07: the conduct stamps of the order's parties on the transaction view (reputation-api.md 9.5)
 [JsonSerializable(typeof(AdminConductDto))]
 [JsonSerializable(typeof(AdminConductPartyDto))]

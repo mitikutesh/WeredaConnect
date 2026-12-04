@@ -1,33 +1,23 @@
-import type { ReactNode } from "react";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { useLocale } from "@/hooks/useLocale";
 import { formatDateTime } from "@/lib/i18n";
-import { CHECK_IN_KINDS, NO_SHOW_JUDGEMENTS, formatFix, formatKm, type PickupEvidence } from "@/lib/pickup";
+import { CHECK_IN_KINDS, NO_SHOW_JUDGEMENTS, type PickupEvidence } from "@/lib/pickup";
 import { formatGps } from "@/lib/transaction";
+import { CheckInEvidenceDetails, Row } from "./CheckInEvidence";
 import { ReopenPickup } from "./ReopenPickup";
 
 /* FUP-287 (delivery-verification-api.md 2.8.0 P.2): the pickup judgement of an order as evidence, with what the
  * parties' view leaves out: the farm point stamped at acceptance and, per check-in, the server's receipt time, the
  * phone's capture time, the fix and its accuracy, the distance to the farm point, whether it was measured, whether
- * it came late, and who sent it. The re-open action sits under it when the server offers an exit, and next to it
- * (FUP-330) the re-open of a judged trucker no-show. */
+ * it came late or (FUP-604) its fix was flagged as a mock location, and who sent it. The re-open action sits under
+ * it when the server offers an exit, and next to it (FUP-330) the re-open of a judged trucker no-show. */
 
 type Translate = (key: string) => string;
 
 function labelOrRaw(t: Translate, key: string, raw: string): string {
   const label = t(key);
   return label === key ? raw : label;
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  if (children == null || children === "") return null;
-  return (
-    <div className="flex justify-between gap-3">
-      <dt className="text-slate shrink-0">{label}</dt>
-      <dd className="text-right">{children}</dd>
-    </div>
-  );
 }
 
 export function PickupEvidenceCard({
@@ -77,20 +67,11 @@ export function PickupEvidenceCard({
             <section key={kind} aria-label={title} className="rounded-[10px] border border-line p-3">
               <h4 className="mb-2 text-sm font-medium">{title}</h4>
               {entry ? (
-                <dl className="space-y-2 text-xs">
-                  <Row label={t("pickup.receivedAt")}>{formatDateTime(entry.receivedAt)}</Row>
-                  <Row label={t("pickup.capturedAt")}>{entry.capturedAt ? formatDateTime(entry.capturedAt) : ""}</Row>
-                  <Row label={t("pickup.fix")}>{formatFix(entry) || t("pickup.noFix")}</Row>
-                  <Row label={t("pickup.distance")}>{formatKm(entry.distanceKm)}</Row>
-                  <Row label={t("pickup.measured")}>
-                    <Badge variant={entry.distanceChecked ? "success" : "warning"}>
-                      {entry.distanceChecked ? t("pickup.measured") : t("pickup.notMeasured")}
-                    </Badge>
-                  </Row>
-                  <Row label={t("pickup.by")}>{entry.by ?? ""}</Row>
-                  {entry.late && <p className="text-orange-ink">{t("pickup.late")}</p>}
-                  {entry.outOfRange && <p className="text-orange-ink">{t("pickup.outOfRange")}</p>}
-                </dl>
+                <CheckInEvidenceDetails
+                  entry={entry}
+                  distanceLabel={t("pickup.distance")}
+                  outOfRangeText={t("pickup.outOfRange")}
+                />
               ) : (
                 <p className="text-xs text-slate">{t("pickup.noCheckIn")}</p>
               )}

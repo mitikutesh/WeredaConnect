@@ -1,14 +1,14 @@
 # Delivery Verification API Contract
 
 ## Version
-2.26.0
+2.27.0
 
 ## Parties
 - **Mobile** (client) -- farmers, truckers, and buyers verifying delivery handoffs
 - **Web** (client) -- the same handoffs in the browser; uploads handoff photos as they are taken (1.25.0)
 - **Backend** (server) -- validating delivery state transitions, GPS proximity, and storing evidence
 - **Infrastructure** -- the uploads bucket and its CORS, the Lambdas' photo grants (1.25.0)
-- **Admin** -- the handoff photos on the transaction detail, dispute evidence (1.25.0); the cancel after pickup (2.9.0); the re-open of a trucker no-show (2.11.0)
+- **Admin** -- the handoff photos on the transaction detail, dispute evidence (1.25.0); the cancel after pickup (2.9.0); the re-open of a trucker no-show (2.11.0); a check-in's `mocked` flag and the drop-off check-in and attempt as evidence (2.27.0)
 
 ---
 
@@ -1733,11 +1733,12 @@ taking a refund path. Not behind the flag: it only acts on orders the flag judge
   `pickupEvidence` for an order stamped judgeable (absent otherwise): `judgement`, `judgedAt`,
   `deadlineAt` (`pickupDeadlineAt`), `selfPickup`, the stamped farm point (`pointLatitude`,
   `pointLongitude`), `checkIns` per kind with everything the server kept (`receivedAt`, `capturedAt`,
-  `by`, `latitude`, `longitude`, `accuracyM`, `distanceKm`, `distanceChecked`, `late`, `outOfRange`),
-  `reopenExits` (the exits the action below takes for the order as read: none, `pending`, or `pending`
+  `by`, `latitude`, `longitude`, `accuracyM`, `distanceKm`, `distanceChecked`, `late`, `outOfRange` and,
+  since 2.27.0 (FUP-604), `mocked`: the phone flagged the fix as a mock location, so an
+  `unchecked_check_in` resting on it shows why the arrival was not measured), `reopenExits` (the exits the action below takes for the order as read: none, `pending`, or `pending`
   and `handoff_confirmed`) and `lastReopen` (`at`, `exit`, `fromJudgement`, `deadlineAt`). The `order`
-  of the same answer stays the parties' view (no coordinates, no sender). No party route returns any of
-  it.
+  of the same answer stays the parties' view (no coordinates, no sender, no `mocked`). No party route
+  returns any of it.
 - **The re-open.** `POST /admin/orders/{orderId}/reopen-pickup` (admin authorizer, admin pool's admin
   group checked in the Lambda: `403 ADMIN_001` otherwise; any other `{action}` is `404 ADMIN_002`) with
   `{exit, reason, expectedVersion, deadlineHours?}`:
@@ -2045,8 +2046,9 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
   point (`CHECKIN_TOO_FAR`). The first refused attempt that had its photo, before T8, is kept as the server-only
   `dropoffAttempt` (the entry fields with `outOfRange: true`; the message adds "The attempt was kept for
   review."); it never counts as a check-in and moves no deadline, but it changes T8 (below); the admin sees it on
-  the transaction timeline (the `handoff_check_in` row: `outOfRange=true`, the distance, the receipt time) and the
-  arrival photo on the transaction and dispute views. With no point to
+  the transaction timeline (the `handoff_check_in` row: `outOfRange=true`, the distance, the receipt time), the
+  arrival photo on the transaction and dispute views, and since 2.27.0 the stored entry itself (below, "The admin's
+  evidence"). With no point to
   measure against it is kept unmeasured
   (`distanceChecked: false`), and T9 then never confirms automatically. Since 2.22.0 (FUP-289) so is one
   whose fix the phone flagged `mocked: true` (P.2 "A mocked fix"): T9 opens the `silent_buyer` dispute
@@ -2067,6 +2069,17 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
   dispute (its `disputeResolution`; the verdict never changes `dropoffJudgement`), a late check-in is
   `CHECKIN_NOT_OPEN` and nothing is written. The parties read it as `checkIns.arrived_dropoff`
   (`{receivedAt, capturedAt?, distanceChecked, late}`; no coordinates, no sender).
+- **The admin's evidence** (2.27.0, FUP-604). `GET /admin/transactions/{orderId}` and `GET
+  /admin/disputes/{escrowId}/evidence` (`escrow-protocol.md` 2.37.0; admin group only, as both routes are)
+  return `dropoffEvidence` when the order is stamped for the drop-off judgement (`dropoffJudgement`) or stores a
+  drop-off check-in or attempt (absent otherwise; `{}` when stamped with neither stored, so a T8 `delivery_overdue`
+  order reads "No check-in"): `checkIn`
+  (`dropoffCheckIn`) and `attempt` (`dropoffAttempt`), each absent when not stored, with the fields of P.2's
+  `checkIns` evidence (`receivedAt`, `capturedAt`, `by`, `latitude`, `longitude`, `accuracyM`, `distanceKm` to
+  the nearest drop-off point, `distanceChecked`, `late`, `outOfRange`, `mocked`). A mocked check-in never lets
+  T9 confirm, so a `silent_buyer` dispute resting on one shows why. The `order` of the same answers stays the
+  parties' view. The admin console shows a "Drop-off check-in" card on the transaction page and on the
+  dispute's Timeline tab (en, am, om). Read only: nothing is written.
 - **T8** runs in the order cron's `commitment_deadlines` at `dropoffDeadlineAt` plus one minute (deadline
   kind `delivery_overdue`, `order-lifecycle.md` 2.18.0), when no counted drop-off check-in is stored. The
   escrow is frozen first (as a delivery dispute, `disputedBy: system`), then the delivery goes to `disputed`
@@ -2175,6 +2188,7 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.27.0 | 2026-12-03 | The admin's check-in evidence (FUP-604; P.2 "The admin side", P.4 "The admin's evidence"): each check-in of `pickupEvidence` on `GET /admin/transactions/{orderId}` adds `mocked` (FUP-289's flag on the stored entry), and that route and `GET /admin/disputes/{escrowId}/evidence` (`escrow-protocol.md` 2.37.0) add `dropoffEvidence` (`checkIn`, `attempt`: the stored drop-off check-in and out-of-range attempt with the fix, the sender, the distance and `mocked`), `{}` for a stamped order with neither stored ("No check-in" on a T8 `delivery_overdue` order), absent for an order neither stamped nor storing one. Admin only: the parties' `checkIns` view is unchanged. The admin console says a mocked fix was not measured and shows the drop-off card on the transaction page and the dispute's Timeline tab (en, am, om). `data-models.md` 1.28.0. 2.24.0 to 2.26.0 belong to changes in flight |
 | 2.26.0 | 2026-12-03 | An upload that expired before its attach (FUP-406, `sync-protocol.md` 1.78.0), mobile only: a `delivery_photo` answered `DELIVERY_PHOTO_MISSING` while the phone still keeps the file goes back to the file alone, without using a retry, and the next sync uploads it under a new key and attaches that; once only, and a file that is gone is given up as before (4b, Lifecycle). Also a delivery create refused with `DELIVERY_PROFILE_INCOMPLETE` (2.20.0) now says that someone on the order has no name on their profile, naming no one: on web at once (`deliveryErrorPartyNameMissing`), on the phone once its retries are spent (FUP-570). No server change |
 | 2.25.0 | 2026-12-03 | Server only, no client change. The create guards read the order strongly consistent (FUP-581, the trucker create and the self-pickup create): an eventual read seconds after the farmer's accept could still show it `funded` and refuse the create. The order cron's T9 confirm and T8 or T9 dispute of a trip's last delivery on the road now finish the trip as a party's confirm or dispute does in sync (FUP-337, P.4 "Not done by the cron", `trip-listing-api.md` 2.13.0). A replacement delivery's confirmation stamps the order escrow still linked to the cancelled delivery it replaced (FUP-191, `escrow-protocol.md` 2.35.0). 2.23.0 and 2.24.0 are other changes' numbers |
 | 2.23.0 | 2026-12-03 | Notices for the admin's actions (`notifications-api.md` 1.10.0): a `pending` re-open of a judged pickup, from `reopen-pickup` (FUP-332) or `reopen-no-show` (FUP-361), tells the trucker (on a self-pickup the buyer collecting) and the farmer `pickup_reopened` with the new `pickupDeadlineAt`, and the buyer of a trip order `pickup_reopened_info` without one, once per re-open, and the no-show re-open no longer emits `order_confirmed`; an admin's cancel of a delivery after pickup (FUP-19) tells its buyer, farmer and trucker `delivery_cancelled`, once. The order detail asks for the check-ins again after a re-open (`sync-protocol.md` 1.77.0). No endpoint, request or answer change |
@@ -2238,5 +2252,5 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 ---
 
 **Last Updated**: 2026-12-03
-**Version**: 2.26.0
+**Version**: 2.27.0
 **Status**: Draft (Phase R4.2)
