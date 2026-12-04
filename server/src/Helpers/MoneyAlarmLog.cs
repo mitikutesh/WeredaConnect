@@ -133,8 +133,9 @@ namespace WeredaConnect.Server.Helpers;
 /// <para>
 /// FUP-466 and FUP-467: the last two level lines get their twins (escrow-protocol 2.38.0), each marker on the escrow
 /// row. <c>ADMIN_QUEUE_NEWLY_OVERDUE</c> from the three producers of <c>ADMIN_QUEUE_OVERDUE</c>
-/// (<c>adminQueueOverdueLoggedFor</c>: keyed on the entry's <c>adminQueuedAt</c> for a queue entry, on the hold cap
-/// for a capped escrow whose order is missing and for an /escrow/initiate escrow with no order), never on the order
+/// (<c>adminQueueOverdueLoggedFor</c>: keyed on the review's due time for a queue entry, so a moved pickup deadline is
+/// announced again, on the hold cap for a capped escrow whose order is missing and for an /escrow/initiate escrow
+/// with no order), never on the order
 /// row, which the parties read and two streams watch. <c>DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE</c> from the escrow
 /// service on the system's call only (<c>disputeWaitOverdueLoggedFor</c>, keyed on <c>disputeDispositionAt</c>,
 /// else <c>disputeResolvedAt</c>): an admin's release or refund logs the level line in the escrow Lambda, uncounted,
@@ -180,7 +181,7 @@ public static class MoneyAlarmLog
     public const string DisputeVerdictSettlementBlockedToken = "DISPUTE_VERDICT_SETTLEMENT_BLOCKED";
     public const string DisputeVerdictWaitOverdueToken = "DISPUTE_VERDICT_WAIT_OVERDUE";
 
-    /// <summary>FUP-467: a recorded <c>wait_for_delivery</c> past a week for the first time, logged once per choice.</summary>
+    /// <summary>FUP-467: a recorded <c>wait_for_delivery</c> past a week for the first time, logged once per recorded wait.</summary>
     public const string DisputeVerdictWaitNewlyOverdueToken = "DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE";
     public const string TruckerPayoutOverdueToken = "TRUCKER_PAYOUT_OVERDUE";
 

@@ -181,7 +181,8 @@ public static class DisputeDispositionFields
     /// FUP-467: the since-time (<see cref="At"/>, else <c>disputeResolvedAt</c>) of the recorded
     /// <c>wait_for_delivery</c> whose <c>DISPUTE_VERDICT_WAIT_OVERDUE</c> the hourly sweep has announced
     /// (<c>DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE</c>). Written only by the system's settlement call, never an admin's.
-    /// Server bookkeeping: no version moves, and a wait chosen again (a new time) is announced again.
+    /// Server bookkeeping: no version moves. Sending the same wait again is a replay and keeps its time; only a wait
+    /// recorded after a different choice has a new time and is announced again.
     /// </summary>
     public const string WaitOverdueLoggedFor = "disputeWaitOverdueLoggedFor";
 }

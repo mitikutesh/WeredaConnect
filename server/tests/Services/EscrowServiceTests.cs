@@ -903,9 +903,10 @@ public class EscrowServiceTests
     }
 
     [Fact]
-    public async Task ResolvedDispute_AWaitChosenAgain_IsAnnouncedAgain()
+    public async Task ResolvedDispute_AWaitRecordedAfterAnotherChoice_IsAnnouncedAgain()
     {
-        // The marker names the earlier choice; the admin chose to wait again later, so this wait is new.
+        // The marker names an earlier wait; the admin recorded another choice and then the wait again (a new
+        // disputeDispositionAt), so this wait is new. Sending the same wait again is a replay and keeps its time.
         var dispositionAt = DateTime.UtcNow.AddDays(-8).ToString("o");
         var (service, alarms, escrow) = OverdueWaitService("farmer_wins", dispositionAt);
         escrow["disputeWaitOverdueLoggedFor"] = DateTime.UtcNow.AddDays(-20).ToString("o");

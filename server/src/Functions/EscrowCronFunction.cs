@@ -2088,9 +2088,11 @@ public class EscrowCronFunction
     /// <summary>
     /// ESC-06: log <c>ADMIN_QUEUE_OVERDUE</c> for an entry due since <paramref name="dueAt"/> once that is
     /// 24 hours ago; <c>ageHours</c> counts whole hours since it became due. An unreadable time counts
-    /// as overdue. FUP-466: the first run that reports the entry also logs <c>ADMIN_QUEUE_NEWLY_OVERDUE</c>,
-    /// keyed on its queue time (not the due time, which moves with the pickup deadline), with the marker on the
-    /// entry's escrow (<paramref name="escrow"/> as the review read it, or null when the review failed).
+    /// as overdue. FUP-466: the first run that reports the entry overdue from this due time also logs
+    /// <c>ADMIN_QUEUE_NEWLY_OVERDUE</c>, keyed on <paramref name="dueAt"/> in round-trip form, so an entry whose pickup
+    /// deadline moved (an admin's pickup reopen) and that goes overdue again is announced again; the raw
+    /// <c>adminQueuedAt</c> when no due time could be read. The marker is on the entry's escrow
+    /// (<paramref name="escrow"/> as the review read it, or null when the review failed).
     /// </summary>
     private async Task<AdminQueueReview> LogIfOverdueAsync(
         Dictionary<string, object> item, DateTime? dueAt, Dictionary<string, object>? escrow, DateTime now,
@@ -2105,8 +2107,8 @@ public class EscrowCronFunction
         var orderId = GetStringOrNull(item, "orderId");
         var reason = GetStringOrNull(item, AdminQueueFields.Reason);
         context.Logger.LogWarning(MoneyAlarmLog.AdminQueueOverdue(orderId, reason, (int)dueFor.TotalHours));
-        if (await IsAdminQueueNewlyOverdueAsync(
-                escrow, QueueEntryEscrowId(item), GetStringOrNull(item, AdminQueueFields.QueuedAt), context))
+        var since = dueAt?.ToString("o", CultureInfo.InvariantCulture) ?? GetStringOrNull(item, AdminQueueFields.QueuedAt);
+        if (await IsAdminQueueNewlyOverdueAsync(escrow, QueueEntryEscrowId(item), since, context))
         {
             context.Logger.LogWarning(MoneyAlarmLog.AdminQueueNewlyOverdue(orderId, reason, (int)dueFor.TotalHours));
             _adminQueueNewlyOverdue++;
@@ -2116,8 +2118,8 @@ public class EscrowCronFunction
     }
 
     /// <summary>
-    /// FUP-466: true once per escrow and since-time (a queue entry's <c>adminQueuedAt</c>, or the hold cap of an
-    /// order-less capped escrow), with the rules of <see cref="IsNewlyOverdueAsync"/>: a marker that already names it
+    /// FUP-466: true once per escrow and since-time (a queue entry's due time, or the hold cap of an order-less
+    /// capped escrow), with the rules of <see cref="IsNewlyOverdueAsync"/>: a marker that already names it
     /// answers false without a write; otherwise the conditional write on the escrow row decides (false: another run
     /// marked it, or the escrow moved on). The marker is on the escrow row, never on the order row: the parties read
     /// the order and two streams watch it. A since-time that cannot be read, an escrow that cannot be found, or a

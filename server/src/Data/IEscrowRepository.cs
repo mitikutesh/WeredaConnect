@@ -373,7 +373,7 @@ public interface IEscrowRepository
 
     /// <summary>
     /// FUP-466: record on the escrow row that the hourly run announced its admin queue overdue line for
-    /// <paramref name="since"/> (<c>adminQueueOverdueLoggedFor</c>: the entry's queue time, or the hold cap of an
+    /// <paramref name="since"/> (<c>adminQueueOverdueLoggedFor</c>: the entry's due time, or the hold cap of an
     /// order-less capped escrow), only while the escrow is still <c>escrowed</c> and the marker does not hold that
     /// time yet. No version or <c>updatedAt</c> moves. False when the condition failed (announced already, or the
     /// escrow moved on or is gone); any other failure throws.
@@ -385,8 +385,8 @@ public interface IEscrowRepository
     /// <paramref name="since"/> (<c>disputeWaitOverdueLoggedFor</c> = <c>disputeDispositionAt</c>, else
     /// <c>disputeResolvedAt</c> when the row has no disposition time), only while the escrow is still
     /// <c>dispute_resolved</c> with that wait from that time and the marker does not hold it yet. No version or
-    /// <c>updatedAt</c> moves. False when the condition failed (announced already, settled, or chosen again since);
-    /// any other failure throws.
+    /// <c>updatedAt</c> moves. False when the condition failed (announced already, settled, or another choice
+    /// recorded since); any other failure throws.
     /// </summary>
     Task<bool> TryMarkDisputeWaitOverdueLoggedAsync(string escrowId, string createdAt, string since);
 }

@@ -354,7 +354,7 @@ public sealed class EdgeOverdueMarkersDynamoDbTests
         indexed.Should().NotBeNull();
         Str(indexed!, AdminQueueFields.OverdueLoggedFor).Should().Be(queuedAt);
 
-        // The escrow queued again later (a new entry, a new since-time) is announced again.
+        // A later due time (a moved pickup deadline, or the escrow queued again) is announced again.
         var again = HoursAgo(25);
         (await Escrows.TryMarkAdminQueueOverdueLoggedAsync(escrowId, CreatedAt, again)).Should().BeTrue();
         Str(await EscrowAsync(escrowId), AdminQueueFields.OverdueLoggedFor).Should().Be(again);
@@ -389,7 +389,7 @@ public sealed class EdgeOverdueMarkersDynamoDbTests
         });
 
     [LocalDynamoDbFact]
-    public async Task TheWaitMarker_LandsOncePerChoiceTime_AndLandsAgainWhenTheWaitIsChosenAgain()
+    public async Task TheWaitMarker_LandsOncePerChoiceTime_AndLandsAgainForAWaitRecordedAfterAnotherChoice()
     {
         var escrowId = NewId("w467");
         var resolvedAt = HoursAgo(24 * 10);
@@ -406,6 +406,7 @@ public sealed class EdgeOverdueMarkersDynamoDbTests
         Str(escrow, DisputeDispositionFields.WaitOverdueLoggedFor).Should().Be(chosenAt);
         AssertUntouched(escrow);
 
+        // Another choice and then the wait again: a new disputeDispositionAt.
         var chosenAgain = HoursAgo(24 * 7 + 1);
         await UpdateAsync(escrowId, "SET #at = :at", new Dictionary<string, AttributeValue> { [":at"] = new() { S = chosenAgain } },
             new Dictionary<string, string> { ["#at"] = DisputeDispositionFields.At });

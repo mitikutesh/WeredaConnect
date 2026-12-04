@@ -65,6 +65,8 @@ interface DynamoTableDef {
  * hours a line is written.
  * FUP-576 (not in the count above either): 1 alarm, one metric ($0.10), and 2 log filter metrics without a default
  * (ConductReadFailed, ConductReadTruncated), billed only in the hours a line is written.
+ * FUP-466 and FUP-467 (not in the count above either): 2 alarms ($0.20), 2 log filter metrics without a default
+ * (AdminQueueNewlyOverdue, DisputeVerdictWaitNewlyOverdue), billed only in the hours a line is written.
  *
  * References Lambda functions and DynamoDB tables by name (no cross-stack refs needed).
  */
@@ -1422,8 +1424,9 @@ export class MonitoringStack extends cdk.Stack {
       'Dispute Verdict Wait Newly Overdue',
       'A farmer_wins verdict whose admin chose wait_for_delivery has just passed seven days with its order still ' +
         'not delivered (DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE in the escrow-cron log group, with escrowId, op, ageDays ' +
-        'and legs, the fields of DISPUTE_VERDICT_WAIT_OVERDUE). Logged once per wait (keyed on the time the admin ' +
-        'chose it, so choosing it again is announced again) by the first hourly sweep that reports it, so it fires ' +
+        'and legs, the fields of DISPUTE_VERDICT_WAIT_OVERDUE). Logged once per recorded wait (keyed on the time it ' +
+        'was recorded; the same wait sent again keeps that time, a wait recorded after another choice is announced ' +
+        'again) by the first hourly sweep that reports it, so it fires ' +
         'even while dispute-verdict-wait-overdue is already in ALARM for other escrows. It clears by itself 5 to 15 ' +
         'minutes later; that OK says nothing about the wait. No money moved. Open Disputes > Awaiting settlement ' +
         'and choose again: settle_now once the goods were picked up and the trucker stopped, or keep waiting ' +
@@ -1790,7 +1793,8 @@ export class MonitoringStack extends cdk.Stack {
         'notify here: admin-queue-newly-overdue does (FUP-466).',
     );
 
-    // FUP-466: the edge twin, once per queue entry (keyed on its queue time) and once per capped escrow whose
+    // FUP-466: the edge twin, once per queue entry and due time (its queue time, or the later pickup deadline of an
+    // accepted order, so a moved deadline is announced again) and once per capped escrow whose
     // order is missing or that has none (keyed on its hold cap). The marker is on the escrow row: the order row
     // syncs to the parties and two streams watch it.
     const adminQueueNewlyOverdueAlarm = newlyOverdueAlarm(
@@ -1799,15 +1803,15 @@ export class MonitoringStack extends cdk.Stack {
       'AdminQueueNewlyOverdue',
       'Admin Queue Newly Overdue',
       'An order escrow held 21 days after funding has just been due in the admin stuck-order queue for 24 hours ' +
-        '(ADMIN_QUEUE_NEWLY_OVERDUE in the escrow-cron log group, with orderId, reason, ageHours and for ' +
-        'reason=no_order the escrowId, the fields of ADMIN_QUEUE_OVERDUE). Logged once per queue entry (keyed on ' +
-        'its queue time, so an escrow queued again is announced again) or per capped escrow without its order ' +
-        '(keyed on the hold cap) by the first hourly run that reports it, so it fires even while ' +
-        'admin-queue-overdue is already in ALARM for older entries. It clears by itself 5 to 15 minutes later; that ' +
-        'OK says nothing about the entry. Nothing moves the money by itself. Open /transactions/<orderId> in the ' +
-        'admin app and follow admin-queue-overdue (runbook in .ai/deployment.md). Never refund an accepted order ' +
-        'by hand. A line repeated for the same entry means its marker could not be written (throttling or IAM on ' +
-        'the escrows table); fix that.',
+        '(ADMIN_QUEUE_NEWLY_OVERDUE in the escrow-cron log group, the fields of ADMIN_QUEUE_OVERDUE). Logged once ' +
+        'per queue entry and due time (the queue time, or the later pickup deadline of an accepted order, so an ' +
+        'entry overdue again after a pickup reopen moved its deadline is announced again) or per capped escrow ' +
+        'without its order (keyed on the hold cap), by the first hourly run that reports it, so it fires even while ' +
+        'admin-queue-overdue is already in ALARM. It clears by itself 5 to 15 minutes later; that OK says nothing ' +
+        'about the entry. Nothing moves the money by itself. Open /transactions/<orderId> in the admin app and ' +
+        'follow admin-queue-overdue (runbook in .ai/deployment.md). Never refund an accepted order by hand. A line ' +
+        'repeated for the same entry with no pickup reopen or new queue entry means its marker could not be ' +
+        'written (throttling or IAM on the escrows table); fix that.',
     );
 
     // ESC-01: live order payments. The Telebirr webhook (and its log group) only

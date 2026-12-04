@@ -3664,8 +3664,8 @@ public sealed partial class EscrowService
     /// <summary>
     /// FUP-467: true once per recorded wait, keyed on the stored time it counts from (<see cref="WaitSince"/>, as
     /// text, so an unreadable time is still a key): when the marker read with <paramref name="escrow"/> does not name it
-    /// and the conditional write that sets it lands (false: another run marked it, or the escrow was settled or the
-    /// wait chosen again since the read). A row without either time or without its <c>createdAt</c>, or a write that
+    /// and the conditional write that sets it lands (false: another run marked it, or the escrow was settled or
+    /// another choice recorded since the read). The same wait sent again is a replay and keeps its time. A row without either time or without its <c>createdAt</c>, or a write that
     /// fails for another reason, announces anyway: the next run may announce it again (the FUP-06 rules).
     /// </summary>
     private async Task<bool> IsDisputeWaitNewlyOverdueAsync(Dictionary<string, object> escrow, string escrowId)

@@ -4631,7 +4631,7 @@ Rules:
 - A disposition is audited first (escrow-audit `dispute_resolved_goods_returned`, `dispute_resolved_delivered_anyway`, `dispute_resolved_settled_early`, `dispute_resolved_waiting_for_delivery` or `dispute_resolved_settled_as_is`, with metadata `disposition=..;reason=..;legs=..`, plus a transaction-audit row). If the audit write fails nothing moves: `503 ESCROW_012`, send the same verdict again.
 - If the order or delivery did not move: `503 ESCROW_012` "The verdict and its disposition are recorded, but the order or delivery did not move (...). Nothing was settled: send the same verdict again to finish."
 - If the legs moved in the meantime and now follow the verdict, the disposition is kept but not used: "the disposition was not needed".
-- A `wait_for_delivery` older than 7 days alarms every hourly sweep (`dispute-verdict-wait-overdue`). The first sweep that reports it also logs `DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE` once (`dispute-verdict-wait-newly-overdue`), so a second wait notifies even while the first alarm is in ALARM. A wait you choose again is announced again after its own 7 days. Your own release or refund of the escrow never counts as that report.
+- A `wait_for_delivery` older than 7 days alarms every hourly sweep (`dispute-verdict-wait-overdue`). The first sweep that reports it also logs `DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE` once (`dispute-verdict-wait-newly-overdue`), so a second wait notifies even while the first alarm is in ALARM. Sending the same wait again changes nothing (the choice and its time stay); only a wait recorded after a different choice gets a new time and is announced again after its own 7 days. Your own release or refund of the escrow never counts as that report.
 
 Sources: `server/src/Services/DisputeVerdictMirror.cs` (DisputeDisposition, DispositionPlan.Fits, DispositionCase, ApplyDispositionAsync, SettleAsIsAsync, CloseDeliveryAsync), `server/src/Functions/AdminFunction.cs` (DispositionRefusal, RecordDispositionAsync), `server/src/Services/EscrowService.cs` (WaitForDeliveryAlarmAfter), `admin/src/components/disputes/DisputeVerdict.tsx`.
 
@@ -9082,7 +9082,7 @@ Money alarms (15 minute periods, ALARM on 1 of the last 5 periods unless noted):
 | `escrow-delivery-stamp-failures` | `ESCROW_DELIVERY_STAMP_FAILED` (sync, escrow-cron) | Until the stamp lands, auto-release never pays; the hourly sweep retries |
 | `order-money-mismatch` | `ORDER_MONEY_MISMATCH` (escrow-cron) | The order does not show what its escrow says |
 | `admin-queue-overdue` | `ADMIN_QUEUE_OVERDUE`: an order escrow held 21 days after funding, due in the stuck-order queue for 24 hours | Open `/transactions/{orderId}` |
-| `admin-queue-newly-overdue` (5 min, 1 of 2) | `ADMIN_QUEUE_NEWLY_OVERDUE`: an entry just became due for 24 hours (once per entry, and once per capped escrow whose order is missing or that has none) | Same |
+| `admin-queue-newly-overdue` (5 min, 1 of 2) | `ADMIN_QUEUE_NEWLY_OVERDUE`: an entry just became due for 24 hours (once per entry and due time, so again after a pickup reopen moved its deadline; once per capped escrow whose order is missing or that has none) | Same |
 | `risk-settlement-skipped` | `RISK_SETTLEMENT_SKIPPED` (escrow-cron) | The fraud gate left money unmoved; see Fraud Review |
 | `risk-score-unavailable` | `RISK_SCORE_UNAVAILABLE` | A risk score read failed |
 | `risk-score-truncated` | `RISK_SCORE_TRUNCATED` | A user had too many signal rows and was scored CRITICAL on purpose |

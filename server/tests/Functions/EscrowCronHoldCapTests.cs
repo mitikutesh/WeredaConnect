@@ -1132,7 +1132,7 @@ public class EscrowCronHoldCapTests
     [Fact]
     public async Task Report_AnEntryQueuedAgain_IsAnnouncedAgain_ARefusedMarkerIsNot()
     {
-        // The marker names an earlier entry of the same escrow: this entry (a new queue time) is new.
+        // The marker names an earlier entry of the same escrow: this entry (a new queue time, so a new due time) is new.
         var queuedAt = DateTime.UtcNow.AddHours(-26);
         QueueHas(queuedAt: queuedAt);
         var escrow = Escrow(DateTime.UtcNow.AddDays(-23), holdCapReachedAt: "x");
@@ -1150,20 +1150,59 @@ public class EscrowCronHoldCapTests
     }
 
     [Fact]
-    public async Task Report_AnAcceptedOrderDueFromItsPickupDeadline_IsKeyedOnTheQueueTime()
+    public async Task Report_AnAcceptedOrderDueFromItsPickupDeadline_IsKeyedOnTheDeadline()
     {
-        // The due time moves with the pickup deadline; the marker does not, so a moved deadline is not a new entry.
-        var queuedAt = DateTime.UtcNow.AddHours(-80);
-        QueueHas(queuedAt: queuedAt);
+        // The marker keys on the review's due time: the later pickup deadline of an accepted order.
+        QueueHas(queuedAt: DateTime.UtcNow.AddHours(-80));
         EscrowRowIs(Escrow(DateTime.UtcNow.AddDays(-24), holdCapReachedAt: "x"));
-        OrderIs("accepted", pickupDeadlineAt: DateTime.UtcNow.AddHours(-26));
+        var deadline = DateTime.UtcNow.AddHours(-26);
+        OrderIs("accepted", pickupDeadlineAt: deadline);
         _escrows.TryMarkAdminQueueOverdueLoggedAsync(EscrowId, Arg.Any<string>(), Arg.Any<string>()).Returns(true);
 
         await RunAsync();
 
-        await _escrows.Received(1).TryMarkAdminQueueOverdueLoggedAsync(EscrowId, Arg.Any<string>(), queuedAt.ToString("o"));
+        await _escrows.Received(1).TryMarkAdminQueueOverdueLoggedAsync(EscrowId, Arg.Any<string>(), deadline.ToString("o"));
         LogLines("ADMIN_QUEUE_NEWLY_OVERDUE").Should().ContainSingle()
             .Which.Should().Contain("ADMIN_QUEUE_NEWLY_OVERDUE orderId=ord-1 reason=hold_cap ageHours=26");
+    }
+
+    [Fact]
+    public async Task Report_AnAnnouncedEntryWhosePickupDeadlineMoved_IsAnnouncedAgain_OnceOverdueFromTheNewDeadline()
+    {
+        // An admin's pickup reopen writes a new pickupDeadlineAt and keeps adminQueuedAt. The entry announced from
+        // the old deadline goes overdue again 24 hours after the new one: a standing admin-queue-overdue must not
+        // mask it.
+        QueueHas(queuedAt: DateTime.UtcNow.AddHours(-120));
+        var escrow = Escrow(DateTime.UtcNow.AddDays(-26), holdCapReachedAt: "x");
+        escrow[AdminQueueFields.OverdueLoggedFor] = DateTime.UtcNow.AddHours(-90).ToString("o");
+        EscrowRowIs(escrow);
+        var moved = DateTime.UtcNow.AddHours(-25);
+        OrderIs("accepted", pickupDeadlineAt: moved);
+        _escrows.TryMarkAdminQueueOverdueLoggedAsync(EscrowId, (string)escrow["createdAt"], moved.ToString("o")).Returns(true);
+
+        var summary = await RunAsync();
+
+        LogLines("ADMIN_QUEUE_NEWLY_OVERDUE").Should().ContainSingle()
+            .Which.Should().Contain("ADMIN_QUEUE_NEWLY_OVERDUE orderId=ord-1 reason=hold_cap ageHours=25");
+        summary["adminQueueNewlyOverdue"].Should().Be("1");
+    }
+
+    [Fact]
+    public async Task Report_AnAnnouncedEntryWhosePickupDeadlineDidNotMove_IsNotAnnouncedAgain()
+    {
+        QueueHas(queuedAt: DateTime.UtcNow.AddHours(-120));
+        var deadline = DateTime.UtcNow.AddHours(-90);
+        var escrow = Escrow(DateTime.UtcNow.AddDays(-26), holdCapReachedAt: "x");
+        escrow[AdminQueueFields.OverdueLoggedFor] = deadline.ToString("o");
+        EscrowRowIs(escrow);
+        OrderIs("accepted", pickupDeadlineAt: deadline);
+
+        var summary = await RunAsync();
+
+        Logs.Should().Contain("ADMIN_QUEUE_OVERDUE orderId=ord-1 reason=hold_cap ageHours=90");
+        LogLines("ADMIN_QUEUE_NEWLY_OVERDUE").Should().BeEmpty();
+        summary["adminQueueNewlyOverdue"].Should().Be("0");
+        await _escrows.DidNotReceive().TryMarkAdminQueueOverdueLoggedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
     }
 
     [Fact]
