@@ -27,6 +27,7 @@ import 'package:wereda_connect/features/trip_listing/presentation/widgets/trip_b
 import 'package:wereda_connect/features/trip_listing/presentation/widgets/trip_pickup_scans.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/widgets/trip_status_kind.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/contact_locked_note.dart';
 import 'package:wereda_connect/shared/widgets/fieldway.dart';
@@ -80,17 +81,17 @@ class TripDetailScreen extends StatelessWidget {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(l10n.tripCancelledSuccess)),
           );
-          Navigator.of(context).pop();
+          popIfCurrent(context);
         } else if (state is TripStarted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(l10n.tripStartedSuccess)),
           );
-          Navigator.of(context).pop();
+          popIfCurrent(context);
         } else if (state is TripDelivered) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(l10n.tripDeliveredSuccess)),
           );
-          Navigator.of(context).pop();
+          popIfCurrent(context);
         } else if (state is TripListingError) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(

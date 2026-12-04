@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:wereda_connect/core/errors/app_error.dart';
+import 'package:wereda_connect/core/models/rating.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
 import 'package:wereda_connect/features/rating/domain/repositories/base_rating_repository.dart';
 import 'package:wereda_connect/features/rating/presentation/bloc/rating_bloc.dart';
@@ -127,6 +130,81 @@ void main() {
         find.text(localizeErrorCode(AppErrorCode.server, l10n)),
         findsNothing,
       );
+    });
+  }
+
+  // FUP-687: a role change of the session closes the dialog while the
+  // rating is sent; its answer (rated, or rated already) comes during the
+  // closing animation and must not close the page under it.
+  for (final (outcome, answer) in [
+    ('rated', (Completer<Rating> sent) => sent.complete(Rating())),
+    (
+      'rated already',
+      (Completer<Rating> sent) =>
+          sent.completeError(const AlreadyRatedException()),
+    ),
+  ]) {
+    testWidgets('$outcome after a role change closed it: the page stays',
+        (tester) async {
+      final sent = Completer<Rating>();
+      when(
+        () => repo.createRating(
+          orderId: any(named: 'orderId'),
+          raterId: any(named: 'raterId'),
+          rateeId: any(named: 'rateeId'),
+          rateeRole: any(named: 'rateeRole'),
+          stars: any(named: 'stars'),
+          comment: any(named: 'comment'),
+        ),
+      ).thenAnswer((_) => sent.future);
+      final bloc = RatingBloc(repository: repo);
+      addTearDown(bloc.close);
+      late NavigatorState navigator;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                navigator = Navigator.of(context);
+                return TextButton(
+                  onPressed: () => showDialog<bool>(
+                    context: context,
+                    builder: (_) => BlocProvider<RatingBloc>.value(
+                      value: bloc,
+                      child: const RateCounterpartyDialog(
+                        orderId: 'order-1',
+                        raterId: 'buyer-1',
+                        rateeId: 'farmer-1',
+                        rateeRole: 'farmer',
+                        rateeName: 'Farmer',
+                      ),
+                    ),
+                  ),
+                  child: const Text('the order'),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('the order'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.submitRating));
+      await tester.pump();
+
+      navigator.popUntil((route) => route.isFirst);
+      await tester.pump();
+      expect(find.byType(RateCounterpartyDialog), findsOneWidget);
+      answer(sent);
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(RateCounterpartyDialog), findsNothing);
+      expect(find.text('the order'), findsOneWidget);
+      expect(navigator.canPop(), isFalse);
     });
   }
 }

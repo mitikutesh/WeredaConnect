@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import 'package:wereda_connect/core/models/payment_intent.dart';
 import 'package:wereda_connect/features/escrow_payment/presentation/bloc/escrow_bloc.dart';
 import 'package:wereda_connect/features/escrow_payment/presentation/bloc/escrow_event.dart';
 import 'package:wereda_connect/features/escrow_payment/presentation/bloc/escrow_state.dart';
@@ -323,5 +324,60 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
       expect(find.byIcon(Icons.check), findsNothing);
     });
+  });
+
+  // FUP-687: a payment saved to send later closes the screen. A role change
+  // of the session closes it while the payment is under way; the answer
+  // comes during its closing animation and must not close the page under
+  // it. (Its replace by the status screen is in the shells' role change
+  // tests.)
+  testWidgets('queued after a role change closed it: the page under it stays',
+      (tester) async {
+    final states = StreamController<EscrowState>.broadcast();
+    addTearDown(states.close);
+    when(() => escrowBloc.stream).thenAnswer((_) => states.stream);
+    late NavigatorState navigator;
+    await tester.pumpWidget(
+      BlocProvider<EscrowBloc>.value(
+        value: escrowBloc,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+          home: Builder(
+            builder: (context) {
+              navigator = Navigator.of(context);
+              return const Scaffold(body: Text('the delivery'));
+            },
+          ),
+        ),
+      ),
+    );
+    unawaited(
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const InitiatePaymentScreen(
+            deliveryId: 'del-001-long-id',
+            buyerId: 'buyer-001',
+            farmerId: 'farmer-001',
+            farmerName: 'Abebe Kebede',
+            amount: 15000,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    navigator.popUntil((route) => route.isFirst);
+    await tester.pump();
+    expect(find.byType(InitiatePaymentScreen), findsOneWidget);
+    states.add(PaymentQueued(intent: PaymentIntent()));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(InitiatePaymentScreen), findsNothing);
+    expect(find.text('the delivery'), findsOneWidget);
+    expect(navigator.canPop(), isFalse);
   });
 }

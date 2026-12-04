@@ -13,6 +13,7 @@ import 'package:wereda_connect/features/escrow_payment/presentation/bloc/escrow_
 import 'package:wereda_connect/features/escrow_payment/presentation/bloc/escrow_state.dart';
 import 'package:wereda_connect/features/escrow_payment/presentation/escrow_error_l10n.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/fieldway.dart';
 import 'package:wereda_connect/shared/widgets/fw_detail_header.dart';
@@ -155,7 +156,7 @@ class _RaiseDisputeScreenState extends State<RaiseDisputeScreen> {
               content: Text(l10n.escrowDisputeSuccess),
             ),
           );
-          Navigator.of(context).pop();
+          popIfCurrent(context);
         } else if (state is EscrowError && state.code == stepUpRequiredCode) {
           // High-value escrow with an old session: confirm the password,
           // then raise the same dispute again.

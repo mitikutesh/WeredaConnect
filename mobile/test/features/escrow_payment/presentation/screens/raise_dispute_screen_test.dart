@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +7,7 @@ import 'package:mocktail/mocktail.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
+import 'package:wereda_connect/core/models/payment.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
@@ -326,5 +329,61 @@ void main() {
       // Warning icon should be replaced by loading spinner
       expect(findSubmitButton(), findsNothing);
     });
+  });
+
+  // FUP-687: a role change of the session closes the screen while the
+  // dispute is sent; the answer comes during its closing animation and must
+  // not close the page under it.
+  testWidgets('raised after a role change closed it: the page under it stays',
+      (tester) async {
+    final states = StreamController<EscrowState>.broadcast();
+    addTearDown(states.close);
+    when(() => escrowBloc.stream).thenAnswer((_) => states.stream);
+    late NavigatorState navigator;
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<EscrowBloc>.value(value: escrowBloc),
+          BlocProvider<AuthBloc>.value(value: authBloc),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+          home: Builder(
+            builder: (context) {
+              navigator = Navigator.of(context);
+              return const Scaffold(body: Text('the payment'));
+            },
+          ),
+        ),
+      ),
+    );
+    unawaited(
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const RaiseDisputeScreen(
+            escrowId: 'esc-001',
+            amount: 15000,
+            deliveryId: 'del-001-long-id',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    navigator.popUntil((route) => route.isFirst);
+    await tester.pump();
+    expect(find.byType(RaiseDisputeScreen), findsOneWidget);
+    states.add(
+      DisputeRaisedSuccess(payment: Payment()..paymentId = 'esc-001'),
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(RaiseDisputeScreen), findsNothing);
+    expect(find.text('the payment'), findsOneWidget);
+    expect(navigator.canPop(), isFalse);
   });
 }

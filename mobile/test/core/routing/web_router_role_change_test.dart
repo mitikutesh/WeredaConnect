@@ -20,6 +20,7 @@ import 'package:wereda_connect/shared/layout/adaptive_shell.dart';
 import 'package:wereda_connect/shared/navigation/role_navigation.dart';
 
 import '../../helpers/self_closing_after_await.dart';
+import '../../helpers/self_closing_on_answer.dart';
 
 class _MockAuthBloc extends Mock implements AuthBloc {}
 
@@ -446,6 +447,42 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(closing.shown, findsNothing);
+        expect(find.text('page /profile'), findsOneWidget);
+      });
+    }
+  });
+
+  // FUP-687: a screen that closes itself, or puts another in its place,
+  // from a bloc listener on its answer, closed by the role change while the
+  // answer is under way (closeOverPages), must neither pop the page under
+  // it nor put a screen of the old role in the page's place.
+  group('a screen that closes itself on its answer', () {
+    for (final (from, to) in _roleChanges) {
+      testWidgets('${from.name} to ${to.name} on /profile: the page survives',
+          (tester) async {
+        final closing = SelfClosingOnAnswer(from);
+        when(() => auth.state).thenReturn(_session(from));
+        await pumpWebRouter(
+          tester,
+          location: '/profile',
+          page: (path) => Column(
+            children: [Text('page $path'), closing.opener('open')],
+          ),
+        );
+        await closing.open(tester, 'open');
+
+        // The role change closes it; its answer comes while it animates.
+        when(() => auth.state).thenReturn(_session(to));
+        states.add(_session(to));
+        await tester.pump();
+        expect(closing.shown, findsOneWidget);
+        closing.answer();
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(closing.shown, findsNothing);
+        expect(closing.replacement, findsNothing);
         expect(find.text('page /profile'), findsOneWidget);
       });
     }

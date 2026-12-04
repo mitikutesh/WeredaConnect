@@ -10,6 +10,7 @@ import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/auth/screens/reset_password_screen.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/fieldway.dart';
 import 'package:wereda_connect/shared/widgets/join_chrome.dart';
@@ -89,8 +90,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     return BlocListener<AuthBloc, AuthState>(
       listener: (context, state) {
         if (state is AuthPasswordResetCodeSent) {
-          // Navigate to reset password screen with phone number
-          Navigator.of(context).pushReplacement(
+          // Navigate to reset password screen with phone number. FUP-687:
+          // not in the place of the screen under this one, if Back closed
+          // it while the code was sent.
+          pushReplacementIfCurrent(
+            context,
             MaterialPageRoute<void>(
               builder: (_) => ResetPasswordScreen(
                 phoneNumber: state.phoneNumber,

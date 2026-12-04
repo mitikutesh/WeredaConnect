@@ -24,6 +24,7 @@ import 'package:wereda_connect/features/delivery_verification/presentation/bloc/
 import 'package:wereda_connect/features/delivery_verification/presentation/delivery_error_l10n.dart';
 import 'package:wereda_connect/features/delivery_verification/presentation/widgets/photo_evidence_widget.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/fieldway.dart';
 import 'package:wereda_connect/shared/widgets/fw_detail_header.dart';
@@ -470,7 +471,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
               ),
             );
           }
-          Navigator.of(context).pop(true);
+          popIfCurrent(context, true);
         } else if (state is DeliveryError && _refusesTheCode(state)) {
           // TruckerQrFailedM: the server did not take the code. The same
           // failed page as a scan the phone refused, with the server's

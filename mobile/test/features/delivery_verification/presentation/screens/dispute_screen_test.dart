@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -118,6 +120,117 @@ void main() {
       expect(find.text('Dispute window expired'), findsOneWidget);
       final submit = find.widgetWithText(FilledButton, 'Submit Dispute');
       expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    });
+  });
+
+  // FUP-687: the dispute screen closes itself on its answer (DisputeRaised),
+  // once, and says so once. The app's DeliveryBloc reads the trip's
+  // deliveries after it; that load is not its answer.
+  group('DisputeScreen closing on its answer', () {
+    late StreamController<DeliveryState> states;
+    late NavigatorState navigator;
+
+    setUp(() {
+      states = StreamController<DeliveryState>.broadcast();
+      when(() => bloc.stream).thenAnswer((_) => states.stream);
+    });
+
+    tearDown(() => states.close());
+
+    /// The live trip, with the dispute opened over it (its Report a problem).
+    Future<void> openOverLiveTrip(WidgetTester tester) async {
+      await tester.pumpWidget(
+        BlocProvider<DeliveryBloc>.value(
+          value: bloc,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            home: Builder(
+              builder: (context) {
+                navigator = Navigator.of(context);
+                return const Scaffold(body: Text('live trip'));
+              },
+            ),
+          ),
+        ),
+      );
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => DisputeScreen(
+              delivery: _delivery(
+                confirmedAt:
+                    DateTime.now().toUtc().subtract(const Duration(hours: 1)),
+              ),
+              userId: 'buyer-001',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(DisputeScreen), findsOneWidget);
+    }
+
+    /// How many snack bars saying [text] show, one after the other.
+    Future<int> snackBarsShown(WidgetTester tester, String text) async {
+      var shown = 0;
+      while (shown < 5 &&
+          find.widgetWithText(SnackBar, text).evaluate().isNotEmpty) {
+        shown++;
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+      }
+      return shown;
+    }
+
+    testWidgets('raised: it closes once, the live trip stays, said once',
+        (tester) async {
+      await openOverLiveTrip(tester);
+
+      states.add(const DisputeRaised());
+      await tester.pump();
+      states.add(const DeliveriesLoaded(deliveries: []));
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(DisputeScreen), findsNothing);
+      expect(find.text('live trip'), findsOneWidget);
+      expect(navigator.canPop(), isFalse);
+      expect(await snackBarsShown(tester, 'Submit Dispute'), 1);
+    });
+
+    testWidgets('a deliveries load while it is open leaves it open',
+        (tester) async {
+      await openOverLiveTrip(tester);
+
+      states.add(const DeliveriesLoaded(deliveries: []));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DisputeScreen), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets(
+        'raised after a role change closed it: the page under it stays, '
+        'nothing said', (tester) async {
+      await openOverLiveTrip(tester);
+
+      navigator.popUntil((route) => route.isFirst);
+      await tester.pump();
+      expect(find.byType(DisputeScreen), findsOneWidget);
+      states.add(const DisputeRaised());
+      await tester.pump();
+      states.add(const DeliveriesLoaded(deliveries: []));
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(DisputeScreen), findsNothing);
+      expect(find.text('live trip'), findsOneWidget);
+      expect(navigator.canPop(), isFalse);
+      expect(find.byType(SnackBar), findsNothing);
     });
   });
 }

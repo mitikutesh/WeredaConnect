@@ -1400,4 +1400,32 @@ void main() {
       expect(find.text(am.qrFailedTitle), findsOneWidget);
     });
   });
+
+  // FUP-687: a role change of the session closes the scan screen while its
+  // confirm is sent (the trucker's pickup, the buyer's delivery); the
+  // answer comes during its closing animation and must not close the page
+  // under it.
+  for (final (type, answer) in [
+    (VerificationType.pickup, const PickupConfirmed()),
+    (VerificationType.delivery, const DeliveryConfirmed()),
+  ]) {
+    testWidgets(
+        '${type.name} confirmed after a role change closed it: the page '
+        'under it stays', (tester) async {
+      await pumpScreen(tester, type, pushed: true);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+
+      navigator.popUntil((route) => route.isFirst);
+      await tester.pump();
+      expect(find.byType(QrScanScreen), findsOneWidget);
+      states.add(answer);
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(QrScanScreen), findsNothing);
+      expect(find.text('open'), findsOneWidget);
+      expect(navigator.canPop(), isFalse);
+    });
+  }
 }

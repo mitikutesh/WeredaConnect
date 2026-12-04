@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:wereda_connect/core/models/user.dart';
+import 'package:wereda_connect/core/routing/app_router.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 
@@ -70,7 +72,7 @@ void main() {
         (tester) async {
       await pumpScreen(tester);
 
-      popIfCurrent(screen, 'saved');
+      expect(popIfCurrent(screen, 'saved'), isTrue);
       await tester.pumpAndSettle();
 
       expect(find.text('screen'), findsNothing);
@@ -84,7 +86,7 @@ void main() {
       await pumpScreen(tester);
       await pushThread(tester);
 
-      popIfCurrent(screen, 'saved');
+      expect(popIfCurrent(screen, 'saved'), isTrue);
       await tester.pumpAndSettle();
 
       expect(find.text('thread'), findsOneWidget);
@@ -102,7 +104,7 @@ void main() {
       await pumpScreen(tester);
       await closeByRoleChange(tester);
 
-      popIfCurrent(screen, 'saved');
+      expect(popIfCurrent(screen, 'saved'), isFalse);
       await tester.pumpAndSettle();
 
       expect(find.text('home'), findsOneWidget);
@@ -191,5 +193,108 @@ void main() {
     expect(appeal.shown, findsNothing);
     expect(find.text('open'), findsOneWidget);
     expect(navigator.canPop(), isFalse);
+  });
+
+  // FUP-687: for a screen that leaves by its own way (the web's router).
+  group('routeIsOpen', () {
+    testWidgets('while current, and under a route pushed meanwhile',
+        (tester) async {
+      await pumpScreen(tester);
+      expect(routeIsOpen(screen), isTrue);
+
+      await pushThread(tester);
+
+      expect(routeIsOpen(screen), isTrue);
+    });
+
+    testWidgets('not once something else closed it', (tester) async {
+      await pumpScreen(tester);
+      await closeByRoleChange(tester);
+
+      expect(routeIsOpen(screen), isFalse);
+    });
+  });
+
+  // FUP-687: the web's order detail is a page of the router. Removed or
+  // replaced in place under a route pushed over it, the router would put it
+  // back on its next build, over that route.
+  group('a page of the web router under a route pushed over it', () {
+    late GoRouter router;
+    late BuildContext page;
+
+    Future<void> pumpPage(WidgetTester tester) async {
+      router = GoRouter(
+        initialLocation: '/orders',
+        routes: [
+          ShellRoute(
+            pageBuilder: (context, state, child) =>
+                webPageFor(state, Scaffold(body: child)),
+            routes: [
+              GoRoute(
+                path: '/orders',
+                pageBuilder: (context, state) =>
+                    webPageFor(state, const Text('orders')),
+              ),
+              GoRoute(
+                path: '/orders/:orderId',
+                pageBuilder: (context, state) => webPageFor(
+                  state,
+                  Builder(
+                    builder: (context) {
+                      page = context;
+                      return const Text('the order');
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      unawaited(router.push<void>('/orders/o-1'));
+      await tester.pumpAndSettle();
+      navigator = Navigator.of(page);
+      await pushThread(tester);
+    }
+
+    /// The router builds its pages again (it does on each auth state).
+    Future<void> refresh(WidgetTester tester) async {
+      router.refresh();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('popIfCurrent leaves it to the router', (tester) async {
+      await pumpPage(tester);
+
+      expect(popIfCurrent(page), isFalse);
+      await tester.pumpAndSettle();
+      await refresh(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('thread'), findsOneWidget);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('the order'), findsOneWidget);
+      expect(router.state.matchedLocation, '/orders/o-1');
+    });
+
+    testWidgets('pushReplacementIfCurrent leaves it to the router',
+        (tester) async {
+      await pumpPage(tester);
+
+      pushReplacementIfCurrent(page, payment());
+      await tester.pumpAndSettle();
+      await refresh(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('thread'), findsOneWidget);
+      expect(find.text('payment', skipOffstage: false), findsNothing);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('the order'), findsOneWidget);
+      expect(router.state.matchedLocation, '/orders/o-1');
+    });
   });
 }
