@@ -194,7 +194,7 @@ public partial class SyncFunction
                 var attemptStatus = ItemString(order, "status");
                 await EmitTxAuditAsync(context, orderId, "order", orderId, "handoff_check_in", attemptStatus, attemptStatus,
                     metadata: $"kind={PickupJudgement.Kind.ArrivedDropoff};outOfRange=true;distanceKm={DropoffJudgement.Km(km)}"
-                              + (late ? ";late=true" : string.Empty) + MockedNote(checkIn));
+                              + (late ? ";late=true" : string.Empty) + FixNotes(checkIn));
             }
 
             if (late && attemptKept)
@@ -238,13 +238,14 @@ public partial class SyncFunction
             }
         }
 
-        // FUP-289: a mocked fix is kept unmeasured, so T9 never confirms on it (a silent_buyer dispute instead).
+        // FUP-289: a mocked fix is kept unmeasured, so T9 never confirms on it (a silent_buyer dispute instead). FUP-445:
+        // so is a fix coarser than 1,000 m.
         await RecordMockedCheckInAsync(checkIn, callerId, context);
         var measured = PickupJudgement.Measured(checkIn, distanceKm);
         var status = ItemString(order, "status");
         await EmitTxAuditAsync(context, orderId, "order", orderId, "handoff_check_in", status, status,
             metadata: $"kind={PickupJudgement.Kind.ArrivedDropoff};distanceChecked={(measured ? "true" : "false")};late={(late ? "true" : "false")}"
-                      + MockedNote(checkIn));
+                      + FixNotes(checkIn));
 
         if (!late)
         {

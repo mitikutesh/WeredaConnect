@@ -46,6 +46,8 @@ public sealed class SyncFunctionHandoffCheckInTests
     private readonly ISyncMetadataRepository _syncMeta = Substitute.For<ISyncMetadataRepository>();
     private readonly IFraudDetectionService _fraud = Substitute.For<IFraudDetectionService>();
     private readonly IDeliveryQrSecretRepository _secrets = Substitute.For<IDeliveryQrSecretRepository>();
+    private readonly ITransactionAuditRepository _audit = Substitute.For<ITransactionAuditRepository>();
+    private readonly List<Dictionary<string, object>> _auditRows = new();
     private readonly TestLambdaContext _context = new();
 
     private Dictionary<string, object> _order;
@@ -67,6 +69,7 @@ public sealed class SyncFunctionHandoffCheckInTests
             });
         _orders.TryEnterAdminQueueAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>())
             .Returns(true);
+        _audit.AppendAsync(Arg.Do<Dictionary<string, object>>(e => _auditRows.Add(e))).Returns(Task.CompletedTask);
     }
 
     // ===== fixture =====
@@ -102,7 +105,7 @@ public sealed class SyncFunctionHandoffCheckInTests
     }
 
     private SyncFunction MakeFunction() => new(_syncMeta, _crops, _dynamoDb, "test-trips-table", DeliveriesTable,
-        fraudService: _fraud, orderRepo: _orders, qrSecretRepo: _secrets)
+        fraudService: _fraud, orderRepo: _orders, qrSecretRepo: _secrets, transactionAuditRepo: _audit)
     {
         CommitmentsEnabled = _commitments,
         PickupClassificationEnabled = _classification
@@ -538,6 +541,70 @@ public sealed class SyncFunctionHandoffCheckInTests
         var result = await CheckInAsync(TruckerId, data);
 
         MessageOf(result).Should().StartWith($"{PickupJudgement.ValidationCode}: ").And.Contain("mocked must be a boolean.");
+        await NoWriteAsync();
+    }
+
+    // ===== FUP-445: a fix coarser than 1,000 m =====
+
+    [Theory]
+    [InlineData(TruckerId, PickupJudgement.Kind.ArrivedPickup, false)]
+    [InlineData(BuyerId, PickupJudgement.Kind.ArrivedPickup, true)]
+    [InlineData(FarmerId, PickupJudgement.Kind.CropsReady, false)]
+    public async Task FUP445_ACoarseCheckIn_IsTaken_AndKeptUnmeasured_WithNoSignal(string caller, string kind, bool selfPickup)
+    {
+        _order = Order(selfPickup: selfPickup);
+        var data = kind == PickupJudgement.Kind.ArrivedPickup ? Arrival() : CropsReady(latitude: NearLat);
+        data["accuracyM"] = 3200;
+
+        var result = await CheckInAsync(caller, data);
+
+        result.GetProperty("status").GetString().Should().Be("success", result.ToString());
+        var (storedKind, entry, _) = _recorded.Should().ContainSingle().Subject;
+        storedKind.Should().Be(kind);
+        entry[PickupJudgement.EntryDistanceChecked].Should().Be(false, "a fix coarser than 1,000 m is never measured");
+        entry[PickupJudgement.EntryCoarse].Should().Be(true);
+        entry[PickupJudgement.EntryAccuracyM].Should().Be(3200.0);
+        entry.Should().NotContainKey(PickupJudgement.EntryMocked);
+        await NoSignalAsync();
+        Logs.Should().Contain($"kind={kind} distanceChecked=False");
+        _auditRows.Should().ContainSingle(e => (string)e["action"] == "handoff_check_in").Which["metadata"]
+            .Should().Be($"kind={kind};distanceChecked=false;late=false;coarse=true");
+    }
+
+    [Theory]
+    [InlineData(1000)]
+    [InlineData(null)]
+    public async Task FUP445_AFixOf1000mOrBetter_OrAnOldAppWithoutAccuracy_IsMeasuredAsBefore(int? accuracyM)
+    {
+        var data = Arrival();
+        if (accuracyM is { } metres)
+        {
+            data["accuracyM"] = metres;
+        }
+        else
+        {
+            data.Remove("accuracyM");
+        }
+
+        var result = await CheckInAsync(TruckerId, data);
+
+        result.GetProperty("status").GetString().Should().Be("success", result.ToString());
+        var (_, entry, _) = _recorded.Should().ContainSingle().Subject;
+        entry[PickupJudgement.EntryDistanceChecked].Should().Be(true);
+        entry.Should().NotContainKey(PickupJudgement.EntryCoarse);
+        _auditRows.Should().ContainSingle(e => (string)e["action"] == "handoff_check_in").Which["metadata"]
+            .Should().Be($"kind={PickupJudgement.Kind.ArrivedPickup};distanceChecked=true;late=false");
+    }
+
+    [Fact]
+    public async Task FUP445_ACoarseArrivalFarFromTheFarm_IsStillTooFar()
+    {
+        var data = Arrival(latitude: FarLat);
+        data["accuracyM"] = 4000;
+
+        var result = await CheckInAsync(TruckerId, data);
+
+        MessageOf(result).Should().StartWith($"{PickupJudgement.TooFarCode}: ");
         await NoWriteAsync();
     }
 

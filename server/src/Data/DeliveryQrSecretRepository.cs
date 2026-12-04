@@ -9,7 +9,7 @@ namespace WeredaConnect.Server.Data;
 ///
 /// Table schema (DeliveryQrSecrets):
 ///   PK: deliveryId (STRING)
-///   nonce (STRING), issuedAt (STRING ISO 8601),
+///   nonce (STRING), issuedAt (STRING ISO 8601, when the current nonce was stored, FUP-323),
 ///   consumedPickedUp / consumedDelivered (STRING operationId, optional),
 ///   codeMissesPickedUp / codeMissesDelivered (STRING SET of attempt ids, "{operationId}:{first
 ///   16 hex of SHA-256 of the code}", taken before the comparison and removed again for a right
@@ -42,9 +42,11 @@ public sealed class DeliveryQrSecretRepository : IDeliveryQrSecretRepository
         var now = DateTime.UtcNow.ToString("o");
         var expiresAt = DateTimeOffset.UtcNow.AddDays(TtlDays).ToUnixTimeSeconds();
 
-        // SET the nonce + TTL, but anchor issuedAt to the FIRST persist (if_not_exists)
-        // and never touch the consumed markers — so a stable re-persist (the "regenerate"
-        // button re-rendering the same token) preserves freshness and single-use state.
+        // SET the nonce + TTL and never touch the consumed markers. FUP-323: a new nonce (the
+        // farmer's Regenerate, or the QR opened again before pickup) starts its own freshness,
+        // as the trucker's renewed drop-off nonce does: the old code no longer matches, so no
+        // code already shown gains time. The same nonce again (a resent or retried persist)
+        // keeps its issuedAt (if_not_exists), so sending a code again never makes it fresher.
         UpdateItemRequest Request(bool newNonce)
         {
             var request = new UpdateItemRequest
@@ -54,7 +56,9 @@ public sealed class DeliveryQrSecretRepository : IDeliveryQrSecretRepository
                 {
                     { "deliveryId", new AttributeValue { S = deliveryId } }
                 },
-                UpdateExpression = "SET #nonce = :nonce, #issuedAt = if_not_exists(#issuedAt, :now), #exp = :exp",
+                UpdateExpression = newNonce
+                    ? "SET #nonce = :nonce, #issuedAt = :now, #exp = :exp"
+                    : "SET #nonce = :nonce, #issuedAt = if_not_exists(#issuedAt, :now), #exp = :exp",
                 ExpressionAttributeNames = new Dictionary<string, string>
                 {
                     { "#nonce", "nonce" },
@@ -87,7 +91,7 @@ public sealed class DeliveryQrSecretRepository : IDeliveryQrSecretRepository
         }
         catch (ConditionalCheckFailedException)
         {
-            // The same nonce again: refresh the TTL, keep the misses.
+            // The same nonce again: refresh the TTL, keep its freshness and the misses.
             await _dynamoDb.UpdateItemAsync(Request(newNonce: false));
         }
     }

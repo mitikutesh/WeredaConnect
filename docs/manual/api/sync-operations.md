@@ -533,7 +533,7 @@ An arrival check-in written onto the order. Routed only when `COMMITMENTS_ENABLE
 | `kind` | string | `arrived_pickup`, `crops_ready`, `arrived_dropoff`. |
 | `capturedAt` | string | Optional ISO 8601; kept only when at most 5 minutes ahead and 30 days old. |
 | `latitude`, `longitude` | number | Together. Latitude 3 to 15, longitude 32.5 to 48.5. Required for the two arrival kinds. |
-| `accuracyM` | number | 0 to 5000. |
+| `accuracyM` | number | 0 to 5000. Over 1,000 the check-in is taken but kept unmeasured (`coarse`). |
 | `mocked` | boolean | |
 | `version` | | Allowed, unused. |
 

@@ -11,6 +11,7 @@ namespace WeredaConnect.Server.Tests.Data;
 /// <summary>
 /// T-1: the typed-code misses live in the QR secret row as one string set of operation ids per
 /// leg. A new nonce (the farmer's Regenerate) clears them; the same nonce again keeps them.
+/// FUP-323: a new nonce also starts its own freshness; the same nonce again keeps its issuedAt.
 /// </summary>
 public class DeliveryQrSecretRepositoryTests
 {
@@ -28,7 +29,7 @@ public class DeliveryQrSecretRepositoryTests
     }
 
     [Fact]
-    public async Task PutNonce_ANewNonce_ClearsTheMissesOfBothLegs()
+    public async Task PutNonce_ANewNonce_ClearsTheMissesOfBothLegs_AndStartsItsOwnFreshness()
     {
         await _repo.PutNonceAsync("del-1", "nonce-2");
 
@@ -36,8 +37,10 @@ public class DeliveryQrSecretRepositoryTests
         var put = _updates[0];
         put.TableName.Should().Be(Table);
         put.Key["deliveryId"].S.Should().Be("del-1");
+        // FUP-323: issuedAt is the time of this nonce, not of the first QR, so a code made after 14 days works.
         put.UpdateExpression.Should().Be(
-            "SET #nonce = :nonce, #issuedAt = if_not_exists(#issuedAt, :now), #exp = :exp REMOVE #missP, #missD");
+            "SET #nonce = :nonce, #issuedAt = :now, #exp = :exp REMOVE #missP, #missD");
+        put.ExpressionAttributeValues[":now"].S.Should().NotBeNullOrEmpty();
         put.ConditionExpression.Should().Be("attribute_not_exists(#nonce) OR #nonce <> :nonce");
         put.ExpressionAttributeNames["#missP"].Should().Be("codeMissesPickedUp");
         put.ExpressionAttributeNames["#missD"].Should().Be("codeMissesDelivered");
@@ -45,7 +48,7 @@ public class DeliveryQrSecretRepositoryTests
     }
 
     [Fact]
-    public async Task PutNonce_TheSameNonceAgain_KeepsTheMisses()
+    public async Task PutNonce_TheSameNonceAgain_KeepsTheMisses_AndItsFreshness()
     {
         _dynamoDb.UpdateItemAsync(
                 Arg.Is<UpdateItemRequest>(r => r.ConditionExpression != null), Arg.Any<CancellationToken>())

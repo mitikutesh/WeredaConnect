@@ -611,6 +611,7 @@ public class AdminPickupReopenRouteTests
         arrived.GetProperty("by").GetString().Should().Be("trucker-9");
         arrived.GetProperty("distanceChecked").GetBoolean().Should().BeTrue();
         arrived.GetProperty("mocked").GetBoolean().Should().BeFalse();
+        arrived.GetProperty("coarse").GetBoolean().Should().BeFalse();
         evidence.GetProperty("reopenExits").EnumerateArray().Select(e => e.GetString())
             .Should().Equal(PickupReopen.Exit.Pending, PickupReopen.Exit.HandoffConfirmed);
 
@@ -674,6 +675,30 @@ public class AdminPickupReopenRouteTests
         arrived.GetProperty("distanceKm").GetDouble().Should().Be(0.87);
         var partyView = doc.RootElement.GetProperty("order").GetProperty("checkIns").GetProperty(PickupJudgement.Kind.ArrivedPickup);
         partyView.TryGetProperty("mocked", out _).Should().BeFalse();
+        partyView.GetProperty("distanceChecked").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task FUP445_ACoarseArrival_SaysSoOnTheEvidence_AndNeverOnThePartiesView()
+    {
+        _order = Judged(PickupJudgement.Outcome.UncheckedCheckIn);
+        var entry = MockedEntry("2026-11-21T07:00:00.0000000Z", "0.87");
+        entry.M.Remove(PickupJudgement.EntryMocked);
+        entry.M[PickupJudgement.EntryAccuracyM] = N("3200");
+        entry.M[PickupJudgement.EntryCoarse] = new AttributeValue { BOOL = true };
+        _order[PickupJudgement.CheckInsField].M[PickupJudgement.Kind.ArrivedPickup] = entry;
+
+        var response = await Function().FunctionHandler(Get(), _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        using var doc = JsonDocument.Parse(response.Body);
+        var arrived = doc.RootElement.GetProperty("pickupEvidence").GetProperty("checkIns").GetProperty(PickupJudgement.Kind.ArrivedPickup);
+        arrived.GetProperty("coarse").GetBoolean().Should().BeTrue();
+        arrived.GetProperty("mocked").GetBoolean().Should().BeFalse();
+        arrived.GetProperty("accuracyM").GetDouble().Should().Be(3200);
+        arrived.GetProperty("distanceChecked").GetBoolean().Should().BeFalse();
+        var partyView = doc.RootElement.GetProperty("order").GetProperty("checkIns").GetProperty(PickupJudgement.Kind.ArrivedPickup);
+        partyView.TryGetProperty("coarse", out _).Should().BeFalse();
         partyView.GetProperty("distanceChecked").GetBoolean().Should().BeFalse();
     }
 

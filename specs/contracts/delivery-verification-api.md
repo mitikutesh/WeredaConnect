@@ -1,14 +1,14 @@
 # Delivery Verification API Contract
 
 ## Version
-2.27.0
+2.29.0
 
 ## Parties
 - **Mobile** (client) -- farmers, truckers, and buyers verifying delivery handoffs
 - **Web** (client) -- the same handoffs in the browser; uploads handoff photos as they are taken (1.25.0)
 - **Backend** (server) -- validating delivery state transitions, GPS proximity, and storing evidence
 - **Infrastructure** -- the uploads bucket and its CORS, the Lambdas' photo grants (1.25.0)
-- **Admin** -- the handoff photos on the transaction detail, dispute evidence (1.25.0); the cancel after pickup (2.9.0); the re-open of a trucker no-show (2.11.0); a check-in's `mocked` flag and the drop-off check-in and attempt as evidence (2.27.0)
+- **Admin** -- the handoff photos on the transaction detail, dispute evidence (1.25.0); the cancel after pickup (2.9.0); the re-open of a trucker no-show (2.11.0); a check-in's `mocked` flag and the drop-off check-in and attempt as evidence (2.27.0); a check-in's `coarse` flag (2.29.0)
 
 ---
 
@@ -962,7 +962,10 @@ purposes. As built (2.0.0 doc fix; before, this section promised pickup within 7
 creation and delivery within 14 days of pickup, which the server never enforced):
 
 - **Nonce freshness:** a scan or a typed code counts only within 14 days of the time the farmer's
-  nonce was stored, for both legs (QR Secret Storage).
+  current nonce was stored, for both legs (QR Secret Storage). Since 2.29.0 (FUP-323) a new nonce (the
+  farmer's Regenerate, or the QR opened again before pickup) starts its own 14 days; the same nonce
+  sent again keeps its time. Before, the 14 days ran from the first QR and Regenerate could not renew
+  an expired code.
 - **Deferral limit:** a handoff waiting for a nonce that never synced is refused with
   `DELIVERY_NONCE_MISSING` 14 days after the later of the delivery's creation and the scan (1.24.0).
 - **Order deadlines** are on the order, not the QR: an accepted order with no pickup by its
@@ -1475,6 +1478,22 @@ as a delivery with `deliveryType: "self_pickup"`:
   still said `pending`) would void the trucker's drop-off QR and clear the drop-off's misses.
   The farmer's app reads the delivery again before it makes a nonce and makes none after
   pickup.
+- **Freshness of a new nonce (2.29.0, FUP-323)**: the stored `issuedAt` is the time the current
+  nonce was first stored. A different nonce (the farmer's Regenerate, or the QR opened again: every
+  open makes a new one) replaces it with a new `issuedAt`, clears both legs' typed-code misses and
+  starts its own 14 days, as the trucker's renewed drop-off nonce does (2.7.0); the same nonce sent
+  again (a retried or resent persist) keeps its `issuedAt`, so sending a code again never makes it
+  fresher. A new nonce is stored only while the delivery is `pending` (above), so the 14 days of the
+  drop-off on the farmer's nonce count from the last one stored before pickup. Before, `issuedAt`
+  stayed the first QR's (`if_not_exists`), so a delivery waiting more than 14 days for its pickup was
+  refused `DELIVERY_NONCE_EXPIRED: QR code has expired. Ask the farmer to show a fresh code.` for
+  every code, fresh or not. Chosen over changing that text (the other way the ticket offered): the
+  text is right again, no client change is needed, and nothing gains time, because the old code no
+  longer matches. A pickup scan queued offline against the old nonce is
+  `DELIVERY_NONCE_MISMATCH` once the new nonce reaches the server, as before 2.29.0 (the phone's
+  queue retries it, so a scan of the new code still passes); the restart changes only the time a
+  matching code counts from. A scan of the new code that reaches the server before its nonce is a
+  mismatch until the farmer's phone syncs it, as before.
 - A farmer update carrying only `qrNonce` (plus `version`/`updatedAt`) stores the secret and
   returns `success` with the delivery's **current** `serverVersion`: nothing on the delivery
   record changes, so it is not written and the version does not move (1.6.0). Bumping it made
@@ -1521,7 +1540,8 @@ as a delivery with `deliveryType: "self_pickup"`:
   confirmed. The trucker's phone now keeps the farmer's token it scanned at pickup (or the
   code it typed) in secure storage and shows it as the drop-off QR, with its typed code; the
   buyer scans or types it. One nonce serves both legs, each consumed once, within the same
-  14-day freshness from the first QR. Trade-off: the trucker holds the pickup secret after
+  14-day freshness from the time the farmer's last nonce before pickup was stored (from the first QR
+  before 2.29.0). Trade-off: the trucker holds the pickup secret after
   pickup (it was on their screen anyway); a separate trucker nonce in the same store is a
   follow-up. No server change for this part. Superseded by the trucker's own nonce (2.7.0, next
   item) for every app that issues one; kept for deliveries without one.
@@ -1660,6 +1680,19 @@ as a delivery with `deliveryType: "self_pickup"`:
   entity, through the writer the live-trip check-ins use (`fraud-detection-architecture.md` section 15);
   a repeat or a refused check-in writes nothing. The transaction-audit `handoff_check_in` row adds
   `;mocked=true`. The parties' view is unchanged (`distanceChecked: false`, no flag).
+- **A coarse fix** (2.29.0, FUP-445): a check-in whose fix has `accuracyM` coarser than 1,000 m (a cell
+  tower guess or an approximate location; 1,000 m is the bound a live ping needs before its position has
+  any effect, `live-trip-api.md` invariant 6) is taken as any other (the 5 km rule still refuses an
+  arrival that far, so the trucker can try again with a better fix), but it is stored unmeasured
+  (`distanceChecked: false`, with `coarse: true` and the accuracy and distance kept as evidence): such a
+  fix could pass or fail the 5 km line on its error alone. A farmer no-show resting on a coarse arrival
+  goes to the admin queue (`unchecked_check_in`), as on a mocked one. It fails closed: fewer automatic
+  outcomes, never a new one; a coarse arrival still counts as an arrival, so it is never a trucker (or
+  buyer) no-show. No fraud signal. A fix of 1,000 m or better is measured as before, and so is a fix
+  sent without `accuracyM` (an older app, or a platform that gave none): it is judged by its distance
+  alone, as before 2.29.0. The audit row adds `;coarse=true` (after `;mocked=true` when both). Any kind,
+  `crops_ready` and `arrived_dropoff` (P.4) included. The parties' view is unchanged
+  (`distanceChecked: false`, no flag).
 - **What the parties read.** `GET /orders`, `GET /orders/{id}` and the `/sync` order rows return
   `pickupJudgement`, `pickupJudgedAt` and `checkIns` per kind as `{receivedAt, capturedAt?,
   distanceChecked, late}`: no coordinates, no accuracy, no sender. The stamped point is never returned.
@@ -1691,7 +1724,8 @@ as a delivery with `deliveryType: "self_pickup"`:
   - self-pickup buyer no-show: the same with `cancelReason: buyer_no_show`, `faultParty: buyer`, no
     points;
   - both present, or a farmer no-show resting on an arrival that could not be measured (no point to
-    measure against, or since 2.22.0 a fix flagged `mocked: true`): the order stays `accepted`, stamped, and enters the admin queue
+    measure against, since 2.22.0 a fix flagged `mocked: true`, or since 2.29.0 a fix coarser than
+    1,000 m): the order stays `accepted`, stamped, and enters the admin queue
     (`both_present_no_scan`, `unchecked_check_in`); the money stays held;
   - an absent party with a late check-in on record: the judgement stands and the order also enters the
     admin queue as `late_pickup_evidence`.
@@ -1735,10 +1769,11 @@ taking a refund path. Not behind the flag: it only acts on orders the flag judge
   `pointLongitude`), `checkIns` per kind with everything the server kept (`receivedAt`, `capturedAt`,
   `by`, `latitude`, `longitude`, `accuracyM`, `distanceKm`, `distanceChecked`, `late`, `outOfRange` and,
   since 2.27.0 (FUP-604), `mocked`: the phone flagged the fix as a mock location, so an
-  `unchecked_check_in` resting on it shows why the arrival was not measured), `reopenExits` (the exits the action below takes for the order as read: none, `pending`, or `pending`
+  `unchecked_check_in` resting on it shows why the arrival was not measured; since 2.29.0 (FUP-445)
+  `coarse`, the same for a fix coarser than 1,000 m; `false` for an entry stored before), `reopenExits` (the exits the action below takes for the order as read: none, `pending`, or `pending`
   and `handoff_confirmed`) and `lastReopen` (`at`, `exit`, `fromJudgement`, `deadlineAt`). The `order`
-  of the same answer stays the parties' view (no coordinates, no sender, no `mocked`). No party route
-  returns any of it.
+  of the same answer stays the parties' view (no coordinates, no sender, no `mocked`, no `coarse`). No
+  party route returns any of it.
 - **The re-open.** `POST /admin/orders/{orderId}/reopen-pickup` (admin authorizer, admin pool's admin
   group checked in the Lambda: `403 ADMIN_001` otherwise; any other `{action}` is `404 ADMIN_002`) with
   `{exit, reason, expectedVersion, deadlineHours?}`:
@@ -2052,7 +2087,9 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
   measure against it is kept unmeasured
   (`distanceChecked: false`), and T9 then never confirms automatically. Since 2.22.0 (FUP-289) so is one
   whose fix the phone flagged `mocked: true` (P.2 "A mocked fix"): T9 opens the `silent_buyer` dispute
-  instead of confirming, and the trucker gets `GPS_MOCKED`; a kept out-of-range attempt keeps the flag too. It is taken while the order is
+  instead of confirming, and the trucker gets `GPS_MOCKED`; a kept out-of-range attempt keeps the flag too.
+  Since 2.29.0 (FUP-445) so is one whose fix is coarser than 1,000 m (P.2 "A coarse fix"): T9 opens the
+  `silent_buyer` dispute instead of confirming, with no signal; a kept attempt keeps `coarse: true` too. It is taken while the order is
   `pickup_confirmed` or `in_transit` with `dropoffJudgement: pending`, the delivery on the road, and the
   server clock not past T8; else `CHECKIN_NOT_OPEN`. The first one is stored as the server-only
   `dropoffCheckIn` (the entry fields of P.2) without moving `version` or `updatedAt`; the same write moves the
@@ -2076,8 +2113,8 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
   order reads "No check-in"): `checkIn`
   (`dropoffCheckIn`) and `attempt` (`dropoffAttempt`), each absent when not stored, with the fields of P.2's
   `checkIns` evidence (`receivedAt`, `capturedAt`, `by`, `latitude`, `longitude`, `accuracyM`, `distanceKm` to
-  the nearest drop-off point, `distanceChecked`, `late`, `outOfRange`, `mocked`). A mocked check-in never lets
-  T9 confirm, so a `silent_buyer` dispute resting on one shows why. The `order` of the same answers stays the
+  the nearest drop-off point, `distanceChecked`, `late`, `outOfRange`, `mocked` and, since 2.29.0, `coarse`). A
+  mocked or coarse check-in never lets T9 confirm, so a `silent_buyer` dispute resting on one shows why. The `order` of the same answers stays the
   parties' view. The admin console shows a "Drop-off check-in" card on the transaction page and on the
   dispute's Timeline tab (en, am, om). Read only: nothing is written.
 - **T8** runs in the order cron's `commitment_deadlines` at `dropoffDeadlineAt` plus one minute (deadline
@@ -2188,6 +2225,7 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.29.0 | 2026-12-04 | Server and admin; no app change. A new farmer's nonce starts its own freshness (FUP-323, QR Expiration, QR Secret Storage "Freshness of a new nonce"): `PutNonceAsync` stores a different nonce with a new `issuedAt` (before, `if_not_exists` kept the first QR's, so after 14 days `DELIVERY_NONCE_EXPIRED: ... Ask the farmer to show a fresh code.` could not be helped); the same nonce again keeps its time; a scan queued against the old nonce is `DELIVERY_NONCE_MISMATCH` as before. No text changes. A coarse check-in fix (FUP-445, P.2 "A coarse fix", P.4): a `handoff_check_in` whose `accuracyM` is over 1,000 m is taken as before (the 5 km rule unchanged) but stored unmeasured (`distanceChecked: false`, `coarse: true`), so a farmer no-show resting on such an arrival goes to the admin queue (`unchecked_check_in`, T7) and T9 never confirms on such a drop-off check-in (`silent_buyer`); a fix without `accuracyM` (older apps) is judged as before; no fraud signal; the audit row adds `;coarse=true`. The admin's check-in evidence (`pickupEvidence`, `dropoffEvidence`, on the transaction and dispute views, `escrow-protocol.md` 2.38.0) adds `coarse`, and the console says why such a check-in was not measured (en, am, om). Both judgements stay behind `pickupClassification` and `dropoffClassification`. `data-models.md` 1.29.0. 2.28.0 belongs to a change in flight |
 | 2.27.0 | 2026-12-03 | The admin's check-in evidence (FUP-604; P.2 "The admin side", P.4 "The admin's evidence"): each check-in of `pickupEvidence` on `GET /admin/transactions/{orderId}` adds `mocked` (FUP-289's flag on the stored entry), and that route and `GET /admin/disputes/{escrowId}/evidence` (`escrow-protocol.md` 2.37.0) add `dropoffEvidence` (`checkIn`, `attempt`: the stored drop-off check-in and out-of-range attempt with the fix, the sender, the distance and `mocked`), `{}` for a stamped order with neither stored ("No check-in" on a T8 `delivery_overdue` order), absent for an order neither stamped nor storing one. Admin only: the parties' `checkIns` view is unchanged. The admin console says a mocked fix was not measured and shows the drop-off card on the transaction page and the dispute's Timeline tab (en, am, om). `data-models.md` 1.28.0. 2.24.0 to 2.26.0 belong to changes in flight |
 | 2.26.0 | 2026-12-03 | An upload that expired before its attach (FUP-406, `sync-protocol.md` 1.78.0), mobile only: a `delivery_photo` answered `DELIVERY_PHOTO_MISSING` while the phone still keeps the file goes back to the file alone, without using a retry, and the next sync uploads it under a new key and attaches that; once only, and a file that is gone is given up as before (4b, Lifecycle). Also a delivery create refused with `DELIVERY_PROFILE_INCOMPLETE` (2.20.0) now says that someone on the order has no name on their profile, naming no one: on web at once (`deliveryErrorPartyNameMissing`), on the phone once its retries are spent (FUP-570). No server change |
 | 2.25.0 | 2026-12-03 | Server only, no client change. The create guards read the order strongly consistent (FUP-581, the trucker create and the self-pickup create): an eventual read seconds after the farmer's accept could still show it `funded` and refuse the create. The order cron's T9 confirm and T8 or T9 dispute of a trip's last delivery on the road now finish the trip as a party's confirm or dispute does in sync (FUP-337, P.4 "Not done by the cron", `trip-listing-api.md` 2.13.0). A replacement delivery's confirmation stamps the order escrow still linked to the cancelled delivery it replaced (FUP-191, `escrow-protocol.md` 2.35.0). 2.23.0 and 2.24.0 are other changes' numbers |
@@ -2251,6 +2289,6 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 
 ---
 
-**Last Updated**: 2026-12-03
-**Version**: 2.27.0
+**Last Updated**: 2026-12-04
+**Version**: 2.29.0
 **Status**: Draft (Phase R4.2)

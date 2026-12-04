@@ -332,6 +332,7 @@ Rules:
 - The window opens 24 hours before `pickupDate` (trip orders). A self-pickup order is open from the acceptance.
 - A check-in received after `pickupDeadlineAt` is kept as late evidence and never counted (`CHECKIN_TOO_LATE: The pickup deadline passed before this check-in reached the server. It was kept for review.`).
 - A fix flagged as a mock location is kept unmeasured and records `GPS_MOCKED` on the sender.
+- A fix with accuracy coarser than 1,000 m is kept unmeasured too, with no signal. A check-in without an accuracy (older apps) is measured by its distance alone.
 
 Check-in refusals: `CHECKIN_VALIDATION`, `CHECKIN_NOT_PARTY` ("Only the order's farmer says the crops are ready." or "Only the order's trucker (or the buyer collecting it) says they have arrived."), `CHECKIN_NOT_OPEN` (order not found, check-ins not open for this order, or no longer waiting for pickup), `CHECKIN_TOO_EARLY` (`Check-ins open at <time>, 24 hours before the pickup day.`), `CHECKIN_TOO_FAR` ("You are X km from the farm (at most 5 km)."), `CHECKIN_TOO_LATE`.
 
@@ -345,7 +346,7 @@ At `pickupDeadlineAt` plus 1 minute (the settle margin), the order cron judges t
 | No counted `arrived_pickup`, trip order | `trucker_no_show` | pending delivery cancelled first, then `awaiting_transport` (`transportFailure: trucker_no_show`, `truckerResponse: no_show`, `faultParty: trucker`, T5 starts). Trip capacity released. | held; the buyer chooses | `NO_SHOW` on the trucker (rule R10) |
 | No counted `arrived_pickup`, self-pickup | `buyer_no_show` | `cancelled` (`cancelReason: buyer_no_show`, `cancelledBy: system`, `faultParty: buyer`), stock restored | full refund armed in the same transaction | none |
 | Counted measured arrival, no counted `crops_ready` | `farmer_no_show` | `cancelled` (`farmer_no_show`, `farmerResponse: no_show`, `cancelledBy: system`, `faultParty: farmer`), stock and capacity back | full refund armed in the same transaction | `NO_SHOW` on the farmer (rule R11), the trucker or self-pickup buyer as reporter |
-| Arrival not measurable (no farm point, or a mocked fix), no `crops_ready` | `unchecked_check_in` | stays `accepted`, admin queue | held | none automatic |
+| Arrival not measurable (no farm point, a mocked fix, or a fix coarser than 1,000 m), no `crops_ready` | `unchecked_check_in` | stays `accepted`, admin queue | held | none automatic |
 | Both counted, nothing scanned | `both_present_no_scan` | stays `accepted`, admin queue | held | none automatic |
 
 If the absent party has a late check-in on record, the order also enters the admin queue as `late_pickup_evidence`.
@@ -631,7 +632,7 @@ Tab "Admin queue" (`source=queue`) reads the `AdminQueueIndex`: orders whose row
 |---|---|---|
 | `hold_cap` | escrow cron | The order escrow was held 21 days after funding and the order is still not done. Nothing moves by itself (chapter 06). |
 | `both_present_no_scan` | pickup judgement | Both checked in, nothing scanned. Order stays `accepted`, money held. |
-| `unchecked_check_in` | pickup judgement | A farmer no-show rests on an arrival that could not be measured. The pickup card on the transaction page says when the fix was flagged as a mock location. |
+| `unchecked_check_in` | pickup judgement | A farmer no-show rests on an arrival that could not be measured. The pickup card on the transaction page says when the fix was flagged as a mock location or was coarser than 1,000 m. |
 | `late_pickup_evidence` | pickup judgement, late check-in or late scan | The absent party's evidence arrived after the judgement. |
 | `delivery_overdue`, `dropoff_out_of_range`, `silent_buyer` | drop-off judgement (`queued`) | The money could be neither frozen nor confirmed. |
 

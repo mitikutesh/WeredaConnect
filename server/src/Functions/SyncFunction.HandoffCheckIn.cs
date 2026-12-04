@@ -22,6 +22,7 @@ namespace WeredaConnect.Server.Functions;
 ///   read, no signal, nothing that tells a stranger whether an order exists.
 /// - FUP-289: a fix the phone flagged <c>mocked: true</c> is kept unmeasured (a farmer no-show resting on it goes to
 ///   the admin queue) and writes <c>GPS_MOCKED</c> on the sender (<see cref="RecordMockedCheckInAsync"/>).
+/// - FUP-445: so is a fix coarser than 1,000 m (<see cref="PickupJudgement.IsCoarse"/>), with no signal.
 /// - A pickup scan that reaches a judged order is refused <c>ORDER_DEADLINE_PASSED</c>
 ///   (<see cref="RefuseLatePickupAsync"/>).
 /// The judgement itself runs in the order cron (<see cref="PickupJudgement.Decide"/>).
@@ -214,7 +215,7 @@ public partial class SyncFunction
         var status = ItemString(order, "status");
         await EmitTxAuditAsync(context, orderId, "order", orderId, "handoff_check_in", status, status,
             metadata: $"kind={checkIn.Kind};distanceChecked={(measured ? "true" : "false")};late={(late ? "true" : "false")}"
-                      + MockedNote(checkIn));
+                      + FixNotes(checkIn));
 
         if (!late)
         {
@@ -244,8 +245,12 @@ public partial class SyncFunction
                 $"The {checkIn.Kind} check-in was flagged by the phone as a mock location.", context)
             : Task.CompletedTask;
 
-    /// <summary>FUP-289: the audit row's <c>;mocked=true</c> for a mocked check-in, else nothing.</summary>
-    private static string MockedNote(ParsedCheckIn checkIn) => checkIn.Mocked ? ";mocked=true" : string.Empty;
+    /// <summary>
+    /// The audit row's notes on the fix: FUP-289's <c>;mocked=true</c> for a mocked check-in and FUP-445's
+    /// <c>;coarse=true</c> for a fix coarser than 1,000 m, else nothing.
+    /// </summary>
+    private static string FixNotes(ParsedCheckIn checkIn)
+        => (checkIn.Mocked ? ";mocked=true" : string.Empty) + (PickupJudgement.IsCoarse(checkIn) ? ";coarse=true" : string.Empty);
 
     private static SyncOperationResult TooLateResult(SyncOperationRequest operation)
         => CheckInResult(operation,

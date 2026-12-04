@@ -7,7 +7,7 @@ import { formatFix, formatKm, type CheckInEvidence } from "@/lib/pickup";
 /* FUP-287, FUP-604: one stored check-in as the admin reads it, for the pickup kinds and for the drop-off check-in and
  * attempt: the server's receipt time, the phone's capture time, the fix and its accuracy, the distance to the point it
  * was measured against, whether it was measured and why not (late, out of range, a fix the phone flagged as a mock
- * location), and who sent it. */
+ * location, FUP-445 a fix coarser than 1,000 m), and who sent it. */
 
 /** One label and value; nothing for an empty value. */
 export function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -45,6 +45,7 @@ export function CheckInEvidenceDetails({
       {entry.late && <p className="text-orange-ink">{t("pickup.late")}</p>}
       {entry.outOfRange && <p className="text-orange-ink">{outOfRangeText}</p>}
       {entry.mocked && <p className="text-orange-ink">{t("pickup.mocked")}</p>}
+      {entry.coarse && <p className="text-orange-ink">{t("pickup.coarse")}</p>}
     </dl>
   );
 }
