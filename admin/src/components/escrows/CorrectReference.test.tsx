@@ -125,6 +125,25 @@ describe("CorrectReference (FUP-218)", () => {
     expect((screen.getByLabelText("Correct Telebirr transaction ID") as HTMLInputElement).value).toBe("TB-A-PAYMENT");
   });
 
+  it("names the unapplied payment refund that holds the new ID when the server refuses it", async () => {
+    mocks.mutate.mockImplementation((_vars, opts) =>
+      opts?.onError?.({
+        code: "ESCROW_047",
+        message: "This reference is already recorded on the manual refund of payment TB-PAY-7 of order ord-7.",
+      }),
+    );
+    const user = userEvent.setup();
+    renderIt();
+
+    await fillForm(user);
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Yes, correct it" }));
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This Telebirr transaction ID is already recorded on the manual refund of unapplied payment TB-PAY-7 of order ord-7. Check the ID in the portal: one payment cannot be recorded twice.",
+    );
+  });
+
   it.each([
     ["ESCROW_036", "This leg changed since the page was loaded. Reload and check its ID before you try again."],
     ["ESCROW_035", "This leg cannot be corrected here: it is not recorded yet, or the gateway paid it."],

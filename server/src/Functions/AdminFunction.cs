@@ -1604,7 +1604,11 @@ public partial class AdminFunction
             // ESC-20 (P.9): a duplicate payment the ledger refunds is never recorded here as well.
             LedgerDuplicateRow = ledger == null
                 ? null
-                : (orderId, paymentOrderId) => ledger.GetRowAsync(UnappliedPayments.EscrowKey(orderId), LedgerRefs.RefundDuplicate(paymentOrderId))
+                : (orderId, paymentOrderId) => ledger.GetRowAsync(UnappliedPayments.EscrowKey(orderId), LedgerRefs.RefundDuplicate(paymentOrderId)),
+            // FUP-216: a refused reference names the leg or the refund that holds it.
+            ReferenceHolder = string.IsNullOrEmpty(_escrowIdempotencyTable)
+                ? null
+                : new ManualPayoutClaimRepository(_dynamoDb, _escrowsTable, LedgerTable, _escrowIdempotencyTable).GetReferenceHolderAsync
         };
     }
 

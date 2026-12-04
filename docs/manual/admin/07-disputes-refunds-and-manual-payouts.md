@@ -445,7 +445,7 @@ Sources: `server/src/Functions/AdminFunction.cs` (HandleListManualPayoutsAsync),
 4. Another admin's live claim: `409 ESCROW_046` "...Do not pay it again: if you already paid it in the portal, contact that admin so it is recorded once." An unclaimed leg is claimed in the same write.
 5. The escrow must be `escrowed`, `disputed`, `dispute_resolved` or `held` (or `released` with only a trucker leg queued): else `409 ESCROW_INVALID_TRANSITION`.
 6. The payee must pass the identity gate: farmer and trucker through the payout identity rules (chapter 06; the farmer's Fayda tier is judged on the whole held amount), the buyer only needs a profile with a phone. Else `409 ESCROW_029`.
-7. The reference must not be recorded on any other leg anywhere (section 5.4): `409 ESCROW_047`.
+7. The reference must not be recorded on any other leg, or on the manual refund of an unapplied payment, anywhere (section 5.4): `409 ESCROW_047`.
 8. The write. Other legs still pending: "Leg recorded. N leg(s) still waiting." Last leg of a release: escrow `released` then `completed`, `telebirrReleaseRef` (and `truckerTelebirrRef`) set to the admin-entered references, "Payout recorded. The escrow is completed." Last leg of a refund: `refunded`, `telebirrRefundRef`, "Refund recorded. The escrow is refunded." A trucker leg on an already released escrow closes straight to `completed`.
 9. The order follows the money (disbursing while a leg waits, settled once completed).
 
@@ -459,7 +459,7 @@ The console asks before recording: "You paid {amount} to {phone}?" (or "The port
 | New differs from old (case does not matter) | `400 ESCROW_037` "The new reference is the recorded one (references compare without case)." |
 | Reason 10 to 500 characters | `400 ESCROW_048` |
 | The leg is recorded by an admin (not by the gateway) and still carries `oldExternalRef` | `409 ESCROW_035` or `409 ESCROW_036` |
-| The new reference is not recorded on another leg | `409 ESCROW_047` |
+| The new reference is not recorded on another leg or on an unapplied payment's refund | `409 ESCROW_047` |
 | The leg already carries the new reference | `200`, `alreadyCorrected`, nothing written |
 
 The correction writes the leg, the settlement reference field on the escrow when it held the old reference, moves the reference item, and writes the escrow-audit row `manual_payout_ref_corrected`, all in one transaction.
@@ -468,13 +468,20 @@ Sources: `server/src/Functions/AdminFunction.cs` (HandleCompleteManualPayoutAsyn
 
 ### 5.4 The payout reference uniqueness rule
 
-One Telebirr portal reference records one payout leg, across all escrows. Each record writes an item `payout-ref#{REFERENCE}` in the escrow-idempotency table, in the same transaction as the leg, only if the key does not exist. The key is the reference trimmed and in upper case, so the same ID typed in another case is the same reference. The item names the escrow and leg and expires after 400 days.
+One Telebirr portal transaction records one payment or one leg, across all escrows and orders: a payout leg, or the manual refund of an unapplied payment (section 6.3). Each record writes an item `payout-ref#{REFERENCE}` in the escrow-idempotency table, in the same transaction as the leg or the refund, only if the key does not exist. The key is the reference trimmed and in upper case, so the same ID typed in another case is the same reference. The item names where the reference is recorded (the escrow and leg, or for a refund the order's `escrow-order-{orderId}` and `unapplied-refund#{paymentOrderId}`) and expires after 400 days.
 
-A refused record says where the reference is used: "This reference is already recorded on escrow {escrowId}, leg {ref}." The console adds "Open escrow {escrowId} to correct the ID recorded there."
+A refused record says where the reference is used, in one of two forms:
 
-References recorded before this rule existed have no item. The one-off escrow-cron action `backfill_payout_references` (run by hand, never scheduled) writes the missing items. A reference found on two legs is never overwritten; it is logged `PAYOUT_REF_BACKFILL_CONFLICT` for a person to decide.
+| Held by | Server message | Console |
+|---|---|---|
+| a payout leg | "This reference is already recorded on escrow {escrowId}, leg {ref}." | the same in your language, plus "Open escrow {escrowId} to correct the ID recorded there." |
+| an unapplied payment's refund | "This reference is already recorded on the manual refund of payment {paymentOrderId} of order {orderId}." | "...already recorded on the manual refund of unapplied payment {payment} of order {orderId}...", with no link: a refund's ID cannot be corrected in the console |
 
-Sources: `server/src/Data/ManualPayoutClaimFields.cs` (PayoutReferenceFields), `server/src/Services/EscrowService.ManualPayoutClaims.cs` (ReferenceTakenMessage), `server/src/Services/PayoutReferenceBackfill.cs`, `server/src/Functions/EscrowCronFunction.cs` (HandleBackfillPayoutReferencesAsync).
+When the place cannot be read the message is "This reference is already recorded on another payout leg." Gateway references (a leg paid by the gateway) write no item: the ID is Telebirr's own and never typed by an admin.
+
+References recorded before this rule existed have no item. The one-off escrow-cron action `backfill_payout_references` (run by hand, never scheduled) writes the missing items: admin-recorded legs and ledger rows first, then the refunds of unapplied payments. Each leg's item is written only if the leg still carries the reference the run read, so a leg corrected after the run read it gets no stale item (`PAYOUT_REF_BACKFILL_CHANGED`, nothing to do). Still correct legs after the run, not during it: a correction that starts just before the run writes the same leg can leave a stale item. A reference found on two places is never overwritten; it is logged `PAYOUT_REF_BACKFILL_CONFLICT` for a person to decide. Engineers run it (`.ai/deployment.md` 3d).
+
+Sources: `server/src/Data/ManualPayoutClaimFields.cs` (PayoutReferenceFields, TakenMessage), `server/src/Services/EscrowService.ManualPayoutClaims.cs` (ReferenceTakenMessage), `server/src/Services/UnappliedPaymentService.cs` (AppendRefundRowAsync), `server/src/Services/PayoutReferenceBackfill.cs`, `server/src/Functions/EscrowCronFunction.cs` (HandleBackfillPayoutReferencesAsync), `admin/src/lib/payoutRef.ts`.
 
 ## 6. Unapplied payments
 
@@ -531,13 +538,14 @@ Checks after the fields, in order:
 | Not decided for good and the order is still `payment_submitted` | `409 ESCROW_044` "The order still waits for this payment and Telebirr may still deliver it..." |
 | Amount differs from the captured amount (when known) | `409 ESCROW_043` |
 | The payment is refunded through the escrow ledger | `409 ESCROW_045` (status `manual`: record it in Manual Payouts instead) |
+| The `telebirrRef` is recorded on a payout leg or on another order's refund (section 5.4) | `409 ESCROW_047`, naming where |
 | Another admin is recording it right now | `409 ESCROW_036` "Another admin is recording the refund of this payment right now..." |
 
-The exclusivity rule: one payment is refunded once. The refund row `order_payment_refunded_manual` and a claim row `refund-claim#{orderId}#{paymentOrderId}` (400 day expiry) are written in one transaction, so of two admins recording at once exactly one writes. A payment the ledger refunds can never be recorded here as well. When the captured amount was not on record the answer says so: "Refund recorded. The captured amount was not on record, so the amount was not checked."
+The exclusivity rule: one payment is refunded once, and one portal transaction records one payment or one leg. The refund row `order_payment_refunded_manual`, a claim row `refund-claim#{orderId}#{paymentOrderId}` (400 day expiry) and the reference item of section 5.4 are written in one transaction, so of two admins recording at once exactly one writes, and a refund ID already recorded elsewhere writes nothing. When another admin recorded this payment first, you get their answer (the replay) rather than `ESCROW_047`. A payment the ledger refunds can never be recorded here as well. A refund recorded with the wrong transaction ID cannot be corrected in the console: escalate to engineering. When the captured amount was not on record the answer says so: "Refund recorded. The captured amount was not on record, so the amount was not checked."
 
 Audit: escrow-audit `order_payment_refunded_manual` (metadata `paymentOrderId=..;amount=..;merchOrderId=..`), transaction-audit `admin_payment_refunded_manual` (with `amountChecked` and the reason), log line `ORDER_PAYMENT_REFUNDED_MANUAL`, and `ADMIN PAYMENT_REFUND_MANUAL`.
 
-Sources: `server/src/Services/UnappliedPaymentService.cs` (RecordRefundAsync, ClaimPrefix, ClaimTtlDays, MaxAmount), `server/src/Functions/AdminFunction.cs` (HandleRecordManualRefundAsync, UnappliedPaymentQueue).
+Sources: `server/src/Services/UnappliedPaymentService.cs` (RecordRefundAsync, AppendRefundRowAsync, ClaimPrefix, ClaimTtlDays, MaxAmount), `server/src/Data/EscrowAuditRepository.cs` (AppendWithClaimAsync), `server/src/Functions/AdminFunction.cs` (HandleRecordManualRefundAsync, UnappliedPaymentQueue).
 
 ## 7. Escrow ledger, held escrows and audit trails
 
@@ -720,7 +728,7 @@ Sources: `infra/lib/stacks/monitoring-stack.ts` (moneyLogAlarm, EscrowSettlement
 | `ESCROW_044` | 409 | The payment funded its order, or may still fund it |
 | `ESCROW_045` | 409 | The payment is refunded through the escrow ledger |
 | `ESCROW_046` | 409 | Another admin has claimed this leg |
-| `ESCROW_047` | 409 | This Telebirr transaction ID is already recorded on another payout leg |
+| `ESCROW_047` | 409 | This Telebirr transaction ID is already recorded on another payout leg or on an unapplied payment's refund |
 | `ESCROW_048` | 400 | Correction reason not 10 to 500 characters |
 | `ESCROW_049` | 409 | Not a double escrow, or it changed since the page loaded |
 | `ESCROW_INVALID_TRANSITION` | 409 / 422 | The escrow is not in a status that allows this (also the refund-scheduled and goods-on-the-way dispute refusals) |
@@ -754,10 +762,11 @@ Sources: `server/src/Functions/AdminFunction.cs`, `server/src/Functions/AdminFun
 1. Unapplied Payments. The row reads "The order was cancelled" (`status_cancelled`).
 2. Check that the payment did not fund the order (the server refuses with `ESCROW_044` if it did).
 3. Refund it in the merchant portal. Then record it: payment order ID, refund transaction ID, the amount refunded, a reason. The amount must equal the captured amount when that is known.
+4. If the refund transaction ID is refused as already recorded on a payout leg or on another order's refund, you copied the wrong ID from the portal: find the refund's own transaction there. If the leg named is the mistake, open its escrow and correct it there first.
 
 **I recorded the wrong transaction ID on a leg**
 
-Open the escrow page, Manual payouts card, **Correct reference**. Enter the right ID and why the old one is wrong. Nothing is paid or refunded; both IDs stay in the audit trail. If the right ID is refused with `ESCROW_047`, it is recorded on another leg: open that escrow and correct it there first.
+Open the escrow page, Manual payouts card, **Correct reference**. Enter the right ID and why the old one is wrong. Nothing is paid or refunded; both IDs stay in the audit trail. If the right ID is refused with `ESCROW_047`, it is recorded on another leg: open that escrow and correct it there first. If it is recorded on the manual refund of an unapplied payment, that refund holds it and the console cannot correct a refund: escalate to engineering.
 
 **Another admin claimed a leg I already paid**
 

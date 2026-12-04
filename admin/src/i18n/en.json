@@ -337,7 +337,8 @@
     "claimedByOther": "Another admin is paying this",
     "claimedByOtherHint": "Claimed by {admin} until {time}. Do not pay it in the portal.",
     "duplicateRef": "This Telebirr transaction ID is already recorded on escrow {escrowId}, leg {ref}. Check the ID in the portal: one payment cannot be recorded twice.",
-    "openToCorrect": "Open escrow {escrowId} to correct the ID recorded there."
+    "openToCorrect": "Open escrow {escrowId} to correct the ID recorded there.",
+    "duplicateRefRefund": "This Telebirr transaction ID is already recorded on the manual refund of unapplied payment {payment} of order {orderId}. Check the ID in the portal: one payment cannot be recorded twice."
   },
   "correctRef": {
     "action": "Correct reference",

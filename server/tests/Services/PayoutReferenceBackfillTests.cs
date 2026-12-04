@@ -16,28 +16,37 @@ namespace WeredaConnect.Server.Tests.Services;
 
 /// <summary>
 /// FUP-215: the one-off <c>backfill_payout_references</c> action over a small in-memory DynamoDB (Scan pages,
-/// conditional puts and the reference reads), so each decision is visible: which legs get an item, which are a
-/// no-op, which conflict, the marker and the cursor. The real conditions run in
-/// <c>PayoutReferenceBackfillDynamoDbTests</c>.
+/// conditional puts, the FUP-311 transactions with their ConditionCheck, and the reference reads), so each decision
+/// is visible: which legs and (FUP-216) refunds get an item, which are a no-op, which conflict, which changed during
+/// the run, the marker and the cursor. The real conditions run in <c>PayoutReferenceBackfillDynamoDbTests</c>.
 /// </summary>
 public sealed class PayoutReferenceBackfillTests
 {
     private const string EscrowsTable = "escrows-test";
     private const string ReferenceTable = "escrow-idempotency-test";
+    private const string AuditTable = "escrow-audit-test";
+    private const string LedgerTable = "escrow-ledger-test";
 
     private readonly IAmazonDynamoDB _ddb = Substitute.For<IAmazonDynamoDB>();
     private readonly InMemoryLedger _ledger = new();
     private readonly List<Dictionary<string, AttributeValue>> _escrows = new();
+    private readonly List<Dictionary<string, AttributeValue>> _refunds = new();
+    private readonly List<TransactWriteItemsRequest> _transactions = new();
     private readonly Dictionary<string, Dictionary<string, AttributeValue>> _references = new(StringComparer.Ordinal);
     private readonly List<ScanRequest> _scans = new();
     private readonly TestLambdaContext _context = new();
     private TimeSpan _elapsed = TimeSpan.Zero;
     private Func<PutItemRequest, Exception?> _putFails = _ => null;
 
+    /// <summary>Runs before each transaction is judged: a write that lands between the backfill's read and its put.</summary>
+    private Action<TransactWriteItemsRequest> _beforeTransaction = _ => { };
+
     public PayoutReferenceBackfillTests()
     {
         _ddb.ScanAsync(Arg.Any<ScanRequest>(), Arg.Any<CancellationToken>()).Returns(call => Scan(call.Arg<ScanRequest>()));
         _ddb.PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>()).Returns(call => Put(call.Arg<PutItemRequest>()));
+        _ddb.TransactWriteItemsAsync(Arg.Any<TransactWriteItemsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(call => Transact(call.Arg<TransactWriteItemsRequest>()));
         _ddb.GetItemAsync(Arg.Any<GetItemRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             var key = call.Arg<GetItemRequest>().Key["idempotencyKey"].S;
@@ -64,7 +73,11 @@ public sealed class PayoutReferenceBackfillTests
     private static AttributeValue S(string value) => new() { S = value };
 
     private PayoutReferenceBackfill Backfill(bool withLedger = true, int pageSize = 2)
-        => new(_ddb, EscrowsTable, ReferenceTable, withLedger ? _ledger : null) { PageSize = pageSize };
+        => new(_ddb, EscrowsTable, ReferenceTable, AuditTable, withLedger ? _ledger : null, withLedger ? LedgerTable : null)
+        {
+            PageSize = pageSize,
+            AuditPageSize = pageSize
+        };
 
     /// <summary>A 4 minute slice on a hand-driven clock; each Scan page moves it by <paramref name="perPage"/>.</summary>
     private CronRunSlice Slice() => new CronRunBudget(() => _elapsed).Slice(TimeSpan.FromMinutes(4));
@@ -86,6 +99,11 @@ public sealed class PayoutReferenceBackfillTests
             Limit = request.Limit
         });
         _elapsed += _perPage;
+        if (request.TableName == AuditTable)
+        {
+            return Task.FromResult(ScanRefunds(request));
+        }
+
         var start = 0;
         if (request.ExclusiveStartKey is { Count: > 0 } after)
         {
@@ -102,6 +120,97 @@ public sealed class PayoutReferenceBackfillTests
                                            && e.TryGetValue(LedgerEscrowFields.SettlementModel, out var m) && m.S == LedgerEscrowFields.ModelLedger))
             .ToList();
         return Task.FromResult(new ScanResponse { Items = matching, LastEvaluatedKey = last });
+    }
+
+    /// <summary>The escrow-audit Scan: every row on a page, the refund rows returned (the filter as DynamoDB applies it).</summary>
+    private ScanResponse ScanRefunds(ScanRequest request)
+    {
+        request.FilterExpression.Should().Be("#action = :refunded");
+        request.ExpressionAttributeValues[":refunded"].S.Should().Be(UnappliedPayments.RefundedManual);
+        var start = 0;
+        if (request.ExclusiveStartKey is { Count: > 0 } after)
+        {
+            start = _refunds.FindIndex(r => r["escrowId"].S == after["escrowId"].S && r["timestamp"].S == after["timestamp"].S) + 1;
+        }
+
+        var page = _refunds.Skip(start).Take(request.Limit is int lim && lim > 0 ? lim : 100).ToList();
+        var last = start + page.Count < _refunds.Count && page.Count > 0
+            ? new Dictionary<string, AttributeValue> { ["escrowId"] = page[^1]["escrowId"], ["timestamp"] = page[^1]["timestamp"] }
+            : new Dictionary<string, AttributeValue>();
+        return new ScanResponse
+        {
+            Items = page.Where(r => r["action"].S == UnappliedPayments.RefundedManual).ToList(),
+            LastEvaluatedKey = last
+        };
+    }
+
+    /// <summary>
+    /// FUP-311: a ConditionCheck on the leg's row and the reference put, judged together. Codes per item, as DynamoDB
+    /// reports a cancelled transaction.
+    /// </summary>
+    private Task<TransactWriteItemsResponse> Transact(TransactWriteItemsRequest request)
+    {
+        _transactions.Add(request);
+        _beforeTransaction(request);
+        var check = request.TransactItems[0].ConditionCheck;
+        var put = request.TransactItems[1].Put;
+        var checkCode = StillCarries(check) ? "None" : "ConditionalCheckFailed";
+        var putRequest = new PutItemRequest { TableName = put.TableName, Item = put.Item, ConditionExpression = put.ConditionExpression };
+        if (_putFails(putRequest) is { } failure)
+        {
+            throw failure;
+        }
+
+        var putCode = _references.ContainsKey(put.Item["idempotencyKey"].S) ? "ConditionalCheckFailed" : "None";
+        if (checkCode != "None" || putCode != "None")
+        {
+            throw new TransactionCanceledException("cancelled")
+            {
+                CancellationReasons = new List<CancellationReason> { new() { Code = checkCode }, new() { Code = putCode } }
+            };
+        }
+
+        _references[put.Item["idempotencyKey"].S] = put.Item;
+        return Task.FromResult(new TransactWriteItemsResponse());
+    }
+
+    private bool StillCarries(ConditionCheck check)
+    {
+        var stored = check.ExpressionAttributeValues[":stored"].S;
+        if (check.TableName == EscrowsTable)
+        {
+            check.ConditionExpression.Should().Be("#legRef = :stored");
+            var escrow = _escrows.Single(e => e["escrowId"].S == check.Key["escrowId"].S && e["createdAt"].S == check.Key["createdAt"].S);
+            return escrow.TryGetValue(check.ExpressionAttributeNames["#legRef"], out var value) && value.S == stored;
+        }
+
+        check.TableName.Should().Be(LedgerTable);
+        check.ConditionExpression.Should().Be("#status = :done AND #tref = :stored");
+        return _ledger.Rows.TryGetValue((check.Key[LedgerFields.EscrowId].S, check.Key[LedgerFields.Ref].S), out var row)
+               && row.Status == LedgerFields.StatusDone && row.TelebirrRef == stored;
+    }
+
+    /// <summary>A FUP-02 refund row as <c>UnappliedPaymentService</c> writes it.</summary>
+    private void Refund(string orderId, string timestamp, string? telebirrRef, string? actor, string metadata)
+    {
+        var row = new Dictionary<string, AttributeValue>
+        {
+            ["escrowId"] = S($"escrow-order-{orderId}"),
+            ["timestamp"] = S(timestamp),
+            ["action"] = S(UnappliedPayments.RefundedManual),
+            ["metadata"] = S(metadata)
+        };
+        if (telebirrRef != null)
+        {
+            row["telebirrRef"] = S(telebirrRef);
+        }
+
+        if (actor != null)
+        {
+            row["actor"] = S(actor);
+        }
+
+        _refunds.Add(row);
     }
 
     private Task<PutItemResponse> Put(PutItemRequest request)
@@ -300,8 +409,9 @@ public sealed class PayoutReferenceBackfillTests
 
         await Backfill().RunAsync(null, Slice(), _context);
 
-        var scan = _scans.Should().ContainSingle().Subject;
-        scan.TableName.Should().Be(EscrowsTable);
+        // Then (FUP-216) one Scan of escrow-audit for the refund rows.
+        _scans.Select(s => s.TableName).Should().Equal(EscrowsTable, AuditTable);
+        var scan = _scans[0];
         scan.FilterExpression.Should().Be("attribute_exists(#r0) OR attribute_exists(#r1) OR attribute_exists(#r2) OR #model = :ledger");
         scan.ExpressionAttributeNames["#r0"].Should().Be("manualFarmerRef");
         scan.ExpressionAttributeNames["#r1"].Should().Be("manualTruckerRef");
@@ -507,6 +617,264 @@ public sealed class PayoutReferenceBackfillTests
         }
     }
 
+    [Theory]
+    [InlineData("escrow-1|2026-10-01T08:00:00Z", true)]
+    [InlineData("refunds|", true)]
+    [InlineData("refunds|escrow-order-o1|2026-10-01T08:00:00Z", true)]
+    [InlineData("refunds|escrow-order-o1", false)]
+    [InlineData("refunds|escrow-order-o1|", false)]
+    [InlineData("refunds|a|b|c", false)]
+    [InlineData("refunds", false)]
+    [InlineData("not-a-cursor", false)]
+    public void AScanFromIsAnEscrowsCursorOrARefundsCursor(string cursor, bool valid)
+        => PayoutReferenceBackfill.IsCursor(cursor).Should().Be(valid);
+
+    // ── FUP-311: a correction during the run ─────────────────────────────────
+
+    [Fact]
+    public async Task ALegsItem_GoesInATransactionWithAConditionCheckThatTheLegStillCarriesTheReference()
+    {
+        Escrow("escrow-a", ("farmer", " tb-001 ", "admin-a", "2026-10-03T10:00:00.0000000Z"));
+        LedgerEscrow("escrow-order-l1", Row("escrow-order-l1", "release#farmer", LedgerFields.StatusDone, "admin-a", "TBL-1"));
+
+        var counts = await Backfill().RunAsync(null, Slice(), _context);
+
+        counts.Written.Should().Be(2);
+        _transactions.Should().HaveCount(2);
+        var leg = _transactions[0].TransactItems;
+        leg.Should().HaveCount(2);
+        // The stored value exactly as read (untrimmed): the condition compares the attribute itself.
+        leg[0].ConditionCheck.TableName.Should().Be(EscrowsTable);
+        leg[0].ConditionCheck.Key["escrowId"].S.Should().Be("escrow-a");
+        leg[0].ConditionCheck.Key["createdAt"].S.Should().Be("2026-10-01T08:00:00.0000000Z");
+        leg[0].ConditionCheck.ExpressionAttributeNames["#legRef"].Should().Be("manualFarmerRef");
+        leg[0].ConditionCheck.ExpressionAttributeValues[":stored"].S.Should().Be(" tb-001 ");
+        leg[1].Put.Item["idempotencyKey"].S.Should().Be("payout-ref#TB-001");
+        leg[1].Put.ConditionExpression.Should().Be("attribute_not_exists(#key)");
+        var ledger = _transactions[1].TransactItems;
+        ledger[0].ConditionCheck.TableName.Should().Be(LedgerTable);
+        ledger[0].ConditionCheck.Key[LedgerFields.EscrowId].S.Should().Be("escrow-order-l1");
+        ledger[0].ConditionCheck.Key[LedgerFields.Ref].S.Should().Be("release#farmer");
+        ledger[0].ConditionCheck.ExpressionAttributeValues[":done"].S.Should().Be(LedgerFields.StatusDone);
+        ledger[0].ConditionCheck.ExpressionAttributeValues[":stored"].S.Should().Be("TBL-1");
+        ledger[1].Put.Item["idempotencyKey"].S.Should().Be("payout-ref#TBL-1");
+    }
+
+    [Fact]
+    public async Task ALegCorrectedDuringTheRun_WritesNothing_IsCountedChanged_AndDoesNotHoldTheMarker()
+    {
+        Escrow("escrow-a", ("farmer", "TB-WRONG", "admin-a", "2026-10-03T10:00:00.0000000Z"));
+        // The correction lands between the Scan's read of the leg and the backfill's put: it writes the leg's new
+        // reference and that reference's item, and finds no item under the old one (none existed yet).
+        _beforeTransaction = _ =>
+        {
+            _escrows[0][ManualPayoutFields.RefAttr("farmer")] = S("TB-RIGHT");
+            ReferenceHeldBy("TB-RIGHT", "escrow-a", "farmer");
+        };
+
+        var counts = await Backfill().RunAsync(null, Slice(), _context);
+
+        counts.Changed.Should().Be(1);
+        counts.Written.Should().Be(0);
+        counts.Failed.Should().Be(0);
+        Item("TB-WRONG").Should().BeNull("an item naming the corrected leg under its old reference would refuse the real leg");
+        Logs.Should().Contain("PAYOUT_REF_BACKFILL_CHANGED escrowId=escrow-a ref=farmer: the leg no longer carries the reference");
+        Logs.Should().NotContain("TB-WRONG", "the line names no reference");
+        Logs.Should().Contain("changed=1");
+        counts.Outcome.Should().Be("ok");
+        MarkerStatus().Should().Be(PayoutReferenceBackfill.MarkerDone);
+    }
+
+    [Fact]
+    public async Task ALedgerRowCorrectedDuringTheRun_WritesNothing_IsCountedChanged()
+    {
+        LedgerEscrow("escrow-order-l1", Row("escrow-order-l1", "release#farmer", LedgerFields.StatusDone, "admin-a", "TBL-WRONG"));
+        _beforeTransaction = _ =>
+        {
+            var row = _ledger.Rows[("escrow-order-l1", "release#farmer")];
+            _ledger.Rows[("escrow-order-l1", "release#farmer")] = row with { TelebirrRef = "TBL-RIGHT" };
+        };
+
+        var counts = await Backfill().RunAsync(null, Slice(), _context);
+
+        counts.Changed.Should().Be(1);
+        Item("TBL-WRONG").Should().BeNull();
+        Logs.Should().Contain("PAYOUT_REF_BACKFILL_CHANGED escrowId=escrow-order-l1 ref=release:farmer");
+    }
+
+    [Fact]
+    public async Task ALegCorrectedAndItsKeyTaken_IsChanged_NotAConflict()
+    {
+        // Both conditions fail: the leg's change decides (the item, whoever holds it, is not this leg's business now).
+        Escrow("escrow-a", ("farmer", "TB-001", "admin-a", "2026-10-03T10:00:00.0000000Z"));
+        ReferenceHeldBy("TB-001", "escrow-b", "buyer");
+        _beforeTransaction = _ => _escrows[0][ManualPayoutFields.RefAttr("farmer")] = S("TB-002");
+
+        var counts = await Backfill().RunAsync(null, Slice(), _context);
+
+        counts.Changed.Should().Be(1);
+        counts.Conflicts.Should().Be(0);
+        Logs.Should().NotContain("PAYOUT_REF_BACKFILL_CONFLICT");
+    }
+
+    [Fact]
+    public async Task ATransactionConflict_IsAFailure_LeftForTheNextRun()
+    {
+        Escrow("escrow-a", ("farmer", "TB-001", "admin-a", "2026-10-03T10:00:00.0000000Z"));
+        _putFails = put => put.Item["idempotencyKey"].S == "payout-ref#TB-001"
+            ? new TransactionCanceledException("busy")
+            {
+                CancellationReasons = new List<CancellationReason> { new() { Code = "TransactionConflict" }, new() { Code = "None" } }
+            }
+            : null;
+
+        var counts = await Backfill().RunAsync(null, Slice(), _context);
+
+        counts.Failed.Should().Be(1);
+        counts.Changed.Should().Be(0);
+        Item("TB-001").Should().BeNull();
+        Logs.Should().Contain("PAYOUT_REF_BACKFILL_FAILED step=put escrowId=escrow-a ref=farmer reason=[TransactionCanceledException]");
+        MarkerStatus().Should().Be(PayoutReferenceBackfill.MarkerRetry);
+    }
+
+    // ── FUP-216: the unapplied refunds ───────────────────────────────────────
+
+    [Fact]
+    public async Task UnappliedRefunds_GetTheRecordsOwnItem_WithAPlainConditionalPut()
+    {
+        Refund("ord-1", "2026-10-21T09:00:00.0000000Z", " tb-r1 ", "admin-r", "paymentOrderId=TBP-1;amount=1500;merchOrderId=WCO1");
+
+        var counts = await Backfill().RunAsync(null, Slice(), _context);
+
+        counts.Refunds.Should().Be(1);
+        counts.Written.Should().Be(1);
+        counts.Outcome.Should().Be("ok");
+        var item = Item("TB-R1")!;
+        item[PayoutReferenceFields.EscrowId].S.Should().Be("escrow-order-ord-1");
+        item[PayoutReferenceFields.Ref].S.Should().Be("unapplied-refund#TBP-1");
+        item[PayoutReferenceFields.ExternalRef].S.Should().Be("tb-r1");
+        item[PayoutReferenceFields.RecordedBy].S.Should().Be("admin-r");
+        item[PayoutReferenceFields.RecordedAt].S.Should().Be("2026-10-21T09:00:00.0000000Z");
+        // An append-only row is never corrected: no ConditionCheck.
+        _transactions.Should().BeEmpty();
+        _scans.Last().TableName.Should().Be(AuditTable);
+        Logs.Should().Contain("PAYOUT_REF_BACKFILL escrows=0 legs=0 ledgerRows=0 written=1 present=0 conflicts=0 failed=0 skipped=0 refunds=1 changed=0");
+    }
+
+    [Fact]
+    public async Task ARefundWhoseReferenceALegHolds_IsAConflict_TheLegKeepsTheItem()
+    {
+        Escrow("escrow-a", ("farmer", "TB-001", "admin-a", "2026-10-03T10:00:00.0000000Z"));
+        Refund("ord-1", "2026-10-21T09:00:00.0000000Z", "tb-001", "admin-r", "paymentOrderId=TBP-1;amount=1500");
+        Refund("ord-1", "2026-10-22T09:00:00.0000000Z", "TB-002", "admin-r", "paymentOrderId=TBP-2;amount=900");
+
+        var counts = await Backfill().RunAsync(null, Slice(), _context);
+
+        counts.Written.Should().Be(2);
+        counts.Conflicts.Should().Be(1);
+        Item("TB-001")![PayoutReferenceFields.EscrowId].S.Should().Be("escrow-a");
+        Logs.Should().Contain(
+            "PAYOUT_REF_BACKFILL_CONFLICT reference=TB-001 heldBy=escrow-a/farmer recordedBy=admin-a alsoOn=escrow-order-ord-1/unapplied-refund:TBP-1 alsoRecordedBy=admin-r");
+        MarkerStatus().Should().Be(PayoutReferenceBackfill.MarkerDone);
+    }
+
+    [Fact]
+    public async Task ARefundAlreadyHoldingItsItem_IsANoOp()
+    {
+        Refund("ord-1", "2026-10-21T09:00:00.0000000Z", "TB-R1", "admin-r", "paymentOrderId=TBP-1;amount=1500");
+        ReferenceHeldBy("TB-R1", "escrow-order-ord-1", "unapplied-refund#TBP-1");
+
+        var counts = await Backfill().RunAsync(null, Slice(), _context);
+
+        counts.Present.Should().Be(1);
+        counts.Written.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(null, "admin-r", "paymentOrderId=TBP-1;amount=1500")]
+    [InlineData("TB-R1", null, "paymentOrderId=TBP-1;amount=1500")]
+    [InlineData("TB-R1", "admin-r", "amount=1500")]
+    public async Task AnIncompleteRefundRow_IsSkippedAndLogged_WithoutHoldingTheMarker(string? telebirrRef, string? actor, string metadata)
+    {
+        Refund("ord-1", "2026-10-21T09:00:00.0000000Z", telebirrRef, actor, metadata);
+
+        var counts = await Backfill().RunAsync(null, Slice(), _context);
+
+        counts.Skipped.Should().Be(1);
+        counts.Written.Should().Be(0);
+        Logs.Should().Contain("PAYOUT_REF_BACKFILL_SKIPPED escrowId=escrow-order-ord-1 ref=unapplied-refund reason=incomplete_refund_row");
+        MarkerStatus().Should().Be(PayoutReferenceBackfill.MarkerDone);
+    }
+
+    [Fact]
+    public async Task ARunOutOfTimeInTheRefunds_AnswersARefundsCursor_AndTheResumedRunReadsOnlyTheRest()
+    {
+        Escrow("escrow-a", ("farmer", "TB-001", "admin-a", "2026-10-03T10:00:00.0000000Z"));
+        for (var i = 1; i <= 3; i++)
+        {
+            Refund($"o{i}", $"2026-10-2{i}T09:00:00.0000000Z", $"TB-R{i}", "admin-r", $"paymentOrderId=TBP-{i};amount=100");
+        }
+
+        // Each page takes 1.5 minutes: the escrows page, then one page of two refunds, then the next page is cut.
+        _perPage = TimeSpan.FromMinutes(1.5);
+        var first = await Backfill().RunAsync(null, Slice(), _context);
+
+        first.ScanDone.Should().BeFalse();
+        first.Written.Should().Be(3);
+        first.Cursor.Should().Be("refunds|escrow-order-o2|2026-10-22T09:00:00.0000000Z");
+        first.Outcome.Should().Be("partial");
+
+        _elapsed = TimeSpan.Zero;
+        _perPage = TimeSpan.Zero;
+        var scansBefore = _scans.Count;
+        var resumed = await Backfill().RunAsync(first.Cursor, Slice(), _context);
+
+        resumed.ScanDone.Should().BeTrue();
+        resumed.Escrows.Should().Be(0, "the escrows table was read by the first run");
+        resumed.Refunds.Should().Be(1);
+        resumed.Written.Should().Be(1);
+        resumed.Outcome.Should().Be("ok");
+        _scans.Skip(scansBefore).Should().OnlyContain(scan => scan.TableName == AuditTable);
+        _scans[scansBefore].ExclusiveStartKey["escrowId"].S.Should().Be("escrow-order-o2");
+        MarkerStatus().Should().Be(PayoutReferenceBackfill.MarkerDone);
+    }
+
+    [Fact]
+    public async Task ARunThatReadTheEscrowsButHasNoTimeForTheRefunds_AnswersTheRefundsStart()
+    {
+        Escrow("escrow-a", ("farmer", "TB-001", "admin-a", "2026-10-03T10:00:00.0000000Z"));
+        Refund("o1", "2026-10-21T09:00:00.0000000Z", "TB-R1", "admin-r", "paymentOrderId=TBP-1;amount=100");
+
+        // The escrows page takes 2.5 of the 4 minutes, the refunds page as long again: its row is never started.
+        _perPage = TimeSpan.FromMinutes(2.5);
+        var first = await Backfill().RunAsync(null, Slice(), _context);
+
+        first.Cursor.Should().Be("refunds|");
+        first.ScanDone.Should().BeFalse();
+
+        _elapsed = TimeSpan.Zero;
+        _perPage = TimeSpan.Zero;
+        var resumed = await Backfill().RunAsync(first.Cursor, Slice(), _context);
+
+        resumed.Refunds.Should().Be(1);
+        resumed.Outcome.Should().Be("ok");
+    }
+
+    [Fact]
+    public async Task ARefundsScanPageThatFails_StopsWithTheCursor_AndHoldsTheMarker()
+    {
+        Refund("o1", "2026-10-21T09:00:00.0000000Z", "TB-R1", "admin-r", "paymentOrderId=TBP-1;amount=100");
+        _ddb.ScanAsync(Arg.Is<ScanRequest>(r => r.TableName == AuditTable), Arg.Any<CancellationToken>())
+            .Returns<ScanResponse>(_ => throw new ProvisionedThroughputExceededException("slow down"));
+
+        var counts = await Backfill().RunAsync(null, Slice(), _context);
+
+        counts.Failed.Should().Be(1);
+        counts.Cursor.Should().Be("refunds|");
+        Logs.Should().Contain("PAYOUT_REF_BACKFILL_FAILED step=refunds reason=[ProvisionedThroughputExceededException]");
+        MarkerStatus().Should().Be(PayoutReferenceBackfill.MarkerRetry);
+    }
+
     // ── The escrow-cron action ──────────────────────────────────────────────
 
     private EscrowCronFunction Cron(PayoutReferenceBackfill? backfill)
@@ -533,6 +901,8 @@ public sealed class PayoutReferenceBackfillTests
         body["action"].Should().Be("backfill_payout_references");
         body["outcome"].Should().Be("ok");
         body["written"].Should().Be("1");
+        body["refunds"].Should().Be("0");
+        body["changed"].Should().Be("0");
         body["conflicts"].Should().Be("0");
         body["marker"].Should().Be("done");
         body["skipped"].Should().Be("false");
@@ -567,6 +937,8 @@ public sealed class PayoutReferenceBackfillTests
         _ddb.GetItemAsync(Arg.Any<GetItemRequest>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new ProvisionedThroughputExceededException("slow down"));
         _ddb.PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new ProvisionedThroughputExceededException("slow down"));
+        _ddb.TransactWriteItemsAsync(Arg.Any<TransactWriteItemsRequest>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new ProvisionedThroughputExceededException("slow down"));
 
         var response = await InvokeAsync(Cron(Backfill()), new() { ["action"] = "backfill_payout_references" });

@@ -1,7 +1,47 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wereda_connect/shared/services/place_repository.dart';
+
+/// Answers [PlaceRepository.assetPath] with [json] when [release] completes,
+/// counting the reads; [fail] makes the next read throw.
+class _CountingBundle extends AssetBundle {
+  _CountingBundle(this.json);
+
+  final String json;
+  int reads = 0;
+  bool fail = false;
+  Completer<void> release = Completer<void>()..complete();
+
+  @override
+  Future<ByteData> load(String key) => throw UnimplementedError();
+
+  @override
+  Future<String> loadString(String key, {bool cache = true}) async {
+    reads++;
+    await release.future;
+    if (fail) throw StateError('asset missing');
+    return json;
+  }
+}
+
+/// A [CachingAssetBundle] whose first read fails, counting the reads.
+class _FlakyCachingBundle extends CachingAssetBundle {
+  _FlakyCachingBundle(this.json);
+
+  final String json;
+  int loads = 0;
+
+  @override
+  Future<ByteData> load(String key) async {
+    loads++;
+    if (loads == 1) throw StateError('download dropped');
+    return ByteData.sublistView(utf8.encode(json));
+  }
+}
 
 void main() {
   late PlaceRepository repo;
@@ -98,6 +138,109 @@ void main() {
     });
   });
 
+  // FUP-227: the trip matching places a free-text woreda name with it.
+  group('placesForWoreda', () {
+    List<String> ids(String name) =>
+        [for (final place in repo.placesForWoreda(name)) place.id];
+
+    test('finds one place by its stored spellings', () {
+      for (final name in [
+        'Addis Ababa',
+        'addis  ababa ',
+        'AddisAbaba',
+        'Addis Ababa, Ethiopia',
+        'Ādīs Ābeba',
+        'አዲስ አበባ',
+      ]) {
+        expect(ids(name), ['gn-addis'], reason: name);
+      }
+      expect(ids('Mek’ī'), ['gn-meki']);
+      expect(ids('Meki'), ['gn-meki']);
+      expect(ids('Batu'), ['gn-ziway']);
+      expect(ids('Bishooftuu'), ['gn-bishoftu']);
+    });
+
+    test('a shared name gives every place, in the list order', () {
+      expect(ids('Bure'), ['gn-bure-amhara', 'gn-bure-oromia']);
+    });
+
+    test('an off-list or blank name, or a list not loaded, gives none', () {
+      expect(ids('Nowhereville'), isEmpty);
+      expect(ids(''), isEmpty);
+      expect(ids(' , Oromia'), isEmpty);
+      expect(PlaceRepository().placesForWoreda('Addis Ababa'), isEmpty);
+    });
+
+    test('a place without coordinates is left out', () {
+      final places = PlaceRepository()
+        ..loadFromStringForTest('[{"id": "gn-x", "en": "Gimbi"}]');
+      expect(places.placesForWoreda('Gimbi'), isEmpty);
+    });
+
+    test('a new list replaces the old index', () {
+      repo.prepareWoredaIndex();
+      expect(ids('Assosa'), ['gn-assosa']);
+      repo.loadFromStringForTest(
+        '[{"id": "gn-other", "en": "Assosa", "lat": 1, "lng": 1}]',
+      );
+      expect(ids('Assosa'), ['gn-other']);
+      expect(ids('Adama'), isEmpty);
+    });
+
+    test('preparing the index before a load does nothing', () {
+      final places = PlaceRepository()..prepareWoredaIndex();
+      places.loadFromStringForTest(
+        File('test/fixtures/woredas_sample.json').readAsStringSync(),
+      );
+      expect(places.placesForWoreda('Adama').single.id, 'gn-adama');
+    });
+  });
+
+  // FUP-227: the screens and the trip matching ask for the list at the same
+  // time; it is read and decoded once.
+  group('ensureLoaded', () {
+    late String json;
+
+    setUpAll(() {
+      json = File('test/fixtures/woredas_sample.json').readAsStringSync();
+    });
+
+    test('callers at the same time share one read', () async {
+      final bundle = _CountingBundle(json)..release = Completer<void>();
+      final places = PlaceRepository();
+      final first = places.ensureLoaded(bundle: bundle);
+      final second = places.ensureLoaded(bundle: bundle);
+      bundle.release.complete();
+      await Future.wait([first, second]);
+      await places.ensureLoaded(bundle: bundle);
+      expect(bundle.reads, 1);
+      expect(places.isLoaded, isTrue);
+      expect(places.placesForWoreda('Adama').single.id, 'gn-adama');
+    });
+
+    test('a failed read can be asked for again', () async {
+      final bundle = _CountingBundle(json)..fail = true;
+      final places = PlaceRepository();
+      await expectLater(places.ensureLoaded(bundle: bundle), throwsA(anything));
+      expect(places.isLoaded, isFalse);
+      bundle.fail = false;
+      await places.ensureLoaded(bundle: bundle);
+      expect(bundle.reads, 2);
+      expect(places.isLoaded, isTrue);
+    });
+
+    test('a caching bundle does not keep the failed read', () async {
+      // rootBundle caches loadString by default, a failed one included: one
+      // dropped download on web would leave the list unread all session.
+      final bundle = _FlakyCachingBundle(json);
+      final places = PlaceRepository();
+      await expectLater(places.ensureLoaded(bundle: bundle), throwsA(anything));
+      await places.ensureLoaded(bundle: bundle);
+      expect(bundle.loads, 2);
+      expect(places.isLoaded, isTrue);
+    });
+  });
+
   group('byId', () {
     test('returns the matching place', () {
       expect(repo.byId('gn-adama')?.en, 'Adama');
@@ -173,6 +316,20 @@ void main() {
       final alemTena = bundled.byId('gn-344267')!;
       expect(alemTena.displayName('en'), 'Alem Tena');
       expect(bundled.byId('gn-332917')!.displayName('en'), 'Koka');
+    });
+
+    test('finds the places the trip matching chooses from (FUP-227)', () {
+      List<String> ids(String name) =>
+          [for (final place in bundled.placesForWoreda(name)) place.id];
+      expect(ids('Dila'), ['gn-338998']);
+      expect(ids('Dīla'), ['gn-338998']);
+      expect(ids('Chiko'), ['gn-340787']);
+      expect(ids('Ch’iko, Sidama'), ['gn-340787']);
+      // Three places are called Mojo; only the town has the alt "Modjo".
+      expect(ids('Mojo').toSet(), {'gn-330491', 'gn-330489', 'gn-330490'});
+      expect(ids('Modjo'), ['gn-330491']);
+      expect(ids('ሞጆ'), ['gn-330491']);
+      expect(ids('Jarso'), hasLength(4));
     });
   });
 }

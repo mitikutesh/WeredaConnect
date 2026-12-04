@@ -274,6 +274,66 @@ public class EscrowCronHoldCapTests
         _swept!.AssertServed();
     }
 
+    /// <summary>The stamp transaction cancelled for <paramref name="codes"/>, one per item (escrow first, then the check).</summary>
+    private static TransactionCanceledException StampCancelled(params string[] codes) => new("Transaction cancelled")
+    {
+        CancellationReasons = codes.Select(c => new CancellationReason { Code = c }).ToList()
+    };
+
+    // FUP-356: a stamp cancelled by a conflicting write or throttling (no condition refused) wrote nothing and moved
+    // no money: one info line like a refusal, no settlement-failure line, and the next run stamps.
+    [Theory]
+    [InlineData("TransactionConflict", "None")]
+    [InlineData("None", "TransactionConflict")]
+    [InlineData("ThrottlingError", "None")]
+    [InlineData("ProvisionedThroughputExceeded", "ThrottlingError")]
+    public async Task TheStampCancelledByAConflictOrThrottling_LogsOneInfoLine_AndTheNextRunStamps(string escrowCode, string checkCode)
+    {
+        SweepFinds(Escrow(DateTime.UtcNow.AddDays(-22)));
+        OrderIs("accepted", queuedAt: "2026-10-01T08:00:00.0000000Z", queueEscrowId: EscrowId);
+        _orders.TryEnterAdminQueueAsync(OrderId, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>())
+            .Returns(false);
+        HoldCapStamp(_escrows).ThrowsAsync(StampCancelled(escrowCode, checkCode));
+
+        var summary = await RunAsync();
+
+        await HoldCapStamp(_escrows.Received(1), "2026-10-01T08:00:00.0000000Z");
+        Logs.Should().Contain(
+            $"ORDER_ESCROW_HOLD_CAP_STAMP_SKIPPED escrowId={EscrowId} orderId={OrderId} "
+            + $"reason=transaction_cancelled codes={escrowCode},{checkCode}; the next run decides again.");
+        Logs.Should().NotContain("ESCROW_SETTLEMENT_FAILED");
+        Logs.Should().NotContain("auto_refund_exception");
+        Logs.Should().NotContain("unexpected error");
+        summary["adminQueueOverdue"].Should().Be("0");
+        await _gateway.DidNotReceive().RefundFundsAsync(Arg.Any<RefundFundsRequest>());
+        _swept!.AssertServed();
+
+        SweepFinds(Escrow(DateTime.UtcNow.AddDays(-22)));
+        HoldCapStamp(_escrows).Returns(EscrowLinkedWriteOutcome.Written);
+        await RunAsync();
+
+        await HoldCapStamp(_escrows.Received(2), "2026-10-01T08:00:00.0000000Z");
+        Logs.Should().NotContain("ESCROW_SETTLEMENT_FAILED");
+    }
+
+    // FUP-356: any other cancellation (a validation error is a bug, not a race) still escapes to the sweep's
+    // failure line, so it is seen.
+    [Fact]
+    public async Task TheStampCancelledForAnotherReason_StillLogsTheSettlementFailure()
+    {
+        SweepFinds(Escrow(DateTime.UtcNow.AddDays(-22)));
+        OrderIs("accepted", queuedAt: "2026-10-01T08:00:00.0000000Z", queueEscrowId: EscrowId);
+        _orders.TryEnterAdminQueueAsync(OrderId, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>())
+            .Returns(false);
+        HoldCapStamp(_escrows).ThrowsAsync(StampCancelled("ValidationError", "TransactionConflict"));
+
+        await RunAsync();
+
+        Logs.Should().Contain("ESCROW_SETTLEMENT_FAILED");
+        Logs.Should().Contain("auto_refund_exception");
+        Logs.Should().NotContain("reason=transaction_cancelled");
+    }
+
     // FUP-334: the run after a refused stamp sees the escrow again (it was not stamped) and finds the order without
     // an entry (the re-open removed it): it writes its own hold_cap entry and stamps against that one.
     [Fact]
@@ -743,23 +803,184 @@ public class EscrowCronHoldCapTests
         await _gateway.Received(1).RefundFundsAsync(Arg.Any<RefundFundsRequest>());
     }
 
-    [Fact]
-    public async Task Refund_LinkedOrderEscrow_ReadsItsOwnDeliveryOnce_NotTheOrdersActiveOne()
+    // FUP-191: only a linked delivery that is cancelled sends the check to the order's active one.
+    [Theory]
+    [InlineData("pending")]
+    [InlineData("inTransit")]
+    [InlineData("disputed")]
+    public async Task Refund_LinkedOrderEscrow_ReadsItsOwnDeliveryOnce_NotTheOrdersActiveOne(string linkedStatus)
     {
         var escrow = Escrow(DateTime.UtcNow.AddDays(-8));
         escrow["deliveryId"] = "del-linked";
         SweepFinds(escrow);
         OrderIs("cancelled", activeDeliveryId: "del-1");
-        _deliveries.GetByIdAsync("del-linked").Returns(new Dictionary<string, object>
-        {
-            { "deliveryId", "del-linked" }, { "orderId", OrderId }, { "status", "cancelled" }
-        });
+        LinkedDeliveryIs(linkedStatus);
+        ActiveDeliveryIs("delivered");
 
         await RunAsync();
 
         await _deliveries.Received(1).GetByIdAsync("del-linked");
         await _deliveries.DidNotReceive().GetByIdAsync("del-1", Arg.Any<bool>());
         await _gateway.Received(1).RefundFundsAsync(Arg.Any<RefundFundsRequest>());
+    }
+
+    // ===== FUP-191: an order escrow still linked to a cancelled delivery (the re-link to its replacement failed) =====
+
+    private void LinkedDeliveryIs(string status, string deliveryId = "del-linked")
+        => _deliveries.GetByIdAsync(deliveryId).Returns(new Dictionary<string, object>
+        {
+            { "deliveryId", deliveryId }, { "orderId", OrderId }, { "status", status }
+        });
+
+    private static Dictionary<string, object> LinkedEscrow(DateTime fundedAt, string? holdCapReachedAt = null)
+    {
+        var escrow = Escrow(fundedAt, holdCapReachedAt: holdCapReachedAt);
+        escrow["deliveryId"] = "del-linked";
+        return escrow;
+    }
+
+    [Theory]
+    [InlineData("cancelled")]
+    [InlineData("funded")]
+    [InlineData("in_transit")]
+    [InlineData("delivered")]
+    public async Task Refund_LinkedToACancelledDelivery_DeliveredReplacement_IsStamped_NeverRefunded(string orderStatus)
+    {
+        // The sweep read only the escrow's own delivery: cancelled, so the escrow of a refundable order was
+        // refunded although its replacement delivery was confirmed.
+        SweepFinds(LinkedEscrow(DateTime.UtcNow.AddDays(-8)));
+        OrderIs(orderStatus, activeDeliveryId: "del-1");
+        LinkedDeliveryIs("cancelled");
+        ActiveDeliveryIs("delivered");
+
+        await RunAsync();
+
+        await _gateway.DidNotReceive().RefundFundsAsync(Arg.Any<RefundFundsRequest>());
+        await _escrows.Received(1).UpdateStatusAsync(EscrowId, Arg.Any<string>(), "escrowed", "escrowed",
+            Arg.Is<Dictionary<string, object>>(f => (string)f["deliveryConfirmedAt"] == "2026-10-09T08:00:00Z"
+                && f.ContainsKey("disputeWindowEndsAt") && !f.ContainsKey("deliveryId")));
+        await _escrows.DidNotReceive().TryExtendExpiryAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+        // The linked delivery is read once (the safety net's read is kept), the replacement once, consistent.
+        await _deliveries.Received(1).GetByIdAsync("del-linked");
+        await _deliveries.Received(1).GetByIdAsync("del-1", true);
+        Logs.Should().Contain("delivery del-1 was delivered but escrow was unstamped");
+    }
+
+    [Fact]
+    public async Task Refund_LinkedToACancelledDelivery_StampFails_IsStillNotRefunded_AndAlarmed()
+    {
+        SweepFinds(LinkedEscrow(DateTime.UtcNow.AddDays(-8)));
+        OrderIs("cancelled", activeDeliveryId: "del-1");
+        LinkedDeliveryIs("cancelled");
+        ActiveDeliveryIs("delivered");
+        _escrows.UpdateStatusAsync(EscrowId, Arg.Any<string>(), "escrowed", "escrowed", Arg.Any<Dictionary<string, object>?>())
+            .ThrowsAsync(new InvalidOperationException("throttled"));
+
+        await RunAsync();
+
+        await _gateway.DidNotReceive().RefundFundsAsync(Arg.Any<RefundFundsRequest>());
+        Logs.Should().Contain("ESCROW_DELIVERY_STAMP_FAILED escrowId=escrow-order-ord-1 deliveryId=del-1 source=escrow-cron");
+    }
+
+    [Theory]
+    [InlineData("inTransit")]
+    [InlineData("cancelled")]
+    public async Task Refund_LinkedToACancelledDelivery_ReplacementNotDelivered_RefundsAsBefore(string replacementStatus)
+    {
+        SweepFinds(LinkedEscrow(DateTime.UtcNow.AddDays(-8)));
+        OrderIs("cancelled", activeDeliveryId: "del-1");
+        LinkedDeliveryIs("cancelled");
+        ActiveDeliveryIs(replacementStatus);
+
+        await RunAsync();
+
+        await _gateway.Received(1).RefundFundsAsync(Arg.Any<RefundFundsRequest>());
+        await _escrows.DidNotReceive().UpdateStatusAsync(EscrowId, Arg.Any<string>(), "escrowed", "escrowed",
+            Arg.Is<Dictionary<string, object>>(f => f.ContainsKey("deliveryConfirmedAt")));
+    }
+
+    [Fact]
+    public async Task Refund_LinkedToACancelledDelivery_ReplacementOfAnotherOrder_IsNotHonoured()
+    {
+        SweepFinds(LinkedEscrow(DateTime.UtcNow.AddDays(-8)));
+        OrderIs("cancelled", activeDeliveryId: "del-1");
+        LinkedDeliveryIs("cancelled");
+        ActiveDeliveryIs("delivered", orderId: "ord-other");
+
+        await RunAsync();
+
+        await _gateway.Received(1).RefundFundsAsync(Arg.Any<RefundFundsRequest>());
+        await _escrows.DidNotReceive().UpdateStatusAsync(EscrowId, Arg.Any<string>(), "escrowed", "escrowed",
+            Arg.Is<Dictionary<string, object>>(f => f.ContainsKey("deliveryConfirmedAt")));
+    }
+
+    [Fact]
+    public async Task Refund_LinkedToACancelledDelivery_ThatStillHoldsTheOrdersSlot_IsNotReadAgain_AndRefunds()
+    {
+        // An admin's cancel after pickup keeps the order's slot (SIM-09): no replacement, nothing more to read.
+        SweepFinds(LinkedEscrow(DateTime.UtcNow.AddDays(-8)));
+        OrderIs("cancelled", activeDeliveryId: "del-linked");
+        LinkedDeliveryIs("cancelled");
+
+        await RunAsync();
+
+        await _deliveries.Received(1).GetByIdAsync("del-linked");
+        await _deliveries.DidNotReceive().GetByIdAsync(Arg.Any<string>(), true);
+        await _gateway.Received(1).RefundFundsAsync(Arg.Any<RefundFundsRequest>());
+    }
+
+    [Fact]
+    public async Task Refund_TheEscrowWasReLinkedSinceTheSweepRead_TheOrderCheckIsLeftToTheNextRun()
+    {
+        // The sweep's row names the cancelled delivery; the consistent row already names another one (the
+        // re-link landed in between). That escrow is judged on its own link, so nothing is stamped here.
+        var swept = LinkedEscrow(DateTime.UtcNow.AddDays(-8));
+        _swept = _escrows.StubRefundSweep(swept);
+        var relinked = LinkedEscrow(DateTime.UtcNow.AddDays(-8));
+        relinked["deliveryId"] = "del-1";
+        _escrows.GetByIdAsync(EscrowId, true).Returns(relinked);
+        _escrows.GetByIdAsync(EscrowId).Returns(swept);
+        OrderIs("in_transit", activeDeliveryId: "del-1");
+        LinkedDeliveryIs("cancelled");
+        ActiveDeliveryIs("delivered");
+
+        await RunAsync();
+
+        await _deliveries.DidNotReceive().GetByIdAsync("del-1", true);
+        await _escrows.DidNotReceive().UpdateStatusAsync(EscrowId, Arg.Any<string>(), "escrowed", "escrowed",
+            Arg.Is<Dictionary<string, object>>(f => f.ContainsKey("deliveryConfirmedAt")));
+    }
+
+    [Fact]
+    public async Task Report_LinkedToACancelledDelivery_DeliveredReplacement_GetsTheStampRepair()
+    {
+        QueueHas(queuedAt: DateTime.UtcNow.AddHours(-40));
+        EscrowRowIs(LinkedEscrow(DateTime.UtcNow.AddDays(-23), holdCapReachedAt: "x"));
+        OrderIs("in_transit", activeDeliveryId: "del-1");
+        LinkedDeliveryIs("cancelled");
+        ActiveDeliveryIs("delivered");
+
+        await RunAsync();
+
+        await _escrows.Received(1).UpdateStatusAsync(EscrowId, Arg.Any<string>(), "escrowed", "escrowed",
+            Arg.Is<Dictionary<string, object>>(f => (string)f["deliveryConfirmedAt"] == "2026-10-09T08:00:00Z"));
+        Logs.Should().NotContain("ADMIN_QUEUE_OVERDUE");
+    }
+
+    [Fact]
+    public async Task Report_LinkedToACancelledDelivery_ReplacementNotDelivered_IsStillOverdue()
+    {
+        QueueHas(queuedAt: DateTime.UtcNow.AddHours(-30));
+        EscrowRowIs(LinkedEscrow(DateTime.UtcNow.AddDays(-23), holdCapReachedAt: "x"));
+        OrderIs("in_transit", activeDeliveryId: "del-1");
+        LinkedDeliveryIs("cancelled");
+        ActiveDeliveryIs("inTransit");
+
+        await RunAsync();
+
+        Logs.Should().Contain("ADMIN_QUEUE_OVERDUE orderId=ord-1 reason=hold_cap ageHours=30");
+        await _escrows.DidNotReceive().UpdateStatusAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<string?>(), Arg.Any<Dictionary<string, object>?>());
     }
 
     [Fact]

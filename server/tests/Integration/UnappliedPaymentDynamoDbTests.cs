@@ -1,6 +1,7 @@
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
 using FluentAssertions;
+using NSubstitute;
 using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Helpers;
 using WeredaConnect.Server.Models;
@@ -13,7 +14,8 @@ namespace WeredaConnect.Server.Tests.Integration;
 /// FUP-02 against real DynamoDB (LocalStack in CI): the filtered Scan of escrow-audit with its
 /// reserved-word expressions, paging through pages of two rows so partitions are cut by page
 /// boundaries both before and after their unapplied row, and the record call's conditional put,
-/// consistent re-read and replay.
+/// consistent re-read and replay. FUP-216: the record's <c>payout-ref#</c> item, so one portal
+/// reference records one refund or one payout leg, both ways.
 /// </summary>
 [Collection(LocalDynamoDbCollection.Name)]
 [Trait("Category", "Integration")]
@@ -34,7 +36,69 @@ public sealed class UnappliedPaymentDynamoDbTests
         new TransactionAuditRepository(Ddb, _db.TransactionAudit),
         _db.Idempotency,
         pageSize,
-        maxTrailQueries);
+        maxTrailQueries)
+        {
+            ReferenceHolder = new ManualPayoutClaimRepository(Ddb, _db.Escrows, _db.EscrowLedger, _db.Idempotency).GetReferenceHolderAsync
+        };
+
+    /// <summary>The admin's manual payout record (FUP-05), as the admin Lambda wires it.</summary>
+    private EscrowService LegService() => new(
+        new EscrowRepository(Ddb, _db.Escrows), new EscrowAuditRepository(Ddb, _db.EscrowAudit),
+        new EscrowIdempotencyRepository(Ddb, _db.Idempotency), Substitute.For<ITelebirrGateway>())
+    {
+        AlarmLog = _ => { },
+        ManualPayoutClaims = new ManualPayoutClaimRepository(Ddb, _db.Escrows, _db.EscrowLedger, _db.Idempotency),
+        PayoutReferenceTable = _db.Idempotency
+    };
+
+    /// <summary>A 1.x refund waiting in the manual queue: one buyer leg, pending.</summary>
+    private async Task<string> SeedQueuedRefundAsync(string name)
+    {
+        var escrowId = $"escrow-order-{Order(name)}";
+        await new EscrowRepository(Ddb, _db.Escrows).CreateAsync(new Dictionary<string, object>
+        {
+            ["escrowId"] = escrowId,
+            ["createdAt"] = "2026-11-01T09:00:00.0000000Z",
+            ["updatedAt"] = "2026-11-01T09:00:00.0000000Z",
+            ["status"] = "escrowed",
+            ["buyerId"] = "buyer-fup216",
+            ["farmerId"] = "farmer-fup216",
+            ["amount"] = 2_000m,
+            ["farmerPayout"] = 1_950m,
+            ["commission"] = 50m,
+            ["currency"] = "ETB",
+            ["version"] = 3,
+            ["settlementLock"] = "refund",
+            [ManualPayoutFields.Marker] = ManualPayoutFields.MarkerOpen,
+            [ManualPayoutFields.QueuedAt] = "2026-11-02T09:00:00.0000000Z",
+            [ManualPayoutFields.Op] = ManualPayoutFields.OpRefund,
+            [ManualPayoutFields.Reason] = ManualPayoutFields.ReasonPayoutNotSupported,
+            [ManualPayoutFields.FromStatus] = "escrowed",
+            [ManualPayoutFields.StatusAttr("buyer")] = ManualPayoutFields.LegPending
+        });
+        return escrowId;
+    }
+
+    private async Task<Dictionary<string, AttributeValue>?> IdempotencyItemAsync(string key)
+    {
+        var response = await Ddb.GetItemAsync(new GetItemRequest
+        {
+            TableName = _db.Idempotency,
+            Key = new Dictionary<string, AttributeValue> { ["idempotencyKey"] = S(key) },
+            ConsistentRead = true,
+        });
+        return response.Item is { Count: > 0 } item ? item : null;
+    }
+
+    private static RecordManualRefundRequest RefundOf(string paymentOrderId, string telebirrRef) => new()
+    {
+        PaymentOrderId = paymentOrderId,
+        TelebirrRef = telebirrRef,
+        Amount = 1500m,
+        Reason = "Buyer paid a cancelled order; refunded in the portal",
+    };
+
+    private static readonly AuditContext Admin = new() { Actor = "admin-fup216", ActorRole = "admin" };
 
     private static AttributeValue S(string value) => new() { S = value };
 
@@ -204,6 +268,85 @@ public sealed class UnappliedPaymentDynamoDbTests
         // The table's TTL, as its checkout rows: epoch seconds, 400 days out.
         var expiresIn = DateTimeOffset.FromUnixTimeSeconds(long.Parse(claim.Item["expiresAt"].N)) - DateTimeOffset.UtcNow;
         expiresIn.TotalDays.Should().BeInRange(399.9, 400.1);
+    }
+
+    [LocalDynamoDbFact]
+    public async Task A_refund_writes_its_reference_item_and_a_payout_leg_recorded_with_it_later_is_refused()
+    {
+        var orderId = Order("ref1");
+        var paymentOrderId = $"TBP1{_run}";
+        var reference = $"TBREFLEG{_run}".ToUpperInvariant();
+        await PutUnappliedAsync(orderId, UnappliedPayments.Unmatched, 1, paymentOrderId);
+        await PutOrderAsync(orderId, "cancelled");
+
+        var refund = await Service().RecordRefundAsync(orderId, RefundOf(paymentOrderId, reference), "admin-fup216", true, Admin, null);
+
+        refund.IsSuccess.Should().BeTrue(refund.Error?.Message);
+        var item = (await IdempotencyItemAsync(PayoutReferenceFields.Key(reference)))!;
+        item["kind"].S.Should().Be(PayoutReferenceFields.Kind);
+        item[PayoutReferenceFields.EscrowId].S.Should().Be($"escrow-order-{orderId}");
+        item[PayoutReferenceFields.Ref].S.Should().Be($"unapplied-refund#{paymentOrderId}");
+        item[PayoutReferenceFields.RecordedBy].S.Should().Be("admin-fup216");
+        item[PayoutReferenceFields.RecordedAt].S.Should().Be(refund.Value!.RecordedAt);
+
+        // The same portal transaction typed in another case on a payout leg: refused, naming the refund.
+        var queued = await SeedQueuedRefundAsync("ref1-leg");
+        var leg = await LegService().CompleteManualPayoutAsync(queued, "buyer", reference.ToLowerInvariant(), "admin-fup216-b",
+            adminGroupVerified: true);
+
+        leg.Error!.Code.Should().Be("ESCROW_047");
+        leg.Error.Message.Should().Be(
+            $"This reference is already recorded on the manual refund of payment {paymentOrderId} of order {orderId}.");
+        (await new EscrowRepository(Ddb, _db.Escrows).GetByIdAsync(queued, consistentRead: true))![ManualPayoutFields.StatusAttr("buyer")]
+            .Should().Be(ManualPayoutFields.LegPending, "nothing was recorded");
+    }
+
+    [LocalDynamoDbFact]
+    public async Task A_refund_with_a_reference_a_payout_leg_holds_is_refused_and_writes_nothing()
+    {
+        var reference = $"TBLEGREF{_run}".ToUpperInvariant();
+        var queued = await SeedQueuedRefundAsync("ref2-leg");
+        var leg = await LegService().CompleteManualPayoutAsync(queued, "buyer", reference, "admin-fup216-b", adminGroupVerified: true);
+        leg.IsSuccess.Should().BeTrue(leg.Error?.Message);
+
+        var orderId = Order("ref2");
+        var paymentOrderId = $"TBP2{_run}";
+        await PutUnappliedAsync(orderId, UnappliedPayments.Unmatched, 1, paymentOrderId);
+        await PutOrderAsync(orderId, "cancelled");
+
+        var refund = await Service().RecordRefundAsync(
+            orderId, RefundOf(paymentOrderId, " " + reference.ToLowerInvariant() + " "), "admin-fup216", true, Admin, null);
+
+        refund.Error!.HttpStatus.Should().Be(409);
+        refund.Error.Code.Should().Be("ESCROW_047");
+        refund.Error.Field.Should().Be("telebirrRef");
+        refund.Error.Message.Should().Be($"This reference is already recorded on escrow {queued}, leg buyer.");
+        var trail = await new EscrowAuditRepository(Ddb, _db.EscrowAudit)
+            .GetAuditTrailAsync($"escrow-order-{orderId}", consistentRead: true);
+        trail.Should().NotContain(r => (string)r["action"] == UnappliedPayments.RefundedManual);
+        UnappliedPayments.HasOpen(trail, null, null).Should().BeTrue("the payment still waits for its refund");
+        (await IdempotencyItemAsync($"refund-claim#{orderId}#{paymentOrderId}")).Should().BeNull("the claim went with the refused transaction");
+        (await IdempotencyItemAsync(PayoutReferenceFields.Key(reference)))![PayoutReferenceFields.EscrowId].S.Should().Be(queued);
+    }
+
+    [LocalDynamoDbFact]
+    public async Task One_reference_on_the_refunds_of_two_orders_is_refused_the_second_time()
+    {
+        // Before 2.34.0 only a reference reused within one order was caught (ESCROW_036).
+        var reference = $"TBTWO{_run}".ToUpperInvariant();
+        var first = Order("two-a");
+        var second = Order("two-b");
+        await PutUnappliedAsync(first, UnappliedPayments.Unmatched, 1, $"TBPA{_run}");
+        await PutOrderAsync(first, "cancelled");
+        await PutUnappliedAsync(second, UnappliedPayments.Duplicate, 1, $"TBPB{_run}");
+        await PutOrderAsync(second, "funded");
+
+        var a = await Service().RecordRefundAsync(first, RefundOf($"TBPA{_run}", reference), "admin-fup216", true, Admin, null);
+        var b = await Service().RecordRefundAsync(second, RefundOf($"TBPB{_run}", reference), "admin-fup216", true, Admin, null);
+
+        a.IsSuccess.Should().BeTrue(a.Error?.Message);
+        b.Error!.Code.Should().Be("ESCROW_047");
+        b.Error.Message.Should().Be($"This reference is already recorded on the manual refund of payment TBPA{_run} of order {first}.");
     }
 
     [LocalDynamoDbFact]

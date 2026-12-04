@@ -439,7 +439,9 @@ When the delivery is confirmed (the buyer confirms, or the system confirms in ca
 
 Only an `escrowed` escrow is stamped. If the stamp fails, the delivery stays confirmed, the alarm token for a missing stamp is logged, and the hourly order-money sweep stamps it later. The farmer and trucker get the notification `delivered_payout_pending`: "Delivered, payment coming. The order of {qty} {crop} was delivered. Your payment is sent after the buyer's 48 hour check."
 
-Sources: server/src/Functions/SyncFunction.cs (StampEscrowDeliveryConfirmedAsync), server/src/Helpers/PushText.cs.
+The order escrow is linked to its delivery when the delivery is created. If that link write failed (`ORDER_ESCROW_LINK_FAILED`), the escrow names no delivery, or still names an earlier delivery of the order that was cancelled. Such an escrow is checked through the order's active delivery (read strongly consistent, it must name the same order): when that delivery is confirmed, the escrow is stamped as above and is never refunded. The same check runs in the refund sweep, the stuck-order queue review and the order-money sweep. The stamp does not fix the link, so the hourly auto-release then blocks the escrow (trade block `no_delivery`, or `delivery_cancelled` for the earlier delivery) with an `ESCROW_SETTLEMENT_BLOCKED` alarm. Check that the active delivery is `delivered`, then release the escrow with an admin release (`POST /escrow/release`, admin group; the console has no button for it, section 11.7).
+
+Sources: server/src/Functions/SyncFunction.cs (StampEscrowDeliveryConfirmedAsync, FindUnlinkedOrderEscrowAsync), server/src/Functions/EscrowCronFunction.cs (StampThroughActiveDeliveryAsync), server/src/Helpers/PushText.cs.
 
 ### 6.2 The hourly auto-release
 
@@ -546,7 +548,7 @@ Sources: server/src/Data/EscrowLedgerFields.cs, server/src/Services/EscrowLedger
 | `reconciliation` | escrow cron | every 6 hours | Legacy `initiated` escrows (section 4.4) |
 | `order_payment_reconcile` | escrow cron | every 15 minutes, live only | Telebirr queryOrder reconciliation (section 4.4) |
 | `park_legacy_trucker_legs` | escrow cron | no schedule (run at server deploy) | Queues trucker legs of escrows completed before ESC-04 |
-| `backfill_payout_references` | escrow cron | no schedule (run by hand once) | Writes reference items for old manual payouts |
+| `backfill_payout_references` | escrow cron | no schedule (run by hand once) | Writes reference items for old manual payouts and old refunds of unapplied payments |
 | `webhook_inbox_replay` | Telebirr webhook | every 5 minutes, live only | Replays pending inbox rows (section 4.3) |
 | `auto_cancel_expired` | order cron | every 1 hour | Cancels unpaid orders (T1) and fails stale payments (T2) |
 

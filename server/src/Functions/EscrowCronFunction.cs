@@ -18,7 +18,8 @@ namespace WeredaConnect.Server.Functions;
 ///     trucker legs of escrows completed before ESC-04 without them
 ///   - ledger_sweep (every 15 minutes, ESC-20): call, check or retry the open rows of the escrow ledger
 ///   - backfill_payout_references (no schedule; run by hand once per environment, FUP-215): write the
-///     FUP-05 reference item of every manual payout recorded before escrow-protocol 2.12.0
+///     FUP-05 reference item of every manual payout recorded before escrow-protocol 2.12.0, and of every
+///     FUP-02 unapplied refund recorded before 2.34.0 (FUP-216)
 ///   - order_payment_reconcile (every 15 minutes on a live deployment, FUP-37): ask Telebirr's
 ///     queryOrder about the checkouts of orders about to fail and about stuck checkouts
 ///     (<see cref="OrderPaymentReconciler"/>)
@@ -442,8 +443,10 @@ public class EscrowCronFunction
         CleanDeliveryJournal = CleanDeliveryCredits == null
             ? null
             : new CleanDeliveryCreditJournal(dynamoDb, idempotencyTable);
-        // FUP-215: the reference items live in escrow-idempotency, next to the FUP-05 record's own.
-        PayoutReferences = new PayoutReferenceBackfill(dynamoDb, escrowsTable, idempotencyTable, _escrowService.LedgerRepo);
+        // FUP-215: the reference items live in escrow-idempotency, next to the FUP-05 record's own. FUP-216: the refund
+        // rows are read from escrow-audit; FUP-311: the ledger rows are checked in their table.
+        PayoutReferences = new PayoutReferenceBackfill(dynamoDb, escrowsTable, idempotencyTable, auditTable,
+            _escrowService.LedgerRepo, Environment.GetEnvironmentVariable(EscrowLedgerConfig.TableVariable));
         // FUP-37: the checkout slots, their mappings and the webhook inbox live in escrow-idempotency.
         PaymentReconciler = _orderRepo == null
             ? null
@@ -1215,10 +1218,16 @@ public class EscrowCronFunction
                 // inline stamp during confirmation failed transiently), verify the
                 // delivery's real status. If it is "delivered", stamp the escrow now
                 // so the auto-release cron pays the farmer, and skip the refund.
+                // FUP-191: the linked delivery read here is kept for the order check below.
+                Dictionary<string, object>? linkedDelivery = null;
                 if (!isInitiateEscrow && _deliveryRepo != null
-                    && await IsDeliveryConfirmedAndStampAsync(escrow, context))
+                    && GetStringOrNull(escrow, "deliveryId") is { Length: > 0 } linkedDeliveryId)
                 {
-                    continue;
+                    linkedDelivery = await _deliveryRepo.GetByIdAsync(linkedDeliveryId);
+                    if (await StampIfDeliveredAsync(escrow, linkedDelivery, context))
+                    {
+                        continue;
+                    }
                 }
 
                 var escrowId = GetString(escrow, "escrowId");
@@ -1250,9 +1259,13 @@ public class EscrowCronFunction
                     // FUP-66: the safety net above needs the escrow's deliveryId. An order escrow
                     // whose link to its delivery never landed is checked through the order's active
                     // delivery, so a confirmed delivery is stamped and never refunded here either.
+                    // FUP-191: so is one still linked to a cancelled delivery (the one the safety net
+                    // read) whose replacement it was never re-linked to.
+                    var baseLinkedId = GetStringOrNull(baseRow!, "deliveryId");
                     if (fundedOrder != null
-                        && string.IsNullOrEmpty(GetStringOrNull(baseRow!, "deliveryId"))
-                        && await IsDeliveryConfirmedAndStampAsync(baseRow!, context, fundedOrder))
+                        && (string.IsNullOrEmpty(baseLinkedId)
+                            || (baseLinkedId == GetStringOrNull(escrow, "deliveryId") && IsCancelledDelivery(linkedDelivery)))
+                        && await StampThroughActiveDeliveryAsync(baseRow!, fundedOrder, context))
                     {
                         continue;
                     }
@@ -1738,7 +1751,8 @@ public class EscrowCronFunction
     /// check that the order's entry is still the one written or read (<see cref="IOrderRepository.BuildAdminQueueEntryCheck"/>):
     /// an entry removed in between (an admin's pickup re-open, a clear) leaves the escrow unstamped in the
     /// windows, and the next run decides again. That refusal, like an escrow that moved on since its read, logs
-    /// <see cref="HoldCapStampSkippedToken"/> (info, no alarm).
+    /// <see cref="HoldCapStampSkippedToken"/> (info, no alarm). FUP-356: so does a stamp transaction cancelled by
+    /// a conflicting write or throttling (<c>reason=transaction_cancelled</c>), which wrote nothing either.
     /// </summary>
     private async Task EnterHoldCapQueueAsync(
         Dictionary<string, object> escrow, Dictionary<string, object>? order, string orderId,
@@ -1805,9 +1819,25 @@ public class EscrowCronFunction
 
         if (GetStringOrNull(escrow, AdminQueueFields.HoldCapReachedAt) == null)
         {
-            var stamp = await _escrowRepo.TryUpdateStatusWithAsync(escrowId, GetString(escrow, "createdAt"), "escrowed", "escrowed",
-                new Dictionary<string, object> { { AdminQueueFields.HoldCapReachedAt, queuedAt } },
-                new[] { _orderRepo.BuildAdminQueueEntryCheck(orderId, orderCreatedAt, queuedAt, entryEscrowId) });
+            EscrowLinkedWriteOutcome stamp;
+            try
+            {
+                stamp = await _escrowRepo.TryUpdateStatusWithAsync(escrowId, GetString(escrow, "createdAt"), "escrowed", "escrowed",
+                    new Dictionary<string, object> { { AdminQueueFields.HoldCapReachedAt, queuedAt } },
+                    new[] { _orderRepo.BuildAdminQueueEntryCheck(orderId, orderCreatedAt, queuedAt, entryEscrowId) });
+            }
+            catch (TransactionCanceledException ex) when (IsTransientCancel(ex))
+            {
+                // FUP-356: a conflicting write on the order or the escrow, or throttling, cancelled the
+                // transaction: nothing was written and no money moved, so this is no settlement failure (the
+                // refund sweep's catch logged it as auto_refund_exception). The next run repeats the step; a
+                // stamp that keeps failing stays covered by the entry's ADMIN_QUEUE_OVERDUE after 24 hours.
+                context.Logger.LogInformation(
+                    $"{HoldCapStampSkippedToken} escrowId={MoneyAlarmLog.LogId(escrowId)} orderId={MoneyAlarmLog.LogId(orderId)} "
+                    + $"reason=transaction_cancelled codes={CancelCodes(ex)}; the next run decides again.");
+                return;
+            }
+
             if (stamp != EscrowLinkedWriteOutcome.Written)
             {
                 // Not a failure: nothing was written and the escrow stays in the sweep windows. The next run
@@ -1820,6 +1850,21 @@ public class EscrowCronFunction
             }
         }
     }
+
+    /// <summary>
+    /// FUP-356: a transaction cancelled only because another write held one of its rows or DynamoDB throttled
+    /// it (nothing written, the next run repeats it). Any other reason (a validation error) is a bug, which
+    /// escapes to the sweep's failure line.
+    /// </summary>
+    private static bool IsTransientCancel(TransactionCanceledException ex)
+        => ex.CancellationReasons is { Count: > 0 } reasons
+           && reasons.Any(r => r?.Code is "TransactionConflict" or "ThrottlingError" or "ProvisionedThroughputExceeded")
+           && reasons.All(r => r?.Code is null or "None" or "TransactionConflict" or "ThrottlingError" or "ProvisionedThroughputExceeded");
+
+    /// <summary>The cancellation codes of a transaction, comma separated, for the log line (DynamoDB's own words).</summary>
+    private static string CancelCodes(TransactionCanceledException ex)
+        => string.Join(",", (ex.CancellationReasons ?? new List<CancellationReason>())
+            .Select(r => r?.Code is { Length: > 0 } code ? code : "None"));
 
     /// <summary>
     /// ESC-06: before the refund of a buyer's transport-failure cancel (FUP-211: or of an
@@ -2001,8 +2046,9 @@ public class EscrowCronFunction
         else if (!exitArmed)
         {
             // The order status can lag its delivery: a delivery that is delivered (the escrow's, or
-            // for an unlinked order escrow the order's active one, FUP-66) gets the escrow stamped,
-            // so the release sweep sees it again.
+            // for an unlinked order escrow the order's active one, FUP-66, and for one still linked to
+            // a cancelled delivery its replacement, FUP-191) gets the escrow stamped, so the release
+            // sweep sees it again.
             exitArmed = await IsDeliveryConfirmedAndStampAsync(escrow, context, order);
         }
 
@@ -2768,7 +2814,9 @@ public class EscrowCronFunction
     /// would look at it before then. When its delivery is <c>delivered</c>, stamp it now, as the refund
     /// sweep's safety net does (<see cref="StampIfDeliveredAsync"/>): the farmer is paid after the dispute
     /// window and any payout delay. The order-money sweep reads every <c>delivered</c> order each run
-    /// until its money moves, so a failed stamp is retried. True when the escrow was stamped.
+    /// until its money moves, so a failed stamp is retried. FUP-191: an escrow still linked to a cancelled
+    /// delivery is stamped through the order's active one (<see cref="StampThroughActiveDeliveryAsync"/>).
+    /// True when the escrow was stamped.
     /// </summary>
     private async Task<bool> StampDeliveredOrderEscrowAsync(Dictionary<string, object> order, ILambdaContext context)
     {
@@ -2786,27 +2834,38 @@ public class EscrowCronFunction
             return false;
         }
 
-        var deliveryId = GetStringOrNull(escrow, "deliveryId") is { Length: > 0 } linked
-            ? linked
-            : GetStringOrNull(order, "activeDeliveryId");
+        var linkedId = GetStringOrNull(escrow, "deliveryId");
+        var deliveryId = !string.IsNullOrEmpty(linkedId) ? linkedId : GetStringOrNull(order, "activeDeliveryId");
         if (string.IsNullOrEmpty(deliveryId))
         {
             return false;
         }
 
         var delivery = await _deliveryRepo.GetByIdAsync(deliveryId);
-        if (delivery == null || GetStringOrNull(delivery, "status") != "delivered")
+        if (!string.IsNullOrEmpty(linkedId) && IsCancelledDelivery(delivery))
         {
-            return false;
+            // FUP-191: linked to a cancelled delivery whose replacement the escrow was never re-linked to.
+            if (!await StampThroughActiveDeliveryAsync(escrow, order, context))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            if (delivery == null || GetStringOrNull(delivery, "status") != "delivered")
+            {
+                return false;
+            }
+
+            if (string.IsNullOrEmpty(linkedId))
+            {
+                // StampIfDeliveredAsync names the escrow's own delivery in its log line.
+                escrow["deliveryId"] = deliveryId;
+            }
+
+            await StampIfDeliveredAsync(escrow, delivery, context);
         }
 
-        if (string.IsNullOrEmpty(GetStringOrNull(escrow, "deliveryId")))
-        {
-            // StampIfDeliveredAsync names the escrow's own delivery in its log line.
-            escrow["deliveryId"] = deliveryId;
-        }
-
-        await StampIfDeliveredAsync(escrow, delivery, context);
         var stamped = await _escrowRepo.GetByIdAsync($"escrow-order-{orderId}", consistentRead: true);
         return stamped != null && !string.IsNullOrEmpty(GetStringOrNull(stamped, "deliveryConfirmedAt"));
     }
@@ -3019,10 +3078,11 @@ public class EscrowCronFunction
 
     /// <summary>
     /// FUP-215 (<c>backfill_payout_references</c>, run by hand, never scheduled): the reference items of the
-    /// manual payouts recorded before escrow-protocol 2.12.0 (<see cref="PayoutReferenceBackfill"/>). Takes the
-    /// optional <c>scanFrom</c> (the <c>scanCursor</c> of an earlier run that stopped on time). Always answers 200
-    /// with the counts and an <c>outcome</c> (<c>ok</c> once the whole table was read with no failure); a failure
-    /// of its own never logs a settlement-failure line, since it moves no money.
+    /// manual payouts recorded before escrow-protocol 2.12.0 and of the unapplied refunds recorded before 2.34.0
+    /// (<see cref="PayoutReferenceBackfill"/>). Takes the optional <c>scanFrom</c> (the <c>scanCursor</c> of an
+    /// earlier run that stopped on time). Always answers 200 with the counts and an <c>outcome</c> (<c>ok</c> once
+    /// both tables were read with no failure); a failure of its own never logs a settlement-failure line, since it
+    /// moves no money.
     /// </summary>
     private async Task<APIGatewayProxyResponse> HandleBackfillPayoutReferencesAsync(
         Dictionary<string, string>? payload, ILambdaContext context)
@@ -3035,7 +3095,7 @@ public class EscrowCronFunction
         string? scanFrom = null;
         if (payload != null && payload.TryGetValue("scanFrom", out var from) && !string.IsNullOrEmpty(from))
         {
-            if (PayoutReferenceBackfill.KeyOf(from) == null)
+            if (!PayoutReferenceBackfill.IsCursor(from))
             {
                 return LambdaResponse.Error(400, "ESCROW_CRON_VALIDATION",
                     "Invalid 'scanFrom': pass the scanCursor of an earlier run.");
@@ -3063,11 +3123,13 @@ public class EscrowCronFunction
             { "escrows", counts.Escrows.ToString(CultureInfo.InvariantCulture) },
             { "legs", counts.Legs.ToString(CultureInfo.InvariantCulture) },
             { "ledgerRows", counts.LedgerRows.ToString(CultureInfo.InvariantCulture) },
+            { "refunds", counts.Refunds.ToString(CultureInfo.InvariantCulture) },
             { "written", counts.Written.ToString(CultureInfo.InvariantCulture) },
             { "present", counts.Present.ToString(CultureInfo.InvariantCulture) },
             { "conflicts", counts.Conflicts.ToString(CultureInfo.InvariantCulture) },
             { "failed", counts.Failed.ToString(CultureInfo.InvariantCulture) },
             { "skippedLegs", counts.Skipped.ToString(CultureInfo.InvariantCulture) },
+            { "changed", counts.Changed.ToString(CultureInfo.InvariantCulture) },
             { "scanDone", counts.ScanDone ? "true" : "false" },
             { "marker", counts.Marker ?? "none" },
             { "skipped", counts.SkippedRun ? "true" : "false" },
@@ -3882,19 +3944,19 @@ public class EscrowCronFunction
         => item.TryGetValue(key, out var value) ? value.ToString() : null;
 
     /// <summary>
-    /// Money-safety backstop for auto-refund: if this escrow's linked delivery is
-    /// actually "delivered" but the escrow was never stamped (e.g. the inline stamp
+    /// Money-safety backstop (the admin queue review's repair; the refund sweep's safety net takes the
+    /// same steps inline, keeping the linked delivery it read for its order check): if this escrow's linked
+    /// delivery is actually "delivered" but the escrow was never stamped (e.g. the inline stamp
     /// at confirmation time failed transiently), stamp deliveryConfirmedAt +
     /// disputeWindowEndsAt now so the auto-release cron pays the farmer, and return
     /// true so the caller SKIPS the refund. Returns false when the delivery is not
     /// confirmed (a genuine timeout → refund proceeds). Best-effort: a stamp failure
     /// still returns true so we never refund a delivered order.
-    /// FUP-66: an order escrow (<c>escrow-order-{orderId}</c>) with no <c>deliveryId</c> (the link
-    /// write failed) is checked through <paramref name="order"/>'s active delivery, when the caller
-    /// has the order row: the delivery must name the same order, and it is read strongly consistent.
+    /// FUP-66 and FUP-191: an order escrow whose link names no delivery, or a cancelled one, is
+    /// checked through <paramref name="order"/>'s active delivery (<see cref="StampThroughActiveDeliveryAsync"/>).
     /// </summary>
     private async Task<bool> IsDeliveryConfirmedAndStampAsync(
-        Dictionary<string, object> escrow, ILambdaContext context, Dictionary<string, object>? order = null)
+        Dictionary<string, object> escrow, ILambdaContext context, Dictionary<string, object>? order)
     {
         if (_deliveryRepo == null)
         {
@@ -3902,14 +3964,37 @@ public class EscrowCronFunction
         }
 
         var deliveryId = GetStringOrNull(escrow, "deliveryId");
-        if (!string.IsNullOrEmpty(deliveryId))
+        if (string.IsNullOrEmpty(deliveryId))
         {
-            return await StampIfDeliveredAsync(escrow, await _deliveryRepo.GetByIdAsync(deliveryId), context);
+            return await StampThroughActiveDeliveryAsync(escrow, order, context);
         }
 
+        var linked = await _deliveryRepo.GetByIdAsync(deliveryId);
+        if (await StampIfDeliveredAsync(escrow, linked, context))
+        {
+            return true;
+        }
+
+        return IsCancelledDelivery(linked) && await StampThroughActiveDeliveryAsync(escrow, order, context);
+    }
+
+    /// <summary>
+    /// FUP-66 and FUP-191: an order escrow (<c>escrow-order-{orderId}</c>) whose own link names no delivery
+    /// (the link write failed), or names a <c>cancelled</c> one whose replacement it was never re-linked to
+    /// (the re-link failed, <c>ORDER_ESCROW_LINK_FAILED</c>), is checked through <paramref name="order"/>'s
+    /// <c>activeDeliveryId</c>: a delivery other than the linked one, read strongly consistent, that names the
+    /// same order. When it is <c>delivered</c> the escrow is stamped as <see cref="StampIfDeliveredAsync"/>
+    /// stamps (the stamp does not link the escrow) and the answer is true, so it is never refunded. A delivery
+    /// an admin cancelled after pickup keeps the order's slot, so it is never replaced and never passes.
+    /// </summary>
+    private async Task<bool> StampThroughActiveDeliveryAsync(
+        Dictionary<string, object> escrow, Dictionary<string, object>? order, ILambdaContext context)
+    {
         var orderId = GetStringOrNull(escrow, "orderId");
         var activeDeliveryId = order == null ? null : GetStringOrNull(order, "activeDeliveryId");
-        if (string.IsNullOrEmpty(orderId) || string.IsNullOrEmpty(activeDeliveryId)
+        if (_deliveryRepo == null
+            || string.IsNullOrEmpty(orderId) || string.IsNullOrEmpty(activeDeliveryId)
+            || string.Equals(activeDeliveryId, GetStringOrNull(escrow, "deliveryId"), StringComparison.Ordinal)
             || !string.Equals(GetString(escrow, "escrowId"), $"escrow-order-{orderId}", StringComparison.Ordinal)
             || !string.Equals(GetStringOrNull(order!, "orderId"), orderId, StringComparison.Ordinal))
         {
@@ -3922,10 +4007,14 @@ public class EscrowCronFunction
             return false;
         }
 
-        // StampIfDeliveredAsync names the escrow's own delivery in its log line.
+        // StampIfDeliveredAsync names the delivery it stamps through in its log line.
         var named = new Dictionary<string, object>(escrow) { ["deliveryId"] = activeDeliveryId };
         return await StampIfDeliveredAsync(named, delivery, context);
     }
+
+    /// <summary>FUP-191: a delivery row read as <c>cancelled</c> (terminal, so a lagging read never shows it wrongly).</summary>
+    private static bool IsCancelledDelivery(Dictionary<string, object>? delivery)
+        => delivery != null && GetStringOrNull(delivery, "status") == "cancelled";
 
     /// <summary>
     /// The stamp of <see cref="IsDeliveryConfirmedAndStampAsync"/> for a delivery already read (ESC-10:

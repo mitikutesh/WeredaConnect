@@ -1,8 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 
 import 'package:wereda_connect/core/models/crop_listing.dart';
 import 'package:wereda_connect/core/models/trip.dart';
+import 'package:wereda_connect/core/network/api_client.dart';
+import 'package:wereda_connect/features/buyer/domain/services/match_scorer.dart';
+import 'package:wereda_connect/features/buyer/domain/woreda_locator.dart';
 import 'package:wereda_connect/features/crop_listing/domain/transport_this_week.dart';
+import 'package:wereda_connect/features/trip_listing/data/repositories/web_trip_listing_repository.dart';
+import 'package:wereda_connect/shared/services/place_repository.dart';
+
+class _MockApiClient extends Mock implements ApiClient {}
 
 /// Buyer · Find crops board: which open trips could carry a listing this
 /// week ("Transport Thu, 18 q room", "2 trips this week", "No trip yet").
@@ -164,6 +172,154 @@ void main() {
       );
       // Unchanged input: the screen keeps the server's list as it was.
       expect(given.map((l) => l.listingId), ['a', 'b', 'c', 'd', 'e', 'f']);
+    });
+  });
+
+  // FUP-226: the pill uses the crop detail's route rule (MATCH-01), so a
+  // trip the crop detail suggests from a neighbouring woreda is no longer
+  // "No trip yet" on the board.
+  group('the crop detail route rule', () {
+    final hawassa = listing(from: 'Hawassa');
+    List<String> ids(Iterable<Trip> trips) => [for (final t in trips) t.tripId];
+
+    test('a trip from Shashemene, 22 km away, carries a Hawassa crop', () {
+      final found = tripsThisWeekFor(
+        hawassa,
+        [
+          trip('shashemene', from: 'Shashemene'),
+          trip('exact', from: 'Hawassa', inDays: 2),
+          trip('jimma', from: 'Jimma'), // 193.6 km
+          trip('reverse', from: 'Addis Ababa', to: 'Shashemene'),
+        ],
+        'Addis Ababa',
+        now,
+      );
+      expect(ids(found), ['shashemene', 'exact']);
+    });
+
+    test('the board and the crop detail suggest the same trips', () {
+      const scorer = MatchScorer();
+      final trips = [
+        trip('shashemene', from: 'Shashemene'),
+        trip('exact', from: 'Hawassa', inDays: 2),
+        trip('zuria', from: 'Hawassa Zuria', inDays: 3), // name match
+        trip('jimma', from: 'Jimma'),
+        trip('to-bishoftu', from: 'Hawassa', to: 'Bishoftu'), // 40.8 km
+        trip('reverse', from: 'Addis Ababa', to: 'Hawassa'),
+      ];
+      final board = tripsThisWeekFor(hawassa, trips, 'Addis Ababa', now);
+      // The crop detail: MatchingService.findTripsForListing for the
+      // listing's quantity.
+      final detail = scorer.suggestTrips(
+        trips,
+        listingWoreda: hawassa.locationName,
+        deliveryWoreda: 'Addis Ababa',
+        quantityNeeded: hawassa.quantity,
+        now: now,
+      );
+      expect(ids(board)..sort(), ids(detail)..sort());
+      expect(ids(board), ['shashemene', 'exact', 'zuria']);
+    });
+
+    test('a trip running the other way does not count', () {
+      final found = tripsThisWeekFor(
+        hawassa,
+        [
+          trip('forward', from: 'Hawassa', to: 'Shashemene'),
+          trip('reverse', from: 'Shashemene', to: 'Hawassa'),
+        ],
+        'Shashemene',
+        now,
+      );
+      expect(ids(found), ['forward']);
+    });
+
+    test('without a buyer place a trip from a neighbouring woreda counts', () {
+      final found = tripsThisWeekFor(
+        hawassa,
+        [trip('a', from: 'Shashemene', to: 'Bahir Dar'), trip('b')],
+        null,
+        now,
+      );
+      expect(ids(found), ['a']);
+    });
+
+    test('a later trip from a neighbouring woreda ranks the listing second',
+        () {
+      final later = [trip('shashemene-later', from: 'Shashemene', inDays: 9)];
+      expect(transportMatchRank(hawassa, later, 'Addis Ababa', now), 1);
+      expect(transportMatchRank(listing(), later, 'Addis Ababa', now), 2);
+    });
+
+    // FUP-227: with the place list, a rural woreda the centroid table does
+    // not know (a crop in Chiko, a trip from Dila, 18.6 km).
+    group('with the place list locator', () {
+      final places = PlaceRepository()..loadFromStringForTest('''[
+          {"id": "gn-dila", "en": "Dila", "lat": 6.4167, "lng": 38.3167,
+           "population": 158800},
+          {"id": "gn-chiko", "en": "Chiko", "lat": 6.5833, "lng": 38.3333,
+           "population": 49500}
+        ]''');
+      final chiko = listing(from: 'Chiko');
+      final trips = [trip('dila', from: 'Dila')];
+
+      test('the pill and the sort see the trip; the table alone did not', () {
+        final locate = placeListLocator(places);
+        final found = tripsThisWeekFor(
+          chiko,
+          trips,
+          'Addis Ababa',
+          now,
+          locate: locate,
+        );
+        expect(ids(found), ['dila']);
+        expect(tripsThisWeekFor(chiko, trips, 'Addis Ababa', now), isEmpty);
+        final sorted = sortedByTransportMatch(
+          [listing(from: 'Dessie')..listingId = 'a', chiko..listingId = 'b'],
+          trips,
+          'Addis Ababa',
+          now,
+          locate: locate,
+        );
+        expect(sorted.map((l) => l.listingId), ['b', 'a']);
+      });
+    });
+
+    // Web: the board reads GET /trips through WebTripListingRepository, not
+    // the phone's cache; the rows reach the same shared rule.
+    test('the web trip rows give the same pill', () async {
+      final api = _MockApiClient();
+      Map<String, dynamic> row(String id, String from) => {
+            'tripId': id,
+            'truckerId': 'trucker-1',
+            'fromWoreda': from,
+            'toWoreda': 'Addis Ababa',
+            'departureDate': '2026-10-29T21:00:00.000Z',
+            'capacity': 50,
+            'pricePerQuintal': 150,
+            'status': 'open',
+            'createdAt': '2026-10-28T00:00:00.000Z',
+            'updatedAt': '2026-10-28T00:00:00.000Z',
+            'version': 1,
+          };
+      when(
+        () => api.get<Map<String, dynamic>>(
+          '/trips',
+          queryParameters: any(named: 'queryParameters'),
+        ),
+      ).thenAnswer(
+        (_) async => {
+          'trips': [row('shashemene', 'Shashemene'), row('jimma', 'Jimma')],
+        },
+      );
+      final repository = WebTripListingRepository(api: api, clock: () => now);
+
+      final open = await repository.getOpenTrips();
+
+      expect(
+        ids(tripsThisWeekFor(hawassa, open, 'Addis Ababa', now)),
+        ['shashemene'],
+      );
     });
   });
 }

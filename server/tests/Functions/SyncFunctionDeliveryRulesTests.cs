@@ -938,7 +938,8 @@ public class SyncFunctionDeliveryRulesTests
     private void SetupCreate(
         string? orderTripId = TripId, bool tripExists = true, string tripTruckerId = TruckerId, string tripStatus = "open")
     {
-        _orders.GetByIdAsync(OrderId).Returns(Order(orderTripId));
+        // FUP-581: the create reads its order strongly consistent.
+        _orders.GetByIdAsync(OrderId, true).Returns(Order(orderTripId));
         // Any listing the farmer owns: the order binding, not the listing check, judges the id.
         _crops.GetByIdAsync(Arg.Any<string>()).Returns(new Dictionary<string, object>
         {

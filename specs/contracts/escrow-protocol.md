@@ -3548,7 +3548,9 @@ condition-check items, which this transaction does not use.
 
 ### Not in 1.20.0 (known limits)
 - `ESCROW_036` catches a refund reference reused within one order only; the same portal reference
-  recorded on two orders is not detected (there is no index on it).
+  recorded on two orders is not detected (there is no index on it). Since 2.34.0 (FUP-216) the refund writes
+  the `payout-ref#` item of 2.12.0, so a reference already recorded on another order's refund or on a payout
+  leg is refused `409 ESCROW_047`.
 - The list is a table Scan; at volume a full pass takes many calls. A sparse index written by the
   webhook is the scale path (a webhook change and a backfill).
 - No check of the references against Telebirr (no API).
@@ -4868,7 +4870,7 @@ escrow's expiry comes up. A delivery in flight is stamped at its confirmation.
 - An exception after the `released` write other than the lost `completed` race (a failed audit write, a
   transient failure of the `completed` write) still answers `500` for a paid release (FUP-190).
 - An order escrow linked to a cancelled delivery whose re-link to the replacement failed is not stamped
-  through the replacement delivery (FUP-191).
+  through the replacement delivery (FUP-191; built in 2.35.0).
 - A release of the hourly run itself that fails between its `released` and `completed` writes is inside
   the 2 minute grace, so the recovery of the next run completes it, not the same run's (FUP-192).
 
@@ -5150,7 +5152,8 @@ table, index, route resource or env var.
   hand as in 1.8.0.
 - Only admin-recorded references are unique: a gateway reference (a leg seeded `paid` by the gateway, a ledger
   row done by the gateway) and the FUP-02 unapplied refund (`POST /admin/payments/{orderId}/refund-manual`)
-  write no reference item (FUP-216).
+  write no reference item (FUP-216). Since 2.34.0 the unapplied refund writes one; gateway references stay
+  out, for the reasons given there.
 - A reference item expires 400 days after its record; the same reference can be recorded again after that.
 - No correction of a reference recorded by mistake (FUP-218). If an admin records leg A with the portal id of
   the payment made for leg B, B can never be recorded (`ESCROW_047` names A). Until FUP-218, the admin
@@ -5344,6 +5347,8 @@ conflicts=<n> failed=<n> skipped=<n> scanDone=<true|false> marker=<status|none> 
 ### Not in 2.14.0 (known limits)
 
 - The backfill is built, not run: it needs AWS credentials, once per environment (dev, staging, prod).
+  Since 2.34.0 it also reads the unapplied refunds, checks that each leg still carries its reference
+  (FUP-311), and its marker key is `migration:fup-216:backfill_payout_references`.
 - A reference recorded on two legs before 2.12.0 stays on both rows; the backfill only names them. Its
   correction is the engineer's procedure of 2.12.0 until FUP-218. Since 2.18.0 an admin corrects the wrong leg
   from the escrow page; the item stays with the leg that holds it.
@@ -5604,7 +5609,10 @@ table, index or env var.
 - The FUP-215 backfill's put checks only that the key is free, not that the leg still carries the reference: a
   correction that lands while a backfill run is between its read of the leg and its put can leave an item naming
   the corrected leg under its old reference, which then refuses the real leg's record. Correct legs after the
-  backfill run, not during it (FUP-311).
+  backfill run, not during it (FUP-311). Since 2.34.0 the backfill's put goes in a transaction with a
+  ConditionCheck that the leg still carries the reference it read, which closes this order of events; the
+  reverse order (the correction reads no old item, the backfill commits it, then the correction commits) is
+  left to a window of milliseconds (FUP-638).
 - As for the record (1.8.0), the server cannot check a reference against Telebirr: the admin reads the portal.
 - A crosswise mistake (leg A recorded with B's reference and B with A's) cannot be corrected one leg at a time:
   each correction is refused `ESCROW_047` by the other leg's item. Correct one leg to a placeholder the portal
@@ -5612,7 +5620,8 @@ table, index or env var.
   reference, then the first leg to its real reference (FUP-313).
 - A stale item that names this leg under the new reference while the leg carries another one (the FUP-311
   backfill race) makes the correction retry and answer `409 ESCROW_036`; delete the backfill marker, rerun the
-  backfill after the run in progress, or ask an engineer (FUP-311).
+  backfill after the run in progress, or ask an engineer (FUP-311). Since 2.34.0 such an item comes only from a
+  run of the 2.14.0 backfill or from the reverse order above (FUP-313, FUP-638).
 - The transaction-audit row is written after the transaction; if the Lambda stops between the two, a replay
   answers `alreadyCorrected` and does not write it. The escrow-audit row is part of the transaction, so the
   correction is always on the escrow's trail.
@@ -5797,11 +5806,12 @@ applies to both ways in: the `hold_cap` entry the run just wrote, and an entry i
 |---|---|---|
 | the order check: the entry was removed or replaced since the read | `ORDER_ESCROW_HOLD_CAP_STAMP_SKIPPED escrowId=<id> orderId=<id> reason=queue_entry_changed; the next run decides again.` | Nothing is written; the escrow stays in the sweep windows. The next hourly run reads the order again: a refundable order is refunded as before; an order still not refundable and no longer queued gets its own `hold_cap` entry (audited `admin_queue_entered`) and the stamp waits on that one; a new entry this escrow owns is the one the stamp then waits on. |
 | the escrow update: the escrow is no longer `escrowed` since the sweep's read | the same line with `reason=escrow_changed` | Nothing is written; the escrow has left the `escrowed` window, and the report clears the entry on that evidence (1.13.0). |
+| no condition: DynamoDB cancelled the transaction for a conflicting write on the order or the escrow, or throttling (2.35.0, FUP-356) | the same line with `reason=transaction_cancelled codes=<codes>` | Nothing is written; the escrow stays in the sweep windows and the next hourly run repeats the step. |
 
 Neither refusal is a settlement failure: no `ESCROW_SETTLEMENT_FAILED` line and no alarm (before 2.20.0 the
-escrow's refusal threw, and the refund sweep logged it as `auto_refund_exception`). A transaction cancelled for
-another reason (a conflicting write on the order or the escrow, throttling) writes nothing and throws as other
-failed writes of the sweep do; the next run repeats the step.
+escrow's refusal threw, and the refund sweep logged it as `auto_refund_exception`). Since 2.35.0 (FUP-356) neither
+is a transaction cancelled for a conflicting write or throttling, which writes nothing either (the table's last
+row); a cancellation for any other reason still throws as other failed writes of the sweep do.
 
 The escrow-audit row `hold_cap_reached` (step 3) is still written before the stamp, so a stamp that lands is
 never missing it. After a refused stamp it stays for the entry that was removed, and the entry the next run
@@ -6700,6 +6710,234 @@ it nowhere):
 
 ---
 
+## Additions in 2.34.0 (one portal reference, one payment or one leg: the unapplied refund and the backfill; FUP-216, FUP-270, FUP-311)
+
+Server and admin console. No mobile or web change, no new endpoint, field, status or amount.
+
+Before 2.34.0 the reference item of 2.12.0 (`payout-ref#{REFERENCE}` in escrow-idempotency) was written by the
+record of a payout leg only. The FUP-02 manual refund of an unapplied payment (1.20.0, `POST
+/admin/payments/{orderId}/refund-manual`) wrote none, so an admin could record the portal transaction of a
+refund as a farmer's or trucker's payout, or the reverse, or as the refund of a payment on another order, and
+neither record was refused. The rule is now: **one Telebirr portal transaction records one payment or one leg**,
+refused in both directions.
+
+### The unapplied refund writes the reference item (FUP-216, FUP-270)
+
+The refund's transaction (1.20.0: the escrow-audit row `order_payment_refunded_manual` and the claim row
+`refund-claim#{orderId}#{payment}`, each `attribute_not_exists`) gains a third item, the put of 2.12.0, with the
+same condition `attribute_not_exists(idempotencyKey)`:
+
+| Attribute | Value |
+|---|---|
+| `idempotencyKey` | `payout-ref#{REFERENCE}`: the `telebirrRef` trimmed (as the 1.20.0 validation) and upper case |
+| `kind` | `payout_ref` |
+| `escrowId` | the order's escrow key, `escrow-order-{orderId}` (the key of the audit rows, whether or not the order has an escrow) |
+| `ref` | `unapplied-refund#{paymentOrderId}`, the payment refunded (for a payment the webhook could not name, the payment order id the admin entered). No 1.x leg name or ledger ref starts with `unapplied-refund#` |
+| `externalRef` | the `telebirrRef` as entered (trimmed) |
+| `recordedBy`, `recordedAt` | the admin and the audit row's `timestamp` |
+| `expiresAt` | `recordedAt` + 400 days |
+
+Nothing is written unless all three items are. The checks before the transaction are unchanged (`404
+ESCROW_042`, the replay, `409 ESCROW_036` for a reference reused within the order, `ESCROW_044`, `ESCROW_043`,
+`ESCROW_045`). When the transaction is cancelled the trail is read again strongly consistent, as in 1.20.0:
+
+- the payment's refund is there (another admin recorded it first): the 1.20.0 replay answer (`alreadyRecorded`
+  with the same `telebirrRef`, else `409 ESCROW_036`), whatever item failed;
+- else, the reference item's condition failed: `409 ESCROW_047`, field `telebirrRef`, with the place that holds
+  the reference in the fixed form below;
+- else: `409 ESCROW_036` "Another admin is recording the refund of this payment right now", as in 1.20.0.
+
+A refusal writes nothing and, as the route's other refusals, no audit row. A replay never touches the item.
+
+**The `ESCROW_047` message names the holder in one of two fixed forms**, read from the item strongly
+consistent (the admin console parses them):
+
+- a payout leg: `This reference is already recorded on escrow {escrowId}, leg {ref}.` (2.12.0, unchanged);
+- an unapplied refund: `This reference is already recorded on the manual refund of payment {paymentOrderId} of
+  order {orderId}.`;
+- an item that cannot be read (gone, or the read failed, logged `ESCROW_PAYOUT_REFERENCE_READ_FAILED`): `This
+  reference is already recorded on another payout leg.`
+
+The record of a 1.x leg or a ledger row (2.12.0) and the correction of 2.18.0 answer the second form when the
+reference is held by a refund. The correction deletes an old item only while it names the corrected leg
+(2.18.0), so a refund's item is never removed.
+
+**Gateway references stay out.** A leg seeded `paid` by the gateway and a ledger row done by the gateway write no
+item, and the backfill skips them, because:
+
+- the id is Telebirr's own, unique per transaction, and never typed by an admin, so the typing mistake the item
+  guards against cannot happen on it;
+- a portal transaction and a gateway transaction are different Telebirr transactions, so an admin who records a
+  gateway id by hand has copied the wrong id, which the person reading the portal catches, not a key;
+- every settlement writer (release, refund, sweeps, webhook) would need the put in its transaction and the grant,
+  and a refused put cannot undo money the gateway already moved.
+
+**Admin console.** The queues map both forms of `ESCROW_047` in en, am and om: the manual payout queue and the
+reference correction name the order's refund (`payouts.duplicateRefRefund`); the unapplied payments page names
+the leg (with the link to correct it on the escrow page, as the payout queue) or the other refund. An older
+console shows its generic `ESCROW_047` text for the refund form ("already recorded on another payout").
+
+### The backfill reads the refunds and checks the leg first (FUP-216, FUP-311)
+
+The escrow-cron action `backfill_payout_references` of 2.14.0 changes in three ways.
+
+**The refunds.** After the escrows Scan reached the end of the table, the action reads escrow-audit with one
+filtered `Scan` (`action = order_payment_refunded_manual`; projection of the keys, `telebirrRef`, `actor` and
+`metadata`) in pages of 1000 rows evaluated, and puts each row's item as the refund writes it since 2.34.0
+(`escrowId` the row's, `ref` `unapplied-refund#{paymentOrderId}` from its metadata, `recordedBy` its `actor`,
+`recordedAt` its `timestamp`), with the plain conditional put of 2.14.0: an audit row is append-only and never
+corrected. A key held by the same place is `present`; one held by another place is never overwritten and logs
+the `PAYOUT_REF_BACKFILL_CONFLICT` line of 2.14.0 with both places (a refund reads
+`escrow-order-<orderId>/unapplied-refund:<paymentOrderId>`; the line now ends "one portal reference recorded
+twice; a person checks the portal", since one of the two can be a refund). A leg or refund recorded since its
+rule exists (2.12.0 for a leg, 2.34.0 for a refund) already holds its item and keeps it. Among the older records
+the legs are read first, so such a leg holds the item over an older refund recorded with the same reference. A refund row without a reference, an admin or its payment
+logs `PAYOUT_REF_BACKFILL_SKIPPED escrowId=<id> ref=unapplied-refund reason=incomplete_refund_row` and gets no
+item (bad data only). Cost: the Scan reads every escrow-audit row once (eventually consistent), plus one
+conditional put per refund.
+
+**The leg still carries the reference (FUP-311).** The item of a 1.x leg or a ledger row is now put in a
+`TransactWriteItems` with a `ConditionCheck`:
+
+| Leg | ConditionCheck |
+|---|---|
+| a 1.x leg | the escrow row (`escrowId`, `createdAt`): `manual{Leg}Ref` equals the value the Scan read |
+| a ledger row | the ledger row (`escrowId`, `ref`): `status = done` and `telebirrRef` equals the value the Query read |
+
+A correction (2.18.0) that lands between the read and the put fails the check: nothing is written, the leg counts
+as `changed`, and the run logs `PAYOUT_REF_BACKFILL_CHANGED escrowId=<id> ref=<leg>: the leg no longer carries the
+reference it was read with (corrected during the run); nothing written` (a warning, not alarmed; no reference in
+the line). The correction wrote the item of its new reference itself, so a `changed` leg does not hold the marker.
+A check that fails while the key is also taken counts as `changed`, not as a conflict. A `TransactionConflict`
+(another write on the row or the key at that moment) is a failure (`step=put`, marker `retry`): the next run tries
+again. The ConditionCheck writes nothing to the row: no version, no attribute. For the moment of the check, a
+concurrent write on the same escrow or ledger row (a sweep's marker, a record) can be refused the same way; that
+writer repeats on its own next run or retry.
+
+This closes the order "the backfill reads the leg, a correction commits, the backfill puts". The reverse order is
+not closed: a correction that reads no item under the old reference (a leg recorded before 2.12.0 and not yet
+backfilled) deletes nothing, so if the backfill's transaction commits between that read and the correction's own
+commit (milliseconds), the item naming the corrected leg under its old reference stays. Closing it takes a
+ConditionCheck on the old key in the correction's transaction (`NOT (escrowId = :escrow AND ref = :ref)`), which
+needs `dynamodb:ConditionCheckItem` for the admin Lambda on escrow-idempotency, an IAM change left to FUP-638.
+Until then, correct legs after the backfill run, as 2.18.0 says.
+
+**Bounds, cursor and marker.** The time bound of 2.14.0 covers both Scans. A run that stopped in the refunds
+answers `scanCursor` `refunds|{escrowId}|{timestamp}` (or `refunds|` when it stopped before the first refund
+row), and `scanFrom` with that value resumes there without reading the escrows again; the escrows cursor of 2.14.0
+is unchanged. `scanDone` means both tables were read to the end. The marker key is now
+`migration:fup-216:backfill_payout_references`: an environment where the 2.14.0 run already wrote `done` under
+`migration:fup-215:...` reads again, with the refunds and the checks (every put is conditional, so the legs it
+already wrote are `present`). The old marker is ignored and expires on its own.
+
+**Answer.** The 2.14.0 fields plus `refunds` (refund rows read) and `changed`. The summary line adds
+`refunds=<n> changed=<n>` after `skipped=<n>`. `PAYOUT_REF_BACKFILL_FAILED` gains `step=refunds` (a page of the
+escrow-audit Scan that threw).
+
+### Infrastructure
+
+escrow-cron gains `dynamodb:ConditionCheckItem` on the ledger table (the check above; it writes nothing to a row).
+Its `grantReadWriteData` on the escrows table already includes it, and it already reads escrow-audit and writes
+escrow-idempotency. The admin Lambda already has `PutItem` and `GetItem` on escrow-idempotency (2.12.0), so the
+refund needs no grant. No new table, index, route, env var or alarm.
+
+### Older servers and consoles
+
+- A console older than 2.34.0 on a 2.34.0 server: the refund page and the payout queue show their generic
+  `ESCROW_047` text for a reference held by a refund. Nothing else changes for it.
+- A server rolled back to 2.33.0: refunds write no item again, the items already written still refuse a payout leg
+  recorded with their reference until they expire, and the 2.14.0 backfill reads its own old marker.
+- Mobile and web: no change.
+
+### Not in 2.34.0 (known limits)
+
+- No correction of a refund's reference: a refund recorded with the wrong portal id keeps its item for 400 days and
+  refuses the real leg or refund (`ESCROW_047` names the order). An engineer corrects it under review, as the
+  2.12.0 procedure did for legs (FUP-636).
+- Gateway references write no item (above).
+- A portal reference recorded on a leg and on a refund before 2.34.0 stays on both; the backfill names them in the
+  conflict line, and a person checks the portal.
+- The backfill is built, not run: once per environment, after the grant is deployed (`.ai/deployment.md` 3d).
+- The reverse order of the FUP-311 race (above) is left to a window of milliseconds: correct legs after the
+  backfill run (FUP-638).
+- A crosswise correction (two legs swapped) and a clear refusal for a stale item are FUP-313, not built.
+
+## Additions in 2.35.0 (an order escrow still linked to a cancelled delivery, FUP-191; the hold-cap stamp's cancelled transaction, FUP-356)
+
+2.34.0 is another change's number. Server only. No endpoint, field, status, amount, lock or client change.
+
+### An order escrow still linked to a cancelled delivery (FUP-191)
+
+When a pending delivery is cancelled, the order's slot is released and a new delivery of the order claims it
+(`activeDeliveryId`, `delivery-verification-api.md` 1.9.0); the order escrow (`escrow-order-{orderId}`) is then
+linked to the new delivery. When that link write fails (`ORDER_ESCROW_LINK_FAILED`), the escrow still names the
+cancelled delivery. 2.9.0 (FUP-66) covered an escrow with no `deliveryId`; this one names a delivery, so the
+three places of 2.9.0 still looked only at the cancelled one: the stamp at the replacement's confirmation
+skipped an escrow linked to another delivery, and the refund sweep's safety net and the order-money sweep's
+repair read the cancelled delivery. An escrow of an order in a refundable status was refunded although its
+replacement delivery was delivered.
+
+**The rule.** An order escrow whose `deliveryId` names a delivery read as `cancelled` is checked through its
+order's `activeDeliveryId`, as an unlinked one is: a delivery other than the linked one, read strongly
+consistent, that names the same order. When it is `delivered` the escrow is stamped as 2.9.0 stamps
+(`deliveryConfirmedAt` from the delivery's `confirmedAt`, `disputeWindowEndsAt` 48 hours on, FRD-13's
+`releaseNotBefore`) and is never refunded. The stamp does not link the escrow. A delivery an admin cancelled
+after pickup keeps the order's slot (`delivery-verification-api.md` 2.9.0), so the order still names it, there
+is no replacement and nothing changes.
+
+- **At the replacement's confirmation (sync).** When the `DeliveryIndex` names no escrow for the confirmed
+  delivery and the order escrow (read by its key, strongly consistent) names another delivery, that delivery
+  and the order are read, both strongly consistent: the escrow is stamped when that delivery is `cancelled` and
+  the order's `activeDeliveryId` is the confirmed one. Two more reads, only on this path. An escrow linked to a
+  live delivery is left to it, as before. A read that fails logs `ESCROW_DELIVERY_STAMP_FAILED ... source=sync`
+  (alarmed) and the confirmation stands, as for any failed stamp; the order-money sweep repairs it. An escrow
+  found this way that is already `disputed` is not stamped: as for a linked or an unlinked one, the confirmed
+  delivery and its order follow the frozen money to `disputed` (the dispute mirror on confirm; the order reads
+  `delivered`, then `disputed`). Before, the confirm found no escrow and left both `delivered` over frozen money.
+- **The refund sweep's safety net.** The linked delivery the safety net reads (as before, one read) is kept.
+  When it is `cancelled` and the escrow's strongly consistent row still names it, the order's active delivery
+  is checked right after the order is read, as for an unlinked escrow. When it is `delivered` the escrow is
+  stamped and the refund skipped; a failed stamp still skips the refund and logs `ESCROW_DELIVERY_STAMP_FAILED`.
+  An escrow re-linked since the sweep's read is left to the next run. The admin stuck-order queue's review
+  (1.13.0) takes the same step.
+- **The order-money sweep's repair (2.1.0).** For a `delivered` order whose escrow waits unstamped and names a
+  `cancelled` delivery, the repair stamps through the order's active delivery. The order row comes from the
+  sweep's index read: a row that lags and still names the cancelled delivery stamps nothing, and the next run
+  tries again.
+
+**The release afterwards (unchanged; owner question FUP-651).** The release sweep's trade check (FUP-28) reads
+the escrow's own `deliveryId`, so an escrow stamped this way is blocked `delivery_cancelled` (an unlinked one
+of 2.9.0: `no_delivery`), audited once with its `ESCROW_SETTLEMENT_BLOCKED ... op=release` alarm line, and an
+admin releases it (`POST /escrow/release` does not read the delivery). The money is never refunded for a
+delivered order, and it is not paid without a person. The escrow also still names the cancelled delivery for
+the other readers of the link: the buyer's `/sync` dispute of the replacement is refused as a dispute of
+another delivery (`DELIVERY_DISPUTE_REFUSED`, audit `dispute_refused_other_delivery`, nothing frozen) although the stamp opened the 48
+hour window, and the drop-off judgement never auto-confirms such a delivery at T9 (the escrow does not name
+it, so the plain-money check fails closed). Whether the stamp should also link the escrow to the delivered
+delivery (which covers the release, the dispute and T9 together), or the release follow the order's active
+delivery, is the owner's decision.
+
+**Old rows and deploy.** Nothing is migrated. An escrow in this state and still `escrowed` is stamped by the
+next run that reaches it: the order-money sweep for a `delivered` order, the refund sweep when its expiry comes
+up, the queue review when its order is queued. One already refunded stays refunded.
+
+### The hold-cap stamp's cancelled transaction (FUP-356)
+
+The stamp of 2.20.0 is one transaction across the escrow and the order row. DynamoDB can cancel it with no
+condition refused: `TransactionConflict` (another write held one of its rows), `ThrottlingError` or
+`ProvisionedThroughputExceeded`, the other item `None`. Nothing was written and no money moved, yet the
+exception reached the refund sweep's per-row catch, which logged
+`ESCROW_SETTLEMENT_FAILED ... action=auto_refund_exception outcome=failed`, a money alarm for a step the next
+run repeats. Such a cancellation now logs one information line, like the refusals of 2.20.0:
+
+`ORDER_ESCROW_HOLD_CAP_STAMP_SKIPPED escrowId=<id> orderId=<id> reason=transaction_cancelled codes=<codes>; the next run decides again.`
+
+`codes` lists DynamoDB's code for each item in order (the escrow first, then the order check), comma
+separated, `None` for an item that was fine. The escrow stays in the sweep windows and the next hourly run
+repeats the step; a stamp that keeps failing is still covered by the entry's `ADMIN_QUEUE_OVERDUE` after 24
+hours (1.13.0). A cancellation with any other code (a `ValidationError` is a bug, not a race) still escapes to
+the sweep's failure line.
+
 ## Additions in 2.36.0 (the verdict's escrow-audit row at its own key, FUP-271)
 
 Server only, no wire change, no new grant. Before, `POST /admin/disputes/{id}/resolve` wrote the verdict's
@@ -6758,6 +6996,8 @@ audit entry and, for a split, its reason (FUP-174).
 | Version | Date | Change |
 |---------|------|--------|
 | 2.36.0 | 2026-12-03 | The verdict's escrow-audit row at its own key (FUP-271, server only, no wire change, no new grant; "Additions in 2.36.0"). `POST /admin/disputes/{id}/resolve` puts `admin_dispute_resolved` once at `timestamp` = `disputeResolvedAt` with a deterministic `auditId` (conditional put), stores a split's trimmed `notes` on the escrow as `verdictReason` in the verdict's conditional write, and a replay that gets past the refusals puts the row again from the stored verdict, split and reason, so a row the first write lost is written and none is written twice (rows from before 2.36.0 share the key); an escrow never disputed (the FRD-03 held refund) gets none. 2.34.0 and 2.35.0 are other changes' numbers |
+| 2.35.0 | 2026-12-03 | Server only ("Additions in 2.35.0"). An order escrow still linked to a cancelled delivery whose replacement was never linked to it (FUP-191, the 2.9.0 known limit): the sync stamp at the replacement's confirmation, the refund sweep's safety net, the admin queue review and the order-money sweep's repair check the order's `activeDeliveryId` (read strongly consistent, the same order) when the linked delivery is `cancelled`, so such an escrow is stamped once its replacement is `delivered` and never refunded, and one already `disputed` takes the confirmed replacement and its order to `disputed` as a linked one does; the stamp does not link it, and the release then blocks `delivery_cancelled` for an admin, the buyer's sync dispute of the replacement is refused as another delivery's and T9 never auto-confirms it (owner question FUP-651). The hold-cap stamp's transaction cancelled by a conflicting write or throttling (FUP-356, 2.20.0) logs `ORDER_ESCROW_HOLD_CAP_STAMP_SKIPPED ... reason=transaction_cancelled codes=<codes>` (info) instead of the `ESCROW_SETTLEMENT_FAILED ... auto_refund_exception` money alarm; the next run repeats it. 2.34.0 is another change's number |
+| 2.34.0 | 2026-12-03 | One portal reference, one payment or one leg (FUP-216, FUP-270, FUP-311, "Additions in 2.34.0"): the FUP-02 unapplied refund writes the `payout-ref#` item of 2.12.0 in its transaction (`escrowId` `escrow-order-{orderId}`, `ref` `unapplied-refund#{paymentOrderId}`), so a reference held by a payout leg or another refund is refused `409 ESCROW_047` and a leg's record, or its correction, with a refund's reference is refused too; the `ESCROW_047` message names a refund in a second fixed form; gateway references stay out (reasons given). The `backfill_payout_references` action also reads the escrow-audit refund rows (cursor `refunds|...`, `refunds` in the answer), puts each leg's item in a transaction with a ConditionCheck that the leg still carries its reference (`changed`, `PAYOUT_REF_BACKFILL_CHANGED`), and its marker key is `migration:fup-216:backfill_payout_references`. escrow-cron gains `dynamodb:ConditionCheckItem` on the ledger table. Admin console: both forms mapped in en, am and om |
 | 2.33.0 | 2026-11-27 | Held escrows in the party views (FUP-79, client only, "Additions in 2.33.0"): the order list follows `nextToken` on `GET /escrow/history?status=held` up to 4 pages of 50 (the server applies `limit` before the filter, so a held escrow older than the party's 50 newest was missed); mobile then re-reads by id each cached `held` row the pages did not list, so a hold an admin ended no longer reads "Under Review" offline; the delivery detail dispute needs no change (a hold happens only after the dispute window). Failed queued payments (FUP-182, mobile): the payment history lists the signed-in buyer's failed intents for 24 hours from the failure with their localized reason and a "Failed" label; the intent read is filtered by `buyerId`, so another user's waiting or failed intents are never listed on a shared phone; a failed intent is cleaned up 24 hours after its failure. No server, endpoint or field change |
 | 2.32.0 | 2026-11-27 | The rest of the party answers an old app reads (FUP-108, finishing 1.31.0): the dispute refusals of `POST /escrow/dispute` and the `/sync` delivery dispute name no status for `held` ("under review") and `dispute_resolved` ("already decided"), for every app; the `409 ACCOUNT_002` escrow blockers carry the 1.31.0 value to an old app (`account-deletion.md` 1.8.0); an old app's `GET /escrow/history?status=escrowed` also lists held rows and `status=disputed` also lists `dispute_resolved` rows, read unfiltered at the same limit and filtered in the Lambda (same pages). Codes, audit and stored rows unchanged. |
 | 2.31.0 | 2026-11-27 | Status-filtered admin lists on existing indexes (FUP-80, the 1.21.0 Admin section): `GET /admin/disputes` and `GET /admin/escrows?status=..` are a Query of that status partition of `StatusExpiresIndex`, oldest `expiresAt` first, one page of `limit` rows whose `nextToken` is the last row's index key; a token of another status or of the table (one handed out before this version) is `400 ADMIN_005`. `GET /admin/transactions?status=..` reads that partition of the orders' `StatusCreatedAtIndex` instead of a Scan. No new index, no infra change, no party read changes. The admin app shows the escrow detail status and the from and to states of the timeline, the escrow audit trail and the audit log by their labels, and the audit log search matches the labels too. |

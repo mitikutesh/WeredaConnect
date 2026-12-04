@@ -337,7 +337,8 @@
     "claimedByOther": "Bulchaan biraa kaffalaa jira",
     "claimedByOtherHint": "{admin}n hanga {time} tti qabameera. Poortaalii keessatti hin kaffalin.",
     "duplicateRef": "Eenyummaan daldala Telebirr kun duraanuu escrow {escrowId}, kutaa {ref} irratti galmaa'eera. Eenyummaa sana poortaalii keessatti mirkaneessi: kaffaltiin tokko si'a lama galmaa'uu hin danda'u.",
-    "openToCorrect": "Eenyummaa achitti galmaa'e sirreessuuf escrow {escrowId} bani."
+    "openToCorrect": "Eenyummaa achitti galmaa'e sirreessuuf escrow {escrowId} bani.",
+    "duplicateRefRefund": "Eenyummaan daldala Telebirr kun duraanuu deebii harkaan kaffaltii hin hojiirra oolin {payment} ajaja {orderId} irratti galmaa'eera. Eenyummaa sana poortaalii keessatti mirkaneessi: kaffaltiin tokko si'a lama galmaa'uu hin danda'u."
   },
   "correctRef": {
     "action": "Wabii sirreessi",

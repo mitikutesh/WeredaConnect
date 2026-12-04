@@ -4828,7 +4828,9 @@ public partial class SyncFunction
                             };
                         }
 
-                        var spOrder = await _orderRepo.GetByIdAsync(spOrderId);
+                        // FUP-581: strongly consistent, like the slot claim below: a create seconds after the
+                        // farmer's accept must not read the order as it was before it.
+                        var spOrder = await _orderRepo.GetByIdAsync(spOrderId, consistentRead: true);
                         if (spOrder == null)
                         {
                             return new SyncOperationResult
@@ -4911,7 +4913,9 @@ public partial class SyncFunction
                         };
                     }
 
-                    createOrder ??= await _orderRepo.GetByIdAsync(createOrderId);
+                    // FUP-581: strongly consistent (the parties and the status below are judged on it): an
+                    // eventual read seconds after the farmer's accept could still show the order funded.
+                    createOrder ??= await _orderRepo.GetByIdAsync(createOrderId, consistentRead: true);
                     if (createOrder == null)
                     {
                         return new SyncOperationResult
@@ -6895,8 +6899,9 @@ public partial class SyncFunction
     /// "escrowed" escrow that has not already been confirmed. Best-effort — errors
     /// are logged, never thrown, so a confirmed delivery is never rolled back.
     /// FUP-66: when the <c>DeliveryIndex</c> names no escrow, the order's own escrow
-    /// (<c>escrow-order-{orderId}</c>) is stamped if its link to the delivery never landed
-    /// (<see cref="FindUnlinkedOrderEscrowAsync"/>).
+    /// (<c>escrow-order-{orderId}</c>) is stamped if its link to the delivery never landed, or
+    /// (FUP-191) it is still linked to the cancelled delivery this one replaced
+    /// (<see cref="FindUnlinkedOrderEscrowAsync"/>). The stamp does not link the escrow.
     /// An escrow already <c>disputed</c> (a party's dispute raised between pickup and this confirm)
     /// is not stamped: the delivery and the order follow it to <c>disputed</c> through the dispute
     /// mirror, as after a dispute raised once delivered, so the order never reads <c>delivered</c>
@@ -7031,8 +7036,10 @@ public partial class SyncFunction
     /// FUP-66: the order's own escrow (<c>escrow-order-{orderId}</c>, strongly consistent) for a
     /// delivery the <c>DeliveryIndex</c> does not know: the link write failed
     /// (<c>ORDER_ESCROW_LINK_FAILED</c>) or the index lags. Only an escrow that names this order and
-    /// no other delivery: one linked to a different delivery is left to that delivery. Null when the
-    /// delivery has no order or the order has no such escrow. One read, only on the unlinked path.
+    /// no other delivery, or (FUP-191) one still linked to a delivery that was cancelled and replaced by
+    /// this one (<see cref="ReplacesCancelledDeliveryAsync"/>): the re-link to the replacement failed.
+    /// One linked to another live delivery is left to that delivery. Null when the delivery has no order
+    /// or the order has no such escrow. One read on the unlinked path, two more on the re-link path.
     /// </summary>
     private async Task<Dictionary<string, object>?> FindUnlinkedOrderEscrowAsync(string? orderId, string deliveryId)
     {
@@ -7048,10 +7055,36 @@ public partial class SyncFunction
         }
 
         var escrowOrderId = escrow.TryGetValue("orderId", out var eo) ? eo?.ToString() : null;
+        if (!string.Equals(escrowOrderId, orderId, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
         var linkedDeliveryId = escrow.TryGetValue("deliveryId", out var ld) ? ld?.ToString() : null;
-        var ownsDelivery = string.IsNullOrEmpty(linkedDeliveryId)
-            || string.Equals(linkedDeliveryId, deliveryId, StringComparison.Ordinal);
-        return string.Equals(escrowOrderId, orderId, StringComparison.Ordinal) && ownsDelivery ? escrow : null;
+        if (string.IsNullOrEmpty(linkedDeliveryId) || string.Equals(linkedDeliveryId, deliveryId, StringComparison.Ordinal))
+        {
+            return escrow;
+        }
+
+        return await ReplacesCancelledDeliveryAsync(orderId, linkedDeliveryId, deliveryId) ? escrow : null;
+    }
+
+    /// <summary>
+    /// FUP-191: whether <paramref name="deliveryId"/> replaced the delivery its order escrow is still linked
+    /// to: that delivery is <c>cancelled</c> and the order's <c>activeDeliveryId</c> is this one, both read
+    /// strongly consistent. A delivery an admin cancelled after pickup keeps the order's slot, so it is
+    /// never replaced and never passes. Throws when a read fails; the caller logs the stamp failure.
+    /// </summary>
+    private async Task<bool> ReplacesCancelledDeliveryAsync(string orderId, string linkedDeliveryId, string deliveryId)
+    {
+        var linked = await GetDeliveryItemAsync(linkedDeliveryId, consistentRead: true);
+        if (linked == null || AttrString(linked, "status") != "cancelled")
+        {
+            return false;
+        }
+
+        var order = await _orderRepo.GetByIdAsync(orderId, consistentRead: true);
+        return order != null && ItemString(order, "activeDeliveryId") == deliveryId;
     }
 
     // ─── Order Processing ─────────────────────────────────────────────────
