@@ -469,4 +469,156 @@ void main() {
       expect(chats, 0);
     });
   });
+
+  // FUP-609: an order push names its recipient (notifications-api.md
+  // 1.11.0). On a shared phone one for the account signed in before neither
+  // pulls nor opens the order under the account signed in now. Order pushes
+  // go to buyers, farmers and truckers; reputation pushes to farmers and
+  // truckers.
+  group('FUP-609 the recipient of an order push', () {
+    const parties = ['buyer-1', 'farmer-1', 'trucker-1'];
+    late StreamController<RemoteMessage> taps;
+
+    Map<String, dynamic> orderFor(String recipient) =>
+        {..._orderPush, 'recipientId': recipient};
+    Map<String, dynamic> penaltyFor(String recipient) =>
+        {..._penaltyPush, 'recipientId': recipient};
+
+    setUp(() async {
+      await PushNotificationService.resetTapsForTest();
+      taps = StreamController<RemoteMessage>.broadcast();
+    });
+
+    tearDown(() async {
+      await PushNotificationService.resetTapsForTest();
+      await taps.close();
+    });
+
+    test('a push is for the account it names', () {
+      for (final party in parties) {
+        expect(
+          PushNotificationService.isOrderPushFor(orderFor(party), party),
+          isTrue,
+        );
+        for (final other in parties.where((p) => p != party)) {
+          expect(
+            PushNotificationService.isOrderPushFor(orderFor(party), other),
+            isFalse,
+            reason: '$party push, $other signed in',
+          );
+        }
+        expect(
+          PushNotificationService.isOrderPushFor(orderFor(party), null),
+          isFalse,
+          reason: 'nobody signed in',
+        );
+      }
+    });
+
+    test('a push from a server before 1.11.0 names nobody: as before', () {
+      expect(PushNotificationService.isOrderPushFor(_orderPush, 'u-2'), isTrue);
+      expect(
+        PushNotificationService.isOrderPushFor(_penaltyPush, null),
+        isTrue,
+      );
+    });
+
+    test('an empty or malformed recipient is nobody', () {
+      for (final recipient in <Object?>['', null, 42]) {
+        expect(
+          PushNotificationService.isOrderPushFor(
+            {..._orderPush, 'recipientId': recipient},
+            'buyer-1',
+          ),
+          isFalse,
+          reason: '$recipient',
+        );
+      }
+    });
+
+    test('in the foreground only a push for the signed-in account pulls', () {
+      for (final party in parties) {
+        for (final signedIn in parties) {
+          final pulls = <String?>[];
+          for (final data in [orderFor(party), penaltyFor(party)]) {
+            PushNotificationService.handleForeground(
+              RemoteMessage(data: data),
+              signedInUserId: () => signedIn,
+              onOrderPush: pulls.add,
+            );
+          }
+          expect(
+            pulls,
+            party == signedIn ? ['ord-7f3a', null] : isEmpty,
+            reason: '$party push, $signedIn signed in',
+          );
+        }
+      }
+    });
+
+    test('in the foreground a push from an older server still pulls', () {
+      final pulls = <String?>[];
+      PushNotificationService.handleForeground(
+        const RemoteMessage(data: _orderPush),
+        signedInUserId: () => 'farmer-1',
+        onOrderPush: pulls.add,
+      );
+
+      expect(pulls, ['ord-7f3a']);
+    });
+
+    test('a tap from the background opens only the signed-in account\'s',
+        () async {
+      var signedIn = 'buyer-1';
+      final orders = <String>[];
+      var reputations = 0;
+      await PushNotificationService.listenForTaps(
+        opened: taps.stream,
+        initialMessage: () async => null,
+        signedInUserId: () => signedIn,
+        onOpenOrder: orders.add,
+        onOpenReputation: () => reputations++,
+      );
+
+      taps
+        ..add(RemoteMessage(data: orderFor('farmer-1')))
+        ..add(RemoteMessage(data: orderFor('trucker-1')))
+        ..add(RemoteMessage(data: penaltyFor('farmer-1')));
+      await pumpEventQueue();
+      expect(orders, isEmpty);
+      expect(reputations, 0);
+
+      taps.add(RemoteMessage(data: orderFor('buyer-1')));
+      await pumpEventQueue();
+      expect(orders, ['ord-7f3a']);
+
+      // The farmer signs in on the same phone: their own push opens.
+      signedIn = 'farmer-1';
+      taps
+        ..add(RemoteMessage(data: orderFor('buyer-1')))
+        ..add(RemoteMessage(data: penaltyFor('farmer-1')));
+      await pumpEventQueue();
+      expect(orders, ['ord-7f3a']);
+      expect(reputations, 1);
+
+      // An older server's push names nobody: it opens as before.
+      taps.add(const RemoteMessage(data: _orderPush));
+      await pumpEventQueue();
+      expect(orders, ['ord-7f3a', 'ord-7f3a']);
+    });
+
+    test(
+        'the tap that cold-started the app opens nothing for another '
+        'account', () async {
+      final orders = <String>[];
+      await PushNotificationService.listenForTaps(
+        opened: taps.stream,
+        initialMessage: () async => RemoteMessage(data: orderFor('buyer-1')),
+        signedInUserId: () => 'trucker-1',
+        onOpenOrder: orders.add,
+      );
+
+      expect(orders, isEmpty);
+    });
+  });
 }

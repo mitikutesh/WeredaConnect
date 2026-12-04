@@ -19,6 +19,8 @@ import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/layout/adaptive_shell.dart';
 import 'package:wereda_connect/shared/navigation/role_navigation.dart';
 
+import '../../helpers/self_closing_after_await.dart';
+
 class _MockAuthBloc extends Mock implements AuthBloc {}
 
 class _FakeAuthEvent extends Fake implements AuthEvent {}
@@ -254,12 +256,66 @@ void main() {
     });
   });
 
+  /// Pumps a router wired as createWebRouter wires it (webRouterRefresh, the
+  /// shell observer, the redirect, RoleScopedPage) at [location]; each tab
+  /// route and `/profile` shows [page] for its path. The signed-in state is
+  /// what `auth.state` answers.
+  Future<void> pumpWebRouter(
+    WidgetTester tester, {
+    required String location,
+    required Widget Function(String path) page,
+  }) async {
+    final pushedRoutes = ShellPushedRoutesObserver();
+    late final GoRouter router;
+    final refresh = webRouterRefresh(auth, pushedRoutes, () => router);
+    addTearDown(refresh.dispose);
+    router = GoRouter(
+      initialLocation: location,
+      refreshListenable: refresh,
+      redirect: (context, state) =>
+          webRedirect(auth.state, state.matchedLocation),
+      routes: [
+        ShellRoute(
+          observers: [pushedRoutes],
+          pageBuilder: (context, state, child) =>
+              webPageFor(state, Scaffold(body: child)),
+          routes: [
+            for (final path in {
+              for (final tab in RoleTab.values) tab.route,
+              '/profile',
+            })
+              GoRoute(
+                path: path,
+                pageBuilder: (context, state) => webPageFor(
+                  state,
+                  RoleScopedPage(
+                    location: state.matchedLocation,
+                    child: page(path),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      BlocProvider<AuthBloc>.value(
+        value: auth,
+        child: MaterialApp.router(
+          routerConfig: router,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
   // A password step-up within the ID token's life after a change_role gets
   // a token of the new role. The role change closes the step-up dialog while
   // it waits for the bloc; the dialog must then not pop a page (go_router
-  // asserts on popping its last page). The router is wired as
-  // createWebRouter wires it (webRouterRefresh, the shell observer, the
-  // redirect, RoleScopedPage).
+  // asserts on popping its last page).
   group('a step-up that brings another role', () {
     setUpAll(() => registerFallbackValue(_FakeAuthEvent()));
 
@@ -292,62 +348,21 @@ void main() {
         }
       });
       bool? outcome;
-      final pushedRoutes = ShellPushedRoutesObserver();
-      late final GoRouter router;
-      final refresh = webRouterRefresh(auth, pushedRoutes, () => router);
-      addTearDown(refresh.dispose);
-      router = GoRouter(
-        initialLocation: location,
-        refreshListenable: refresh,
-        redirect: (context, state) =>
-            webRedirect(auth.state, state.matchedLocation),
-        routes: [
-          ShellRoute(
-            observers: [pushedRoutes],
-            pageBuilder: (context, state, child) =>
-                webPageFor(state, Scaffold(body: child)),
-            routes: [
-              for (final path in {
-                for (final tab in RoleTab.values) tab.route,
-                '/profile',
-              })
-                GoRoute(
-                  path: path,
-                  pageBuilder: (context, state) => webPageFor(
-                    state,
-                    RoleScopedPage(
-                      location: state.matchedLocation,
-                      child: Builder(
-                        builder: (context) => TextButton(
-                          onPressed: () async =>
-                              outcome = await showStepUpDialog(
-                            context,
-                            securityEvents: SecurityEvents.forTesting(),
-                            authenticate: (_, __) async =>
-                                AuthResult.success(fresh, userId: 'u-1'),
-                          ),
-                          child: Text('page $path'),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      );
-      addTearDown(router.dispose);
-      await tester.pumpWidget(
-        BlocProvider<AuthBloc>.value(
-          value: auth,
-          child: MaterialApp.router(
-            routerConfig: router,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
+      await pumpWebRouter(
+        tester,
+        location: location,
+        page: (path) => Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => outcome = await showStepUpDialog(
+              context,
+              securityEvents: SecurityEvents.forTesting(),
+              authenticate: (_, __) async =>
+                  AuthResult.success(fresh, userId: 'u-1'),
+            ),
+            child: Text('page $path'),
           ),
         ),
       );
-      await tester.pumpAndSettle();
 
       await tester.tap(find.text('page $location'));
       // The focused password field's cursor blinks for ever.
@@ -400,5 +415,39 @@ void main() {
         findsOneWidget,
       );
     });
+  });
+
+  // FUP-624: a sheet or dialog that closes itself after an await, closed by
+  // the role change during it (closeOverPages), must not pop the page under
+  // it when its answer comes during its closing animation.
+  group('a sheet or dialog that closes itself after its await', () {
+    for (final (from, to) in _roleChanges) {
+      testWidgets('${from.name} to ${to.name} on /profile: the page survives',
+          (tester) async {
+        final closing = SelfClosingAfterAwait(from);
+        when(() => auth.state).thenReturn(_session(from));
+        await pumpWebRouter(
+          tester,
+          location: '/profile',
+          page: (path) => Column(
+            children: [Text('page $path'), closing.opener('open')],
+          ),
+        );
+        await closing.openAndSend(tester, 'open');
+
+        // The role change closes it; its answer comes while it animates.
+        when(() => auth.state).thenReturn(_session(to));
+        states.add(_session(to));
+        await tester.pump();
+        expect(closing.shown, findsOneWidget);
+        closing.answer();
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(closing.shown, findsNothing);
+        expect(find.text('page /profile'), findsOneWidget);
+      });
+    }
   });
 }
