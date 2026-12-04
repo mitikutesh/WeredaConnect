@@ -114,6 +114,21 @@ Order _onTheRoad(
     ];
 }
 
+/// The phone's delivery of [orderId] at [status].
+Delivery _delivery(String orderId, DeliveryStatus status) => Delivery()
+  ..deliveryId = 'd-$orderId'
+  ..orderId = orderId
+  ..tripId = 'trip-1'
+  ..listingId = 'listing-1'
+  ..farmerId = 'farmer-1'
+  ..truckerId = 'trucker-1'
+  ..buyerId = 'buyer-1'
+  ..qrToken = ''
+  ..status = status
+  ..createdAt = DateTime.utc(2026, 11, 10)
+  ..updatedAt = DateTime.utc(2026, 11, 10)
+  ..version = 1;
+
 OrderCheckIn _received(String kind) => OrderCheckIn()
   ..kind = kind
   ..receivedAt = _now.subtract(const Duration(minutes: 30))
@@ -124,6 +139,7 @@ List<(String, ActionNeededKind, DateTime?)> _items(
   String userId,
   UserRole role, {
   Set<String> withDelivery = const {},
+  Map<String, DeliveryStatus> deliveries = const {},
   DateTime? now,
 }) =>
     [
@@ -131,7 +147,10 @@ List<(String, ActionNeededKind, DateTime?)> _items(
         orders: orders,
         userId: userId,
         role: role,
-        ordersWithDelivery: withDelivery,
+        liveDeliveries: {
+          for (final id in withDelivery) id: DeliveryStatus.pending,
+          ...deliveries,
+        },
         now: now ?? _now,
       ))
         (item.order.orderId, item.kind, item.dueAt),
@@ -318,6 +337,124 @@ void main() {
     });
   });
 
+  // FUP-411: an offline pickup scan or confirm moves the phone's delivery
+  // on at once; the order follows only at the next order pull.
+  group("the phone's delivery moved on (FUP-411)", () {
+    test('no farm card once the delivery is past the pickup', () {
+      for (final status in [
+        DeliveryStatus.pickedUp,
+        DeliveryStatus.inTransit,
+        DeliveryStatus.delivered,
+      ]) {
+        final moved = {'o': status, 'self': status};
+        expect(
+          _items(
+            [_atFarm('o')],
+            'farmer-1',
+            UserRole.farmer,
+            deliveries: moved,
+          ),
+          isEmpty,
+          reason: '$status',
+        );
+        expect(
+          _items(
+            [_atFarm('o')],
+            'trucker-1',
+            UserRole.trucker,
+            deliveries: moved,
+          ),
+          isEmpty,
+          reason: '$status',
+        );
+        expect(
+          _items(
+            [_atFarm('self', selfPickup: true)],
+            'buyer-1',
+            UserRole.buyer,
+            deliveries: moved,
+          ),
+          isEmpty,
+          reason: '$status',
+        );
+      }
+      // A delivery still waiting for its pickup leaves the cards as they are.
+      const waiting = {'o': DeliveryStatus.pending};
+      expect(
+        _items([_atFarm('o')], 'farmer-1', UserRole.farmer, deliveries: waiting)
+            .single
+            .$2,
+        ActionNeededKind.cropsReady,
+      );
+      expect(
+        _items(
+          [_atFarm('o')],
+          'trucker-1',
+          UserRole.trucker,
+          deliveries: waiting,
+        ).single.$2,
+        ActionNeededKind.checkInAtFarm,
+      );
+    });
+
+    test('no drop-off card once the delivery is handed over', () {
+      final received = _now.subtract(const Duration(hours: 2));
+      for (final status in [
+        DeliveryStatus.delivered,
+        DeliveryStatus.disputed,
+      ]) {
+        final moved = {'o': status};
+        expect(
+          _items(
+            [_onTheRoad('o', received: received)],
+            'buyer-1',
+            UserRole.buyer,
+            deliveries: moved,
+          ),
+          isEmpty,
+          reason: '$status',
+        );
+        expect(
+          _items(
+            [_onTheRoad('o')],
+            'trucker-1',
+            UserRole.trucker,
+            deliveries: moved,
+          ),
+          isEmpty,
+          reason: '$status',
+        );
+      }
+      // On the road the cards stay.
+      for (final status in [
+        DeliveryStatus.pickedUp,
+        DeliveryStatus.inTransit,
+      ]) {
+        final road = {'o': status};
+        expect(
+          _items(
+            [_onTheRoad('o', received: received)],
+            'buyer-1',
+            UserRole.buyer,
+            deliveries: road,
+          ).single.$2,
+          ActionNeededKind.confirmDelivery,
+          reason: '$status',
+        );
+        expect(
+          _items(
+            [_onTheRoad('o')],
+            'trucker-1',
+            UserRole.trucker,
+            deliveries: road,
+          ).single.$2,
+          ActionNeededKind.checkInAtDropoff,
+          reason: '$status',
+        );
+      }
+    });
+  });
+
   test("another user's stamped orders never show a check-in card", () {
     final orders = [
       _atFarm('a'),
@@ -340,6 +477,7 @@ void main() {
     late MockDeliveryRepository deliveryRepository;
     late MockMarketplaceSync sync;
     late List<Order> orders;
+    late List<Delivery> deliveries;
 
     setUp(() {
       repository = MockOrderRepository();
@@ -368,23 +506,8 @@ void main() {
           role: any(named: 'role'),
           statusFilter: any(named: 'statusFilter'),
         ),
-      ).thenAnswer(
-        (_) async => [
-          Delivery()
-            ..deliveryId = 'd1'
-            ..orderId = 'farm'
-            ..tripId = 'trip-1'
-            ..listingId = 'listing-1'
-            ..farmerId = 'farmer-1'
-            ..truckerId = 'trucker-1'
-            ..buyerId = 'buyer-1'
-            ..qrToken = ''
-            ..status = DeliveryStatus.pending
-            ..createdAt = DateTime.utc(2026, 11, 10)
-            ..updatedAt = DateTime.utc(2026, 11, 10)
-            ..version = 1,
-        ],
-      );
+      ).thenAnswer((_) async => deliveries);
+      deliveries = [_delivery('farm', DeliveryStatus.pending)];
       when(
         () => sync.pullOrders(
           userId: any(named: 'userId'),
@@ -582,6 +705,131 @@ void main() {
         await tester.pump(const Duration(hours: 12));
       }
       expect(find.text(en.actionCropsReady), findsNothing);
+    });
+
+    // FUP-411: the drop-off edges come while Home stays open, as the farm
+    // window's above. Nothing is read again then.
+    testWidgets("the trucker's drop-off card goes at T8", (tester) async {
+      var now = _now;
+      orders = [_onTheRoad('road')];
+      await pump(tester, 'trucker-1', UserRole.trucker, clock: () => now);
+      expect(find.text(en.actionCheckInAtDropoff), findsOneWidget);
+
+      // Past T8 (a day after _now): no card to be refused on a tap.
+      now = _now.add(const Duration(days: 1, seconds: 5));
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(hours: 12));
+      }
+      expect(find.text(en.actionCheckInAtDropoff), findsNothing);
+      verify(
+        () => repository.getOrdersByUser(
+          any(),
+          role: any(named: 'role'),
+          statusFilter: any(named: 'statusFilter'),
+        ),
+      ).called(1);
+    });
+
+    testWidgets("the buyer's confirm card goes at T9", (tester) async {
+      var now = _now;
+      final confirmAt = _now.add(const Duration(hours: 30));
+      orders = [
+        _onTheRoad(
+          'road',
+          received: _now.subtract(const Duration(hours: 1)),
+          confirmAt: confirmAt,
+        ),
+      ];
+      await pump(tester, 'buyer-1', UserRole.buyer, clock: () => now);
+      expect(find.text(en.actionConfirmDelivery), findsOneWidget);
+
+      now = confirmAt.add(const Duration(seconds: 5));
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(hours: 12));
+      }
+      expect(find.text(en.actionConfirmDelivery), findsNothing);
+    });
+
+    group('phone: a handoff recorded offline (FUP-411)', () {
+      testWidgets("the buyer's QR confirm takes the confirm card away",
+          (tester) async {
+        final now = DateTime.now().toUtc();
+        orders = [
+          _onTheRoad(
+            'road',
+            received: now.subtract(const Duration(hours: 1)),
+            confirmAt: now.add(const Duration(days: 2)),
+            now: now,
+          ),
+        ];
+        deliveries = [_delivery('road', DeliveryStatus.delivered)];
+
+        await pump(tester, 'buyer-1', UserRole.buyer);
+
+        expect(find.text(en.actionConfirmDelivery), findsNothing);
+        verify(
+          () => deliveryRepository.getDeliveriesByUser(
+            'buyer-1',
+            role: 'buyer',
+            statusFilter: any(named: 'statusFilter'),
+          ),
+        ).called(1);
+      });
+
+      testWidgets("the trucker's pickup scan takes the farm card away",
+          (tester) async {
+        orders = [_atFarm('farm', now: DateTime.now().toUtc())];
+        deliveries = [_delivery('farm', DeliveryStatus.pickedUp)];
+
+        await pump(tester, 'trucker-1', UserRole.trucker);
+
+        expect(find.text(en.actionNeededTitle.toUpperCase()), findsNothing);
+      });
+
+      testWidgets("the self-pickup buyer's scan takes the farm card away",
+          (tester) async {
+        orders = [
+          _atFarm('self', selfPickup: true, now: DateTime.now().toUtc()),
+        ];
+        deliveries = [_delivery('self', DeliveryStatus.delivered)];
+
+        await pump(tester, 'buyer-1', UserRole.buyer);
+
+        expect(find.text(en.actionCheckInAtFarm), findsNothing);
+      });
+
+      testWidgets("the farmer's phone that has the scan drops the card",
+          (tester) async {
+        orders = [_atFarm('farm', now: DateTime.now().toUtc())];
+        deliveries = [
+          _delivery('farm', DeliveryStatus.cancelled),
+          _delivery('farm', DeliveryStatus.pickedUp),
+        ];
+
+        await pump(tester, 'farmer-1', UserRole.farmer);
+
+        expect(find.text(en.actionCropsReady), findsNothing);
+      });
+
+      testWidgets('no order waiting for a judgement: no delivery read',
+          (tester) async {
+        orders = [
+          _atFarm('farm', judgement: null, now: DateTime.now().toUtc()),
+        ];
+        for (final (userId, role) in [
+          ('farmer-1', UserRole.farmer),
+          ('buyer-1', UserRole.buyer),
+        ]) {
+          await pump(tester, userId, role);
+        }
+        verifyNever(
+          () => deliveryRepository.getDeliveriesByUser(
+            any(),
+            role: any(named: 'role'),
+            statusFilter: any(named: 'statusFilter'),
+          ),
+        );
+      });
     });
 
     for (final locale in const [Locale('am'), Locale('om')]) {

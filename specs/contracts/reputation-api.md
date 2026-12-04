@@ -768,6 +768,9 @@ the crop detail screen.
   stays the first key); the push alert for a new listing scores with the neutral value; the apps
   store `ownerReliabilityPct` on the cached crop and trip rows (Isar and the web models), the
   other four owner fields come with ESC-31.
+  Since FUP-185 (`match-api.md` 1.5.1) the alert reads `reputationPublicTags` and, with it on,
+  scores with the stamped `ownerReliabilityPct`, as `GET /match` does; off (every environment
+  today) it still uses the neutral value.
 
 **As built in the apps (1.5.0, ESC-31, `data-models.md` 1.12.0)**:
 - All five fields are on the cached crop and trip rows (Isar schemas and web models), read by one
@@ -1438,6 +1441,7 @@ platform pair).
 | Version | Date | Change |
 |---|---|---|
 | 1.16.2 | 2026-12-04 | Docs only (FUP-207, apps): section 7 "As built in the apps" adds the buyer's trip detail, which shows the trucker's effective rating with its count and, for the public tier `low`, the Low reputation label with its line (no reliability, no "As of"), and corrects the owner line: a trucker on their own trips (My Trips and the trip detail) sees no rating and no label. No wire change |
+| 1.16.1 | 2026-12-04 | Docs only (FUP-530): the section 7 ESC-30 "as built" note on the new-listing alert's neutral score now says that since FUP-185 (`match-api.md` 1.5.1) the alert reads `reputationPublicTags` and scores with the stamped `ownerReliabilityPct` when it is on. No behaviour change. |
 | 1.16.0 | 2026-12-03 | FUP-591 BUILT (server, behind `reputationPenalties`; no endpoint or field change, no new grant). Section 9.4: a `lift` stores its `reason` on each row it lifts as `liftReason`. Section 9: a `lift` refused with `409 REPUTATION_NOT_RESTRICTED` puts the last lift's audit row at that lift's key (`liftedAt`, conditional), from its rows (`liftedBy`, `liftReason`, the rows it lifted), with `replayedBy`; a lift whose own audit write failed now gets its one row, as every other admin change has since 1.11.0. Rows an excuse lifted (no `liftReason`) are never audited as a lift |
 | 1.15.0 | 2026-12-03 | FUP-208 and FUP-196 BUILT (server and infra, not flagged, no wire change). Sections 2 and 3: for a farmer or trucker whose row has no `ratingsAggregatedAt`, `ratingAverage` and `ratingCount` come from the `GET /ratings` summary walk (current role, linked-account ratings skipped) instead of `ratingCount: 0`; `ratingDeduction` and `effectiveRating` stay out until the row is stamped; a failed walk logs `REPUTATION_RATING_WALK_FAILED` and answers without a rating. The reputation Lambda gains `RATINGS_TABLE` and Query on `RateeIdCreatedAtIndex`. An admin `change_role` now rebuilds the stored rating for the new role (`rating-api.md` 1.8.0 step 5), so these reads show only the ratings received in it. The app's Profile fallback to `GET /ratings` (section 13) stays for servers without this change (TASK FUP-621). Footer version fixed (it said 1.13.0) |
 | 1.14.0 | 2026-11-30 | FUP-200 BUILT (server, no wire change, no new grant): the repeat restriction of 1.5. A recorded event that starts a points restriction while an earlier points restriction of the party began within `repeatWindowDays` (365) writes `REPUTATION_REPEAT_RESTRICTION` on the party (weight 0, hard, review only), the new restriction as the entity, one row per restriction, behind `reputationPenalties` (new row in 1.7; `fraud-detection-architecture.md` 3.53.0). Fraud Review shows it like any pending signal (approve, or reject to suspend) |

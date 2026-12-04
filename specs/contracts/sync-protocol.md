@@ -1,7 +1,7 @@
 # Sync Protocol Contract
 
 ## Version
-1.78.0
+1.80.0
 
 ## Parties
 - **Mobile** (client) — enqueues operations offline, syncs when connected
@@ -176,6 +176,17 @@ server already leaves deleted listings out of its lists and answers 404 for one 
 reads only guard against a row that still comes. Every other crop status maps as before. No wire
 change.
 
+**A removed listing's photo files (1.80.0, FUP-488).** On the phone, every path that removes a
+`crop_listing` row also deletes the photo files the phone kept for it
+(`crop_photos/{listingId}/`): a refused create, a 404, a 403 or a deleted row on the revert read,
+a conflict answered with a deleted row, a deleted row in the crop pull, a listing the farmer's own
+pull finds gone, and another user's row the crop pull drops from the marketplace cache (a listing
+made on a shared phone). The files are deleted after the write that removed the row. A file a
+crop listing row still points at stays, and the rest of that listing's folder goes, so a row the
+pull put back from the server's copy (which carries no local paths) does not keep orphaned files.
+A failure leaves the files and never fails the sync. Account deletion still leaves them
+(FUP-671). Web keeps no photo files. No wire change.
+
 **A listing deleted elsewhere leaves the farmer's phone (1.67.2, FUP-498).** Because the server
 leaves a deleted listing out of every list, the reads above never see one deleted on the web or on
 another phone, and the market crop pull keeps the farmer's own rows; before 1.67.2 such a listing
@@ -192,7 +203,7 @@ server refused its create for good (it never held the listing). A listing delete
 shown there as `expired`, leaves the same way once its delete reached the server. A page that
 fails removes nothing. The pull never touches another user's listings and runs at most once per 30
 seconds per farmer. Buyers and truckers never run it. Web reads the server and needs no change. The
-photo files of a removed listing stay on the phone (FUP-488). No wire change. (Until 1.68.0 the
+photo files of a removed listing go with it (1.80.0, FUP-488). No wire change. (Until 1.68.0 the
 pull stored none of the listed rows and sent nothing when the phone held no listing of the farmer
 it could remove; see the next paragraph.)
 
@@ -2109,6 +2120,7 @@ not-delivered and dispute rating texts retried, an expired upload given up.
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.80.0 | 2026-12-04 | A removed listing's photo files, mobile (FUP-488, no wire change): every path that removes a `crop_listing` row on the phone (refused create; 404, 403 or deleted row on the revert read; a deleted row from a conflict or the crop pull; the farmer's own pull; another user's row the crop pull drops) also deletes that listing's photo files, except any file a crop listing row still points at. Was: the files stayed on the phone. Web unchanged. See "A removed listing's photo files" |
 | 1.78.0 | 2026-12-03 | Names, ratings and expired photo uploads, client only (FUP-570, FUP-546, FUP-406; `rating-api.md` 1.9.0, `delivery-verification-api.md` 2.26.0). Mobile: a `CROP_`, `TRIP_`, `ORDER_` or `DELIVERY_PROFILE_INCOMPLETE` stays retried and is told once, when its last retry is spent, as kept on the phone; a profile edit that saves a name gives the failed operations their retries back in the same run. A `RATING_FORBIDDEN` is permanent, removes the local rating and leaves the "Sync failed" count, told with its own text for the dispute and not-delivered refusals; the not-delivered refusal is retried and kept instead while the phone holds that the order is or is about to be delivered. The name refusal is told once per entity while the app runs; failed operations go again on Retry. A `DELIVERY_PHOTO_MISSING` on a photo the phone still keeps uploads it once more under a new key, without a retry; a second miss or a file that is gone is given up as before. Web: the `*_PROFILE_INCOMPLETE` refusals say to add a name (a delivery names no one), and the two rating refusals have their own texts. No server change. See Names, ratings and expired photo uploads |
 | 1.77.0 | 2026-12-03 | Arrival check-ins, mobile (FUP-332, no wire change): a queued `handoff_check_in` of the pickup keeps the order's `pickupDeadlineAt` at the tap in the never-sent `_pickupDeadlineAt`; a sent one made under another deadline is no longer the local mark once the order's read has no check-in of its kind (an admin's no-show re-open cleared the check-ins with a new window), so the button comes back. One queued before it counts as before. Web reads the server's copy only and is unchanged. See "Arrival check-ins", Clients |
 | 1.76.0 | 2026-11-30 | FUP-68: a phone number refused in text (`CROP_CONTACT_IN_TEXT`, `TRIP_CONTACT_IN_TEXT`, `ORDER_CONTACT_IN_TEXT`, `AUTH_027`) also writes the soft signal `CONTACT_IN_TEXT_REFUSED` (5, once per entity, capped at 50) on the caller; responses unchanged (table in "Fraud signals from refusals"). FUP-48: a buyer's third transport-failure cancel after contact among the orders created in 30 days (counted from the buyer's orders), and each one after it, also writes `TRANSPORT_CANCEL_REPEAT` (weight 0, review only, at most one row per hour); the cancel's answer is unchanged. Clients unchanged |

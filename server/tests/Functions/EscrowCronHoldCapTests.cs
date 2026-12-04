@@ -1081,6 +1081,220 @@ public class EscrowCronHoldCapTests
         line.Should().NotContain("ESCROW_SETTLEMENT_FAILED");
     }
 
+    // ===== FUP-466: the edge-triggered ADMIN_QUEUE_NEWLY_OVERDUE line, once per entry or capped escrow =====
+
+    private IEnumerable<string> LogLines(string token) => Logs.Split('\n').Where(l => l.Contains(token));
+
+    /// <summary>FUP-466: the marker is on the escrow row only; the order row (which the parties read) is only read.</summary>
+    private void TheOrderRowWasOnlyRead()
+        => _orders.ReceivedCalls().Select(c => c.GetMethodInfo().Name)
+            .Should().OnlyContain(name => name.StartsWith("Get") || name.StartsWith("Query"));
+
+    [Fact]
+    public async Task Report_TheFirstRunThatReportsAnEntry_MarksItsEscrow_AndLogsTheNewlyOverdueLine()
+    {
+        var queuedAt = DateTime.UtcNow.AddHours(-30);
+        QueueHas(queuedAt: queuedAt);
+        var escrow = Escrow(DateTime.UtcNow.AddDays(-23), holdCapReachedAt: "x");
+        EscrowRowIs(escrow);
+        OrderIs("in_transit");
+        _escrows.TryMarkAdminQueueOverdueLoggedAsync(EscrowId, (string)escrow["createdAt"], queuedAt.ToString("o")).Returns(true);
+
+        var summary = await RunAsync();
+
+        Logs.Should().Contain("ADMIN_QUEUE_OVERDUE orderId=ord-1 reason=hold_cap ageHours=30");
+        LogLines("ADMIN_QUEUE_NEWLY_OVERDUE").Should().ContainSingle()
+            .Which.Should().Contain("ADMIN_QUEUE_NEWLY_OVERDUE orderId=ord-1 reason=hold_cap ageHours=30");
+        summary["adminQueueOverdue"].Should().Be("1");
+        summary["adminQueueNewlyOverdue"].Should().Be("1");
+        await _escrows.Received(1).TryMarkAdminQueueOverdueLoggedAsync(EscrowId, Arg.Any<string>(), Arg.Any<string>());
+        TheOrderRowWasOnlyRead();
+    }
+
+    [Fact]
+    public async Task Report_AnEntryWhoseEscrowIsMarked_KeepsItsLevelLine_WithoutAWriteOrAnEdgeLine()
+    {
+        var queuedAt = DateTime.UtcNow.AddHours(-50);
+        QueueHas(queuedAt: queuedAt);
+        var escrow = Escrow(DateTime.UtcNow.AddDays(-23), holdCapReachedAt: "x");
+        escrow[AdminQueueFields.OverdueLoggedFor] = queuedAt.ToString("o");
+        EscrowRowIs(escrow);
+        OrderIs("in_transit");
+
+        var summary = await RunAsync();
+
+        Logs.Should().Contain("ADMIN_QUEUE_OVERDUE orderId=ord-1 reason=hold_cap ageHours=50");
+        LogLines("ADMIN_QUEUE_NEWLY_OVERDUE").Should().BeEmpty();
+        summary["adminQueueNewlyOverdue"].Should().Be("0");
+        await _escrows.DidNotReceive().TryMarkAdminQueueOverdueLoggedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Report_AnEntryQueuedAgain_IsAnnouncedAgain_ARefusedMarkerIsNot()
+    {
+        // The marker names an earlier entry of the same escrow: this entry (a new queue time, so a new due time) is new.
+        var queuedAt = DateTime.UtcNow.AddHours(-26);
+        QueueHas(queuedAt: queuedAt);
+        var escrow = Escrow(DateTime.UtcNow.AddDays(-23), holdCapReachedAt: "x");
+        escrow[AdminQueueFields.OverdueLoggedFor] = DateTime.UtcNow.AddDays(-5).ToString("o");
+        EscrowRowIs(escrow);
+        OrderIs("in_transit");
+        _escrows.TryMarkAdminQueueOverdueLoggedAsync(EscrowId, Arg.Any<string>(), queuedAt.ToString("o")).Returns(true, false);
+
+        await RunAsync();
+        await RunAsync();
+
+        // Two runs, two level lines; the second run's write is refused (another run marked it), so one edge line.
+        LogLines("ADMIN_QUEUE_OVERDUE orderId=ord-1").Should().HaveCount(2);
+        LogLines("ADMIN_QUEUE_NEWLY_OVERDUE").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Report_AnAcceptedOrderDueFromItsPickupDeadline_IsKeyedOnTheDeadline()
+    {
+        // The marker keys on the review's due time: the later pickup deadline of an accepted order.
+        QueueHas(queuedAt: DateTime.UtcNow.AddHours(-80));
+        EscrowRowIs(Escrow(DateTime.UtcNow.AddDays(-24), holdCapReachedAt: "x"));
+        var deadline = DateTime.UtcNow.AddHours(-26);
+        OrderIs("accepted", pickupDeadlineAt: deadline);
+        _escrows.TryMarkAdminQueueOverdueLoggedAsync(EscrowId, Arg.Any<string>(), Arg.Any<string>()).Returns(true);
+
+        await RunAsync();
+
+        await _escrows.Received(1).TryMarkAdminQueueOverdueLoggedAsync(EscrowId, Arg.Any<string>(), deadline.ToString("o"));
+        LogLines("ADMIN_QUEUE_NEWLY_OVERDUE").Should().ContainSingle()
+            .Which.Should().Contain("ADMIN_QUEUE_NEWLY_OVERDUE orderId=ord-1 reason=hold_cap ageHours=26");
+    }
+
+    [Fact]
+    public async Task Report_AnAnnouncedEntryWhosePickupDeadlineMoved_IsAnnouncedAgain_OnceOverdueFromTheNewDeadline()
+    {
+        // An admin's pickup reopen writes a new pickupDeadlineAt and keeps adminQueuedAt. The entry announced from
+        // the old deadline goes overdue again 24 hours after the new one: a standing admin-queue-overdue must not
+        // mask it.
+        QueueHas(queuedAt: DateTime.UtcNow.AddHours(-120));
+        var escrow = Escrow(DateTime.UtcNow.AddDays(-26), holdCapReachedAt: "x");
+        escrow[AdminQueueFields.OverdueLoggedFor] = DateTime.UtcNow.AddHours(-90).ToString("o");
+        EscrowRowIs(escrow);
+        var moved = DateTime.UtcNow.AddHours(-25);
+        OrderIs("accepted", pickupDeadlineAt: moved);
+        _escrows.TryMarkAdminQueueOverdueLoggedAsync(EscrowId, (string)escrow["createdAt"], moved.ToString("o")).Returns(true);
+
+        var summary = await RunAsync();
+
+        LogLines("ADMIN_QUEUE_NEWLY_OVERDUE").Should().ContainSingle()
+            .Which.Should().Contain("ADMIN_QUEUE_NEWLY_OVERDUE orderId=ord-1 reason=hold_cap ageHours=25");
+        summary["adminQueueNewlyOverdue"].Should().Be("1");
+    }
+
+    [Fact]
+    public async Task Report_AnAnnouncedEntryWhosePickupDeadlineDidNotMove_IsNotAnnouncedAgain()
+    {
+        QueueHas(queuedAt: DateTime.UtcNow.AddHours(-120));
+        var deadline = DateTime.UtcNow.AddHours(-90);
+        var escrow = Escrow(DateTime.UtcNow.AddDays(-26), holdCapReachedAt: "x");
+        escrow[AdminQueueFields.OverdueLoggedFor] = deadline.ToString("o");
+        EscrowRowIs(escrow);
+        OrderIs("accepted", pickupDeadlineAt: deadline);
+
+        var summary = await RunAsync();
+
+        Logs.Should().Contain("ADMIN_QUEUE_OVERDUE orderId=ord-1 reason=hold_cap ageHours=90");
+        LogLines("ADMIN_QUEUE_NEWLY_OVERDUE").Should().BeEmpty();
+        summary["adminQueueNewlyOverdue"].Should().Be("0");
+        await _escrows.DidNotReceive().TryMarkAdminQueueOverdueLoggedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Report_AMarkerWriteThatFails_AnnouncesAnyway_WithAWarningThatNamesTheEscrow()
+    {
+        QueueHas(queuedAt: DateTime.UtcNow.AddHours(-30));
+        EscrowRowIs(Escrow(DateTime.UtcNow.AddDays(-23), holdCapReachedAt: "x"));
+        OrderIs("in_transit");
+        _escrows.TryMarkAdminQueueOverdueLoggedAsync(EscrowId, Arg.Any<string>(), Arg.Any<string>())
+            .ThrowsAsync(new InvalidOperationException("throttled"));
+
+        var summary = await RunAsync();
+
+        LogLines("ADMIN_QUEUE_NEWLY_OVERDUE").Should().ContainSingle();
+        Logs.Should().Contain(
+            "Admin queue report: the newly overdue marker of escrow-order-ord-1 was not written: [InvalidOperationException]. "
+            + "Announced anyway; the next run may announce it again.");
+        summary["adminQueueNewlyOverdue"].Should().Be("1");
+    }
+
+    [Fact]
+    public async Task Report_AReviewThatFailsAfterTheEscrowRead_StillMarksTheEscrow()
+    {
+        // The order read throws, so the entry is reported from the catch path; the marker reads the escrow itself.
+        var queuedAt = DateTime.UtcNow.AddHours(-30);
+        QueueHas(queuedAt: queuedAt);
+        var escrow = Escrow(DateTime.UtcNow.AddDays(-23), holdCapReachedAt: "x");
+        EscrowRowIs(escrow);
+        _orders.GetByIdAsync(OrderId, true).ThrowsAsync(new InvalidOperationException("throttled"));
+        _escrows.TryMarkAdminQueueOverdueLoggedAsync(EscrowId, (string)escrow["createdAt"], queuedAt.ToString("o")).Returns(true);
+
+        await RunAsync();
+
+        Logs.Should().Contain("ADMIN_QUEUE_OVERDUE orderId=ord-1 reason=hold_cap ageHours=30");
+        LogLines("ADMIN_QUEUE_NEWLY_OVERDUE").Should().ContainSingle();
+        await _escrows.Received(1).TryMarkAdminQueueOverdueLoggedAsync(EscrowId, Arg.Any<string>(), queuedAt.ToString("o"));
+        await _orders.DidNotReceive().TryLeaveAdminQueueAsync(Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Report_AnEscrowThatCannotBeRead_IsAnnouncedAnyway()
+    {
+        QueueHas(queuedAt: DateTime.UtcNow.AddHours(-30));
+        _escrows.GetByIdAsync(EscrowId, true).ThrowsAsync(new InvalidOperationException("throttled"));
+
+        await RunAsync();
+
+        LogLines("ADMIN_QUEUE_NEWLY_OVERDUE").Should().ContainSingle()
+            .Which.Should().Contain("ADMIN_QUEUE_NEWLY_OVERDUE orderId=ord-1 reason=hold_cap ageHours=30");
+        Logs.Should().Contain("Admin queue report: the newly overdue marker of escrow-order-ord-1 was not written");
+        await _escrows.DidNotReceive().TryMarkAdminQueueOverdueLoggedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Report_AnEntryNotOverdueYet_WritesNoMarker()
+    {
+        QueueHas(queuedAt: DateTime.UtcNow.AddHours(-5));
+        EscrowRowIs(Escrow(DateTime.UtcNow.AddDays(-21), holdCapReachedAt: "x"));
+        OrderIs("in_transit");
+
+        await RunAsync();
+
+        await _escrows.DidNotReceive().TryMarkAdminQueueOverdueLoggedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task MissingOrderPastTheCapBy24Hours_IsAnnouncedOnce_KeyedOnTheHoldCap()
+    {
+        var escrow = Escrow(DateTime.UtcNow.AddDays(-21).AddHours(-30));
+        SweepFinds(escrow);
+        var cap = DateTime.Parse((string)escrow["createdAt"], System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind).ToUniversalTime().AddDays(21).ToString("o");
+        _escrows.TryMarkAdminQueueOverdueLoggedAsync(EscrowId, (string)escrow["createdAt"], cap).Returns(true);
+
+        var summary = await RunAsync();
+
+        LogLines("ADMIN_QUEUE_NEWLY_OVERDUE").Should().ContainSingle()
+            .Which.Should().Contain("ADMIN_QUEUE_NEWLY_OVERDUE orderId=ord-1 reason=order_missing ageHours=30");
+        summary["adminQueueNewlyOverdue"].Should().Be("1");
+        TheOrderRowWasOnlyRead();
+
+        // Marked: the next run keeps the level line and writes nothing.
+        escrow[AdminQueueFields.OverdueLoggedFor] = cap;
+        _escrows.ClearReceivedCalls();
+        summary = await RunAsync();
+
+        summary["adminQueueOverdue"].Should().Be("1");
+        summary["adminQueueNewlyOverdue"].Should().Be("0");
+        LogLines("ADMIN_QUEUE_NEWLY_OVERDUE").Should().ContainSingle();
+        await _escrows.DidNotReceive().TryMarkAdminQueueOverdueLoggedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
     // ===== helpers =====
 
     private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;

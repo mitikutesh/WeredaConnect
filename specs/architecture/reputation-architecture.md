@@ -1,7 +1,7 @@
 # Reputation Architecture
 
 ## Version
-1.16.0 | 2026-12-03 (FUP-591)
+1.16.1 | 2026-12-04 (FUP-530)
 
 ## Status
 PARTLY BUILT. ESC-28 (the core write side) is built and ships dark: sections 3 (the table and
@@ -720,6 +720,8 @@ public copy the server puts on crop and trip rows for buyers.
 - ESC-31 (as built): the apps store all five owner fields and the cards read them from the row
   (`reputation-api.md` 1.6.0 section 7, "As built in the apps").
 - The push alert Lambda scores with the neutral value (it has no public tags flag).
+  Since FUP-185 (`match-api.md` 1.5.1) it reads `REPUTATION_PUBLIC_TAGS_ENABLED` and, with the flag
+  on, scores with the stamped `ownerReliabilityPct`, as `GET /match` does; off it stays neutral.
 - `farmerReliability` is also dropped from client payloads on `/sync`.
 - FUP-186 (`crop-listing-api.md` 1.19.0, `match-api.md` 1.6.0): `CropDto` and `MatchDto` no longer
   return `farmerReliability`, and the apps no longer parse or store it. Old crop rows keep the
@@ -1239,6 +1241,7 @@ How the build reads points the design left open:
 
 | Version | Date | Change |
 |---|---|---|
+| 1.16.1 | 2026-12-04 | Docs only (FUP-530): the section 11 ESC-30 note that the new-listing alert scores with the neutral value now points to FUP-185 (`match-api.md` 1.5.1): the alert reads `REPUTATION_PUBLIC_TAGS_ENABLED` and scores with the stamped `ownerReliabilityPct` when it is on. No behaviour change. |
 | 1.16.0 | 2026-12-03 | FUP-591: an admin `lift` stores its reason on each row it lifts (`liftReason`, 3.2 and section 22), so a second `lift`, refused, can write the last lift's lost audit row at its key (`reputation-api.md` 1.16.0, section 9); an excuse's lift stores none and is never audited as a lift |
 | 1.15.0 | 2026-12-03 | FUP-196: R19 built (the admin `change_role` rebuilds the rating aggregate for the new role in the role write, `rating-api.md` 1.8.0 step 5); section 22 point 11 updated. FUP-208: the reputation reads give an unstamped row the walked rating (section 12.2 note, `reputation-api.md` 1.15.0) |
 | 1.14.0 | 2026-11-30 | FUP-200: 13.1 repeat restriction built (R18): a second `points` restriction within `repeatWindowDays` writes one `REPUTATION_REPEAT_RESTRICTION` row (weight 0, hard, the new restriction as the entity) on the party, read from the events the record holds; Fraud Review shows it like any pending signal (approve, or reject to suspend), decided with ESC-32 (`reputation-api.md` 1.14.0, `fraud-detection-architecture.md` 3.53.0) |

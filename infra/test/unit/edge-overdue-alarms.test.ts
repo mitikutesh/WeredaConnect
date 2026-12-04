@@ -10,6 +10,7 @@ import { environments } from '../../lib/config/environments';
 // escrow-cron now logs an edge twin of each line once per item (a conditional marker keyed on the item's own
 // since-time), and an edge-triggered alarm counts it, the shape of FUP-06's manual-payouts-newly-overdue. The
 // helpers of newly-overdue-alarm.test.ts are repeated here on purpose (sibling branches edit that file).
+// FUP-466 and FUP-467 add the same twins of admin-queue-overdue and dispute-verdict-wait-overdue.
 
 const devConfig = environments['dev'];
 
@@ -77,6 +78,38 @@ const TWINS: Twin[] = [
     warning:
       'Ledger overdue report: the newly overdue marker of escrow-order-ord-1 release.farmer was not written: [ProvisionedThroughputExceededException]. Announced anyway; the next sweep may announce it again.',
     descriptionMentions: 'gatewayRef',
+  },
+  {
+    name: 'admin-queue-newly-overdue',
+    token: 'ADMIN_QUEUE_NEWLY_OVERDUE',
+    metric: 'AdminQueueNewlyOverdue',
+    levelMetric: 'AdminQueueOverdue',
+    levelAlarm: 'admin-queue-overdue',
+    lines: [
+      // FUP-466: the queue report, a capped escrow whose order is missing, and one that has no order.
+      'ADMIN_QUEUE_NEWLY_OVERDUE orderId=ord-1 reason=hold_cap ageHours=30',
+      'ADMIN_QUEUE_NEWLY_OVERDUE orderId=ord-2 reason=order_missing ageHours=26',
+      'ADMIN_QUEUE_NEWLY_OVERDUE orderId=- reason=no_order ageHours=25 escrowId=escrow-order-ord-3',
+    ],
+    levelLine: 'ADMIN_QUEUE_OVERDUE orderId=- reason=no_order ageHours=30 escrowId=escrow-order-ord-1',
+    warning:
+      'Admin queue report: the newly overdue marker of escrow-order-ord-1 was not written: [ProvisionedThroughputExceededException]. Announced anyway; the next run may announce it again.',
+    descriptionMentions: '/transactions/<orderId>',
+  },
+  {
+    name: 'dispute-verdict-wait-newly-overdue',
+    token: 'DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE',
+    metric: 'DisputeVerdictWaitNewlyOverdue',
+    levelMetric: 'DisputeVerdictWaitOverdue',
+    levelAlarm: 'dispute-verdict-wait-overdue',
+    lines: [
+      'DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE escrowId=escrow-order-ord-1 op=release ageDays=8 legs=order:mismatch:in-transit',
+      'DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE escrowId=escrow-order-ord-2 op=release ageDays=unknown legs=order:mismatch:accepted',
+    ],
+    levelLine: 'DISPUTE_VERDICT_WAIT_OVERDUE escrowId=escrow-order-ord-1 op=release ageDays=8 legs=order:mismatch:in-transit',
+    warning:
+      'Dispute wait report: the newly overdue marker of escrow-order-ord-1 was not written: [ProvisionedThroughputExceededException]. Announced anyway; the next run may announce it again.',
+    descriptionMentions: 'settle_now',
   },
 ];
 
@@ -252,5 +285,26 @@ describe('FUP-436: the filters and the server agree on the tokens', () => {
     const ledger = read('Services/EscrowService.Ledger.cs');
     expect(ledger).toContain('AlarmLog(MoneyAlarmLog.LedgerRowNewlyOverdue(');
     expect(ledger).toContain('LedgerRepo!.TryMarkRowOverdueLoggedAsync(');
+  });
+
+  test('FUP-466 and FUP-467: the admin queue and dispute wait tokens carry their level lines\' fields', () => {
+    const moneyAlarmLog = read('Helpers/MoneyAlarmLog.cs');
+    expect(moneyAlarmLog).toContain('AdminQueueNewlyOverdueToken = "ADMIN_QUEUE_NEWLY_OVERDUE"');
+    expect(moneyAlarmLog).toContain(
+      '$"{AdminQueueNewlyOverdueToken} orderId={LogId(orderId)} reason={Safe(reason)} ageHours={Math.Max(0, ageHours)}"',
+    );
+    expect(moneyAlarmLog).toContain('DisputeVerdictWaitNewlyOverdueToken = "DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE"');
+    expect(moneyAlarmLog).toContain('$"{DisputeVerdictWaitOverdueToken} {WaitFields(escrowId, op, waited, legs)}"');
+    expect(moneyAlarmLog).toContain('$"{DisputeVerdictWaitNewlyOverdueToken} {WaitFields(escrowId, op, waited, legs)}"');
+  });
+
+  test('FUP-466 and FUP-467: escrow-cron logs the admin queue twin from its three producers, the wait twin on the sweep\'s call only', () => {
+    const cron = read('Functions/EscrowCronFunction.cs');
+    expect(cron.match(/context\.Logger\.LogWarning\(MoneyAlarmLog\.AdminQueueNewlyOverdue\(/g)).toHaveLength(3);
+    expect(cron).toContain('_escrowRepo.TryMarkAdminQueueOverdueLoggedAsync(');
+    const service = read('Services/EscrowService.cs');
+    expect(service).toContain('if (actor == SystemActor && await IsDisputeWaitNewlyOverdueAsync(escrow, escrowId))');
+    expect(service).toContain('AlarmLog(MoneyAlarmLog.DisputeVerdictWaitNewlyOverdue(');
+    expect(service).toContain('_escrowRepo.TryMarkDisputeWaitOverdueLoggedAsync(');
   });
 });
