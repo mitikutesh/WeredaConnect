@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -65,27 +66,30 @@ class ActionNeededItem {
 
 /// The cards [userId] (in [role]) has among [orders] at [now] (UTC; the
 /// device clock when null), most urgent first: a stamped deadline sorts
-/// before none, then the newest order. [ordersWithDelivery] holds the
-/// orders that already have a live delivery, so a trucker is not asked to
-/// set one up again. A check-in card (FUP-327, FUP-371) goes by the same
-/// rules as the check-in cards of the order detail, the phone's queued
-/// check-ins ([Order.queuedCheckIns]) included; an order without the
-/// server's stamps has none.
+/// before none, then the newest order. [liveDeliveries] holds the status of
+/// each order's live (not cancelled) delivery as the phone has it, so a
+/// trucker is not asked to set one up again. A check-in card (FUP-327,
+/// FUP-371) goes by the same rules as the check-in cards of the order
+/// detail, the phone's queued check-ins ([Order.queuedCheckIns]) included;
+/// an order without the server's stamps has none. FUP-411: nor does an
+/// order whose delivery already moved past that step on the phone (an
+/// offline pickup scan or confirm, before the next order pull).
 List<ActionNeededItem> actionNeededItems({
   required List<Order> orders,
   required String userId,
   required UserRole role,
-  Set<String> ordersWithDelivery = const {},
+  Map<String, DeliveryStatus> liveDeliveries = const {},
   DateTime? now,
 }) {
   if (userId.isEmpty) return const [];
   final at = (now ?? DateTime.now()).toUtc();
   final items = <ActionNeededItem>[];
   for (final order in orders) {
+    final delivery = liveDeliveries[order.orderId];
     final item = switch (role) {
-      UserRole.farmer => _farmerItem(order, userId, at),
-      UserRole.trucker => _truckerItem(order, userId, ordersWithDelivery, at),
-      UserRole.buyer => _buyerItem(order, userId, at),
+      UserRole.farmer => _farmerItem(order, userId, delivery, at),
+      UserRole.trucker => _truckerItem(order, userId, delivery, at),
+      UserRole.buyer => _buyerItem(order, userId, delivery, at),
     };
     if (item != null) items.add(item);
   }
@@ -100,7 +104,22 @@ List<ActionNeededItem> actionNeededItems({
   return items;
 }
 
-ActionNeededItem? _farmerItem(Order order, String userId, DateTime now) {
+/// FUP-411: the order's delivery on the phone is past the pickup (scanned
+/// at the farm, or collected on a self-pickup): no farm check-in is owed.
+bool _pastPickup(DeliveryStatus? delivery) =>
+    delivery != null && delivery != DeliveryStatus.pending;
+
+/// FUP-411: the order's delivery on the phone is handed over (the buyer
+/// confirmed it, or raised a dispute after): no drop-off step is owed.
+bool _handedOver(DeliveryStatus? delivery) =>
+    delivery == DeliveryStatus.delivered || delivery == DeliveryStatus.disputed;
+
+ActionNeededItem? _farmerItem(
+  Order order,
+  String userId,
+  DeliveryStatus? delivery,
+  DateTime now,
+) {
   if (order.farmerId != userId) return null;
   if (canFarmerRespond(order, userId)) {
     return ActionNeededItem(
@@ -117,13 +136,13 @@ ActionNeededItem? _farmerItem(Order order, String userId, DateTime now) {
       order.buyerChoiceDeadlineAt,
     );
   }
-  return _farmCheckInItem(order, userId, now);
+  return _farmCheckInItem(order, userId, delivery, now);
 }
 
 ActionNeededItem? _truckerItem(
   Order order,
   String userId,
-  Set<String> ordersWithDelivery,
+  DeliveryStatus? delivery,
   DateTime now,
 ) {
   if (order.truckerId != userId) return null;
@@ -137,24 +156,30 @@ ActionNeededItem? _truckerItem(
   if (order.status == OrderStatus.accepted &&
       (order.tripId?.isNotEmpty ?? false) &&
       truckerResponseOf(order) == CommitmentResponse.accepted &&
-      !ordersWithDelivery.contains(order.orderId)) {
+      delivery == null) {
     return ActionNeededItem(
       order,
       ActionNeededKind.setUpDelivery,
       order.pickupDeadlineAt,
     );
   }
-  if (dropoffCheckInChanceFor(order, userId, now) == CheckInChance.open) {
+  if (!_handedOver(delivery) &&
+      dropoffCheckInChanceFor(order, userId, now) == CheckInChance.open) {
     return ActionNeededItem(
       order,
       ActionNeededKind.checkInAtDropoff,
       order.dropoffDeadlineAt,
     );
   }
-  return _farmCheckInItem(order, userId, now);
+  return _farmCheckInItem(order, userId, delivery, now);
 }
 
-ActionNeededItem? _buyerItem(Order order, String userId, DateTime now) {
+ActionNeededItem? _buyerItem(
+  Order order,
+  String userId,
+  DeliveryStatus? delivery,
+  DateTime now,
+) {
   if (order.buyerId != userId) return null;
   return switch (order.status) {
     OrderStatus.created ||
@@ -169,18 +194,25 @@ ActionNeededItem? _buyerItem(Order order, String userId, DateTime now) {
       ),
     OrderStatus.delivered =>
       ActionNeededItem(order, ActionNeededKind.checkDelivery),
-    OrderStatus.accepted => _farmCheckInItem(order, userId, now),
+    OrderStatus.accepted => _farmCheckInItem(order, userId, delivery, now),
     OrderStatus.pickupConfirmed ||
     OrderStatus.inTransit =>
-      _confirmDeliveryItem(order, now),
+      _confirmDeliveryItem(order, delivery, now),
     _ => null,
   };
 }
 
 /// FUP-327: the viewer's own check-in at the farm while its window is open
 /// ([checkInChanceFor]): the farmer's "Crops are ready", the trucker's (the
-/// self-pickup buyer's) "I have arrived", due at the pickup deadline.
-ActionNeededItem? _farmCheckInItem(Order order, String userId, DateTime now) {
+/// self-pickup buyer's) "I have arrived", due at the pickup deadline. None
+/// once the phone's delivery is past the pickup (FUP-411).
+ActionNeededItem? _farmCheckInItem(
+  Order order,
+  String userId,
+  DeliveryStatus? delivery,
+  DateTime now,
+) {
+  if (_pastPickup(delivery)) return null;
   if (checkInChanceFor(order, userId, now) != CheckInChance.open) return null;
   return ActionNeededItem(
     order,
@@ -193,8 +225,14 @@ ActionNeededItem? _farmCheckInItem(Order order, String userId, DateTime now) {
 
 /// FUP-371: the buyer's confirm after the trucker's counted drop-off
 /// check-in, due at T9 ([silentBuyerConfirmsAt]); none once T9 passed (the
-/// outcome follows, as the order detail says).
-ActionNeededItem? _confirmDeliveryItem(Order order, DateTime now) {
+/// outcome follows, as the order detail says), or once the phone's delivery
+/// is handed over (FUP-411: a confirm by QR made offline).
+ActionNeededItem? _confirmDeliveryItem(
+  Order order,
+  DeliveryStatus? delivery,
+  DateTime now,
+) {
+  if (_handedOver(delivery)) return null;
   final confirmsAt = silentBuyerConfirmsAt(order);
   if (confirmsAt == null || now.isAfter(confirmsAt)) return null;
   return ActionNeededItem(order, ActionNeededKind.confirmDelivery, confirmsAt);
@@ -261,10 +299,13 @@ class ActionNeededList extends StatefulWidget {
 }
 
 /// What Home read: the user's orders (with this phone's check-in marks)
-/// and, for a trucker, the orders that have a live delivery.
-typedef _ActionNeededRead = ({List<Order> orders, Set<String> withDelivery});
+/// and the status of their live deliveries ([_liveDeliveries]).
+typedef _ActionNeededRead = ({
+  List<Order> orders,
+  Map<String, DeliveryStatus> deliveries,
+});
 
-const _ActionNeededRead _nothingRead = (orders: [], withDelivery: {});
+const _ActionNeededRead _nothingRead = (orders: [], deliveries: {});
 
 class _ActionNeededListState extends State<ActionNeededList> {
   late Future<_ActionNeededRead> _read;
@@ -318,12 +359,25 @@ class _ActionNeededListState extends State<ActionNeededList> {
       role: widget.role.name,
     );
     orders = await _withQueuedCheckIns(repository, orders);
-    var withDelivery = const <String>{};
-    if (widget.role == UserRole.trucker && mounted) {
-      withDelivery = await _ordersWithDelivery();
+    var deliveries = const <String, DeliveryStatus>{};
+    if (mounted && _readsDeliveries(orders)) {
+      deliveries = await _liveDeliveries();
     }
     if (mounted && read == _reads) _scheduleEdge(orders);
-    return (orders: orders, withDelivery: withDelivery);
+    return (orders: orders, deliveries: deliveries);
+  }
+
+  /// A trucker's deliveries are always read (the set-up card). FUP-411: on
+  /// the phone the farmer's and the buyer's are read too while an order
+  /// waits for a check-in judgement, so a pickup scan or a confirm made
+  /// offline takes its card away before the order pull catches up. Web
+  /// records neither offline and reads the server's orders.
+  bool _readsDeliveries(List<Order> orders) {
+    if (widget.role == UserRole.trucker) return true;
+    return !kIsWeb &&
+        orders.any(
+          (o) => isPickupJudgementPending(o) || isDropoffJudgementPending(o),
+        );
   }
 
   /// FUP-327, FUP-371: the user's check-ins waiting on this phone, so one
@@ -384,16 +438,25 @@ class _ActionNeededListState extends State<ActionNeededList> {
     }
   }
 
-  Future<Set<String>> _ordersWithDelivery() async {
+  /// The status of each order's live (not cancelled) delivery, the newest
+  /// when there are several.
+  Future<Map<String, DeliveryStatus>> _liveDeliveries() async {
     try {
       final deliveries = await context
           .read<DeliveryBloc>()
           .repository
-          .getDeliveriesByUser(widget.userId, role: 'trucker');
+          .getDeliveriesByUser(widget.userId, role: widget.role.name);
+      final live = <String, Delivery>{};
+      for (final d in deliveries) {
+        final orderId = d.orderId;
+        if (d.status == DeliveryStatus.cancelled || orderId == null) continue;
+        final kept = live[orderId];
+        if (kept == null || d.createdAt.isAfter(kept.createdAt)) {
+          live[orderId] = d;
+        }
+      }
       return {
-        for (final d in deliveries)
-          if (d.status != DeliveryStatus.cancelled && d.orderId != null)
-            d.orderId!,
+        for (final MapEntry(:key, :value) in live.entries) key: value.status,
       };
     } on Object {
       // Unknown: better to show the card than to hide a needed step.
@@ -430,7 +493,7 @@ class _ActionNeededListState extends State<ActionNeededList> {
           orders: read.orders,
           userId: widget.userId,
           role: widget.role,
-          ordersWithDelivery: read.withDelivery,
+          liveDeliveries: read.deliveries,
           now: _now(),
         );
         if (items.isEmpty) return const SizedBox.shrink();

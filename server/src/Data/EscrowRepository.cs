@@ -1,5 +1,6 @@
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
+using WeredaConnect.Server.Services;
 
 namespace WeredaConnect.Server.Data;
 
@@ -1129,6 +1130,52 @@ public sealed class EscrowRepository : IEscrowRepository
             {
                 { ":reason", new AttributeValue { S = reason } },
                 { ":at", new AttributeValue { S = reasonAt } }
+            }
+        });
+
+    /// <inheritdoc />
+    public Task<bool> TryMarkAdminQueueOverdueLoggedAsync(string escrowId, string createdAt, string since)
+        => TryConditionalUpdateAsync(new UpdateItemRequest
+        {
+            TableName = _tableName,
+            Key = EscrowKey(escrowId, createdAt),
+            UpdateExpression = "SET #logged = :since",
+            ConditionExpression = "#status = :escrowed AND (attribute_not_exists(#logged) OR #logged <> :since)",
+            ExpressionAttributeNames = new Dictionary<string, string>
+            {
+                { "#status", "status" },
+                { "#logged", AdminQueueFields.OverdueLoggedFor }
+            },
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+            {
+                { ":escrowed", new AttributeValue { S = "escrowed" } },
+                { ":since", new AttributeValue { S = since } }
+            }
+        });
+
+    /// <inheritdoc />
+    public Task<bool> TryMarkDisputeWaitOverdueLoggedAsync(string escrowId, string createdAt, string since)
+        => TryConditionalUpdateAsync(new UpdateItemRequest
+        {
+            TableName = _tableName,
+            Key = EscrowKey(escrowId, createdAt),
+            UpdateExpression = "SET #logged = :since",
+            ConditionExpression = "#status = :resolved AND #disposition = :wait"
+                                  + " AND (#dispositionAt = :since OR (attribute_not_exists(#dispositionAt) AND #resolvedAt = :since))"
+                                  + " AND (attribute_not_exists(#logged) OR #logged <> :since)",
+            ExpressionAttributeNames = new Dictionary<string, string>
+            {
+                { "#status", "status" },
+                { "#disposition", DisputeDispositionFields.Disposition },
+                { "#dispositionAt", DisputeDispositionFields.At },
+                { "#resolvedAt", "disputeResolvedAt" },
+                { "#logged", DisputeDispositionFields.WaitOverdueLoggedFor }
+            },
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+            {
+                { ":resolved", new AttributeValue { S = "dispute_resolved" } },
+                { ":wait", new AttributeValue { S = DisputeDisposition.WaitForDelivery } },
+                { ":since", new AttributeValue { S = since } }
             }
         });
 

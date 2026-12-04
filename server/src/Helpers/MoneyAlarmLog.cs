@@ -17,6 +17,7 @@ namespace WeredaConnect.Server.Helpers;
 /// MANUAL_PAYOUT_OVERDUE escrowId=&lt;id&gt; ref=&lt;ref&gt; ageHours=&lt;n&gt;
 /// MANUAL_PAYOUT_NEWLY_OVERDUE escrowId=&lt;id&gt; ref=&lt;ref&gt; ageHours=&lt;n&gt;
 /// ADMIN_QUEUE_OVERDUE orderId=&lt;id&gt; reason=&lt;code&gt; ageHours=&lt;n&gt; [escrowId=&lt;id&gt;]
+/// ADMIN_QUEUE_NEWLY_OVERDUE orderId=&lt;id&gt; reason=&lt;code&gt; ageHours=&lt;n&gt; [escrowId=&lt;id&gt;]
 /// DISPUTE_VERDICT_ORDER_MISMATCH escrowId=&lt;id&gt; op=&lt;release|refund&gt; legs=&lt;legs&gt;
 /// DISPUTE_VERDICT_SETTLEMENT_BLOCKED escrowId=&lt;id&gt; op=&lt;release|refund&gt; legs=&lt;legs&gt;
 /// TRUCKER_PAYOUT_OVERDUE escrowId=&lt;id&gt; reason=&lt;reason&gt; ageHours=&lt;n&gt;
@@ -25,6 +26,8 @@ namespace WeredaConnect.Server.Helpers;
 /// RELEASE_BLOCKED_NEWLY_OVERDUE escrowId=&lt;id&gt; leg=&lt;farmer|trucker&gt; reason=&lt;reason&gt; ageHours=&lt;n&gt;
 /// LEDGER_ROW_OVERDUE escrowId=&lt;id&gt; ref=&lt;ref&gt; status=&lt;pending|sent|failed&gt; ageHours=&lt;n&gt;
 /// LEDGER_ROW_NEWLY_OVERDUE escrowId=&lt;id&gt; ref=&lt;ref&gt; status=&lt;pending|sent|failed&gt; ageHours=&lt;n&gt;
+/// DISPUTE_VERDICT_WAIT_OVERDUE escrowId=&lt;id&gt; op=&lt;release|refund&gt; ageDays=&lt;n|unknown&gt; legs=&lt;legs&gt;
+/// DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE escrowId=&lt;id&gt; op=&lt;release|refund&gt; ageDays=&lt;n|unknown&gt; legs=&lt;legs&gt;
 /// DISPUTE_NO_ESCROW orderId=&lt;id&gt; deliveryId=&lt;id&gt;
 /// ORDER_MONEY_MISMATCH orderId=&lt;id&gt; escrowId=&lt;id&gt; orderStatus=&lt;s&gt; escrowStatus=&lt;s&gt; reason=&lt;reason&gt;
 /// RISK_SETTLEMENT_SKIPPED escrowId=&lt;id&gt; sweep=&lt;auto-release|auto-refund|dispute|payout-farmer|payout-trucker&gt; reason=&lt;flag_off|user_read_failed|score_unavailable|payee_flagged&gt; holdReason=&lt;reason&gt;
@@ -128,6 +131,17 @@ namespace WeredaConnect.Server.Helpers;
 /// <c>createdAt</c>), with the FUP-06 rules (escrow-protocol 2.25.0).
 /// </para>
 /// <para>
+/// FUP-466 and FUP-467: the last two level lines get their twins (escrow-protocol 2.38.0), each marker on the escrow
+/// row. <c>ADMIN_QUEUE_NEWLY_OVERDUE</c> from the three producers of <c>ADMIN_QUEUE_OVERDUE</c>
+/// (<c>adminQueueOverdueLoggedFor</c>: keyed on the review's due time for a queue entry, so a moved pickup deadline is
+/// announced again, on the hold cap for a capped escrow whose order is missing and for an /escrow/initiate escrow
+/// with no order), never on the order
+/// row, which the parties read and two streams watch. <c>DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE</c> from the escrow
+/// service on the system's call only (<c>disputeWaitOverdueLoggedFor</c>, keyed on <c>disputeDispositionAt</c>,
+/// else <c>disputeResolvedAt</c>): an admin's release or refund logs the level line in the escrow Lambda, uncounted,
+/// and never writes the marker.
+/// </para>
+/// <para>
 /// ESC-10 adds <c>ESCROW_SETTLEMENT_FAILED</c> actions from escrow-cron: <c>sweep_truncated</c> for a paged
 /// sweep its budget stopped (<c>code=&lt;sweep&gt;:&lt;pages|rows|time&gt;</c>), <c>auto_release_blocked</c> and
 /// <c>auto_refund_blocked</c> once per escrow and reason when the order and delivery check first blocks a
@@ -160,9 +174,15 @@ public static class MoneyAlarmLog
     /// <summary>FUP-06: a manual payout leg past <see cref="QueueAlarmAfter"/> for the first time, logged once per payout.</summary>
     public const string ManualPayoutNewlyOverdueToken = "MANUAL_PAYOUT_NEWLY_OVERDUE";
     public const string AdminQueueOverdueToken = "ADMIN_QUEUE_OVERDUE";
+
+    /// <summary>FUP-466: an admin queue entry (or an order-less capped escrow) overdue for the first time, logged once.</summary>
+    public const string AdminQueueNewlyOverdueToken = "ADMIN_QUEUE_NEWLY_OVERDUE";
     public const string DisputeVerdictOrderMismatchToken = "DISPUTE_VERDICT_ORDER_MISMATCH";
     public const string DisputeVerdictSettlementBlockedToken = "DISPUTE_VERDICT_SETTLEMENT_BLOCKED";
     public const string DisputeVerdictWaitOverdueToken = "DISPUTE_VERDICT_WAIT_OVERDUE";
+
+    /// <summary>FUP-467: a recorded <c>wait_for_delivery</c> past a week for the first time, logged once per recorded wait.</summary>
+    public const string DisputeVerdictWaitNewlyOverdueToken = "DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE";
     public const string TruckerPayoutOverdueToken = "TRUCKER_PAYOUT_OVERDUE";
 
     /// <summary>FUP-436: a trucker leg owed past <see cref="QueueAlarmAfter"/> for the first time, logged once per leg.</summary>
@@ -271,6 +291,11 @@ public static class MoneyAlarmLog
         => $"{AdminQueueOverdueToken} orderId={LogId(orderId)} reason={Safe(reason)} ageHours={Math.Max(0, ageHours)}"
            + (escrowId == null ? "" : $" escrowId={LogId(escrowId)}");
 
+    /// <summary>FUP-466: the first <see cref="AdminQueueOverdue"/> report of an entry or a capped escrow, with the same fields.</summary>
+    public static string AdminQueueNewlyOverdue(string? orderId, string? reason, int ageHours, string? escrowId = null)
+        => $"{AdminQueueNewlyOverdueToken} orderId={LogId(orderId)} reason={Safe(reason)} ageHours={Math.Max(0, ageHours)}"
+           + (escrowId == null ? "" : $" escrowId={LogId(escrowId)}");
+
     /// <summary>ESC-04: a released escrow's trucker leg is still owed (and not queued) after <see cref="QueueAlarmAfter"/>.</summary>
     public static string TruckerPayoutOverdue(string? escrowId, string? reason, int ageHours)
         => $"{TruckerPayoutOverdueToken} escrowId={LogId(escrowId)} reason={Safe(reason)} ageHours={Math.Max(0, ageHours)}";
@@ -317,7 +342,14 @@ public static class MoneyAlarmLog
     /// when its time cannot be read.
     /// </summary>
     public static string DisputeVerdictWaitOverdue(string? escrowId, string? op, TimeSpan? waited, string? legs)
-        => $"{DisputeVerdictWaitOverdueToken} escrowId={LogId(escrowId)} op={Safe(op)} "
+        => $"{DisputeVerdictWaitOverdueToken} {WaitFields(escrowId, op, waited, legs)}";
+
+    /// <summary>FUP-467: the first <see cref="DisputeVerdictWaitOverdue"/> report of a recorded wait, with the same fields.</summary>
+    public static string DisputeVerdictWaitNewlyOverdue(string? escrowId, string? op, TimeSpan? waited, string? legs)
+        => $"{DisputeVerdictWaitNewlyOverdueToken} {WaitFields(escrowId, op, waited, legs)}";
+
+    private static string WaitFields(string? escrowId, string? op, TimeSpan? waited, string? legs)
+        => $"escrowId={LogId(escrowId)} op={Safe(op)} "
            + $"ageDays={(waited is { } age ? Math.Max(0, (int)age.TotalDays).ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown")} "
            + $"legs={LogId(legs?.Replace(',', '.'))}";
 

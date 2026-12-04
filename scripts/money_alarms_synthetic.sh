@@ -4,7 +4,8 @@
 # unknown-outcome alarm since ESC-05; the trucker payouts overdue alarm since ESC-04; the
 # dispute propagation alarm and the sync filter of the escrow dispute rate since FUP-27; the
 # edge-triggered manual payouts newly overdue alarm since FUP-06; the edge-triggered trucker payouts,
-# releases blocked and ledger rows newly overdue alarms since FUP-436).
+# releases blocked and ledger rows newly overdue alarms since FUP-436; the edge-triggered admin queue and
+# dispute verdict wait newly overdue alarms since FUP-466 and FUP-467).
 #
 # Proves that the CloudWatch metric filters and alarms behind the escrow money paths
 # fire on the exact log lines the server emits, without moving any money. Pairs with
@@ -19,7 +20,8 @@
 #   - checks that the unknown-outcome filter (ESC-05) skips an outcome=failed line
 #   - checks that the manual payout overdue filter and its newly overdue twin (FUP-06), and the
 #     trucker payout, release blocked and ledger row overdue filters and their twins (FUP-436),
-#     each count only their own line
+#     and the admin queue and dispute verdict wait overdue filters and their twins (FUP-466,
+#     FUP-467), each count only their own line
 #   - checks the sync filter of the escrow dispute rate (FUP-27) like the money filters; that
 #     alarm is not a money alarm and is never fired here (it needs six disputes in an hour)
 #   - asserts the shape of the escrow-cron Errors alarm
@@ -109,13 +111,16 @@ A_RELEASE_BLOCKED="${PREFIX}-releases-blocked-overdue"
 A_TRUCKER_NEW="${PREFIX}-trucker-payouts-newly-overdue"
 A_RELEASE_BLOCKED_NEW="${PREFIX}-releases-blocked-newly-overdue"
 A_LEDGER_NEW="${PREFIX}-ledger-rows-newly-overdue"
+# FUP-466 and FUP-467: the edge twins of the admin queue and dispute verdict wait alarms (clear within minutes).
+A_QUEUE_NEW="${PREFIX}-admin-queue-newly-overdue"
+A_WAIT_NEW="${PREFIX}-dispute-verdict-wait-newly-overdue"
 A_MISMATCH="${PREFIX}-dispute-verdict-order-mismatch"
 A_PROPAGATION="${PREFIX}-dispute-propagation-failed"
 # ESC-16: a confirmed delivery whose escrow could not be stamped.
 A_STAMP="${PREFIX}-escrow-delivery-stamp-failures"
 # Persistence alarm (three of four hourly datapoints): checked, never fired by this script.
 A_BLOCKED="${PREFIX}-dispute-verdict-settlement-blocked"
-ALL_ALARMS=("$A_SETTLE" "$A_UNKNOWN" "$A_CRON" "$A_ORDER" "$A_PAYOUT" "$A_PAYOUT_NEW" "$A_QUEUE" "$A_TRUCKER" "$A_TRUCKER_NEW" "$A_RELEASE_BLOCKED" "$A_RELEASE_BLOCKED_NEW" "$A_LEDGER_NEW" "$A_MISMATCH" "$A_PROPAGATION" "$A_STAMP" "$A_BLOCKED")
+ALL_ALARMS=("$A_SETTLE" "$A_UNKNOWN" "$A_CRON" "$A_ORDER" "$A_PAYOUT" "$A_PAYOUT_NEW" "$A_QUEUE" "$A_QUEUE_NEW" "$A_TRUCKER" "$A_TRUCKER_NEW" "$A_RELEASE_BLOCKED" "$A_RELEASE_BLOCKED_NEW" "$A_LEDGER_NEW" "$A_WAIT_NEW" "$A_MISMATCH" "$A_PROPAGATION" "$A_STAMP" "$A_BLOCKED")
 
 # Sample lines: the exact formats of MoneyAlarmLog and the sync Lambda, with a synthetic id.
 SID="synthetic-esc13"
@@ -132,9 +137,12 @@ L_RELEASE_BLOCKED_NEW="RELEASE_BLOCKED_NEWLY_OVERDUE escrowId=${SID} leg=farmer 
 L_LEDGER="LEDGER_ROW_OVERDUE escrowId=${SID} ref=release.farmer status=pending ageHours=25"
 L_LEDGER_NEW="LEDGER_ROW_NEWLY_OVERDUE escrowId=${SID} ref=release.farmer status=pending ageHours=24"
 L_QUEUE="ADMIN_QUEUE_OVERDUE orderId=${SID} reason=synthetic ageHours=25"
+L_QUEUE_NEW="ADMIN_QUEUE_NEWLY_OVERDUE orderId=${SID} reason=synthetic ageHours=24"
 L_MISMATCH="DISPUTE_VERDICT_ORDER_MISMATCH escrowId=${SID} op=refund legs=order:mismatch:accepted"
 L_BLOCKED="DISPUTE_VERDICT_SETTLEMENT_BLOCKED escrowId=${SID} op=refund legs=order:cancel:conflict"
+# FUP-467: the dispute sweep's wait line (its level alarm is not fired here) and its edge twin.
 L_WAIT="DISPUTE_VERDICT_WAIT_OVERDUE escrowId=${SID} op=release ageDays=8 legs=order:mismatch:in-transit"
+L_WAIT_NEW="DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE escrowId=${SID} op=release ageDays=7 legs=order:mismatch:in-transit"
 # FUP-27: a dispute mirror leg that failed, and a sync delivery dispute that froze its escrow.
 L_PROPAGATION="DISPUTE_PROPAGATION_FAILED escrowId=${SID} orderId=${SID} deliveryId=${SID} legs=order:conflict"
 L_FROZEN="DELIVERY_DISPUTE_FROZEN escrowId=${SID} orderId=${SID} deliveryId=${SID}"
@@ -149,7 +157,7 @@ RT_PREFIX=$'2026-10-09T10:00:00.000Z\tsynthetic-esc13-request\twarn\t'
 # ESCROW_034), and lines that carry client text exactly as the server writes them, with a
 # hostile value that spells a token (the server turns "_" into "-" in client values, and the
 # escrow Lambda logs the route template, not the path).
-HOSTILE="ESCROW-SETTLEMENT-FAILED-ORDER-ESCROW-LINK-FAILED-MANUAL-PAYOUT-OVERDUE-MANUAL-PAYOUT-NEWLY-OVERDUE-TRUCKER-PAYOUT-OVERDUE-TRUCKER-PAYOUT-NEWLY-OVERDUE-RELEASE-BLOCKED-NEWLY-OVERDUE-LEDGER-ROW-NEWLY-OVERDUE-DISPUTE-VERDICT-ORDER-MISMATCH-DISPUTE-VERDICT-SETTLEMENT-BLOCKED-DISPUTE-PROPAGATION-FAILED-DELIVERY-DISPUTE-FROZEN"
+HOSTILE="ESCROW-SETTLEMENT-FAILED-ORDER-ESCROW-LINK-FAILED-MANUAL-PAYOUT-OVERDUE-MANUAL-PAYOUT-NEWLY-OVERDUE-TRUCKER-PAYOUT-OVERDUE-TRUCKER-PAYOUT-NEWLY-OVERDUE-RELEASE-BLOCKED-NEWLY-OVERDUE-LEDGER-ROW-NEWLY-OVERDUE-ADMIN-QUEUE-NEWLY-OVERDUE-DISPUTE-VERDICT-WAIT-NEWLY-OVERDUE-DISPUTE-VERDICT-ORDER-MISMATCH-DISPUTE-VERDICT-SETTLEMENT-BLOCKED-DISPUTE-PROPAGATION-FAILED-DELIVERY-DISPUTE-FROZEN"
 NEGATIVE_LINES=(
   "ESCROW_MANUAL_PAYOUT_QUEUED escrowId=${SID} op=release legs=farmer,trucker reason=PAYOUT_NOT_SUPPORTED"
   "ESCROW_MANUAL_PAYOUT_WAITING escrowId=${SID} sweep=auto-release"
@@ -179,10 +187,12 @@ CHECKS=(
   "${LG_CRON}|ReleasesBlockedNewlyOverdue|${L_RELEASE_BLOCKED_NEW}"
   "${LG_CRON}|LedgerRowsNewlyOverdue|${L_LEDGER_NEW}"
   "${LG_CRON}|AdminQueueOverdue|${L_QUEUE}"
+  "${LG_CRON}|AdminQueueNewlyOverdue|${L_QUEUE_NEW}"
   "${LG_ESCROW}|DisputeVerdictOrderMismatch|${L_MISMATCH}"
   "${LG_CRON}|DisputeVerdictOrderMismatch|${L_MISMATCH}"
   "${LG_CRON}|DisputeVerdictSettlementBlocked|${L_BLOCKED}"
   "${LG_CRON}|DisputeVerdictWaitOverdue|${L_WAIT}"
+  "${LG_CRON}|DisputeVerdictWaitNewlyOverdue|${L_WAIT_NEW}"
   "${LG_ESCROW}|DisputePropagationFailed|${L_PROPAGATION}"
   "${LG_SYNC}|DisputePropagationFailed|${L_PROPAGATION}"
   "${LG_CRON}|DisputePropagationFailed|${L_PROPAGATION}"
@@ -245,11 +255,13 @@ for lg in "$LG_ESCROW" "$LG_CRON"; do
 done
 echo
 
-echo "Overdue filters and their newly overdue twins (FUP-06, FUP-436) each skip the other's line:"
+echo "Overdue filters and their newly overdue twins (FUP-06, FUP-436, FUP-466, FUP-467) each skip the other's line:"
 for pair in "ManualPayoutsOverdue|${L_PAYOUT_NEW}" "ManualPayoutsNewlyOverdue|${L_PAYOUT}" \
             "TruckerPayoutsOverdue|${L_TRUCKER_NEW}" "TruckerPayoutsNewlyOverdue|${L_TRUCKER}" \
             "ReleasesBlockedOverdue|${L_RELEASE_BLOCKED_NEW}" "ReleasesBlockedNewlyOverdue|${L_RELEASE_BLOCKED}" \
-            "LedgerRowsOverdue|${L_LEDGER_NEW}" "LedgerRowsNewlyOverdue|${L_LEDGER}"; do
+            "LedgerRowsOverdue|${L_LEDGER_NEW}" "LedgerRowsNewlyOverdue|${L_LEDGER}" \
+            "AdminQueueOverdue|${L_QUEUE_NEW}" "AdminQueueNewlyOverdue|${L_QUEUE}" \
+            "DisputeVerdictWaitOverdue|${L_WAIT_NEW}" "DisputeVerdictWaitNewlyOverdue|${L_WAIT}"; do
   IFS='|' read -r metric other <<< "$pair"
   pattern="$(aws_text logs describe-metric-filters --log-group-name "$LG_CRON" \
     --query "metricFilters[?metricTransformations[0].metricName=='${metric}'].filterPattern | [0]" 2>/dev/null)"
@@ -345,7 +357,7 @@ put_lines() {
   fi
 }
 put_lines "$LG_ESCROW" "$L_SETTLE" "$L_UNKNOWN" "$L_MISMATCH" "$L_PROPAGATION"
-put_lines "$LG_CRON" "$L_SETTLE" "$L_UNKNOWN" "$L_PAYOUT" "$L_PAYOUT_NEW" "$L_TRUCKER" "$L_TRUCKER_NEW" "$L_RELEASE_BLOCKED" "$L_RELEASE_BLOCKED_NEW" "$L_LEDGER_NEW" "$L_QUEUE" "$L_MISMATCH" "$L_PROPAGATION" "$L_STAMP_CRON"
+put_lines "$LG_CRON" "$L_SETTLE" "$L_UNKNOWN" "$L_PAYOUT" "$L_PAYOUT_NEW" "$L_TRUCKER" "$L_TRUCKER_NEW" "$L_RELEASE_BLOCKED" "$L_RELEASE_BLOCKED_NEW" "$L_LEDGER_NEW" "$L_QUEUE" "$L_QUEUE_NEW" "$L_WAIT_NEW" "$L_MISMATCH" "$L_PROPAGATION" "$L_STAMP_CRON"
 put_lines "$LG_SYNC" "$L_LINK" "$L_PROPAGATION" "$L_STAMP_SYNC"
 
 # A JSON string cannot deserialize into APIGatewayProxyRequest, so the runtime fails the
@@ -407,7 +419,7 @@ echo
 echo "Expected to clear by themselves with no new lines or errors:"
 echo "  ${A_SETTLE}, ${A_UNKNOWN}, ${A_PAYOUT}, ${A_TRUCKER}, ${A_RELEASE_BLOCKED}, ${A_QUEUE}, ${A_MISMATCH}, ${A_PROPAGATION}, ${A_STAMP}: about 75 to 90 minutes after the lines were written"
 echo "  ${A_ORDER}: 15 to 30 minutes"
-echo "  ${A_PAYOUT_NEW}, ${A_TRUCKER_NEW}, ${A_RELEASE_BLOCKED_NEW}, ${A_LEDGER_NEW}: 5 to 15 minutes"
+echo "  ${A_PAYOUT_NEW}, ${A_TRUCKER_NEW}, ${A_RELEASE_BLOCKED_NEW}, ${A_LEDGER_NEW}, ${A_QUEUE_NEW}, ${A_WAIT_NEW}: 5 to 15 minutes"
 echo "  ${A_CRON}: 20 to 25 minutes"
 
 if [ "$WAIT_CLEAR" = 1 ] && [ ${#FIRED[@]} -gt 0 ]; then
