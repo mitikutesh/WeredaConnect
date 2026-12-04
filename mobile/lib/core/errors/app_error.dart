@@ -219,7 +219,8 @@ enum AppErrorCode {
   /// `CHECKIN_TOO_EARLY`: before `pickupDate` minus 24 hours.
   checkInTooEarly,
 
-  /// `CHECKIN_TOO_FAR`: an arrival more than 5 km from the farm.
+  /// `CHECKIN_TOO_FAR`: an arrival more than 5 km from the listing's pickup
+  /// point (the farmer's own pin, so the text blames neither side, FUP-390).
   checkInTooFar,
 
   /// `CHECKIN_TOO_LATE`: it reached the server after the deadline; kept on

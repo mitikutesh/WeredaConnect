@@ -707,7 +707,9 @@ paths:
 
         Replays: the same verdict on an escrow already decided records nothing new, re-mirrors the order and
         delivery, can record or repair a disposition, and answers 200 with `Verdict already recorded.` (or the
-        disposition message).
+        disposition message). The verdict's escrow-audit row is put once at the verdict's time
+        (`disputeResolvedAt`), so a replay writes it when the first request lost it, with a split's reason as stored
+        on the escrow (`verdictReason`), and never writes it twice.
       security:
         - adminJwt: []
       x-roles:
@@ -2502,7 +2504,9 @@ paths:
         (`reputation_tagged`, `reputation_untagged`, `reputation_restricted` or `reputation_lifted`; entity `user`;
         from and to `tier=...;points=...`; metadata the reason, `until` and what else changed), written once at the
         change's own time, and a log line. A replay with the same reason and end answers `alreadyApplied: true` and
-        writes the audit row only if the first request lost it.
+        writes the audit row only if the first request lost it. A `lift` stores its reason on the rows it lifted
+        (`liftReason`); a second `lift`, refused with `409 REPUTATION_NOT_RESTRICTED`, writes the last lift's audit
+        row only if that lift's request lost it.
       security:
         - adminJwt: []
       x-roles:

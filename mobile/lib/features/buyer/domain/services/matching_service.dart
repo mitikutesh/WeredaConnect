@@ -10,6 +10,8 @@ import 'package:wereda_connect/features/buyer/domain/repositories/base_buyer_int
 import 'package:wereda_connect/features/buyer/domain/models/match_result.dart';
 import 'package:wereda_connect/features/buyer/domain/services/base_matching_service.dart';
 import 'package:wereda_connect/features/buyer/domain/services/match_scorer.dart';
+import 'package:wereda_connect/features/buyer/domain/woreda_centroids.dart';
+import 'package:wereda_connect/features/buyer/domain/woreda_locator.dart';
 import 'package:wereda_connect/shared/services/place_normalizer.dart';
 
 /// On-device matching service for buyer intents.
@@ -18,11 +20,12 @@ import 'package:wereda_connect/shared/services/place_normalizer.dart';
 /// Matches crop listings and trips against buyer's declared needs.
 ///
 /// Ethiopian context:
-/// - Works 100% offline on cached Isar data and the bundled woreda
-///   centroids
+/// - Works 100% offline on cached Isar data, the bundled woreda centroids
+///   and the bundled place list
 /// - Trip pairing is [MatchScorer.suggestTrips] (MATCH-01): the exact route
 ///   or a neighbouring woreda by centroid distance or by a whole-word name
-///   match, never the reverse way, the same rule as on web
+///   match, never the reverse way, the same rule as on web; the woredas are
+///   placed by [loadWoredaLocator] (FUP-227)
 /// - Commission rate is 5% of the crop cost (platform fee, [OrderPricing])
 class MatchingService extends BaseMatchingService {
   final Isar _isar;
@@ -33,6 +36,10 @@ class MatchingService extends BaseMatchingService {
 
   final DateTime Function() _clock;
 
+  /// FUP-227: where the trip pairing places a woreda name, [loadWoredaLocator]
+  /// unless a test passes its own.
+  final WoredaLocatorLoader _woredaLocator;
+
   /// Shared, platform-agnostic relevance scorer (identical math on web).
   static const MatchScorer _scorer = MatchScorer();
 
@@ -40,9 +47,11 @@ class MatchingService extends BaseMatchingService {
     required Isar isar,
     Future<int?> Function()? orderLeadHours,
     DateTime Function()? clock,
+    WoredaLocatorLoader? woredaLocator,
   })  : _isar = isar,
         _orderLeadHours = orderLeadHours ?? OrderLeadStore().read,
-        _clock = clock ?? DateTime.now;
+        _clock = clock ?? DateTime.now,
+        _woredaLocator = woredaLocator ?? loadWoredaLocator;
 
   /// Match crop listings against a buyer intent.
   ///
@@ -85,6 +94,7 @@ class MatchingService extends BaseMatchingService {
         candidates.isEmpty || normalizeWoreda(intent.deliveryWoreda).isEmpty
             ? const <Trip>[]
             : await _openTripsNotLeft(now);
+    final locate = await _locatorFor(openTrips);
 
     final results = <CropMatchResult>[];
 
@@ -99,6 +109,7 @@ class MatchingService extends BaseMatchingService {
         now: now,
         orderLeadHours: orderLeadHours,
         neededByDate: intent.neededByDate,
+        locate: locate,
       );
 
       // Compute estimated total with cheapest trip
@@ -162,16 +173,23 @@ class MatchingService extends BaseMatchingService {
     }
     final now = _clock().toUtc();
     final orderLeadHours = await _orderLeadHours();
+    final openTrips = await _openTripsNotLeft(now);
     return _scorer.suggestTrips(
-      await _openTripsNotLeft(now),
+      openTrips,
       listingWoreda: listing.locationName,
       deliveryWoreda: deliveryWoreda,
       quantityNeeded: quantityNeeded,
       now: now,
       orderLeadHours: orderLeadHours,
       neededByDate: neededByDate,
+      locate: await _locatorFor(openTrips),
     );
   }
+
+  /// The locator for pairing [trips]; the place list is read only when there
+  /// is a trip to place.
+  Future<WoredaLocator> _locatorFor(List<Trip> trips) async =>
+      trips.isEmpty ? WoredaCentroids.lookup : await _woredaLocator();
 
   /// The cached open trips whose departure day is not over (FUP-85:
   /// departureDate >= the start of today in Ethiopia, the same cutoff

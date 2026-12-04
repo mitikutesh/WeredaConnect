@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'package:wereda_connect/core/location/location_permission.dart';
+import 'package:wereda_connect/features/delivery_verification/data/services/gps_capture_service.dart';
 import 'package:wereda_connect/features/live_trip/domain/check_in_rules.dart';
 import 'package:wereda_connect/features/live_trip/domain/location_source.dart';
 
@@ -58,6 +59,11 @@ class GeolocatorLocationSource implements LocationSource {
 
   StreamSubscription<Position>? _subscription;
 
+  /// The answer of the last permission request (FUP-447). Android's
+  /// `checkPermission` never says deniedForever: any permission not granted
+  /// reads denied, and only a request tells that it was denied for good.
+  LocationPermission? _lastRequestAnswer;
+
   @override
   bool get isBackgroundRunning => _subscription != null;
 
@@ -76,6 +82,45 @@ class GeolocatorLocationSource implements LocationSource {
       // Timeout, services switched off, no signal: the caller skips the slot.
       debugPrint('[LiveTrip] no position: $e');
       return null;
+    }
+  }
+
+  @override
+  Future<GpsUnavailableCause> unavailableCause() async {
+    try {
+      // The web plugin always answers true: there a location switched off
+      // reads as no signal.
+      if (!await Geolocator.isLocationServiceEnabled()
+          .timeout(_causeCheckLimit)) {
+        return GpsUnavailableCause.locationOff;
+      }
+      return switch (
+          await Geolocator.checkPermission().timeout(_causeCheckLimit)) {
+        // A blocked site on web.
+        LocationPermission.deniedForever => GpsUnavailableCause.deniedForever,
+        // Android: denied for good only as the last request answered.
+        LocationPermission.denied =>
+          _lastRequestAnswer == LocationPermission.deniedForever
+              ? GpsUnavailableCause.deniedForever
+              : GpsUnavailableCause.permissionDenied,
+        _ => GpsUnavailableCause.noSignal,
+      };
+    } on Object catch (e) {
+      debugPrint('[LiveTrip] location state unknown: $e');
+      return GpsUnavailableCause.noSignal;
+    }
+  }
+
+  /// How long [unavailableCause] waits for each answer: plugin calls that
+  /// read a setting, never a fix.
+  static const _causeCheckLimit = Duration(seconds: 2);
+
+  @override
+  Future<bool> openAppSettings() async {
+    try {
+      return await Geolocator.openAppSettings();
+    } on Object {
+      return false;
     }
   }
 
@@ -124,6 +169,7 @@ class GeolocatorLocationSource implements LocationSource {
           isWeb: _isWeb,
           limit: _fixTimeout,
         );
+        _lastRequestAnswer = permission;
       }
       return permission == LocationPermission.whileInUse ||
           permission == LocationPermission.always;

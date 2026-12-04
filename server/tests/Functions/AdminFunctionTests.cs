@@ -1569,6 +1569,110 @@ public class AdminFunctionTests
         LabelPuts.Should().BeEmpty();
     }
 
+    // FUP-271 (escrow-protocol.md 2.36.0): the verdict's escrow-audit row is put once, at the verdict's own key.
+
+    private AdminFunction WithEscrowAudit() => new(_dynamoDb, UsersTable, "", EscrowsTable, "", AuditTable, TxAuditTable);
+
+    private List<PutItemRequest> VerdictAuditPuts => Calls<PutItemRequest>(nameof(IAmazonDynamoDB.PutItemAsync))
+        .Where(p => p.TableName == AuditTable && p.Item["action"].S == "admin_dispute_resolved")
+        .ToList();
+
+    private string RecordedResolvedAt() => Calls<UpdateItemRequest>(nameof(IAmazonDynamoDB.UpdateItemAsync))
+        .First(u => u.TableName == EscrowsTable).ExpressionAttributeValues[":resolvedAt"].S;
+
+    [Fact]
+    public async Task ResolveDispute_TheVerdictsEscrowAuditRow_IsPutOnce_AtTheVerdictsOwnTime()
+    {
+        EscrowReads(DisputedEscrow());
+
+        var response = await WithEscrowAudit().FunctionHandler(
+            ResolveRequest(new { resolution = "buyer_wins", action = "refund" }), _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        var resolvedAt = RecordedResolvedAt();
+        var row = VerdictAuditPuts.Should().ContainSingle().Subject;
+        row.ConditionExpression.Should().Be("attribute_not_exists(escrowId)");
+        row.Item["escrowId"].S.Should().Be("escrow-9");
+        row.Item["timestamp"].S.Should().Be(resolvedAt, "the key every verdict row has had: the escrow's disputeResolvedAt");
+        row.Item["auditId"].S.Should().Be(
+            WeredaConnect.Server.Data.EscrowAuditRepository.DeterministicAuditId("admin_dispute_resolved", resolvedAt));
+        row.Item["actor"].S.Should().Be("admin-1");
+        (row.Item["fromState"].S, row.Item["toState"].S, row.Item["metadata"].S)
+            .Should().Be(("disputed", "dispute_resolved", "buyer_wins"));
+    }
+
+    [Theory]
+    [InlineData("dispute_resolved")]
+    [InlineData("refunded")]
+    [InlineData("held")]
+    public async Task ResolveDispute_AReplay_PutsTheVerdictsEscrowAuditRowAgain_SoOneTheFirstWriteLostHeals(string status)
+    {
+        // The verdict stands; its escrow-audit write fails (a throttle) and is only logged.
+        EscrowReads(DisputedEscrow());
+        _dynamoDb.PutItemAsync(Arg.Is<PutItemRequest>(p => p.TableName == AuditTable), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new ProvisionedThroughputExceededException("throttled"));
+        (await WithEscrowAudit().FunctionHandler(ResolveRequest(new { resolution = "buyer_wins", action = "refund" }), _context))
+            .StatusCode.Should().Be(200);
+        ((TestLambdaLogger)_context.Logger).Buffer.ToString().Should().Contain("Escrow audit write failed for dispute resolution");
+        var resolvedAt = RecordedResolvedAt();
+        var lost = VerdictAuditPuts.Should().ContainSingle().Subject;
+
+        // The same verdict again, later (settled, held or not yet), from what the escrow stored.
+        _dynamoDb.PutItemAsync(Arg.Is<PutItemRequest>(p => p.TableName == AuditTable), Arg.Any<CancellationToken>())
+            .Returns(new PutItemResponse());
+        var recorded = RecordedVerdictAt(resolvedAt);
+        recorded["status"] = S(status);
+        TheVerdictIsAlreadyRecorded(recorded);
+        var replay = await WithEscrowAudit().FunctionHandler(ResolveRequest(new { resolution = "buyer_wins", action = "refund" }), _context);
+
+        replay.StatusCode.Should().Be(200, replay.Body);
+        replay.Body.Should().Contain("Verdict already recorded.");
+        var healed = VerdictAuditPuts.Should().HaveCount(2).And.Subject.Last();
+        healed.ConditionExpression.Should().Be("attribute_not_exists(escrowId)", "a row already there is never overwritten");
+        healed.Item["timestamp"].S.Should().Be(lost.Item["timestamp"].S).And.Be(resolvedAt);
+        healed.Item["auditId"].S.Should().Be(lost.Item["auditId"].S);
+        healed.Item["metadata"].S.Should().Be("buyer_wins");
+        healed.Item["actor"].S.Should().Be("admin-7", "the admin who decided, as stored, not the one who replayed");
+    }
+
+    [Fact]
+    public async Task ResolveDispute_ARefusedReplay_PutsNoVerdictAuditRow()
+    {
+        // A recorded verdict whose order cannot follow it, sent again without a disposition: 422, nothing written.
+        var recorded = RecordedVerdictAt("2026-09-21T08:00:00.0000000Z");
+        TheVerdictIsAlreadyRecorded(recorded);
+        TableReads(OrdersTable, new Dictionary<string, AttributeValue>
+        {
+            { "orderId", S("order-9") }, { "createdAt", S("2026-09-19T10:00:00Z") },
+            { "status", S("in_transit") }, { "version", Num("6") }
+        });
+
+        var response = await new AdminFunction(_dynamoDb, UsersTable, OrdersTable, EscrowsTable, "", AuditTable, TxAuditTable)
+            .FunctionHandler(ResolveRequest(new { resolution = "buyer_wins", action = "refund" }), _context);
+
+        response.StatusCode.Should().Be(422, response.Body);
+        VerdictAuditPuts.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("held")]
+    [InlineData("refunded")]
+    public async Task ResolveDispute_AReplayOnAHeldRefundsBuyerWins_PutsNoVerdictAuditRow(string status)
+    {
+        // FRD-03: the refund of an escrow held for release records buyer_wins on an escrow never disputed. A resolve
+        // sent to it is answered as a replay, and must not invent a disputed to dispute_resolved row in the ledger.
+        var recorded = RecordedVerdictAt("2026-09-21T08:00:00.0000000Z", disputeRaised: false);
+        recorded["status"] = S(status);
+        TheVerdictIsAlreadyRecorded(recorded);
+
+        var response = await WithEscrowAudit().FunctionHandler(
+            ResolveRequest(new { resolution = "buyer_wins", action = "refund" }), _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        VerdictAuditPuts.Should().BeEmpty();
+        LabelPuts.Should().BeEmpty();
+    }
+
     private static Dictionary<string, AttributeValue> LabelRow() => new()
     {
         ["auditId"] = S("label-dispute-escrow-1-buyer_wins-x"),

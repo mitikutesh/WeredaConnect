@@ -520,6 +520,22 @@ class AppLocalizationsAm extends AppLocalizations {
       'ጂፒኤስ አይገኝም። ቦታዎን ከዝርዝሩ ይምረጡ ወይም ጂፒኤስን ያብሩ።';
 
   @override
+  String get cropLocationOff =>
+      'የቦታ አገልግሎት ጠፍቷል። ያብሩት እና እንደገና ይሞክሩ፣ ወይም ወረዳዎን ከዝርዝሩ ይምረጡ።';
+
+  @override
+  String get cropLocationNotAllowed =>
+      'የቦታ ፈቃድ አልተሰጠም። እንደገና ይሞክሩ እና ይፍቀዱ፣ ወይም ወረዳዎን ከዝርዝሩ ይምረጡ።';
+
+  @override
+  String get cropLocationBlocked =>
+      'ለዚህ መተግበሪያ የቦታ ፈቃድ ተከልክሏል። በመተግበሪያው ቅንብሮች ውስጥ ይፍቀዱ፣ ወይም ወረዳዎን ከዝርዝሩ ይምረጡ።';
+
+  @override
+  String get cropLocationBlockedWeb =>
+      'ለዚህ ድረ ገጽ የቦታ ፈቃድ ተከልክሏል። በአሳሹ የድረ ገጽ ቅንብሮች ውስጥ ይፍቀዱ፣ ወይም ወረዳዎን ከዝርዝሩ ይምረጡ።';
+
+  @override
   String get cropTypeRequired => 'እባክዎ የሰብል ዓይነት ይምረጡ';
 
   @override
@@ -4054,6 +4070,21 @@ class AppLocalizationsAm extends AppLocalizations {
       'አሁን ቦታ ማግኘት አልተቻለም። የቦታ አገልግሎት መብራቱን አረጋግጠው እንደገና ይሞክሩ።';
 
   @override
+  String get tripModeLocationOff => 'የቦታ አገልግሎት ጠፍቷል። ያብሩት፣ ከዚያ እንደገና ይሞክሩ።';
+
+  @override
+  String get tripModeLocationNotAllowed =>
+      'የቦታ ፈቃድ አልተሰጠም። እንደገና ይሞክሩ እና ይፍቀዱ።';
+
+  @override
+  String get tripModeLocationBlocked =>
+      'ለዚህ መተግበሪያ የቦታ ፈቃድ ተከልክሏል። በመተግበሪያው ቅንብሮች ውስጥ ይፍቀዱ፣ ከዚያ እንደገና ይሞክሩ።';
+
+  @override
+  String get tripModeLocationBlockedWeb =>
+      'ለዚህ ድረ ገጽ የቦታ ፈቃድ ተከልክሏል። በአሳሹ የድረ ገጽ ቅንብሮች ውስጥ ይፍቀዱ፣ ከዚያ እንደገና ይሞክሩ።';
+
+  @override
   String get tripModeNotSharing => 'ይህ ጉዞ ቦታውን አያጋራም።';
 
   @override
@@ -5543,8 +5574,7 @@ class AppLocalizationsAm extends AppLocalizations {
       'ኮዱ ተተይቧል። ስልክዎ ከኢንተርኔት ሲገናኝ ይረጋገጣል።';
 
   @override
-  String get qrTypedCodeNeedsGps =>
-      'የተተየበ ኮድ አካባቢዎን ይፈልጋል። የቦታ አገልግሎትን ያብሩ፣ ከዚያ \"ቦታን እንደገና ሞክር\" የሚለውን ይንኩ።';
+  String get qrTypedCodeNeedsGps => 'የተተየበ ኮድ አካባቢዎን ይፈልጋል።';
 
   @override
   String get qrRetryLocation => 'ቦታን እንደገና ሞክር';
@@ -5555,6 +5585,9 @@ class AppLocalizationsAm extends AppLocalizations {
   @override
   String get qrLocationNoSignal =>
       'እስካሁን የቦታ ምልክት አልተገኘም። የቦታ አገልግሎት መብራቱን አረጋግጠው ወደ ክፍት ቦታ ይውጡ፣ ከዚያ \"ቦታን እንደገና ሞክር\" የሚለውን ይንኩ።';
+
+  @override
+  String get qrLocationOptionalMissing => 'ቦታ አልተጨመረም። ያለ ቦታም ማረጋገጥ ይችላሉ።';
 
   @override
   String get qrPickupSavedCheckOnline =>
@@ -6392,7 +6425,7 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get errorCheckInTooFar =>
-      'ከእርሻው ከ5 ኪ.ሜ በላይ ርቀዋል። ማረጋገጫዎ አልተቀመጠም፤ ሲደርሱ እንደገና ያረጋግጡ።';
+      'ማረጋገጫዎ በዝርዝሩ ላይ ካለው የመጫኛ ቦታ ከ5 ኪ.ሜ በላይ ርቆ ስለነበር አልተቀመጠም። ወደዚያ ቦታ ሲቀርቡ እንደገና ያረጋግጡ።';
 
   @override
   String get errorCheckInTooLate =>
@@ -6533,7 +6566,7 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get deliveryErrorGpsPickupFar =>
-      'ማንሳቱ አልተቀመጠም፤ ቦታዎ ከእርሻው ከ5 ኪ.ሜ በላይ ርቆ ነበር። እቃውን ይዘው ከመሄድዎ በፊት እርሻው ላይ የገበሬውን QR ኮድ እንደገና ይቃኙ።';
+      'ማንሳቱ አልተቀመጠም፤ ቅኝቱ በዝርዝሩ ላይ ካለው የመጫኛ ቦታ ከ5 ኪ.ሜ በላይ ርቆ ነበር። እቃውን ይዘው ከመሄድዎ በፊት እርሻው ላይ የገበሬውን QR ኮድ እንደገና ይቃኙ። አሁን እርሻው ላይ ከሆኑ ድጋፍ ሰጪን ያግኙ።';
 
   @override
   String get deliveryErrorGpsSelfPickupNoFix =>
@@ -6545,7 +6578,7 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get deliveryErrorGpsSelfPickupFar =>
-      'ማንሳቱ አልተረጋገጠም፤ ቦታዎ ከእርሻው ከ5 ኪ.ሜ በላይ ርቆ ነበር፣ ገበሬውም ገና አልተከፈለውም። እርሻው ላይ የገበሬውን QR ኮድ እንደገና ይቃኙ።';
+      'ማንሳቱ አልተረጋገጠም፤ ቅኝቱ በዝርዝሩ ላይ ካለው የመጫኛ ቦታ ከ5 ኪ.ሜ በላይ ርቆ ነበር፣ ገበሬውም ገና አልተከፈለውም። እርሻው ላይ የገበሬውን QR ኮድ እንደገና ይቃኙ። አሁን እርሻው ላይ ከሆኑ ድጋፍ ሰጪን ያግኙ።';
 
   @override
   String get deliveryErrorGpsDropoffFar =>

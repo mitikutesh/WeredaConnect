@@ -4,9 +4,17 @@ import 'package:mocktail/mocktail.dart';
 import 'package:wereda_connect/core/models/buyer_intent.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
 import 'package:wereda_connect/features/buyer/data/repositories/web_buyer_intent_repository.dart';
+import 'package:wereda_connect/features/buyer/domain/services/match_scorer.dart';
 import 'package:wereda_connect/features/buyer/domain/services/web_matching_service.dart';
+import 'package:wereda_connect/features/buyer/domain/woreda_centroids.dart';
+import 'package:wereda_connect/features/buyer/domain/woreda_locator.dart';
+import 'package:wereda_connect/shared/services/place_repository.dart';
 
 class MockApiClient extends Mock implements ApiClient {}
+
+/// The centroid table only: these tests never read the bundled place list,
+/// so no load fails in the background (FUP-227).
+Future<WoredaLocator> _tableOnly() async => WoredaCentroids.lookup;
 
 void main() {
   setUpAll(() => registerFallbackValue(<String, dynamic>{}));
@@ -16,7 +24,7 @@ void main() {
 
   setUp(() {
     api = MockApiClient();
-    service = WebMatchingService(api: api);
+    service = WebMatchingService(api: api, woredaLocator: _tableOnly);
   });
 
   BuyerIntent intent({
@@ -322,7 +330,11 @@ void main() {
     late WebMatchingService clocked;
 
     setUp(() {
-      clocked = WebMatchingService(api: api, clock: () => now);
+      clocked = WebMatchingService(
+        api: api,
+        clock: () => now,
+        woredaLocator: _tableOnly,
+      );
       stubCrops([cropDto(cropId: 'wheat-1')]);
     });
 
@@ -604,7 +616,13 @@ void main() {
 
     late WebMatchingService clocked;
 
-    setUp(() => clocked = WebMatchingService(api: api, clock: () => now));
+    setUp(
+      () => clocked = WebMatchingService(
+        api: api,
+        clock: () => now,
+        woredaLocator: _tableOnly,
+      ),
+    );
 
     Map<String, dynamic> trip(
       String id,
@@ -701,6 +719,73 @@ void main() {
 
       expect(results.single.suggestedTrips.map((t) => t.tripId), ['forward']);
       expect(results.single.estimatedTotalMin, 52560);
+    });
+
+    // FUP-227: the same scenario as the Isar MatchingService test of this
+    // name. Chiko and Dila (18.6 km apart) are not in the centroid table.
+    test('a trip from a rural woreda 19 km away is placed by the place list',
+        () async {
+      final places = PlaceRepository()..loadFromStringForTest('''[
+          {"id": "gn-dila", "en": "Dila", "lat": 6.4167, "lng": 38.3167},
+          {"id": "gn-chiko", "en": "Chiko", "lat": 6.5833, "lng": 38.3333}
+        ]''');
+      final withPlaces = WebMatchingService(
+        api: api,
+        clock: () => now,
+        woredaLocator: () async => placeListLocator(places),
+      );
+      stubCrops([cropDto(cropId: 'crop-chiko', woreda: 'Chiko')]);
+      stubTrips([
+        trip('dila', 'Dila', 'Addis Ababa', 12),
+        trip('reverse', 'Addis Ababa', 'Dila', 9),
+      ]);
+
+      final results = await withPlaces.matchListingsForIntent(
+        intent(deliveryWoreda: 'Addis Ababa'),
+      );
+      expect(results.single.suggestedTrips.map((t) => t.tripId), ['dila']);
+      final direct = await withPlaces.findTripsForListing(
+        results.single.listing,
+        'Addis Ababa',
+        5,
+      );
+      expect(direct.map((t) => t.tripId), ['dila']);
+
+      // The centroid table alone only had the two names, which differ.
+      final tableOnly = WebMatchingService(
+        api: api,
+        clock: () => now,
+        woredaLocator: () async => WoredaCentroids.lookup,
+      );
+      expect(
+        await tableOnly.findTripsForListing(
+          results.single.listing,
+          'Addis Ababa',
+          5,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('no open trip: the place list is not read', () async {
+      var reads = 0;
+      final counting = WebMatchingService(
+        api: api,
+        clock: () => now,
+        woredaLocator: () async {
+          reads++;
+          return placeListLocator(PlaceRepository());
+        },
+      );
+      stubCrops([cropDto(cropId: 'crop-chiko', woreda: 'Chiko')]);
+      stubTrips([]);
+
+      final results = await counting.matchListingsForIntent(
+        intent(deliveryWoreda: 'Addis Ababa'),
+      );
+
+      expect(results.single.suggestedTrips, isEmpty);
+      expect(reads, 0);
     });
   });
 }

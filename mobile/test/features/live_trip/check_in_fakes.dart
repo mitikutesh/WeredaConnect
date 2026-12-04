@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:wereda_connect/core/models/delivery.dart';
 import 'package:wereda_connect/core/models/location_ping.dart';
+import 'package:wereda_connect/features/delivery_verification/data/services/gps_capture_service.dart';
 import 'package:wereda_connect/features/live_trip/domain/base_location_ping_repository.dart';
 import 'package:wereda_connect/features/live_trip/domain/check_in_rules.dart';
 import 'package:wereda_connect/features/live_trip/domain/location_source.dart';
@@ -65,6 +66,13 @@ class FakeLocation implements LocationSource {
   void Function()? onWake;
   int starts = 0;
 
+  /// What [unavailableCause] answers (FUP-447), and how often it was asked.
+  GpsUnavailableCause cause = GpsUnavailableCause.noSignal;
+  int causeChecks = 0;
+
+  /// How often the app settings were opened (FUP-447).
+  int settingsOpened = 0;
+
   /// Start attempts, and how many of the next ones fail (no permission, the
   /// platform refused).
   int startAttempts = 0;
@@ -90,6 +98,18 @@ class FakeLocation implements LocationSource {
     asked.add(askPermission);
     if (answers.isNotEmpty) return answers.removeAt(0);
     return fixHere();
+  }
+
+  @override
+  Future<GpsUnavailableCause> unavailableCause() async {
+    causeChecks++;
+    return cause;
+  }
+
+  @override
+  Future<bool> openAppSettings() async {
+    settingsOpened++;
+    return true;
   }
 
   @override

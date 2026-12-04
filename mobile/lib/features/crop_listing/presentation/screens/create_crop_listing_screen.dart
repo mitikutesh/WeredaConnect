@@ -49,9 +49,14 @@ class CreateCropListingScreen extends StatefulWidget {
   /// Injectable camera and gallery access (for testing).
   final CropPhotoPicker? photoPicker;
 
+  /// Web: a location blocked for good names the browser's site settings
+  /// and offers no settings button (FUP-447). For tests.
+  final bool isWeb;
+
   const CreateCropListingScreen({
     this.gpsCaptureService,
     this.photoPicker,
+    this.isWeb = kIsWeb,
     super.key,
   });
 
@@ -143,6 +148,10 @@ class _CreateCropListingScreenState extends State<CreateCropListingScreen> {
     });
   }
 
+  /// The app's page in the phone's settings, where a location permission
+  /// denied for good is allowed again (FUP-447). Not on web.
+  void _openLocationSettings() => _gpsCaptureService.openAppSettings().ignore();
+
   @override
   void dispose() {
     _locationController.removeListener(_onLocationTyped);
@@ -182,8 +191,21 @@ class _CreateCropListingScreenState extends State<CreateCropListingScreen> {
     final latitude = _gpsResult?.latitude ?? _selectedLocationPlace?.lat;
     final longitude = _gpsResult?.longitude ?? _selectedLocationPlace?.lng;
     if (latitude == null || longitude == null) {
+      // FUP-447: why there is no fix, as under the location.
+      final cause = _gpsResult?.unavailableCause;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.cropLocationCoordinatesRequired)),
+        SnackBar(
+          content: Text(
+            cropLocationCauseText(l10n, cause, isWeb: widget.isWeb) ??
+                l10n.cropLocationCoordinatesRequired,
+          ),
+          action: cause == GpsUnavailableCause.deniedForever && !widget.isWeb
+              ? SnackBarAction(
+                  label: l10n.checkInOpenSettings,
+                  onPressed: _openLocationSettings,
+                )
+              : null,
+        ),
       );
       return;
     }
@@ -433,6 +455,7 @@ class _CreateCropListingScreenState extends State<CreateCropListingScreen> {
           place: _selectedLocationPlace,
           locationName: _locationController.text.trim(),
           onRetry: _captureGps,
+          onOpenSettings: widget.isWeb ? null : _openLocationSettings,
           onChange: _placeFieldShown
               ? null
               : () => setState(() {
@@ -526,18 +549,41 @@ class _CreateCropListingScreenState extends State<CreateCropListingScreen> {
   }
 }
 
+/// Why the farm has no GPS fix and what to do (FUP-447): location off, not
+/// allowed, or blocked for good (the app settings on the phone, the
+/// browser's site settings on web), each with the wereda list as the way
+/// round. Null for no signal (or no capture yet), where the board's hint
+/// (and on Save [AppLocalizations.cropLocationCoordinatesRequired]) stays.
+String? cropLocationCauseText(
+  AppLocalizations l10n,
+  GpsUnavailableCause? cause, {
+  required bool isWeb,
+}) =>
+    switch (cause) {
+      GpsUnavailableCause.locationOff => l10n.cropLocationOff,
+      GpsUnavailableCause.permissionDenied => l10n.cropLocationNotAllowed,
+      GpsUnavailableCause.deniedForever =>
+        isWeb ? l10n.cropLocationBlockedWeb : l10n.cropLocationBlocked,
+      GpsUnavailableCause.noSignal || null => null,
+    };
+
 /// The board's location card: raised, the farm on a small drawing with the
 /// towns around it, and in the foot the GPS state (captured as a tint
 /// pill, capturing, or unavailable with a retry) beside "Change", which
 /// opens the place field again. [placeField] sits under the card while it
 /// is open. Without any position yet it is the field and the GPS state
-/// alone, with the hint to pick the wereda from the list.
+/// alone. Without a fix the hint under it says why (FUP-447), or to pick
+/// the wereda from the list.
 class _LocationCard extends StatelessWidget {
   final GpsCaptureResult? gpsResult;
   final bool isCapturing;
   final Place? place;
   final String locationName;
   final VoidCallback onRetry;
+
+  /// Opens the app's page in the phone's settings for a location blocked
+  /// for good; null on web, where the hint names the site settings.
+  final VoidCallback? onOpenSettings;
 
   /// Opens the place field; null while the field is open.
   final VoidCallback? onChange;
@@ -549,6 +595,7 @@ class _LocationCard extends StatelessWidget {
     required this.place,
     required this.locationName,
     required this.onRetry,
+    required this.onOpenSettings,
     required this.onChange,
     required this.placeField,
   });
@@ -567,12 +614,37 @@ class _LocationCard extends StatelessWidget {
           ? locationName
           : place?.displayName(Localizations.localeOf(context).languageCode),
     );
+    final cause = gpsResult?.unavailableCause;
+    final settings = onOpenSettings;
     final hint = gps == null && !isCapturing
         ? Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              l10n.detailGpsPickFromList,
-              style: LabeledField.helperStyle,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  cropLocationCauseText(
+                        l10n,
+                        cause,
+                        isWeb: settings == null,
+                      ) ??
+                      l10n.detailGpsPickFromList,
+                  key: const Key('create_listing_location_reason'),
+                  style: LabeledField.helperStyle,
+                ),
+                if (cause == GpsUnavailableCause.deniedForever &&
+                    settings != null)
+                  TextButton.icon(
+                    key: const Key('create_listing_location_settings'),
+                    onPressed: settings,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      padding: EdgeInsets.zero,
+                    ),
+                    icon: const Icon(Icons.settings, size: 18),
+                    label: Text(l10n.checkInOpenSettings),
+                  ),
+              ],
             ),
           )
         : null;

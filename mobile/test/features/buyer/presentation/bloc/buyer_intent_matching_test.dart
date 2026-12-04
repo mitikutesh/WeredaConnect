@@ -13,6 +13,7 @@ import 'package:wereda_connect/features/buyer/domain/models/match_result.dart';
 import 'package:wereda_connect/features/buyer/domain/repositories/base_buyer_intent_repository.dart';
 import 'package:wereda_connect/features/buyer/domain/services/base_matching_service.dart';
 import 'package:wereda_connect/features/buyer/domain/services/matching_service.dart';
+import 'package:wereda_connect/features/buyer/domain/woreda_centroids.dart';
 import 'package:wereda_connect/features/buyer/presentation/bloc/buyer_intent_bloc.dart';
 import 'package:wereda_connect/features/buyer/presentation/bloc/buyer_intent_event.dart';
 import 'package:wereda_connect/features/buyer/presentation/bloc/buyer_intent_state.dart';
@@ -172,7 +173,11 @@ void main() {
         name: 'test_buyer_match_${DateTime.now().microsecondsSinceEpoch}',
       );
       repository = BuyerIntentRepository(isar: isar);
-      matchingService = MatchingService(isar: isar);
+      // The centroid table only: the bundled place list is not read here.
+      matchingService = MatchingService(
+        isar: isar,
+        woredaLocator: () async => WoredaCentroids.lookup,
+      );
     });
 
     tearDown(() async {
