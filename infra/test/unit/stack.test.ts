@@ -2988,6 +2988,9 @@ describe('MonitoringStack', () => {
     'wereda-connect-dev-trucker-payouts-newly-overdue',
     'wereda-connect-dev-releases-blocked-newly-overdue',
     'wereda-connect-dev-ledger-rows-newly-overdue',
+    // FUP-466 and FUP-467: the edge twins of the admin queue and dispute wait alarms (edge-overdue-alarms.test.ts).
+    'wereda-connect-dev-admin-queue-newly-overdue',
+    'wereda-connect-dev-dispute-verdict-wait-newly-overdue',
     // FUP-255: an order deadline no sweep will act on, or one the sweep keeps finding due (obs-alarms.test.ts).
     'wereda-connect-dev-order-deadline-unstamped',
     'wereda-connect-dev-order-deadline-stuck',
@@ -3639,6 +3642,8 @@ describe('MonitoringStack', () => {
     'ManualPayoutsNewlyOverdue',
     // FUP-436: the edge twins of the trucker, release-blocked and ledger row overdue lines (edge-overdue-alarms.test.ts).
     'TruckerPayoutsNewlyOverdue', 'ReleasesBlockedNewlyOverdue', 'LedgerRowsNewlyOverdue',
+    // FUP-466 and FUP-467: the edge twins of the admin queue and dispute wait lines (edge-overdue-alarms.test.ts).
+    'AdminQueueNewlyOverdue', 'DisputeVerdictWaitNewlyOverdue',
     // FUP-255: order deadlines that settle paid orders (obs-alarms.test.ts).
     'OrderDeadlineUnstamped', 'OrderDeadlineStuck',
   ];
@@ -3725,8 +3730,9 @@ describe('MonitoringStack', () => {
     // order-cron, live only); FUP-436 added TruckerPayoutsNewlyOverdue, ReleasesBlockedNewlyOverdue and
     // LedgerRowsNewlyOverdue (1 each: escrow-cron); FUP-255 added OrderDeadlineUnstamped (5 here: escrow,
     // escrow-cron, sync, order-cron and the live webhook; its other Lambdas are outside these log groups) and
-    // OrderDeadlineStuck (1: order-cron).
-    expect(patterns.length).toBe(41);
+    // OrderDeadlineStuck (1: order-cron); FUP-466 and FUP-467 added AdminQueueNewlyOverdue and
+    // DisputeVerdictWaitNewlyOverdue (1 each: escrow-cron).
+    expect(patterns.length).toBe(43);
     for (const pattern of patterns) {
       const terms = filterTerms(pattern);
       // Alternatives: every term must carry one. All required (ESC-05's unknown filter pairs the

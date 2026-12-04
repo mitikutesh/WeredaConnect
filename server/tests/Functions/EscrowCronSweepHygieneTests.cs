@@ -1065,6 +1065,44 @@ public partial class EscrowCronSweepHygieneTests
     }
 
     [Fact]
+    public async Task Initiate_GoodsMovingAtTheCap_NoOrder_IsAnnouncedNewlyOverdueOnce_KeyedOnTheHoldCap()
+    {
+        // FUP-466: the no_order producer gets the edge twin too, keyed on the hold cap (funding + 21 days).
+        var e = Escrow("escrow-noorder", createdDaysAgo: 23);
+        DeliveryIs("escrow-noorder", "inTransit");
+        var cap = DateTime.Parse((string)e["createdAt"], System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind).ToUniversalTime().AddDays(21).ToString("o");
+        _escrows.TryMarkAdminQueueOverdueLoggedAsync("escrow-noorder", (string)e["createdAt"], cap).Returns(true, false);
+        var swept = RefundSweep(e);
+
+        var first = await RunAsync(Cron());
+        await RunAsync(Cron());
+
+        Logs.Split('\n').Count(l => l.Contains("ADMIN_QUEUE_OVERDUE orderId=- reason=no_order ageHours=")).Should().Be(2);
+        var newly = Logs.Split('\n').Where(l => l.Contains("ADMIN_QUEUE_NEWLY_OVERDUE")).ToList();
+        newly.Should().ContainSingle()
+            .Which.Should().Contain("ADMIN_QUEUE_NEWLY_OVERDUE orderId=- reason=no_order ageHours=").And.EndWith("escrowId=escrow-noorder");
+        first.Body.Should().Contain("\"adminQueueNewlyOverdue\":\"1\"");
+        await _escrows.Received(2).TryMarkAdminQueueOverdueLoggedAsync("escrow-noorder", Arg.Any<string>(), cap);
+        swept.AssertServed();
+    }
+
+    [Fact]
+    public async Task Initiate_OrderMissing_FromTheCapPlus24Hours_IsAnnouncedNewlyOverdue()
+    {
+        var e = Escrow("escrow-omiss", orderId: "ord-omiss", createdDaysAgo: 23);
+        DeliveryIs("escrow-omiss", "cancelled");
+        _escrows.TryMarkAdminQueueOverdueLoggedAsync("escrow-omiss", (string)e["createdAt"], Arg.Any<string>()).Returns(true);
+        var swept = RefundSweep(e);
+
+        var response = await RunAsync(Cron());
+
+        Logs.Should().Contain("ADMIN_QUEUE_NEWLY_OVERDUE orderId=ord-omiss reason=order_missing ageHours=");
+        response.Body.Should().Contain("\"adminQueueNewlyOverdue\":\"1\"");
+        swept.AssertServed();
+    }
+
+    [Fact]
     public async Task OrderEscrows_KeepTheEsc06Gate_TheDeliveryIsNotAsked()
     {
         var e = Escrow("escrow-order-ord-o6", orderId: "ord-o6", orderSourced: true);

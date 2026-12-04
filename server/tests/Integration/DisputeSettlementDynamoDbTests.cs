@@ -767,6 +767,39 @@ public sealed class DisputeSettlementDynamoDbTests
     }
 
     [LocalDynamoDbFact]
+    public async Task WaitForDelivery_AWeekOld_IsAnnouncedNewlyOverdueOnceByTheSweep_AnAdminsCallNeverMarksIt()
+    {
+        var delivery = await SeedDeliveryAsync("inTransit");
+        var orderId = await SeedOrderAsync("in_transit", 4, delivery);
+        var chosenAt = DateTime.UtcNow.AddDays(-8).ToString("o");
+        var escrowId = await SeedEscrowAsync("dispute_resolved", orderId, delivery, resolution: "farmer_wins", swept: true,
+            extra: [("disputeDisposition", "wait_for_delivery"), ("disputeDispositionAt", chosenAt)]);
+
+        // FUP-467: an admin's release first, in the escrow Lambda: refused, the level line only, no marker.
+        var admin = await Service().ReleaseAsync(new ReleaseEscrowRequest
+        {
+            EscrowId = escrowId, Trigger = "dispute_resolved", DeliveryId = "",
+            IdempotencyKey = $"admin-it:{escrowId}:release:{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}"
+        }, "admin-it", "admin", adminGroupVerified: true);
+
+        admin.Error!.HttpStatus.Should().Be(422);
+        _alarms.Where(l => l.Contains(escrowId)).Should().ContainSingle()
+            .Which.Should().StartWith($"DISPUTE_VERDICT_WAIT_OVERDUE escrowId={escrowId} op=release ageDays=8 ");
+        Str(await EscrowAsync(escrowId), DisputeDispositionFields.WaitOverdueLoggedFor).Should().BeNull();
+
+        // The sweep's first report announces it; the next one does not.
+        await SweepAsync(runs: 2);
+
+        _alarms.Where(l => l.StartsWith($"DISPUTE_VERDICT_WAIT_OVERDUE escrowId={escrowId} op=release ageDays=8 ")).Should().HaveCount(3);
+        _alarms.Where(l => l.StartsWith("DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE") && l.Contains(escrowId)).Should().ContainSingle()
+            .Which.Should().StartWith($"DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE escrowId={escrowId} op=release ageDays=8 ");
+        var escrow = await EscrowAsync(escrowId);
+        Str(escrow, DisputeDispositionFields.WaitOverdueLoggedFor).Should().Be(chosenAt);
+        Str(escrow, "status").Should().Be("dispute_resolved");
+        Convert.ToInt32(escrow["version"]).Should().Be(3);
+    }
+
+    [LocalDynamoDbFact]
     public async Task FarmerWins_BeforeDelivery_IsRefused_BySweepAndAdmin_WithNoOverride()
     {
         var orderId = await SeedOrderAsync("accepted", 2);

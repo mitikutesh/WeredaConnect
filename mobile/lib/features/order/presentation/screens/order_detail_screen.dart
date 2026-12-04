@@ -6,7 +6,6 @@ import 'package:uuid/uuid.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/delivery.dart';
 import 'package:wereda_connect/core/models/order.dart';
-import 'package:wereda_connect/core/models/order_check_in.dart';
 import 'package:wereda_connect/core/models/order_commitment.dart';
 import 'package:wereda_connect/core/models/order_delivery_location.dart';
 import 'package:wereda_connect/core/models/order_dropoff_note.dart';
@@ -14,9 +13,6 @@ import 'package:wereda_connect/core/models/order_status_sets.dart';
 import 'package:wereda_connect/core/models/payment.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/core/utils/ethiopian_clock.dart';
-import 'package:wereda_connect/core/sync/marketplace_sync.dart';
-import 'package:wereda_connect/core/sync/sync_executor.dart'
-    if (dart.library.html) 'package:wereda_connect/core/sync/sync_executor_web.dart';
 import 'package:wereda_connect/core/utils/board_day.dart';
 import 'package:wereda_connect/core/utils/date_locale.dart';
 import 'package:wereda_connect/core/utils/etb_format.dart';
@@ -47,6 +43,7 @@ import 'package:wereda_connect/features/order/presentation/bloc/order_bloc.dart'
 import 'package:wereda_connect/features/order/presentation/bloc/order_event.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_state.dart';
 import 'package:wereda_connect/features/order/presentation/open_order_detail.dart';
+import 'package:wereda_connect/features/order/presentation/order_sync_follow.dart';
 import 'package:wereda_connect/features/order/presentation/screens/order_checkout_screen.dart';
 import 'package:wereda_connect/features/order/presentation/screens/payment_instructions_screen.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/delivery_place.dart';
@@ -97,15 +94,12 @@ class OrderDetailScreen extends StatefulWidget {
   State<OrderDetailScreen> createState() => _OrderDetailScreenState();
 }
 
-class _OrderDetailScreenState extends State<OrderDetailScreen> {
+class _OrderDetailScreenState extends State<OrderDetailScreen>
+    with OrderSyncFollow<OrderDetailScreen> {
   /// ESC-48: the order is read from the server at most once per screen to
   /// fetch the parties' phones of an open order the device has none for.
   /// The read on open (ESC-23) counts as that one read when it was sent.
   bool _contactPullTried = false;
-
-  /// ESC-23: a read of the server's copy is running; a second one waits for
-  /// the user to ask again (no request per rebuild or per reload).
-  bool _serverReadRunning = false;
 
   /// FRD-06: the order's escrow is held for review.
   bool _underReview = false;
@@ -129,13 +123,25 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   /// first load shows the spinner or the error in its place.
   Order? _shown;
 
-  /// FUP-285: the phone's sync results ([_onSyncResult]). Null where there
-  /// is no sync executor (web).
-  StreamSubscription<SyncBatchResult>? _syncResults;
-
   /// FUP-552: the cancel or drop-out sent again after the password prompt.
   /// A second AUTH_040 for it ends in the neutral text, not another prompt.
   OrderEvent? _resentAfterStepUp;
+
+  @override
+  String get followedOrderId => widget.orderId;
+
+  @override
+  Order? get shownOrder => _shown;
+
+  /// The request is out (or held back by an unsent change, see below): the
+  /// contact pull does not send a second one.
+  @override
+  void onServerReadSent() => _contactPullTried = true;
+
+  /// An unsent change of the order held the request back: the contact pull
+  /// may still try once after it has uploaded.
+  @override
+  void onServerReadHeldBack() => _contactPullTried = false;
 
   @override
   void initState() {
@@ -143,13 +149,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     context.read<OrderBloc>().add(LoadOrderById(orderId: widget.orderId));
     // ESC-23: what the device holds shows at once; the server's copy is read
     // once behind it. Not awaited: it never blocks the screen.
-    _readFromServer().ignore();
-    try {
-      _syncResults =
-          context.read<SyncExecutor>().onSyncResult.listen(_onSyncResult);
-    } on Object {
-      // No sync executor here (web, tests): nothing is queued to follow.
-    }
+    readOrderFromServer().ignore();
+    // FUP-285: a check-in made here follows the phone's sync.
+    followSyncResults();
     // A bloc that already holds this order may emit nothing new for the
     // listener: check that order once the first frame is up.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -160,27 +162,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         _checkHold(current.order);
       }
     });
-  }
-
-  @override
-  void dispose() {
-    _syncResults?.cancel();
-    super.dispose();
-  }
-
-  /// FUP-285: a sync ran while a check-in made on this phone waits for the
-  /// server's copy. The queue sends it after a short wait, and a refusal
-  /// rejects it, so the order is read again: a sent one says so, a refused
-  /// one (too far, too early) gives the button back at once instead of
-  /// keeping a stale mark, and after a sync that sent something the
-  /// server's copy, with its receipt time, is read too.
-  void _onSyncResult(SyncBatchResult result) {
-    final order = _shown;
-    if (!mounted || order == null || !hasCheckInAwaitingServer(order)) return;
-    final bloc = context.read<OrderBloc>();
-    if (bloc.isClosed) return;
-    bloc.add(LoadOrderById(orderId: widget.orderId, quiet: true));
-    if (result.succeeded > 0) _readFromServer().ignore();
   }
 
   /// ESC-48: an open order without the parties' phones on this device (the
@@ -195,54 +176,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       return;
     }
     // Offline: Call and Copy wait for the next pull.
-    await _readFromServer();
-  }
-
-  /// ESC-23: read this order from the server into the device
-  /// (`GET /orders/{id}`), then show the stored row. Mobile only: web has no
-  /// [MarketplaceSync] and its order load is that request already. Best
-  /// effort and silent: offline, a server error, a 404 or a 403 leave the
-  /// order on the device and on screen as they were. The pull itself sends
-  /// nothing while a change of this order waits to upload, and never moves
-  /// the device to an older version.
-  ///
-  /// Returns whether a server read was possible here (false on web).
-  Future<bool> _readFromServer() async {
-    final MarketplaceSync? sync;
-    try {
-      sync = context.read<MarketplaceSync?>();
-    } on Object {
-      return false;
-    }
-    if (sync == null) return false;
-    if (_serverReadRunning) return true;
-    _serverReadRunning = true;
-    // The request is out (or held back by an unsent change, see below): the
-    // contact pull does not send a second one.
-    _contactPullTried = true;
-    final bloc = context.read<OrderBloc>();
-    try {
-      final server = await sync.pullOrder(widget.orderId);
-      if (server == null) {
-        // An unsent change of the order held the request back: the contact
-        // pull may still try once after it has uploaded.
-        _contactPullTried = false;
-      } else if (mounted && !bloc.isClosed) {
-        bloc.add(LoadOrderById(orderId: widget.orderId, quiet: true));
-      }
-    } on Object {
-      // Offline, or the server refused the read: the device's copy stays.
-    } finally {
-      _serverReadRunning = false;
-    }
-    return true;
+    await readOrderFromServer();
   }
 
   /// Pull to refresh. Mobile: the server's copy, then the stored row. Web:
   /// the order load, which reads the server.
   Future<void> _onPullToRefresh() async {
     final bloc = context.read<OrderBloc>();
-    if (await _readFromServer()) return;
+    if (await readOrderFromServer()) return;
     if (!mounted || bloc.isClosed) return;
     bloc.add(LoadOrderById(orderId: widget.orderId, quiet: true));
   }
