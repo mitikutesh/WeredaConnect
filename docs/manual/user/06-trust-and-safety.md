@@ -28,6 +28,11 @@ About 48 hours after the delivery, a buyer who has not rated yet gets one remind
 
 Rating works without a network on a phone. The rating is saved and the app sends it when you are back online.
 
+If WeredaConnect refuses a rating, it is not kept. On a phone the app removes it and tells you why. In a web browser the message shows in the rating window. A rating you gave right after confirming the delivery on your phone is not removed while the confirmation is still on its way: the app sends it again by itself.
+
+- **This order is in dispute, so it cannot be rated. Your rating was not saved.**
+- **Rating not saved: this order is not marked delivered.**
+
 ### A rating cannot be changed
 
 You can give one rating to the farmer and one to the trucker for each order. After you send it, you cannot change it or delete it. Think before you tap.

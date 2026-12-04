@@ -73,6 +73,13 @@ class BuyerIntent {
   /// zero when the count drops.
   int lastSeenMatchCount = 0;
 
+  /// FUP-305: the server is known to hold this request, because a
+  /// `GET /intents` read-back listed it (or brought it to this device). Only
+  /// such a request leaves the device when a later complete read-back no
+  /// longer lists it; one the server never listed (its create still queued,
+  /// refused, or never sent) stays. Local-only, not synced.
+  bool serverListed = false;
+
   /// Version number for optimistic concurrency control
   late int version;
 }

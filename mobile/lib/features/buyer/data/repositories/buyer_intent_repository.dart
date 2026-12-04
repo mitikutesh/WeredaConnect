@@ -5,6 +5,7 @@ import 'package:isar/isar.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:wereda_connect/core/models/buyer_intent.dart';
+import 'package:wereda_connect/core/models/sync_operation.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
 import 'package:wereda_connect/core/sync/sync_queue.dart';
 import 'package:wereda_connect/features/buyer/data/intent_wire.dart';
@@ -18,7 +19,8 @@ import 'package:wereda_connect/features/buyer/domain/woreda_centroids.dart';
 /// operations so the backend can match new crop listings against them for push
 /// alerts. Sync is additive: local writes never depend on it. With an
 /// [ApiClient], [refreshFromServer] brings back the requests the server holds
-/// and this phone lacks (SIM-56: a new phone, or a cleared store).
+/// and this phone lacks (SIM-56: a new phone, or a cleared store), and drops
+/// the ones the server no longer holds (FUP-305).
 class BuyerIntentRepository extends BaseBuyerIntentRepository {
   final Isar _isar;
   final SyncQueue? _syncQueue;
@@ -35,35 +37,102 @@ class BuyerIntentRepository extends BaseBuyerIntentRepository {
 
   /// Adds the server's rows this phone does not have. A row the phone has is
   /// left as it is (the phone's own changes win, and it keeps the match
-  /// count), and a row with a `buyer_intent` operation the server has not
-  /// accepted yet (a delete or a fulfil still queued, or failed) is not
-  /// brought back. Nothing is removed here: a request still queued for
-  /// create, or refused by the server, stays.
+  /// count) but marked [BuyerIntent.serverListed], and a row with a
+  /// `buyer_intent` operation the server has not accepted yet (a delete or a
+  /// fulfil still queued, or failed) is not brought back.
+  ///
+  /// FUP-305: only when the answer is complete ([IntentWire.isComplete]),
+  /// an active request of this buyer it no longer lists (deleted or
+  /// fulfilled on another device) is removed. Kept: one with an operation
+  /// still waiting to be sent, and one the server was not known to hold
+  /// before the read (no read-back listed it and no `create` of it was
+  /// accepted), such as a create still queued, refused, or never enqueued.
   @override
-  Future<bool> refreshFromServer(String buyerId) async {
+  Future<List<String>> refreshFromServer(String buyerId) async {
     final api = _api;
-    if (api == null) return false;
+    if (api == null) return const [];
+    // Settled before the read: a create the server accepts while the read
+    // is on its way may be missing from the answer, and must not be taken
+    // for a request deleted elsewhere.
+    final removable = await _knownOnServer(buyerId);
     final body = await api.get<Map<String, dynamic>>(IntentWire.path);
+    final listed = IntentWire.parseList(body, buyerId: buyerId);
     final missing = <BuyerIntent>[];
-    for (final intent in IntentWire.parseList(body, buyerId: buyerId)) {
+    final held = <String>[];
+    for (final intent in listed) {
       final local = await _isar.buyerIntents
           .filter()
           .intentIdEqualTo(intent.intentId)
           .findFirst();
-      if (local != null) continue;
-      final unsynced = await _syncQueue?.hasWaitingOperationsFor(
-            'buyer_intent',
-            intent.intentId,
-          ) ??
-          false;
-      if (unsynced) continue;
+      if (local != null) {
+        if (!local.serverListed) held.add(local.intentId);
+        continue;
+      }
+      if (await _hasUnsentChange(intent.intentId)) continue;
       missing.add(intent);
     }
-    if (missing.isEmpty) return false;
+    final gone = <String>[];
+    if (IntentWire.isComplete(body)) {
+      final listedIds = {for (final intent in listed) intent.intentId};
+      for (final intentId in removable) {
+        if (listedIds.contains(intentId)) continue;
+        // A change queued while the read was on its way keeps it too.
+        if (await _hasUnsentChange(intentId)) continue;
+        gone.add(intentId);
+      }
+    }
+    if (missing.isEmpty && held.isEmpty && gone.isEmpty) return const [];
     await _isar.writeTxn(() async {
       await _isar.buyerIntents.putAll(missing);
+      // Read again inside the write: a change made meanwhile (a new match
+      // count, a fulfil) is kept, not overwritten with the copy read above.
+      for (final intentId in held) {
+        final row = await _byIntentId(intentId);
+        if (row == null || row.serverListed) continue;
+        await _isar.buyerIntents.put(row..serverListed = true);
+      }
+      for (final intentId in gone) {
+        final row = await _byIntentId(intentId);
+        if (row == null || row.status != BuyerIntentStatus.active) continue;
+        await _isar.buyerIntents.delete(row.id);
+      }
     });
-    return true;
+    return [for (final intent in missing) intent.intentId];
+  }
+
+  /// The buyer's active requests the server is known to hold, with no
+  /// change still to send: listed by a read-back, or created here with a
+  /// `create` the server accepted.
+  Future<List<String>> _knownOnServer(String buyerId) async {
+    final known = <String>[];
+    for (final local in await getActiveIntents(buyerId)) {
+      if (await _hasUnsentChange(local.intentId)) continue;
+      if (local.serverListed || await _createAccepted(local.intentId)) {
+        known.add(local.intentId);
+      }
+    }
+    return known;
+  }
+
+  Future<BuyerIntent?> _byIntentId(String intentId) =>
+      _isar.buyerIntents.filter().intentIdEqualTo(intentId).findFirst();
+
+  /// A `buyer_intent` operation of the request still waits to reach the
+  /// server (pending, on its way, or failed with retries left).
+  Future<bool> _hasUnsentChange(String intentId) async =>
+      await _syncQueue?.hasWaitingOperationsFor('buyer_intent', intentId) ??
+      false;
+
+  /// The server accepted the request's `create` (the queue keeps a sent
+  /// operation for [SyncQueue.purgeThreshold]). A refused or unsent one is
+  /// no proof the server holds it.
+  Future<bool> _createAccepted(String intentId) async {
+    final queue = _syncQueue;
+    if (queue == null) return false;
+    final ops = await queue.operationsFor('buyer_intent', intentId);
+    return ops.any(
+      (op) => op.action == 'create' && op.status == SyncStatus.synced,
+    );
   }
 
   /// Enqueue a `buyer_intent` sync operation (no-op when there's no queue, e.g.

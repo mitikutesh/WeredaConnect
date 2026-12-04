@@ -6769,4 +6769,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get helpChapterUnavailable => 'This chapter could not be opened.';
+
+  @override
+  String get errorProfileNameMissing =>
+      'Your profile has no name yet, so this was not saved. Add your name in Profile, Edit profile, then try again.';
+
+  @override
+  String get errorProfileNameMissingKept =>
+      'Not sent yet: your profile has no name. Add your name in Profile, Edit profile. This change is kept on your phone and is sent after that.';
+
+  @override
+  String get deliveryErrorPartyNameMissing =>
+      'The delivery was not created: someone on this order has no name on their profile yet. Once the name is added in Profile, Edit profile, try again.';
+
+  @override
+  String get errorDeliveryPartyNameMissingKept =>
+      'The delivery is not created yet: someone on this order has no name on their profile. It is kept on your phone. Once the name is added in Profile, Edit profile, tap Retry.';
+
+  @override
+  String get errorRatingInDispute =>
+      'This order is in dispute, so it cannot be rated. Your rating was not saved.';
+
+  @override
+  String get errorRatingNotDelivered =>
+      'Rating not saved: this order is not marked delivered.';
 }

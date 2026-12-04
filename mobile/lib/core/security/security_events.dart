@@ -165,7 +165,9 @@ class KycRequired extends SecurityEvent {
 /// retrying it (and undid the local change of an order, a delivery, a crop
 /// listing or a trip), so the user must be told why. Also raised, with an
 /// `APP_UPDATE_REQUIRED` message, for an operation other than an order
-/// command that is kept pending until the app is updated (1.17.0).
+/// command that is kept pending until the app is updated (1.17.0), and, with
+/// a `*_PROFILE_INCOMPLETE` message, for a create that spent its retries
+/// because a profile has no name and stays queued (1.78.0, FUP-570).
 class SyncOperationRejected extends SecurityEvent {
   /// The sync entity type (`order`, ...).
   final String entityType;

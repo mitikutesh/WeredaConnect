@@ -348,4 +348,99 @@ void main() {
     await preflight.onSynced(op);
     expect(attached.single['type'], 'arrival');
   });
+
+  // FUP-406 (sync-protocol.md 1.78.0): an attach that waited past the 30-day
+  // uploads expiry (FUP-140) finds no object at its key. While the phone keeps
+  // the file, the photo goes up once more instead of being given up.
+  group('an upload gone before its attach', () {
+    const missing = 'DELIVERY_PHOTO_MISSING: The photo was not uploaded.';
+    const newKey = 'uploads/photos/$_deliveryId/pickup-1702592000000.webp';
+
+    SyncOperation attached() =>
+        _photoOp(data: {'photoRef': _key, deliveryPhotoLocalPathKey: _path});
+
+    test('goes back to its file, and the next run uploads it again', () async {
+      final op = attached();
+
+      expect(await preflight.uploadAgainIfMissing(op, missing), isTrue);
+
+      final again = {
+        deliveryPhotoLocalPathKey: _path,
+        DeliveryPhotoSyncPreflight.reuploadedKey: true,
+      };
+      expect(jsonDecode(op.data), again);
+      expect(jsonDecode(saved['op-photo-1']!), again);
+      expect(uploader.calls, isEmpty, reason: 'uploaded by the next run');
+
+      uploader.answer = () async => newKey;
+      expect(await preflight(op), isTrue);
+      expect(uploader.calls.single.type, 'pickup');
+      // The new key goes, the mark stays on the phone, never sent.
+      expect(jsonDecode(op.data), {
+        'photoRef': newKey,
+        deliveryPhotoLocalPathKey: _path,
+        DeliveryPhotoSyncPreflight.reuploadedKey: true,
+      });
+      expect(wireOperationData(op.data), {'photoRef': newKey});
+    });
+
+    test('only once: a second missing upload is given up', () async {
+      final op = attached();
+      expect(await preflight.uploadAgainIfMissing(op, missing), isTrue);
+      uploader.answer = () async => newKey;
+      await preflight(op);
+      saved.clear();
+
+      expect(await preflight.uploadAgainIfMissing(op, missing), isFalse);
+      expect(saved, isEmpty);
+    });
+
+    test('a refused PUT keeps the mark until the photo is given up', () async {
+      final op = attached();
+      await preflight.uploadAgainIfMissing(op, missing);
+      uploader.answer = () async => throw DioException(
+            requestOptions: RequestOptions(path: '/put'),
+            response: Response(
+              requestOptions: RequestOptions(path: '/put'),
+              statusCode: 403,
+            ),
+            type: DioExceptionType.badResponse,
+          );
+
+      expect(await preflight(op), isFalse);
+      expect(
+        jsonDecode(op.data)[DeliveryPhotoSyncPreflight.reuploadedKey],
+        isTrue,
+      );
+    });
+
+    test('a file that is gone is given up as before', () async {
+      files.clear();
+      final op = attached();
+
+      expect(await preflight.uploadAgainIfMissing(op, missing), isFalse);
+      expect(saved, isEmpty);
+      expect(jsonDecode(op.data)['photoRef'], _key);
+    });
+
+    test('any other refusal or entity is left to the queue', () async {
+      for (final message in [
+        'DELIVERY_PHOTO_EXISTS: The handoff already has a photo.',
+        'DELIVERY_PHOTO_INVALID: x',
+        'DELIVERY_PHOTO_TOO_LARGE: x',
+        'Delivery not found.',
+      ]) {
+        expect(
+          await preflight.uploadAgainIfMissing(attached(), message),
+          isFalse,
+          reason: message,
+        );
+      }
+      final delivery = attached()..entityType = 'delivery';
+      expect(await preflight.uploadAgainIfMissing(delivery, missing), isFalse);
+      final noFile = _photoOp(data: {'photoRef': _key});
+      expect(await preflight.uploadAgainIfMissing(noFile, missing), isFalse);
+      expect(saved, isEmpty);
+    });
+  });
 }

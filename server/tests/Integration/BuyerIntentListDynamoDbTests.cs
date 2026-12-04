@@ -57,11 +57,15 @@ public sealed class BuyerIntentListDynamoDbTests
         (await Intents.UpdateAsync(Id("maize"), buyer, new Dictionary<string, object> { ["status"] = "fulfilled" }, 1))
             .IsSuccess.Should().BeTrue();
 
-        var rows = await Intents.QueryByBuyerAsync(buyer);
+        var (rows, complete) = await Intents.QueryByBuyerAsync(buyer);
 
         rows.Select(r => r["intentId"].ToString()).Should().BeEquivalentTo(new[] { Id("teff"), Id("maize") });
         rows.Should().OnlyContain(r => r["buyerId"].ToString() == buyer);
-        (await Intents.QueryByBuyerAsync(Id("nobody"))).Should().BeEmpty();
+        // FUP-305: one page, so the walk reached the end of the partition.
+        complete.Should().BeTrue();
+        var (none, noneComplete) = await Intents.QueryByBuyerAsync(Id("nobody"));
+        none.Should().BeEmpty();
+        noneComplete.Should().BeTrue();
     }
 
     [LocalDynamoDbFact]
@@ -94,7 +98,10 @@ public sealed class BuyerIntentListDynamoDbTests
         var response = await function.FunctionHandler(request, new TestLambdaContext());
 
         response.StatusCode.Should().Be(200);
-        var intents = JsonDocument.Parse(response.Body).RootElement.GetProperty("intents");
+        var body = JsonDocument.Parse(response.Body).RootElement;
+        // FUP-305: the fulfilled row is meant to be missing; the list is the whole answer.
+        body.GetProperty("complete").GetBoolean().Should().BeTrue();
+        var intents = body.GetProperty("intents");
         intents.GetArrayLength().Should().Be(1);
         var intent = intents[0];
         intent.GetProperty("intentId").GetString().Should().Be(Id("wheat"));

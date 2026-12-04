@@ -78,6 +78,7 @@ void main() {
   late List<SyncOperation> reverts;
   late _FakeUploader uploader;
   late List<String> cleanedUp;
+  late bool fileKept;
   late SyncExecutor executor;
   late List<Map<String, dynamic>> requests;
   late Map<String, Map<String, Object>> answers;
@@ -106,9 +107,10 @@ void main() {
     answers = {};
     uploader = _FakeUploader();
     cleanedUp = [];
+    fileKept = true;
     final preflight = DeliveryPhotoSyncPreflight(
       uploader: uploader,
-      readFile: (path) async => path == _path ? _webp : null,
+      readFile: (path) async => fileKept && path == _path ? _webp : null,
       saveData: queue.replaceData,
       deliveryOpsOpen: (deliveryId) =>
           queue.hasOpenOperationsFor('delivery', deliveryId),
@@ -129,6 +131,7 @@ void main() {
       onPermanentRejection: (op, _) async => reverts.add(op),
       preflight: preflight.call,
       onOperationSynced: preflight.onSynced,
+      recoverRefused: preflight.uploadAgainIfMissing,
     );
     adapter.onPost(
       '/sync',
@@ -594,5 +597,81 @@ void main() {
     expect(reverts.map((op) => op.operationId), ['op-arrival']);
     expect(emitted.whereType<SyncOperationRejected>(), isEmpty);
     expect(await queue.getFailedCount(), 0);
+  });
+
+  // FUP-406 (sync-protocol.md 1.78.0): the attach found no object at its key
+  // (an upload past the 30-day expiry). The phone that keeps the file uploads
+  // it once more; a file that is gone, or a second miss, ends as before.
+  group('FUP-406: an upload gone before its attach', () {
+    const missing = {
+      'status': 'error',
+      'message': 'DELIVERY_PHOTO_MISSING: The photo was not uploaded.',
+    };
+    const newKey = 'uploads/photos/$_deliveryId/pickup-1702592000000.webp';
+
+    test('goes up once more and attaches under its new key', () async {
+      await enqueuePickupWithPhoto();
+      answers['op-photo'] = missing;
+
+      await executor.executeBatch();
+
+      final photo = await queue.getOperation('op-photo');
+      expect(photo!.status, SyncStatus.pending);
+      expect(photo.retryCount, 0, reason: 'no retry used');
+      expect(SyncQueue.isRejected(photo), isFalse);
+      expect(jsonDecode(photo.data), {
+        deliveryPhotoLocalPathKey: _path,
+        DeliveryPhotoSyncPreflight.reuploadedKey: true,
+      });
+      expect(await queue.getFailedCount(), 0);
+      expect(emitted.whereType<SyncOperationRejected>(), isEmpty);
+      expect(reverts, isEmpty);
+      expect(cleanedUp, isEmpty, reason: 'the file is still needed');
+
+      answers.clear();
+      uploader.answer = () async => newKey;
+      await executor.executeBatch();
+
+      expect(uploader.calls, 2);
+      expect(sentOps().last['operationId'], 'op-photo');
+      expect(sentOps().last['data'], {'photoRef': newKey});
+      expect(await queue.getPendingCount(), 0);
+      expect(cleanedUp, ['$_deliveryId#pickup $newKey $_path']);
+    });
+
+    test('a second miss is final and silent, as before', () async {
+      await enqueuePickupWithPhoto();
+      answers['op-photo'] = missing;
+
+      await executor.executeBatch();
+      await executor.executeBatch();
+
+      expect(uploader.calls, 2, reason: 'one upload more, not a third');
+      final photo = await queue.getOperation('op-photo');
+      expect(SyncQueue.isRejected(photo!), isTrue);
+      expect(await queue.getPendingCount(), 0);
+      expect(await queue.getFailedCount(), 0);
+      expect(emitted.whereType<SyncOperationRejected>(), isEmpty);
+      expect(reverts, isEmpty);
+    });
+
+    test('a file that is gone ends the photo, as before', () async {
+      await enqueuePickupWithPhoto();
+      answers['op-photo'] = missing;
+      // Uploaded, then the file went before the server's answer was read.
+      uploader.answer = () async {
+        fileKept = false;
+        return _key;
+      };
+
+      await executor.executeBatch();
+
+      expect(uploader.calls, 1);
+      final photo = await queue.getOperation('op-photo');
+      expect(SyncQueue.isRejected(photo!), isTrue);
+      expect(jsonDecode(photo.data)['photoRef'], _key);
+      expect(await queue.getFailedCount(), 0);
+      expect(emitted.whereType<SyncOperationRejected>(), isEmpty);
+    });
   });
 }

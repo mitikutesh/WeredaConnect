@@ -30,6 +30,7 @@ String localizeDeliveryError(AppLocalizations l10n, String? code) {
     DeliveryErrorCode.gpsSelfPickupFar => l10n.deliveryErrorGpsSelfPickupFar,
     DeliveryErrorCode.gpsDropoffFar => l10n.deliveryErrorGpsDropoffFar,
     DeliveryErrorCode.stepUpRequired => l10n.deliveryDisputeNotConfirmed,
+    DeliveryErrorCode.partyNameMissing => l10n.deliveryErrorPartyNameMissing,
     _ => l10n.deliveryErrorGeneric,
   };
 }
