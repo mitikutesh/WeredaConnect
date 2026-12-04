@@ -6190,6 +6190,11 @@ paths:
         Only `active` rows are returned (a row without a status counts as active). Rows that
         lack an `intentId` or a `cropType` are left out instead of failing the list. Sort:
         newest `createdAt` first. No paging and no query parameters.
+
+        `complete` (FUP-305) is true when the list is every active request the server holds
+        for the caller: the read reached the last page of the buyer's partition (it stops
+        after 50 pages) and no active row was left out. The apps drop a local request the
+        list lacks only when it is true.
       security:
         - userJwt: []
       x-roles:
@@ -13353,6 +13358,7 @@ components:
       required:
         - intents
         - count
+        - complete
       properties:
         intents:
           type: array
@@ -13360,6 +13366,12 @@ components:
             $ref: "#/components/schemas/IntentItem"
         count:
           type: integer
+        complete:
+          type: boolean
+          description: |
+            True when `intents` is every active request the server holds for the caller.
+            False when the 50 page cap stopped the read, or an active row lacked an
+            `intentId` or a `cropType`.
     Trip:
       type: object
       required:

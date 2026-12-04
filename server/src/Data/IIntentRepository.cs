@@ -40,7 +40,9 @@ public interface IIntentRepository
 
     /// <summary>
     /// SIM-56: every intent row of one buyer (the table's partition), whatever its status.
-    /// <c>GET /intents</c> reads it for the caller's own id only.
+    /// <c>GET /intents</c> reads it for the caller's own id only, strongly consistent.
+    /// <c>Complete</c> is true when the walk reached the partition's last page (FUP-305); false
+    /// when the page cap stopped it with rows left, so the rows are not all of them.
     /// </summary>
-    Task<List<Dictionary<string, object>>> QueryByBuyerAsync(string buyerId);
+    Task<(List<Dictionary<string, object>> Rows, bool Complete)> QueryByBuyerAsync(string buyerId);
 }

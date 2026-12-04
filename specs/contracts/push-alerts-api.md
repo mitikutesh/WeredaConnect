@@ -1,7 +1,7 @@
 # Push Alerts API Contract
 
 ## Version
-1.5.0
+1.6.0
 
 ## Parties
 - **Mobile** (client): registers device tokens, syncs buyer intents, reads them back (1.5.0), receives push
@@ -164,19 +164,28 @@ own requests (role visibility: own intents).
       "version": 1
     }
   ],
-  "count": 1
+  "count": 1,
+  "complete": true
 }
 ```
 
 - Only `active` rows (a row without `status` counts as active). The app deletes a fulfilled
   request from the server; an `update` that stored `fulfilled` or `expired` is left out too.
-- Newest first by `createdAt`. Every page of the partition is read (capped at 50 pages).
+- Newest first by `createdAt`. Every page of the partition is read (capped at 50 pages),
+  strongly consistent since 1.6.0, so a create the server acknowledged before the read is in
+  the answer.
 - `buyerId` is not repeated (every row is the caller's). Absent optional fields
   (`deliveryLatitude`, `deliveryLongitude`, `neededByDate`, `updatedAt`) are omitted. A row
   without `intentId` or `cropType` is left out.
 - `quantityNeeded` is in quintals, `maxPricePerKg` in ETB, as the app sent them.
 - Not returned: the app's local-only fields (`placeId`, the match count and the "new
   matches" snapshot); the app keeps its own copies and recomputes matches.
+- `complete` (1.6.0, FUP-305): `true` when `intents` is every active request the server
+  holds for the caller: the walk reached the partition's last page (the 50 page cap did not
+  stop it) and no active row was left out for lacking an `intentId` or a `cropType`. `false`
+  otherwise; the rows read are still returned. A server before 1.6.0 omits it, which a client
+  reads as `false`. A row that is not active is meant to be missing and does not make the
+  list incomplete. A client may drop a local request the list lacks only when this is `true`.
 
 **Error Codes**:
 - `401 INTENT_UNAUTHORIZED`: no authenticated user
@@ -186,16 +195,32 @@ own requests (role visibility: own intents).
 - `503 INTENT_UNAVAILABLE`: intents are not provisioned on this environment
 - `500 INTENT_SERVER_ERROR`: the read failed
 
-**Clients (SIM-56).** Both apps read it when My Requests loads and on its pull to refresh,
-best effort: offline or on any error the list shows what the device has.
-- Mobile (Isar): a server row the phone does not have is added (active, match count 0);
-  a row the phone has is never overwritten (the phone's own changes win); a row with an
-  open `buyer_intent` operation in the sync queue (a delete or fulfil not sent yet) is not
-  added back. Nothing local is removed because the server lacks it (a create still queued,
-  or refused, stays on the phone).
+**Clients (SIM-56).** Both apps read it when My Requests loads (once per buyer while the app
+runs) and on its pull to refresh, best effort: offline or on any error the list shows what the
+device has, and nothing is removed.
+- Mobile (Isar): a server row the phone does not have is added (active, marked as listed);
+  a row the phone has is never overwritten (the phone's own changes win) but is marked as
+  listed; a row with an open `buyer_intent` operation in the sync queue (a delete or fulfil
+  not sent yet) is not added back.
+- Removal (1.6.0, FUP-305): only after an answer with `complete: true` in which every row is
+  readable, an active request of the signed-in buyer that the answer lacks (deleted or
+  fulfilled on another device) is removed from the phone. It is kept when a `buyer_intent`
+  operation of it still waits to be sent (pending, on its way, or failed with retries left),
+  and when the server was not known to hold it before the read was sent: no earlier read-back
+  listed it and the queue held no `create` of it the server accepted (a create still queued,
+  refused, or never enqueued; a create accepted while the read was on its way waits for the
+  next read-back).
+  Another buyer's requests on a shared phone and a request already fulfilled on this phone
+  are not touched.
 - Web (memory only): the server's rows fill the session list, except a request deleted or
   fulfilled in this session; a request created in this session stays even when its sync
-  failed.
+  failed. After a complete answer, a session request an earlier read-back listed and this
+  one lacks leaves the list (the web sends each change at once, so none waits in a queue).
+- Match counts (FUP-306): a request the read-back added has no match count, so right after
+  a read-back that added any, the app counts the matches of those requests only: on mobile
+  against the marketplace already on the phone (no pull), on the web with the one catalogue
+  read (`GET /crops`) its counts always use. The "new matches" snapshot is not moved, so the
+  badge shows them as new.
 
 ---
 
@@ -249,6 +274,7 @@ receive the previous user's alerts.
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.6.0 | 2026-12-04 | `GET /intents` answers `complete` (FUP-305): `true` when the list is every active request the server holds for the caller (every page of the partition read, no active row left out as unreadable); `false` when the 50 page cap stopped the walk or an active row lacked an `intentId` or a `cropType`. The partition read is strongly consistent. The apps remove a local active request the list lacks only after a `complete: true` answer, and only one a read-back listed before (or, on mobile, whose `create` the server accepted), known before the read was sent, with no `buyer_intent` operation still to send (section 2a "Clients"). After a read-back that added requests, the apps count those requests' matches (FUP-306). Additive: a client before 1.6.0 ignores the field, and a client reading a server before 1.6.0 removes nothing |
 | 1.5.0 | 2026-11-12 | `GET /intents` (section 2a, SIM-56): the buyer reads back their own active requests, keyed by the JWT `sub` (no parameter can name another buyer); buyers only (`403 INTENT_FORBIDDEN` otherwise), `503 INTENT_UNAVAILABLE` without an intents table. Served by the match Lambda, which gains `INTENTS_TABLE` and `dynamodb:Query` on that table only. The apps merge it into My Requests on load and on refresh (mobile adds what the phone lacks, web fills the session list). Additive: no change to section 2 |
 | 1.4.0 | 2026-11-06 | `POST /device-tokens` on a shared phone: when the token's endpoint is bound to another user (their logout's DELETE was skipped offline), that user's row is deleted, then the endpoint is rebound to the caller; a disabled or stale endpoint of the caller is re-enabled; a failed delete fails closed (section 1, FUP-121). No wire change. |
 | 1.3.0 | 2026-10-26 | Overview names `notifications-api.md` for order, delivery and money pushes: same device tokens and platform application, told apart by `data.type` (`message`, `order`, none for match alerts). No wire change here (ESC-21). |
