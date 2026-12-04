@@ -52,10 +52,14 @@ public interface IEscrowAuditRepository
     /// <summary>
     /// FUP-02: append an audit entry and put a claim row in another table in one transaction,
     /// each only if absent. The claim makes the entry exclusive across concurrent writers whose
-    /// entries have different timestamps. Nothing is written unless both are.
+    /// entries have different timestamps. FUP-216: with <paramref name="reference"/>, the
+    /// <c>payout-ref#</c> item of the entry's portal reference goes in the same transaction, only if
+    /// its key is free (<see cref="PayoutReferenceFields.BuildPut"/>), so one portal reference records
+    /// one payout leg or one refund. Nothing is written unless all are.
     /// </summary>
     Task<AuditClaimWriteResult> AppendWithClaimAsync(
-        Dictionary<string, object> auditEntry, string claimTable, Dictionary<string, object> claimItem);
+        Dictionary<string, object> auditEntry, string claimTable, Dictionary<string, object> claimItem,
+        PayoutReferenceRecord? reference);
 }
 
 /// <summary>FUP-02: an escrow id found on a filtered Scan page and the timestamp of its last matching row there.</summary>
@@ -79,5 +83,11 @@ public enum AuditClaimWriteResult
     EntryExists,
 
     /// <summary>Another transaction on the same rows was in flight. Nothing was written.</summary>
-    Contended
+    Contended,
+
+    /// <summary>
+    /// FUP-216: the reference item exists: the portal reference is recorded on a payout leg or on
+    /// another refund. Nothing was written.
+    /// </summary>
+    ReferenceTaken
 }

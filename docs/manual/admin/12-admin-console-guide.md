@@ -270,7 +270,7 @@ Nothing is paid or refunded. Only the recorded ID changes; the audit trail keeps
 | Enter an ID that differs from the recorded one. | Same ID typed |
 | `ESCROW_048` | Reason missing or not 10 to 500 characters |
 | `ESCROW_037` | ID format wrong |
-| `ESCROW_047` | The ID is recorded on another payout |
+| `ESCROW_047` | The ID is recorded on another payout, or on the manual refund of an unapplied payment (the console names the payment and order) |
 | `ESCROW_035` | The leg is not recorded yet, or the gateway paid it (cannot be corrected here) |
 | `ESCROW_036` | The leg changed since the page loaded |
 
@@ -411,7 +411,7 @@ Recording: after paying in the portal, type the Telebirr transaction ID, press "
 | `ESCROW_015` | Not in the admin group |
 | `ESCROW_037` | ID format: 4 to 64 letters, digits or `. _ : / -` |
 | `ESCROW_046` | Another admin holds the claim. If you already paid, contact them so the leg is recorded once. |
-| `ESCROW_047` | The ID is already recorded on another leg; the console names it and links to that escrow |
+| `ESCROW_047` | The ID is already recorded on another leg (the console names it and links to that escrow) or on the manual refund of an unapplied payment (the console names the payment and order) |
 | `ESCROW_035` | No open leg any more (recorded, released or busy); the list reloads |
 | `ESCROW_036` | The reference conflicts with one already recorded for this escrow |
 
@@ -489,6 +489,7 @@ Endpoint: `POST /admin/payments/{orderId}/refund-manual`.
 | `ESCROW_044` | This payment funded its order, or may still fund it. Do not refund it. |
 | `ESCROW_045` | The escrow ledger refunds this payment. Record it in Manual Payouts instead. |
 | `ESCROW_036` | The reference conflicts with one already recorded for this order |
+| `ESCROW_047` | The refund ID is already recorded on a payout leg (the console names it and links to that escrow to correct it) or on another order's refund (the console names the payment and order). Check the ID in the portal. |
 
 Sources: admin/src/pages/UnappliedPaymentsPage.tsx, admin/src/hooks/useQuery.ts (useUnappliedPayments, useRecordManualRefund), server/src/Functions/AdminFunction.cs (HandleListUnappliedPaymentsAsync, HandleRecordManualRefundAsync), admin/src/i18n/en.json (unapplied.*, errors.ESCROW_04x)
 

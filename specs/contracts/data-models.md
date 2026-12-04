@@ -275,6 +275,9 @@ device; the admin reads the rows in the manual payout queue.
 `payout-ref#{REFERENCE}` (the admin-entered portal reference, trimmed, upper case), `kind` (`payout_ref`),
 `escrowId`, `ref` (the 1.x leg or ledger ref it records), `externalRef`, `recordedBy`, `recordedAt`, and
 `expiresAt` (400 days). Written with the leg's record in one transaction; one reference records one leg.
+Since 1.27.0 (escrow-protocol 2.34.0, FUP-216) the FUP-02 manual refund of an unapplied payment writes it too,
+with `escrowId` the order's `escrow-order-{orderId}` and `ref` `unapplied-refund#{paymentOrderId}`: one portal
+reference records one payment or one leg.
 
 ---
 
@@ -525,6 +528,7 @@ See `specs/contracts/sync-protocol.md` for detailed API specification.
 | 1.24.0 | 2026-11-26 | Delivery gains the server-only handoff evidence (FUP-440, GCR-01, GCR-02; `delivery-verification-api.md` 2.19.0, `sync-protocol.md` 1.71.0): per leg `{leg}GpsStatus`, `{leg}GpsCapturedAt`, `{leg}GpsAccuracyM`, `{leg}Method` and `{leg}Platform`, and `dropoffCapturedAt`, stamped in the transition's write and never returned to the apps (no Isar or web model change). The sync operation's wire `platform` is named by the queue at send time, not stored. 1.23.0 belongs to a change in flight | @Server @Admin |
 | 1.25.0 | 2026-11-27 | CropListing loses `farmerReliability` (FUP-186, `crop-listing-api.md` 1.19.0, `match-api.md` 1.6.0): deprecated since 1.11.0, it leaves the Isar schema, the web mirror and both crop parsers, and `CropDto` and `MatchDto` no longer return it. Isar drops a removed property without a migration; old crop rows keep the stored attribute | @Server @Mobile |
 | 1.26.0 | 2026-11-29 | The order row gains the server-only rating reminder marker `ratingReminderAt` (order-lifecycle 2.28.0, notifications-api 1.9.0; GCR-12): written once by the order cron 48 to 51 hours after the delivery was confirmed while the buyer has not rated every ratee, dropped from client payloads, never returned in the `OrderDto`; it names no ratee. No client schema change | @Server |
+| 1.27.0 | 2026-12-03 | The `payout-ref#` reference item in escrow-idempotency is also written by the FUP-02 manual refund of an unapplied payment (escrow-protocol 2.34.0, FUP-216): `escrowId` `escrow-order-{orderId}`, `ref` `unapplied-refund#{paymentOrderId}`; the payout reference backfill writes it for the refunds recorded before. No client field changes | @Server |
 | 1.28.0 | 2026-12-03 | The admin reads a check-in's stored `mocked` flag and the stored `dropoffCheckIn` and `dropoffAttempt` (FUP-604, `delivery-verification-api.md` 2.27.0, `escrow-protocol.md` 2.37.0): `pickupEvidence` check-ins add `mocked`, and the admin transaction and dispute reads add `dropoffEvidence`. Admin routes only; no party read, sync result or client schema changes. 1.27.0 is FUP-216's | @Server @Admin |
 
 ---
