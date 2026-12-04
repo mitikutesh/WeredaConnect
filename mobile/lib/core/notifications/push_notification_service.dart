@@ -46,6 +46,18 @@ class PushNotificationService {
   /// section 2): `data.type == "order"`, the event in `data.event`.
   static bool isOrderPush(Map<String, dynamic> data) => data['type'] == 'order';
 
+  /// Whether an order push (a reputation push too) is for [userId], the
+  /// account signed in now (null: nobody) (FUP-609). The server names the
+  /// account it sent it to (`data.recipientId`, notifications-api.md 1.11.0);
+  /// a push from a server before that names none and is handled as before.
+  /// A push for another account on a shared phone (held by FCM while the
+  /// phone was offline, or sent before the endpoint was taken over) is not.
+  static bool isOrderPushFor(Map<String, dynamic> data, String? userId) {
+    if (!data.containsKey('recipientId')) return true;
+    final recipient = data['recipientId'];
+    return recipient is String && recipient.isNotEmpty && recipient == userId;
+  }
+
   /// The order a tapped push should open, or null (a chat or match push, an
   /// order event without an order, or an id that is not a plain token).
   static String? orderIdToOpen(Map<String, dynamic> data) {
@@ -105,7 +117,11 @@ class PushNotificationService {
   /// [onOpenReputation] fires the same way for a tapped reputation push
   /// (FUP-205), [onOpenConversation] for a tapped chat push (FUP-90), with
   /// the conversation it names.
+  ///
+  /// [signedInUserId] reads the account signed in now: an order or
+  /// reputation push for another account fires nothing ([isOrderPushFor]).
   Future<void> init({
+    required String? Function() signedInUserId,
     void Function()? onMessagePush,
     void Function(String? orderId)? onOrderPush,
     void Function(String orderId)? onOpenOrder,
@@ -126,6 +142,7 @@ class PushNotificationService {
       _onMessageSubscription = FirebaseMessaging.onMessage.listen(
         (message) => handleForeground(
           message,
+          signedInUserId: signedInUserId,
           onMessagePush: onMessagePush,
           onOrderPush: onOrderPush,
         ),
@@ -136,6 +153,7 @@ class PushNotificationService {
       await listenForTaps(
         opened: FirebaseMessaging.onMessageOpenedApp,
         initialMessage: messaging.getInitialMessage,
+        signedInUserId: signedInUserId,
         onOpenOrder: onOpenOrder,
         onOpenReputation: onOpenReputation,
         onOpenConversation: onOpenConversation,
@@ -162,15 +180,19 @@ class PushNotificationService {
   /// A push that arrives while the app is in the foreground: a chat push
   /// goes to [onMessagePush], an order event to [onOrderPush] with its
   /// order, a reputation event with none, so the caller pulls the inbox
-  /// (FUP-205). Split from [init] so a test can drive it without Firebase.
+  /// (FUP-205). An order or reputation event for another account than
+  /// [signedInUserId] (none given: nobody) goes nowhere (FUP-609). Split
+  /// from [init] so a test can drive it without Firebase.
   @visibleForTesting
   static void handleForeground(
     RemoteMessage message, {
+    String? Function()? signedInUserId,
     void Function()? onMessagePush,
     void Function(String? orderId)? onOrderPush,
   }) {
     if (isMessagePush(message.data)) onMessagePush?.call();
-    if (isOrderPush(message.data)) {
+    if (isOrderPush(message.data) &&
+        isOrderPushFor(message.data, signedInUserId?.call())) {
       onOrderPush?.call(orderIdToOpen(message.data));
     }
   }
@@ -178,17 +200,24 @@ class PushNotificationService {
   /// Opens what taps name: [opened] carries taps that bring the app back
   /// from the background, [initialMessage] reads the tap that cold-started
   /// it, once per launch. Each tap opens its order, or else My reputation
-  /// for a reputation push, or else its conversation. Split from [init] so
-  /// a test can drive both without Firebase.
+  /// for a reputation push, or else its conversation. An order or
+  /// reputation push for another account than [signedInUserId] (none given:
+  /// nobody) opens nothing (FUP-609). Split from [init] so a test can drive
+  /// both without Firebase.
   @visibleForTesting
   static Future<void> listenForTaps({
     required Stream<RemoteMessage> opened,
     required Future<RemoteMessage?> Function() initialMessage,
+    String? Function()? signedInUserId,
     void Function(String orderId)? onOpenOrder,
     void Function()? onOpenReputation,
     void Function(NotifiedConversation conversation)? onOpenConversation,
   }) async {
     void open(RemoteMessage message) {
+      if (isOrderPush(message.data) &&
+          !isOrderPushFor(message.data, signedInUserId?.call())) {
+        return;
+      }
       final orderId = orderIdToOpen(message.data);
       if (orderId != null) {
         onOpenOrder?.call(orderId);
