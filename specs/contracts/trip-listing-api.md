@@ -1,7 +1,7 @@
 # Trip Listing API Contract
 
 ## Version
-2.12.0
+2.13.0
 
 ## Parties
 - **Mobile** (client) — truckers creating and browsing trip listings
@@ -491,9 +491,21 @@ order may have no delivery yet), and the trip is left as it is. An order row tha
 does not hold the trip. Otherwise the trip moves to `delivered` in one write conditioned on the version
 read and `inTransit` (`version` + 1). A trip whose deliveries were all cancelled, or that has none, is left
 as it is; so is any trip not `inTransit`, and one with more than 500 deliveries. Best effort: the delivery write has landed whatever happens; a
-failure is logged as `TRIP_COMPLETE_FAILED` and the trucker can still mark the trip delivered. A
-delivery closed outside `/sync` (an admin's dispute disposition, an order cancel that cancels its
-pending delivery) does not move the trip yet.
+failure is logged as `TRIP_COMPLETE_FAILED` and the trucker can still mark the trip delivered.
+
+**The order cron's own confirm and dispute finish the trip too (2.13.0, FUP-337).** The drop-off
+judgement of the order cron (`commitment_deadlines`, `order-lifecycle.md`, ESC-36) confirms a delivery on
+the road for a silent buyer (T9) and disputes one that is overdue or out of range (T8 or T9). Right after
+that delivery write, and before the order follows it, the cron takes the same step as `/sync`, with the
+same reads, rules, conditioned write, bounds and `TRIP_COMPLETE_FAILED` line (one shared server helper),
+so a trip whose last delivery the system closed no longer stays `inTransit` until its trucker marks it.
+The step counts the delivery's order as carried whatever its order row says, so a lost or failed order
+write does not hold the trip. The next run that finishes the system's lost order write takes the step again,
+so a run that ended between the delivery write and the step is finished too (the conditioned write makes a
+repeat change nothing); a party's confirm or dispute that came first took the step in `/sync`. It runs only with `COMMITMENTS_ENABLED` on, as the judgement does; a
+self-pickup never touches a trip. No client change: the trucker's phone learns the trip's new status as
+for any server move (2.8.0, the trucker's own-trip pull). A delivery closed elsewhere outside `/sync` (an
+admin's dispute disposition, an order cancel that cancels its pending delivery) does not move the trip yet.
 
 ---
 
@@ -648,9 +660,10 @@ Common route patterns:
 | 2.11.0 | 2026-11-27 | The owner's profile has its own codes (FUP-74, `sync-protocol.md` 1.72.0): a create whose profile cannot be read is `TRIP_PROFILE_UNAVAILABLE`, one whose profile has no name `TRIP_PROFILE_INCOMPLETE`; both were `TRIP_VALIDATION`, which now judges only the operation and is permanent on mobile. Nothing else changes |
 | 2.11.1 | 2026-11-30 | Fraud signal on a refused list (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): a trucker's `GET /trips` with another trucker's `truckerId` records `ROLE_FORBIDDEN` on the caller, the named id as the entity; no app sends another trucker's id there. The answer is unchanged. Not sources: the role refusals and `GET /trips/{id}` of another trucker's trip (an account's old role and old threads after an admin role change) |
 | 2.12.0 | 2026-12-03 | A trip the server closed reaches the trucker's phone (FUP-384, Browse Trips): the own-trip pull reads `GET /trips/{id}` for a stored `open` or `matched` trip of the trucker that the pages it read leave out (at most 10 a pull, newest created first; not one with an upload on its way or created on the phone in the last 10 minutes) and stores a `404 TRIP_NOT_FOUND` as `cancelled` with its version kept; a `200` or any other answer changes nothing, and a trip with an upload on its way at the start of the pull is not read. Chosen over an opt-in list of the caller's own cancelled trips: no new server read path (nothing can reach a buyer) and no growing history on every full read. The pull stores each page as it arrives and counts the history as read only after the last page (FUP-415), and answers changed when a later page fails after earlier ones changed a trip; the My trips list shows the stored trips before the pull (a spinner while none is stored) and again only when it changed a trip, never over a newer state, and the trip detail reacts only to its own trip's cancel, start or delivered outcome (FUP-414). Role visibility unchanged. Mobile only; no server or wire change |
+| 2.13.0 | 2026-12-03 | The order cron's own delivery closes finish the trip (FUP-337, Trip lifecycle): the drop-off judgement's system confirm (T9) and system dispute (T8 or T9) of a delivery on the road now run the 2.4.0 step "a trip becomes `delivered` when all its deliveries are done or cancelled" right after the delivery write and before the order follows, with the rules, reads, bounds and `TRIP_COMPLETE_FAILED` line of `/sync` (one shared server helper); the delivery's order counts as carried whatever its order row says, so a lost order write does not hold the trip. Behind `COMMITMENTS_ENABLED` as the judgement. Server only, no client change |
 
 ---
 
 **Last Updated**: 2026-12-03
-**Version**: 2.12.0
+**Version**: 2.13.0
 **Status**: Draft (Phase R4.1)

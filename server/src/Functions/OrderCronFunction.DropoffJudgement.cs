@@ -31,6 +31,8 @@ namespace WeredaConnect.Server.Functions;
 /// queue, a settlement in flight): nothing moves, the order enters the admin queue (reason
 /// <c>delivery_overdue</c>, <c>dropoff_out_of_range</c> or <c>silent_buyer</c>), then is stamped <c>queued</c>.</item>
 /// </list>
+/// After the system's confirm or dispute of a delivery, its trip may become <c>delivered</c> as after a party's
+/// (ESC-17, FUP-337: <see cref="CompleteTripAsync"/>).
 /// A delivery a party confirmed or disputed first is only followed (<c>closed</c>). Every write is
 /// conditioned on the row as read (the delivery's status and version, the order's version, the stamp); a
 /// lost race is a conflict and the row is read again on its next due time. A system dispute whose order
@@ -172,21 +174,29 @@ public partial class OrderCronFunction
     /// The delivery left the road before the judgement. The system's own dispute whose order write was lost
     /// is finished; a delivery confirmed by its buyer (or by an earlier run whose order write was lost) is
     /// followed by the order with the escrow stamped as a confirm stamps it; anything else (a party's
-    /// dispute) only ends the judgement.
+    /// dispute) only ends the judgement. FUP-337: after the system's own confirm or dispute the trip step runs
+    /// again, so a run that ended between the delivery write and that step is finished too (the trip write is
+    /// conditioned on its version and <c>inTransit</c>, so a repeat changes nothing). A party's confirm or
+    /// dispute ran the step in sync.
     /// </summary>
     private async Task<DeadlineOutcome> FollowSettledDeliveryAsync(
         Dictionary<string, object> order, string orderId, Dictionary<string, object> delivery, CommitmentRun run)
     {
         if (DropoffJudgement.SystemDisputeReasonOf(delivery) is { } reason)
         {
+            await CompleteTripAsync(delivery, "disputed", run);
             return await DisputeOrderAsync(order, orderId, GetString(delivery, "deliveryId"), reason, run);
         }
 
         if (GetString(delivery, "status") == "delivered")
         {
-            var outcome = GetString(delivery, DropoffJudgement.AutoConfirmedAtField).Length > 0
-                ? DropoffJudgement.Outcome.AutoConfirmed
-                : DropoffJudgement.Outcome.Closed;
+            var autoConfirmed = GetString(delivery, DropoffJudgement.AutoConfirmedAtField).Length > 0;
+            if (autoConfirmed)
+            {
+                await CompleteTripAsync(delivery, "delivered", run);
+            }
+
+            var outcome = autoConfirmed ? DropoffJudgement.Outcome.AutoConfirmed : DropoffJudgement.Outcome.Closed;
             return await FollowConfirmedDeliveryAsync(order, orderId, delivery, outcome, run);
         }
 
@@ -230,6 +240,7 @@ public partial class OrderCronFunction
             _transactionAuditRepo, run.Context, orderId, "delivery", deliveryId,
             "delivery_auto_confirmed", deliveryStatus, "delivered", AuditContext.ForSystem(),
             metadata: $"reason={DropoffJudgement.SilentBuyerReason}");
+        await CompleteTripAsync(delivery, "delivered", run);
 
         var confirmed = new Dictionary<string, object>(delivery)
         {
@@ -331,6 +342,22 @@ public partial class OrderCronFunction
         }
     }
 
+    /// <summary>
+    /// FUP-337: ESC-17's "the last delivery done finishes its trip" after the system's own confirm or dispute
+    /// of a delivery, as after a party's in sync (<see cref="TripCompletion.TryCompleteAsync"/>). It runs right
+    /// after the delivery write, before the order follows, so a lost or failed order write never leaves the
+    /// trip <c>inTransit</c> (the step counts the delivery's order as carried whatever the order row says). Best
+    /// effort, never throws.
+    /// </summary>
+    /// <param name="delivery">The delivery row as read before the write (its trip, type and order).</param>
+    private Task CompleteTripAsync(Dictionary<string, object> delivery, string deliveryStatus, CommitmentRun run)
+        => CommitmentsEnabled && _tripRepo != null && _deliveryRepo != null
+            ? TripCompletion.TryCompleteAsync(_tripRepo, _deliveryRepo, _orderRepo,
+                tripId: GetString(delivery, "tripId"), deliveryType: GetString(delivery, "deliveryType"),
+                deliveryId: GetString(delivery, "deliveryId"), deliveryStatus, deliveryOrderId: GetString(delivery, "orderId"),
+                run.Context)
+            : Task.CompletedTask;
+
     // ── T8 and T9's dispute ──
 
     /// <summary>
@@ -375,6 +402,7 @@ public partial class OrderCronFunction
         await TransactionAuditWriter.EmitAsync(
             _transactionAuditRepo, run.Context, orderId, "delivery", deliveryId,
             "dispute", deliveryStatus, "disputed", AuditContext.ForSystem(), metadata: $"reason={reason}");
+        await CompleteTripAsync(delivery, "disputed", run);
         return await DisputeOrderAsync(order, orderId, deliveryId, reason, run);
     }
 

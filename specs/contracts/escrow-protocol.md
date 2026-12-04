@@ -1,7 +1,7 @@
 # Escrow Protocol Contract (Telebirr Integration)
 
 ## Version
-2.34.0
+2.35.0
 
 ## Parties
 - **Mobile** (client) -- initiates payment intents, displays escrow status, submits disputes
@@ -4870,7 +4870,7 @@ escrow's expiry comes up. A delivery in flight is stamped at its confirmation.
 - An exception after the `released` write other than the lost `completed` race (a failed audit write, a
   transient failure of the `completed` write) still answers `500` for a paid release (FUP-190).
 - An order escrow linked to a cancelled delivery whose re-link to the replacement failed is not stamped
-  through the replacement delivery (FUP-191).
+  through the replacement delivery (FUP-191; built in 2.35.0).
 - A release of the hourly run itself that fails between its `released` and `completed` writes is inside
   the 2 minute grace, so the recovery of the next run completes it, not the same run's (FUP-192).
 
@@ -5805,11 +5805,12 @@ applies to both ways in: the `hold_cap` entry the run just wrote, and an entry i
 |---|---|---|
 | the order check: the entry was removed or replaced since the read | `ORDER_ESCROW_HOLD_CAP_STAMP_SKIPPED escrowId=<id> orderId=<id> reason=queue_entry_changed; the next run decides again.` | Nothing is written; the escrow stays in the sweep windows. The next hourly run reads the order again: a refundable order is refunded as before; an order still not refundable and no longer queued gets its own `hold_cap` entry (audited `admin_queue_entered`) and the stamp waits on that one; a new entry this escrow owns is the one the stamp then waits on. |
 | the escrow update: the escrow is no longer `escrowed` since the sweep's read | the same line with `reason=escrow_changed` | Nothing is written; the escrow has left the `escrowed` window, and the report clears the entry on that evidence (1.13.0). |
+| no condition: DynamoDB cancelled the transaction for a conflicting write on the order or the escrow, or throttling (2.35.0, FUP-356) | the same line with `reason=transaction_cancelled codes=<codes>` | Nothing is written; the escrow stays in the sweep windows and the next hourly run repeats the step. |
 
 Neither refusal is a settlement failure: no `ESCROW_SETTLEMENT_FAILED` line and no alarm (before 2.20.0 the
-escrow's refusal threw, and the refund sweep logged it as `auto_refund_exception`). A transaction cancelled for
-another reason (a conflicting write on the order or the escrow, throttling) writes nothing and throws as other
-failed writes of the sweep do; the next run repeats the step.
+escrow's refusal threw, and the refund sweep logged it as `auto_refund_exception`). Since 2.35.0 (FUP-356) neither
+is a transaction cancelled for a conflicting write or throttling, which writes nothing either (the table's last
+row); a cancellation for any other reason still throws as other failed writes of the sweep do.
 
 The escrow-audit row `hold_cap_reached` (step 3) is still written before the stamp, so a stamp that lands is
 never missing it. After a refused stamp it stays for the entry that was removed, and the entry the next run
@@ -6860,12 +6861,89 @@ refund needs no grant. No new table, index, route, env var or alarm.
   backfill run (FUP-638).
 - A crosswise correction (two legs swapped) and a clear refusal for a stale item are FUP-313, not built.
 
+## Additions in 2.35.0 (an order escrow still linked to a cancelled delivery, FUP-191; the hold-cap stamp's cancelled transaction, FUP-356)
+
+2.34.0 is another change's number. Server only. No endpoint, field, status, amount, lock or client change.
+
+### An order escrow still linked to a cancelled delivery (FUP-191)
+
+When a pending delivery is cancelled, the order's slot is released and a new delivery of the order claims it
+(`activeDeliveryId`, `delivery-verification-api.md` 1.9.0); the order escrow (`escrow-order-{orderId}`) is then
+linked to the new delivery. When that link write fails (`ORDER_ESCROW_LINK_FAILED`), the escrow still names the
+cancelled delivery. 2.9.0 (FUP-66) covered an escrow with no `deliveryId`; this one names a delivery, so the
+three places of 2.9.0 still looked only at the cancelled one: the stamp at the replacement's confirmation
+skipped an escrow linked to another delivery, and the refund sweep's safety net and the order-money sweep's
+repair read the cancelled delivery. An escrow of an order in a refundable status was refunded although its
+replacement delivery was delivered.
+
+**The rule.** An order escrow whose `deliveryId` names a delivery read as `cancelled` is checked through its
+order's `activeDeliveryId`, as an unlinked one is: a delivery other than the linked one, read strongly
+consistent, that names the same order. When it is `delivered` the escrow is stamped as 2.9.0 stamps
+(`deliveryConfirmedAt` from the delivery's `confirmedAt`, `disputeWindowEndsAt` 48 hours on, FRD-13's
+`releaseNotBefore`) and is never refunded. The stamp does not link the escrow. A delivery an admin cancelled
+after pickup keeps the order's slot (`delivery-verification-api.md` 2.9.0), so the order still names it, there
+is no replacement and nothing changes.
+
+- **At the replacement's confirmation (sync).** When the `DeliveryIndex` names no escrow for the confirmed
+  delivery and the order escrow (read by its key, strongly consistent) names another delivery, that delivery
+  and the order are read, both strongly consistent: the escrow is stamped when that delivery is `cancelled` and
+  the order's `activeDeliveryId` is the confirmed one. Two more reads, only on this path. An escrow linked to a
+  live delivery is left to it, as before. A read that fails logs `ESCROW_DELIVERY_STAMP_FAILED ... source=sync`
+  (alarmed) and the confirmation stands, as for any failed stamp; the order-money sweep repairs it. An escrow
+  found this way that is already `disputed` is not stamped: as for a linked or an unlinked one, the confirmed
+  delivery and its order follow the frozen money to `disputed` (the dispute mirror on confirm; the order reads
+  `delivered`, then `disputed`). Before, the confirm found no escrow and left both `delivered` over frozen money.
+- **The refund sweep's safety net.** The linked delivery the safety net reads (as before, one read) is kept.
+  When it is `cancelled` and the escrow's strongly consistent row still names it, the order's active delivery
+  is checked right after the order is read, as for an unlinked escrow. When it is `delivered` the escrow is
+  stamped and the refund skipped; a failed stamp still skips the refund and logs `ESCROW_DELIVERY_STAMP_FAILED`.
+  An escrow re-linked since the sweep's read is left to the next run. The admin stuck-order queue's review
+  (1.13.0) takes the same step.
+- **The order-money sweep's repair (2.1.0).** For a `delivered` order whose escrow waits unstamped and names a
+  `cancelled` delivery, the repair stamps through the order's active delivery. The order row comes from the
+  sweep's index read: a row that lags and still names the cancelled delivery stamps nothing, and the next run
+  tries again.
+
+**The release afterwards (unchanged; owner question FUP-651).** The release sweep's trade check (FUP-28) reads
+the escrow's own `deliveryId`, so an escrow stamped this way is blocked `delivery_cancelled` (an unlinked one
+of 2.9.0: `no_delivery`), audited once with its `ESCROW_SETTLEMENT_BLOCKED ... op=release` alarm line, and an
+admin releases it (`POST /escrow/release` does not read the delivery). The money is never refunded for a
+delivered order, and it is not paid without a person. The escrow also still names the cancelled delivery for
+the other readers of the link: the buyer's `/sync` dispute of the replacement is refused as a dispute of
+another delivery (`DELIVERY_DISPUTE_REFUSED`, audit `dispute_refused_other_delivery`, nothing frozen) although the stamp opened the 48
+hour window, and the drop-off judgement never auto-confirms such a delivery at T9 (the escrow does not name
+it, so the plain-money check fails closed). Whether the stamp should also link the escrow to the delivered
+delivery (which covers the release, the dispute and T9 together), or the release follow the order's active
+delivery, is the owner's decision.
+
+**Old rows and deploy.** Nothing is migrated. An escrow in this state and still `escrowed` is stamped by the
+next run that reaches it: the order-money sweep for a `delivered` order, the refund sweep when its expiry comes
+up, the queue review when its order is queued. One already refunded stays refunded.
+
+### The hold-cap stamp's cancelled transaction (FUP-356)
+
+The stamp of 2.20.0 is one transaction across the escrow and the order row. DynamoDB can cancel it with no
+condition refused: `TransactionConflict` (another write held one of its rows), `ThrottlingError` or
+`ProvisionedThroughputExceeded`, the other item `None`. Nothing was written and no money moved, yet the
+exception reached the refund sweep's per-row catch, which logged
+`ESCROW_SETTLEMENT_FAILED ... action=auto_refund_exception outcome=failed`, a money alarm for a step the next
+run repeats. Such a cancellation now logs one information line, like the refusals of 2.20.0:
+
+`ORDER_ESCROW_HOLD_CAP_STAMP_SKIPPED escrowId=<id> orderId=<id> reason=transaction_cancelled codes=<codes>; the next run decides again.`
+
+`codes` lists DynamoDB's code for each item in order (the escrow first, then the order check), comma
+separated, `None` for an item that was fine. The escrow stays in the sweep windows and the next hourly run
+repeats the step; a stamp that keeps failing is still covered by the entry's `ADMIN_QUEUE_OVERDUE` after 24
+hours (1.13.0). A cancellation with any other code (a `ValidationError` is a bug, not a race) still escapes to
+the sweep's failure line.
+
 ---
 
 ## Changelog
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.35.0 | 2026-12-03 | Server only ("Additions in 2.35.0"). An order escrow still linked to a cancelled delivery whose replacement was never linked to it (FUP-191, the 2.9.0 known limit): the sync stamp at the replacement's confirmation, the refund sweep's safety net, the admin queue review and the order-money sweep's repair check the order's `activeDeliveryId` (read strongly consistent, the same order) when the linked delivery is `cancelled`, so such an escrow is stamped once its replacement is `delivered` and never refunded, and one already `disputed` takes the confirmed replacement and its order to `disputed` as a linked one does; the stamp does not link it, and the release then blocks `delivery_cancelled` for an admin, the buyer's sync dispute of the replacement is refused as another delivery's and T9 never auto-confirms it (owner question FUP-651). The hold-cap stamp's transaction cancelled by a conflicting write or throttling (FUP-356, 2.20.0) logs `ORDER_ESCROW_HOLD_CAP_STAMP_SKIPPED ... reason=transaction_cancelled codes=<codes>` (info) instead of the `ESCROW_SETTLEMENT_FAILED ... auto_refund_exception` money alarm; the next run repeats it. 2.34.0 is another change's number |
 | 2.34.0 | 2026-12-03 | One portal reference, one payment or one leg (FUP-216, FUP-270, FUP-311, "Additions in 2.34.0"): the FUP-02 unapplied refund writes the `payout-ref#` item of 2.12.0 in its transaction (`escrowId` `escrow-order-{orderId}`, `ref` `unapplied-refund#{paymentOrderId}`), so a reference held by a payout leg or another refund is refused `409 ESCROW_047` and a leg's record, or its correction, with a refund's reference is refused too; the `ESCROW_047` message names a refund in a second fixed form; gateway references stay out (reasons given). The `backfill_payout_references` action also reads the escrow-audit refund rows (cursor `refunds|...`, `refunds` in the answer), puts each leg's item in a transaction with a ConditionCheck that the leg still carries its reference (`changed`, `PAYOUT_REF_BACKFILL_CHANGED`), and its marker key is `migration:fup-216:backfill_payout_references`. escrow-cron gains `dynamodb:ConditionCheckItem` on the ledger table. Admin console: both forms mapped in en, am and om |
 | 2.33.0 | 2026-11-27 | Held escrows in the party views (FUP-79, client only, "Additions in 2.33.0"): the order list follows `nextToken` on `GET /escrow/history?status=held` up to 4 pages of 50 (the server applies `limit` before the filter, so a held escrow older than the party's 50 newest was missed); mobile then re-reads by id each cached `held` row the pages did not list, so a hold an admin ended no longer reads "Under Review" offline; the delivery detail dispute needs no change (a hold happens only after the dispute window). Failed queued payments (FUP-182, mobile): the payment history lists the signed-in buyer's failed intents for 24 hours from the failure with their localized reason and a "Failed" label; the intent read is filtered by `buyerId`, so another user's waiting or failed intents are never listed on a shared phone; a failed intent is cleaned up 24 hours after its failure. No server, endpoint or field change |
 | 2.32.0 | 2026-11-27 | The rest of the party answers an old app reads (FUP-108, finishing 1.31.0): the dispute refusals of `POST /escrow/dispute` and the `/sync` delivery dispute name no status for `held` ("under review") and `dispute_resolved` ("already decided"), for every app; the `409 ACCOUNT_002` escrow blockers carry the 1.31.0 value to an old app (`account-deletion.md` 1.8.0); an old app's `GET /escrow/history?status=escrowed` also lists held rows and `status=disputed` also lists `dispute_resolved` rows, read unfiltered at the same limit and filtered in the Lambda (same pages). Codes, audit and stored rows unchanged. |
