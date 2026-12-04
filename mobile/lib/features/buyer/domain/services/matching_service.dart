@@ -232,14 +232,18 @@ class MatchingService extends BaseMatchingService {
   /// (exact + substitute types within the near-miss bands) so the badge count
   /// can never drift from what the buyer actually sees. Trip lookups are
   /// skipped here — only the crop candidate count matters for the badge.
+  /// With [intentIds], only those requests (FUP-306), against the listings
+  /// already on the phone.
   @override
   Future<void> refreshMatchCounts(
     String buyerId,
-    BaseBuyerIntentRepository repository,
-  ) async {
+    BaseBuyerIntentRepository repository, {
+    Set<String>? intentIds,
+  }) async {
     final intents = await repository.getActiveIntents(buyerId);
 
     for (final intent in intents) {
+      if (intentIds != null && !intentIds.contains(intent.intentId)) continue;
       final types = _scorer.candidateCropTypes(intent.cropType);
       final listings = await _isar.cropListings
           .filter()

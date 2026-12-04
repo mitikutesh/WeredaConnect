@@ -122,11 +122,13 @@ class BuyerIntentBloc extends Bloc<BuyerIntentEvent, BuyerIntentState> {
   /// SIM-56: what the device has shows first. The server's copy of the
   /// buyer's requests is read once per buyer while the app runs (and again on
   /// every pull to refresh): when the device has none (a web reload, a new
-  /// phone) the list waits for it, else it follows. Either way the list is
-  /// read again after it, whatever this read returned: another load running
-  /// at the same time may be the one that added the requests (or this one's
-  /// write may have lost to it), and the list must not stay empty then. It
-  /// is shown again when the requests on it changed.
+  /// phone) the list waits for it, else it follows, with the restored
+  /// requests' match counts (FUP-306) and without the requests the server no
+  /// longer holds (FUP-305). Either way the list is read again after it,
+  /// whatever this read returned: another load running at the same time may
+  /// be the one that added the requests (or this one's write may have lost
+  /// to it), and the list must not stay empty then. It is shown again when
+  /// the requests on it changed.
   Future<void> _onLoadActiveIntents(
     LoadActiveIntents event,
     Emitter<BuyerIntentState> emit,
@@ -139,7 +141,10 @@ class BuyerIntentBloc extends Bloc<BuyerIntentEvent, BuyerIntentState> {
         return;
       }
       if (intents.isNotEmpty) emit(ActiveIntentsLoaded(intents: intents));
-      await _restoreFromServer(event.buyerId);
+      final restored = await _restoreFromServer(event.buyerId);
+      // FUP-306: no pull on a load, so count them against what the device
+      // already has.
+      await _countRestored(event.buyerId, restored);
       final after = await _repository.getActiveIntents(event.buyerId);
       if (intents.isEmpty || !_sameRequests(intents, after)) {
         emit(ActiveIntentsLoaded(intents: after));
@@ -159,19 +164,25 @@ class BuyerIntentBloc extends Bloc<BuyerIntentEvent, BuyerIntentState> {
 
   /// The read-back running now, per buyer: loads that overlap share it
   /// rather than each sending its own (and racing on the same rows).
-  final Map<String, Future<bool>> _restoring = {};
+  final Map<String, Future<List<String>>> _restoring = {};
 
   /// Reads the buyer's requests back from the server (SIM-56). Best effort:
   /// offline or on any error the device's own list stands, and the next load
-  /// tries again. True when it added a request.
-  Future<bool> _restoreFromServer(String buyerId) =>
-      _restoring[buyerId] ??= _readBack(buyerId).whenComplete(() {
-        // A block body: returning the removed future would make this wait
-        // for itself.
-        _restoring.remove(buyerId);
-      });
+  /// tries again. The ids of the requests it restored go to the caller that
+  /// started the read, which counts their matches (FUP-306); one that joins
+  /// a read already on its way gets none, so they are counted once.
+  Future<List<String>> _restoreFromServer(String buyerId) {
+    final running = _restoring[buyerId];
+    if (running != null) return running.then((_) => const <String>[]);
+    final read = _readBack(buyerId).whenComplete(() {
+      // A block body: returning the removed future would make this wait
+      // for itself.
+      _restoring.remove(buyerId);
+    });
+    return _restoring[buyerId] = read;
+  }
 
-  Future<bool> _readBack(String buyerId) async {
+  Future<List<String>> _readBack(String buyerId) async {
     try {
       final added = await _repository.refreshFromServer(buyerId);
       _restoredFor.add(buyerId);
@@ -179,7 +190,26 @@ class BuyerIntentBloc extends Bloc<BuyerIntentEvent, BuyerIntentState> {
     } on Object catch (e) {
       debugPrint('[BuyerIntentBloc] request read-back failed, showing the '
           'requests on this device: $e');
-      return false;
+      return const [];
+    }
+  }
+
+  /// FUP-306: a restored request comes with no match count, so its card
+  /// would show none until a refresh. Counts the matches of [intentIds] only
+  /// (on the phone against the marketplace it already has; the web matcher
+  /// reads the catalogue it always reads), and leaves `lastSeenMatchCount`
+  /// alone so the badge shows them as new. Best effort.
+  Future<void> _countRestored(String buyerId, List<String> intentIds) async {
+    if (intentIds.isEmpty) return;
+    try {
+      await _matchingService.refreshMatchCounts(
+        buyerId,
+        _repository,
+        intentIds: intentIds.toSet(),
+      );
+    } on Object catch (e) {
+      debugPrint('[BuyerIntentBloc] counting the matches of restored '
+          'requests failed: $e');
     }
   }
 
@@ -291,8 +321,9 @@ class BuyerIntentBloc extends Bloc<BuyerIntentEvent, BuyerIntentState> {
       // pull-to-refresh that shows its own spinner, so we keep the current
       // list on screen and just swap in fresh counts when done.
       // SIM-56: first any request the server holds and the device lacks, so
-      // its matches are counted below too.
-      await _restoreFromServer(event.buyerId);
+      // its matches are counted below too, and FUP-305: without the ones the
+      // server no longer holds.
+      final restored = await _restoreFromServer(event.buyerId);
       final refreshed = await _refreshMarketplace();
       // Only recompute persisted counts against fresh data — otherwise a failed
       // pull would overwrite good counts with stale values for every intent.
@@ -301,6 +332,10 @@ class BuyerIntentBloc extends Bloc<BuyerIntentEvent, BuyerIntentState> {
           event.buyerId,
           _repository,
         );
+      } else {
+        // FUP-306: the restored ones have no count to lose, so they are
+        // counted against the cached marketplace.
+        await _countRestored(event.buyerId, restored);
       }
       final intents = await _repository.getActiveIntents(event.buyerId);
       emit(ActiveIntentsLoaded(intents: intents, isStale: !refreshed));
