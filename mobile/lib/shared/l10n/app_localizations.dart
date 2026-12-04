@@ -10907,6 +10907,12 @@ abstract class AppLocalizations {
   /// **'The truck\'s arrival could not be matched to the drop-off place. Our team is checking it; the money stays held.'**
   String get notifDropoffOutOfRangeBody;
 
+  /// FUP-400 (notifications-api.md 1.12.0). am and om machine drafted, native review owed (FUP-698). Inbox body of dispute_opened with reason queued, to every party: the drop-off judgement could move nothing (the money could be neither frozen nor confirmed) and waits for an admin. Says nothing of the money
+  ///
+  /// In en, this message translates to:
+  /// **'Our team is checking the delivery and will decide what happens next.'**
+  String get notifDeliveryQueuedBody;
+
   /// SIM-56 profile edit (user-entity.md 2.2.0). Title of the edit screen and the Profile row that opens it
   ///
   /// In en, this message translates to:

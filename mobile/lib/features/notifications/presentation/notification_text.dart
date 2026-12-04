@@ -362,6 +362,11 @@ const Set<String> actionRequiredNotificationTypes = {
     case 'dispute_opened#dropoff_out_of_range':
       title = l10n.notifDeliveryReviewTitle;
       body = l10n.notifDropoffOutOfRangeBody;
+    // FUP-400 (notifications-api.md 1.12.0): nothing could be frozen or
+    // confirmed, so an admin decides; the text says nothing of the money.
+    case 'dispute_opened#queued':
+      title = l10n.notifDeliveryReviewTitle;
+      body = l10n.notifDeliveryQueuedBody;
   }
   if (title == null || body == null) return null;
   return (title: title, body: body);

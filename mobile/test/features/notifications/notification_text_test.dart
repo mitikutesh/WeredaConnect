@@ -706,6 +706,8 @@ void main() {
         body('dispute_opened', 'dropoff_out_of_range'),
         en.notifDropoffOutOfRangeBody,
       );
+      // FUP-400: a judgement queued for an admin.
+      expect(body('dispute_opened', 'queued'), en.notifDeliveryQueuedBody);
       // Any other reason keeps the type's words.
       expect(
         body('transport_failed', 'trucker_declined'),
@@ -716,5 +718,28 @@ void main() {
         en.notifOrderCancelledBody,
       );
     });
+
+    // FUP-400 (notifications-api.md 1.12.0): to the buyer, the farmer and the
+    // trucker alike, the same words.
+    for (final locale in locales) {
+      final l10n = lookupAppLocalizations(locale);
+      final code = locale.languageCode;
+
+      test('$code: a queued drop-off says the delivery is under review', () {
+        final plain = notificationText(l10n, _entry('dispute_opened', names));
+        final told = notificationText(
+          l10n,
+          _entry('dispute_opened', {...names, 'reason': 'queued'}),
+        );
+        expect(told.title, l10n.notifDeliveryReviewTitle);
+        expect(told.body, l10n.notifDeliveryQueuedBody);
+        expect(told.body, isNot(plain.body));
+        expect(told.body.trim(), isNotEmpty);
+        expect(
+          actionRequiredNotificationTypes,
+          isNot(contains('dispute_opened')),
+        );
+      });
+    }
   });
 }
