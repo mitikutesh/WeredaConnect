@@ -19,6 +19,8 @@ export interface CheckInEvidence {
   outOfRange: boolean;
   /** FUP-604: the phone flagged the fix as a mock location (FUP-289); counted as not measured. Absent from an older server. */
   mocked?: boolean;
+  /** FUP-445: the fix was coarser than 1,000 m; counted as not measured. Absent from an older server. */
+  coarse?: boolean;
 }
 
 /**

@@ -185,6 +185,23 @@ public class DropoffJudgementTests
         => DropoffJudgement.Decide(Order(checkIn: CheckIn(T8.AddHours(-5), measured)), photo, held, plain)
             .Should().Be(DropoffJudgement.Decision.SilentBuyerDispute);
 
+    [Theory]
+    [InlineData(3000.0, DropoffJudgement.Decision.SilentBuyerDispute)]
+    [InlineData(1000.1, DropoffJudgement.Decision.SilentBuyerDispute)]
+    [InlineData(1000.0, DropoffJudgement.Decision.AutoConfirm)]
+    [InlineData(null, DropoffJudgement.Decision.AutoConfirm)]
+    public void FUP445_T9_NeverConfirmsOnACoarseCheckIn_AnOldAppWithoutAccuracyIsJudgedAsBefore(
+        double? accuracyM, DropoffJudgement.Decision expected)
+    {
+        // 0.8 km from the drop-off by its position; everything else in place for the auto-confirm.
+        var checkIn = new ParsedCheckIn("ord-1", PickupJudgement.Kind.ArrivedDropoff, null, 9.01, 38.76, accuracyM);
+        var order = Order(checkIn: PickupJudgement.Entry(checkIn, "trucker-1", T8.AddHours(-5), 0.8, late: false));
+
+        DropoffJudgement.Decide(order, arrivalPhoto: true, truckerHeld: false, escrowPlain: true).Should().Be(expected);
+        // A coarse check-in is still a counted check-in: T9, never the T8 overdue dispute.
+        DropoffJudgement.CountedCheckIn(order).Should().NotBeNull();
+    }
+
     [Fact]
     public void FUP204_ABuyerWhoWithholdsTheScanAfterTheCheckIn_MakesAT9_NeverAT8()
     {
@@ -431,5 +448,23 @@ public class DropoffJudgementTests
         evidence.CheckIn.ReceivedAt.Should().Be(Iso(T8.AddHours(-2)));
         evidence.Attempt!.OutOfRange.Should().BeTrue();
         evidence.Attempt.Mocked.Should().BeFalse();
+        evidence.CheckIn.Coarse.Should().BeFalse();
+    }
+
+    [Fact]
+    public void FUP445_TheAdminEvidence_SaysACheckInWasCoarse()
+    {
+        var coarse = new ParsedCheckIn("ord-1", PickupJudgement.Kind.ArrivedDropoff, null, 9.01, 38.76, 2500);
+        var order = Order(checkIn: PickupJudgement.Entry(coarse, "trucker-1", T8.AddHours(-2), 0.8, late: false));
+        order[DropoffJudgement.AttemptField] = PickupJudgement.Entry(coarse, "trucker-1", T8.AddHours(-3), 7.5, late: false);
+
+        var evidence = DropoffJudgement.EvidenceOf(order)!;
+
+        evidence.CheckIn!.Coarse.Should().BeTrue();
+        evidence.CheckIn.DistanceChecked.Should().BeFalse();
+        evidence.CheckIn.AccuracyM.Should().Be(2500);
+        evidence.CheckIn.Mocked.Should().BeFalse();
+        evidence.Attempt!.Coarse.Should().BeTrue();
+        evidence.Attempt.OutOfRange.Should().BeTrue();
     }
 }

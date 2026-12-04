@@ -305,7 +305,7 @@ public static class NoShowReopen
         PickupJudgement.EntryReceivedAt, PickupJudgement.EntryCapturedAt, PickupJudgement.EntryBy, PickupJudgement.EntryLatitude,
         PickupJudgement.EntryLongitude, PickupJudgement.EntryAccuracyM, PickupJudgement.EntryDistanceKm,
         PickupJudgement.EntryDistanceChecked, PickupJudgement.EntryLate, PickupJudgement.EntryOutOfRange,
-        PickupJudgement.EntryMocked
+        PickupJudgement.EntryMocked, PickupJudgement.EntryCoarse
     };
 
     /// <summary>

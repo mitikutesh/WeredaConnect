@@ -91,6 +91,12 @@ public sealed record AdminCheckInEvidenceDto
     /// its distance, counted as unmeasured. Admin routes only; the parties' check-in view never carries it.
     /// </summary>
     public bool Mocked { get; init; }
+
+    /// <summary>
+    /// FUP-445: the fix's accuracy was coarser than 1,000 m (<c>coarse</c> on the stored entry): kept with its distance,
+    /// counted as unmeasured. Admin routes only, as <see cref="Mocked"/>.
+    /// </summary>
+    public bool Coarse { get; init; }
 }
 
 /// <summary>

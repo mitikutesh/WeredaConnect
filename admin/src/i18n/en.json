@@ -416,6 +416,7 @@
     "late": "Late: received after the deadline, kept as evidence, not counted",
     "outOfRange": "More than 5 km away: kept, counted as not measured",
     "mocked": "The phone flagged this fix as a mock location: kept, counted as not measured",
+    "coarse": "The fix was coarser than 1,000 m: kept, counted as not measured",
     "by": "Sent by",
     "lastReopen": "Re-opened",
     "exit_pending": "Back to pending with a new deadline",

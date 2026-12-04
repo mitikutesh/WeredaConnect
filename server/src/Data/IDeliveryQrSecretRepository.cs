@@ -17,9 +17,11 @@ public interface IDeliveryQrSecretRepository
 {
     /// <summary>
     /// Store (or refresh) the pickup nonce for a delivery. Idempotent: re-persisting the
-    /// same stable nonce is a no-op-ish upsert that preserves any consumption markers.
-    /// A different nonce (the farmer's Regenerate) also clears the typed-code misses of
-    /// both legs: the old code is useless once the nonce changed.
+    /// same stable nonce is a no-op-ish upsert that preserves any consumption markers and
+    /// its <see cref="DeliveryQrSecret.IssuedAt"/>. A different nonce (the farmer's
+    /// Regenerate) also clears the typed-code misses of both legs, the old code being
+    /// useless once the nonce changed, and since FUP-323 starts its own freshness
+    /// (<see cref="DeliveryQrSecret.IssuedAt"/> is now).
     /// </summary>
     Task PutNonceAsync(string deliveryId, string nonce);
 
@@ -101,7 +103,7 @@ public sealed record DeliveryQrSecret
     public required string DeliveryId { get; init; }
     public required string Nonce { get; init; }
 
-    /// <summary>When the farmer generated/persisted the nonce (ISO 8601), for freshness.</summary>
+    /// <summary>When the farmer's current nonce was first stored (ISO 8601), for freshness.</summary>
     public string? IssuedAt { get; init; }
 
     /// <summary>ESC-35: the trucker's drop-off nonce, or null while none is stored.</summary>

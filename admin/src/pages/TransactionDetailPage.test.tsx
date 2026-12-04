@@ -495,6 +495,32 @@ describe("TransactionDetailPage pickup judgement (FUP-287)", () => {
     expect(screen.getByRole("region", { name: "Crops are ready (farmer)" }).textContent).not.toContain("mock location");
   });
 
+  /* FUP-445: a check-in whose fix was coarser than 1,000 m says why it was not measured, on both cards. */
+  it("says a check-in was not measured because its fix was coarse, and nothing for a precise one", () => {
+    mocks.detail.data = {
+      ...detail({
+        ...judged,
+        checkIns: {
+          arrived_pickup: { ...judged.checkIns.arrived_pickup, accuracyM: 3200, distanceChecked: false, coarse: true },
+          crops_ready: { ...judged.checkIns.crops_ready, coarse: false },
+        },
+      }),
+      dropoffEvidence: {
+        checkIn: { receivedAt: "2026-11-24T10:00:00Z", accuracyM: 2500, distanceChecked: false, late: false, outOfRange: false, coarse: true },
+      },
+    };
+
+    renderPage();
+
+    const coarse = "The fix was coarser than 1,000 m: kept, counted as not measured";
+    const arrival = screen.getByRole("region", { name: "Arrival at the farm (trucker)" });
+    expect(arrival.textContent).toContain("Not measured");
+    expect(arrival.textContent).toContain(coarse);
+    expect(arrival.textContent).not.toContain("mock location");
+    expect(screen.getByRole("region", { name: "Crops are ready (farmer)" }).textContent).not.toContain(coarse);
+    expect(screen.getByRole("region", { name: "Arrival at the drop-off (trucker)" }).textContent).toContain(coarse);
+  });
+
   it("shows the trucker's drop-off check-in with its mocked fix, and says when there is none yet", () => {
     mocks.detail.data = {
       ...detail(undefined, "in_transit"),

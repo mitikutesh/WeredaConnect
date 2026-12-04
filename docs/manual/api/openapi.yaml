@@ -9607,6 +9607,7 @@ components:
         - late
         - outOfRange
         - mocked
+        - coarse
       properties:
         receivedAt:
           type: string
@@ -9631,6 +9632,9 @@ components:
         mocked:
           type: boolean
           description: The phone flagged the fix as a mock location; counted as not measured.
+        coarse:
+          type: boolean
+          description: The fix was coarser than 1,000 m; counted as not measured.
     AdminDropoffEvidence:
       type: object
       description: The stored drop-off check-in and out-of-range attempt; each left out when not stored, so an order stamped for the drop-off judgement with neither stored is `{}` ("No check-in").
