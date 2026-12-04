@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,7 @@ import 'package:wereda_connect/features/delivery_verification/presentation/bloc/
 import 'package:wereda_connect/features/delivery_verification/presentation/bloc/delivery_event.dart';
 import 'package:wereda_connect/features/delivery_verification/presentation/bloc/delivery_state.dart';
 import 'package:wereda_connect/features/delivery_verification/presentation/screens/delivery_detail_screen.dart';
+import 'package:wereda_connect/features/delivery_verification/presentation/screens/dispute_screen.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 
@@ -641,5 +644,116 @@ void main() {
         expect(find.byKey(payEntry), findsNothing);
       });
     }
+  });
+
+  // FUP-687: the detail and the dispute screen over it close themselves on
+  // the app's DeliveryBloc answers, and only themselves.
+  group('DeliveryDetailScreen closing on an answer', () {
+    late StreamController<DeliveryState> states;
+    late NavigatorState navigator;
+
+    setUp(() {
+      states = StreamController<DeliveryState>.broadcast();
+      when(() => deliveryBloc.stream).thenAnswer((_) => states.stream);
+    });
+
+    tearDown(() => states.close());
+
+    Future<void> open(WidgetTester tester, Delivery delivery) async {
+      await tester.pumpWidget(
+        BlocProvider<DeliveryBloc>.value(
+          value: deliveryBloc,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            home: Builder(
+              builder: (context) {
+                navigator = Navigator.of(context);
+                return const Scaffold(body: Text('deliveries'));
+              },
+            ),
+          ),
+        ),
+      );
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => DeliveryDetailScreen(
+              delivery: delivery,
+              currentUserId: 'buyer-001',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    /// How many snack bars saying [text] show, one after the other.
+    Future<int> snackBarsShown(WidgetTester tester, String text) async {
+      var shown = 0;
+      while (shown < 5 &&
+          find.widgetWithText(SnackBar, text).evaluate().isNotEmpty) {
+        shown++;
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+      }
+      return shown;
+    }
+
+    void expectOnlyThePageUnder(WidgetTester tester) {
+      expect(tester.takeException(), isNull);
+      expect(find.byType(DeliveryDetailScreen), findsNothing);
+      expect(find.byType(DisputeScreen), findsNothing);
+      expect(find.text('deliveries'), findsOneWidget);
+      expect(navigator.canPop(), isFalse);
+    }
+
+    testWidgets(
+        'a dispute raised over it: both close, the page under them stays',
+        (tester) async {
+      final delivery = _makeDelivery(
+        status: DeliveryStatus.delivered,
+        confirmedAt: DateTime.now().toUtc().subtract(const Duration(hours: 1)),
+      );
+      await open(tester, delivery);
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                DisputeScreen(delivery: delivery, userId: 'buyer-001'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // The bloc's answers to the dispute: raised, then the trip's
+      // deliveries read again, while the two close.
+      states.add(const DisputeRaised());
+      await tester.pump();
+      states.add(const DeliveriesLoaded(deliveries: []));
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expectOnlyThePageUnder(tester);
+      // Said once, by the dispute screen: not again by the detail under it,
+      // nor on the deliveries load after it.
+      expect(await snackBarsShown(tester, 'Submit Dispute'), 1);
+    });
+
+    testWidgets(
+        'closed by a role change while marked in transit: the page under '
+        'it stays', (tester) async {
+      await open(tester, _makeDelivery(status: DeliveryStatus.pickedUp));
+
+      navigator.popUntil((route) => route.isFirst);
+      await tester.pump();
+      expect(find.byType(DeliveryDetailScreen), findsOneWidget);
+      states.add(const MarkedInTransit());
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expectOnlyThePageUnder(tester);
+    });
   });
 }

@@ -17,6 +17,7 @@ import 'package:wereda_connect/features/order/presentation/bloc/order_bloc.dart'
 import 'package:wereda_connect/features/order/presentation/bloc/order_event.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_state.dart';
 import 'package:wereda_connect/features/order/presentation/screens/order_checkout_screen.dart';
+import 'package:wereda_connect/features/order/presentation/screens/order_detail_screen.dart';
 import 'package:wereda_connect/features/order/presentation/screens/payment_instructions_screen.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 
@@ -649,6 +650,87 @@ void main() {
       verify(() => escrow.openOrderCheckout(defaultOrderId)).called(1);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+  });
+
+  // FUP-687: the submitted payment closes the screen (back to the order
+  // detail under it) or puts the next screen in its place (the order's
+  // detail, the live checkout). A role change of the session closes it
+  // while the payment is sent; the answer must then neither close the page
+  // under it nor put a screen of the old role there.
+  group('the answer to a payment', () {
+    late NavigatorState navigator;
+
+    Future<void> openOver(
+      WidgetTester tester, {
+      bool fromOrderDetail = false,
+      bool live = false,
+    }) async {
+      await tester.pumpWidget(
+        BlocProvider<OrderBloc>.value(
+          value: bloc,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            home: Builder(
+              builder: (context) {
+                navigator = Navigator.of(context);
+                return const Scaffold(body: Text('under the payment'));
+              },
+            ),
+          ),
+        ),
+      );
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => PaymentInstructionsScreen(
+              order: order(),
+              fromOrderDetail: fromOrderDetail,
+              telebirrLive: live,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PaymentInstructionsScreen), findsOneWidget);
+    }
+
+    testWidgets('paid from the order detail: back to it', (tester) async {
+      await openOver(tester, fromOrderDetail: true);
+
+      states.add(const PaymentSubmitted());
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PaymentInstructionsScreen), findsNothing);
+      expect(find.text('under the payment'), findsOneWidget);
+      expect(find.text('Payment submitted successfully!'), findsOneWidget);
+    });
+
+    for (final (path, fromOrderDetail, live) in [
+      ('back to the order detail', true, false),
+      ("the order's detail in its place", false, false),
+      ('the live checkout in its place', false, true),
+    ]) {
+      testWidgets('$path, after a role change closed it: the page stays',
+          (tester) async {
+        await openOver(tester, fromOrderDetail: fromOrderDetail, live: live);
+
+        navigator.popUntil((route) => route.isFirst);
+        await tester.pump();
+        expect(find.byType(PaymentInstructionsScreen), findsOneWidget);
+        states.add(const PaymentSubmitted());
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(PaymentInstructionsScreen), findsNothing);
+        expect(find.byType(OrderDetailScreen), findsNothing);
+        expect(find.byType(OrderCheckoutScreen), findsNothing);
+        expect(find.text('under the payment'), findsOneWidget);
+        expect(navigator.canPop(), isFalse);
+      });
+    }
   });
 }
 

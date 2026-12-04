@@ -22,6 +22,7 @@ import 'package:wereda_connect/core/utils/contact_in_text.dart';
 import 'package:wereda_connect/core/utils/kg_entry.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/widgets/route_preview_card.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/services/place_repository.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/crop_glyph.dart';
@@ -246,7 +247,7 @@ class _CreateCropListingScreenState extends State<CreateCropListingScreen> {
           _isSubmitting = false;
           // E-5: saved and sent, or saved on the phone to send later.
           showSavedOrSent(context, sent: l10n.listingSaved).ignore();
-          Navigator.of(context).pop();
+          popIfCurrent(context);
         } else if (state is CropListingError) {
           setState(() => _isSubmitting = false);
           if (state.message.contains('FRAUD_DUPLICATE_LISTING')) {

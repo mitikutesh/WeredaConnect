@@ -10,6 +10,7 @@ import 'package:wereda_connect/features/delivery_verification/presentation/bloc/
 import 'package:wereda_connect/features/delivery_verification/presentation/bloc/delivery_state.dart';
 import 'package:wereda_connect/features/delivery_verification/presentation/delivery_error_l10n.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/clock_text.dart';
 import 'package:wereda_connect/shared/widgets/fieldway.dart';
@@ -156,15 +157,21 @@ class _DisputeScreenState extends State<DisputeScreen> {
 
     return BlocListener<DeliveryBloc, DeliveryState>(
       listener: (context, state) {
-        if (state is DeliveriesLoaded || state is DisputeRaised) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                AppLocalizations.of(context)!.deliveryDisputeSubmit,
+        // FUP-687: the dispute's answer is DisputeRaised. The trip's
+        // deliveries the bloc reads after it (DeliveriesLoaded), or any
+        // other list load of the app's bloc, are not: they closed it again
+        // and the page under it. Said once, here, while it is open.
+        if (state is DisputeRaised) {
+          if (routeIsOpen(context)) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  AppLocalizations.of(context)!.deliveryDisputeSubmit,
+                ),
               ),
-            ),
-          );
-          Navigator.of(context).pop();
+            );
+          }
+          popIfCurrent(context);
         } else if (state is DeliveryError &&
             state.code == DeliveryErrorCode.stepUpRequired) {
           _retryAfterStepUp();

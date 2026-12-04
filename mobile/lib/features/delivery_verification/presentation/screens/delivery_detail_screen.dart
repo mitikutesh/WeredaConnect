@@ -37,6 +37,7 @@ import 'package:wereda_connect/features/delivery_verification/presentation/scree
 import 'package:wereda_connect/features/delivery_verification/presentation/screens/qr_scan_screen.dart';
 import 'package:wereda_connect/features/delivery_verification/presentation/widgets/delivery_card.dart';
 import 'package:wereda_connect/features/delivery_verification/presentation/widgets/photo_evidence_widget.dart';
+import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
 import 'package:wereda_connect/shared/widgets/offline_banner.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
@@ -86,27 +87,26 @@ class DeliveryDetailScreen extends StatelessWidget {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(l10n.deliveryConfirmPickup)),
           );
-          Navigator.of(context).pop();
+          popIfCurrent(context);
         } else if (state is MarkedInTransit) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(l10n.deliveryMarkInTransit)),
           );
-          Navigator.of(context).pop();
+          popIfCurrent(context);
         } else if (state is DeliveryConfirmed) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(l10n.deliveryConfirmDelivery)),
           );
-          Navigator.of(context).pop();
+          popIfCurrent(context);
         } else if (state is DisputeRaised) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(l10n.deliveryDisputeSubmit)),
-          );
-          Navigator.of(context).pop();
+          // A dispute is raised from the dispute screen only, which says so
+          // once (FUP-687): this one closes without a second message.
+          popIfCurrent(context);
         } else if (state is DeliveryCancelled) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(l10n.deliveryCancel)),
           );
-          Navigator.of(context).pop();
+          popIfCurrent(context);
         } else if (state is DeliveryError &&
             state.code != DeliveryErrorCode.stepUpRequired) {
           // The step-up of a dispute is answered by the dispute screen on

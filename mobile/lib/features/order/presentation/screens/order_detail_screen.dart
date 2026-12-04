@@ -242,6 +242,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     );
   }
 
+  /// Leaves the order on its answer (accepted, rejected, cancelled). The
+  /// web's order page stays when a route was pushed over it meanwhile
+  /// (FUP-687): it reads the order again, so Back finds it as it is now.
+  void _leaveOrReload(BuildContext context) {
+    if (leaveOrderDetail(context)) return;
+    context.read<OrderBloc>().add(LoadOrderById(orderId: widget.orderId));
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -268,7 +276,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                   ? l10n.orderAcceptedSent
                   : l10n.orderRejectedSent,
             ).ignore();
-            leaveOrderDetail(context);
+            _leaveOrReload(context);
           } else if (state is TruckerResponded) {
             // ESC-15: stay on the order, which now shows the next step
             // (Create Delivery after an accept); said only when it waits.
@@ -300,7 +308,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(content: Text(l10n.orderCancelledSuccess)),
             );
-            leaveOrderDetail(context);
+            _leaveOrReload(context);
           } else if (state is OrderError && state.stepUpRetry != null) {
             _retryAfterStepUp(state.stepUpRetry!, state.code).ignore();
           } else if (state is OrderError) {

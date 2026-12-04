@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 
@@ -12,6 +13,7 @@ import 'package:wereda_connect/core/database/schemas/user.dart';
 import 'package:wereda_connect/core/models/delivery.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
+import 'package:wereda_connect/core/routing/app_router.dart';
 import 'package:wereda_connect/core/utils/party_name.dart';
 import 'package:wereda_connect/core/sync/connectivity_monitor.dart';
 import 'package:wereda_connect/core/sync/marketplace_sync.dart';
@@ -1804,5 +1806,84 @@ void main() {
       expect(added, hasLength(1));
       expect(added.single.quiet, isTrue);
     });
+  });
+
+  // FUP-687: the order's answers (accepted, rejected, cancelled) leave it.
+  // On web its page may be under a route pushed over it meanwhile: the page
+  // then stays, and reads the order again, so Back shows it as it is now.
+  group('OrderDetailScreen answered on its web page under another route', () {
+    for (final (name, answer) in [
+      ('accepted', const OrderAccepted()),
+      ('rejected', const OrderRejected()),
+      ('cancelled', const OrderCancelled()),
+    ]) {
+      testWidgets('$name: the page stays and reads the order again',
+          (tester) async {
+        stubAuth(UserRole.farmer, _farmerId);
+        final order = _makeOrder(status: OrderStatus.created);
+        when(() => orderBloc.state).thenReturn(SingleOrderLoaded(order: order));
+        final states = StreamController<OrderState>.broadcast();
+        addTearDown(states.close);
+        when(() => orderBloc.stream).thenAnswer((_) => states.stream);
+        when(() => orderBloc.isClosed).thenReturn(false);
+        final router = GoRouter(
+          initialLocation: '/orders/order-001',
+          routes: [
+            GoRoute(
+              path: '/orders',
+              pageBuilder: (context, state) =>
+                  webPageFor(state, const Text('orders')),
+            ),
+            GoRoute(
+              path: '/orders/:orderId',
+              pageBuilder: (context, state) => webPageFor(
+                state,
+                const OrderDetailScreen(orderId: 'order-001'),
+              ),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          MultiBlocProvider(
+            providers: [
+              BlocProvider<OrderBloc>.value(value: orderBloc),
+              BlocProvider<AuthBloc>.value(value: authBloc),
+              BlocProvider<DeliveryBloc>.value(value: deliveryBloc),
+              BlocProvider<RatingBloc>.value(value: ratingBloc),
+            ],
+            child: MaterialApp.router(
+              routerConfig: router,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: const Locale('en'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final navigator =
+            Navigator.of(tester.element(find.byType(OrderDetailScreen)));
+        unawaited(
+          navigator.push(
+            MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: Text('thread')),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        clearInteractions(orderBloc);
+
+        states.add(answer);
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('thread'), findsOneWidget);
+        verify(() => orderBloc.add(any(that: isA<LoadOrderById>()))).called(1);
+        navigator.pop();
+        await tester.pumpAndSettle();
+        expect(find.byType(OrderDetailScreen), findsOneWidget);
+        expect(router.state.matchedLocation, '/orders/order-001');
+      });
+    }
   });
 }
