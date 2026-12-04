@@ -288,19 +288,7 @@ public static class PickupReopen
             }
 
             checkIns ??= new Dictionary<string, AdminCheckInEvidenceDto>(StringComparer.Ordinal);
-            checkIns[kind] = new AdminCheckInEvidenceDto
-            {
-                ReceivedAt = Str(entry, PickupJudgement.EntryReceivedAt),
-                CapturedAt = NullIfEmpty(Str(entry, PickupJudgement.EntryCapturedAt)),
-                By = NullIfEmpty(Str(entry, PickupJudgement.EntryBy)),
-                Latitude = Number(entry, PickupJudgement.EntryLatitude),
-                Longitude = Number(entry, PickupJudgement.EntryLongitude),
-                AccuracyM = Number(entry, PickupJudgement.EntryAccuracyM),
-                DistanceKm = Number(entry, PickupJudgement.EntryDistanceKm),
-                DistanceChecked = PickupJudgement.Bool(entry, PickupJudgement.EntryDistanceChecked),
-                Late = PickupJudgement.Bool(entry, PickupJudgement.EntryLate),
-                OutOfRange = PickupJudgement.Bool(entry, PickupJudgement.EntryOutOfRange)
-            };
+            checkIns[kind] = CheckInEvidenceOf(entry)!;
         }
 
         return new AdminPickupEvidenceDto
@@ -317,6 +305,29 @@ public static class PickupReopen
             LastReopen = LastReopenOf(order)
         };
     }
+
+    /// <summary>
+    /// One stored check-in entry (<see cref="PickupJudgement.Entry"/>: a pickup kind, the drop-off check-in or the
+    /// drop-off attempt) as the admin reads it, with the fix, the sender and, FUP-604, <c>mocked</c>. Null for no entry
+    /// or one without a receipt time. Admin routes only.
+    /// </summary>
+    public static AdminCheckInEvidenceDto? CheckInEvidenceOf(IReadOnlyDictionary<string, object>? entry)
+        => entry == null || Str(entry, PickupJudgement.EntryReceivedAt).Length == 0
+            ? null
+            : new AdminCheckInEvidenceDto
+            {
+                ReceivedAt = Str(entry, PickupJudgement.EntryReceivedAt),
+                CapturedAt = NullIfEmpty(Str(entry, PickupJudgement.EntryCapturedAt)),
+                By = NullIfEmpty(Str(entry, PickupJudgement.EntryBy)),
+                Latitude = Number(entry, PickupJudgement.EntryLatitude),
+                Longitude = Number(entry, PickupJudgement.EntryLongitude),
+                AccuracyM = Number(entry, PickupJudgement.EntryAccuracyM),
+                DistanceKm = Number(entry, PickupJudgement.EntryDistanceKm),
+                DistanceChecked = PickupJudgement.Bool(entry, PickupJudgement.EntryDistanceChecked),
+                Late = PickupJudgement.Bool(entry, PickupJudgement.EntryLate),
+                OutOfRange = PickupJudgement.Bool(entry, PickupJudgement.EntryOutOfRange),
+                Mocked = PickupJudgement.Bool(entry, PickupJudgement.EntryMocked)
+            };
 
     private static IReadOnlyDictionary<string, object>? StampOf(IReadOnlyDictionary<string, object> order)
         => order.TryGetValue(Field, out var raw) && raw is IReadOnlyDictionary<string, object> stamp ? stamp : null;

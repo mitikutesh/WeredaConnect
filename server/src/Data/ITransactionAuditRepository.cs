@@ -30,9 +30,10 @@ public interface ITransactionAuditRepository
 
     /// <summary>
     /// FUP-317: the newest <paramref name="limit"/> events of a transaction (PK), newest first, and whether it holds
-    /// older ones.
+    /// older ones. FUP-420: with <paramref name="before"/> (an ISO 8601 sort key), only the events older than it.
     /// </summary>
-    Task<(List<Dictionary<string, object>> Items, bool More)> GetLatestByTransactionAsync(string transactionId, int limit);
+    Task<(List<Dictionary<string, object>> Items, bool More)> GetLatestByTransactionAsync(
+        string transactionId, int limit, string? before = null);
 
     /// <summary>Recent events across all transactions (newest first) for the admin audit log.</summary>
     Task<List<Dictionary<string, object>>> GetRecentAsync(int limit);

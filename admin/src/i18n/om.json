@@ -415,6 +415,7 @@
     "notMeasured": "Hin safaramne",
     "late": "Tureera: yeroo xumuraa booda ga'e, akka ragaatti kuufame, hin lakkaa'amne",
     "outOfRange": "Km 5 ol fagaata: kuufame, akka hin safaramneetti lakkaa'ame",
+    "mocked": "Bilbilli bakka GPS kana akka bakka sobaatti mallatteesse: kuufame, akka hin safaramneetti lakkaa'ame",
     "by": "Kan erge",
     "lastReopen": "Irra deebiin banameera",
     "exit_pending": "Yeroo xumuraa haaraan gara eeggannaatti deebi'e",
@@ -460,6 +461,13 @@
     "noShowEvent_upheld": "Dhabamuun konkolaachisaa duraan cimeera, akkuma jiruttis tura. Fuula maqaa konkolaachisaa irratti ilaali.",
     "noShowEvent_off": "Adabbiin maqaa asitti cufameera, kanaaf dhabamuun tokkollee hin galmoofne.",
     "noShowEvent_failed": "Dhabamuun konkolaachisaa dhiifama argachuu hin dandeenye. Fuula maqaa konkolaachisaa irratti dhiifama kenni."
+  },
+  "dropoff": {
+    "title": "Mirkaneessa argamuu bakka buufannaa",
+    "kind_checkIn": "Bakka buufannaa ga'uu (konkolaachisaa)",
+    "kind_attempt": "Yaalii bakka buufannaa hunda irraa km 5 ol fagaatee (konkolaachisaa)",
+    "distance": "Fageenya bakka buufannaa dhihoo irraa",
+    "outOfRange": "Bakka buufannaa hunda irraa km 5 ol fagaata: akka ragaatti kuufame, akka mirkaneessa argamuutti hin lakkaa'amu"
   },
   "conduct": {
     "title": "Amala walharkaan qaqqabsiisuu",
@@ -718,7 +726,8 @@
     "profileHistoryEmpty": "Jijjiiramni piroofaayilii hin jiru.",
     "profileHistoryUnavailable": "Seenaan piroofaayilii fe'amuu hin dandeenye.",
     "profileHistoryDeleted": "Herrega haqameef hin agarsiifamu.",
-    "profileHistoryMore": "Jijjiirama dhihoo 50 qofatu agarsiifama.",
+    "profileHistoryLoadOlder": "Jijjiirama durii fe'i",
+    "profileHistoryOlderFailed": "Jijjiiramni durii fe'amuu hin dandeenye.",
     "profileHistoryNoDetail": "Bal'inni hin argamu.",
     "profileHistoryNone": "(hin jiru)"
   },

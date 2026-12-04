@@ -4,24 +4,10 @@ import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { ReputationPanel } from "@/components/reputation/ReputationPanel";
 import { useLocale } from "@/hooks/useLocale";
-import { useUserDetail, useUserAction } from "@/hooks/useQuery";
+import { useOlderProfileHistory, useUserDetail, useUserAction } from "@/hooks/useQuery";
 import { formatDate, formatDateTime } from "@/lib/i18n";
+import { olderCursorOf, profileHistoryPageOf, type ProfileHistoryPage } from "@/lib/profileHistory";
 import { isDeletedUser, userName, userPhone } from "@/lib/user";
-
-/** FUP-317: one changed field of a profile edit, as GET /admin/users/{id} sends it (`from` absent when there was none). */
-interface ProfileFieldChange {
-  field: string;
-  from?: string;
-  to?: string;
-}
-
-/** FUP-317: one accepted profile edit, newest first in `profileHistory`. */
-interface ProfileEdit {
-  editedAt: string;
-  actor: string;
-  actorRole?: string;
-  changes: ProfileFieldChange[];
-}
 
 const FIELD_LABELS: Record<string, string> = {
   displayName: "users.name",
@@ -32,18 +18,33 @@ const FIELD_LABELS: Record<string, string> = {
 /**
  * FUP-317: the user's name, woreda and company name history from the profile edit audit rows, so a name changed
  * around a disputed order or a fraud case can be traced. Absent from the response: not configured or not read.
+ * FUP-420: "Load older edits" reads the next 50 before the oldest one shown, until the first edit is reached.
  */
 function ProfileHistory({
-  history,
-  more,
+  userId,
+  first,
   deleted,
   t,
 }: {
-  history: ProfileEdit[] | undefined;
-  more: boolean;
+  userId: string;
+  first: ProfileHistoryPage | null;
   deleted: boolean;
   t: (key: string) => string;
 }) {
+  const [started, setStarted] = useState(false);
+  const cursor = deleted ? null : olderCursorOf(first);
+  const older = useOlderProfileHistory(userId, cursor, started);
+  const history = first ? [...first.edits, ...(older.data?.pages.flatMap((page) => page.edits) ?? [])] : undefined;
+  // Before the first click the first page decides; after it, the last page read (a failed read keeps the button).
+  const moreToLoad = cursor != null && (!started || !older.data || older.hasNextPage);
+  const busy = started && older.isFetching;
+
+  function loadOlder() {
+    if (!started) setStarted(true);
+    else if (!older.data) void older.refetch();
+    else void older.fetchNextPage();
+  }
+
   let body;
   if (deleted) {
     body = <p className="text-sm text-slate">{t("users.profileHistoryDeleted")}</p>;
@@ -88,8 +89,22 @@ function ProfileHistory({
     <Card>
       <h3 className="mb-4 text-[15px] font-extrabold">{t("users.profileHistory")}</h3>
       {body}
-      {!deleted && history && more && (
-        <p className="mt-3 text-xs text-slate">{t("users.profileHistoryMore")}</p>
+      {started && older.isError && (
+        <p role="alert" className="mt-3 text-sm text-danger">
+          {t("users.profileHistoryOlderFailed")}
+        </p>
+      )}
+      {moreToLoad && (
+        <div className="mt-3 flex justify-center">
+          <button
+            type="button"
+            onClick={loadOlder}
+            disabled={busy}
+            className="rounded-[10px] border border-field px-3 py-1 text-sm hover:bg-paper disabled:opacity-50"
+          >
+            {busy ? t("common.loading") : t("users.profileHistoryLoadOlder")}
+          </button>
+        </div>
       )}
     </Card>
   );
@@ -108,8 +123,7 @@ export function UserDetailPage() {
   const suspendReason = typeof resp?.suspendReason === "string" ? resp.suspendReason : "";
   // FUP-317: newest first, at most 50; absent when the server could not read it or withheld it. The server says
   // profileHistoryHidden for a deleting or deleted account (the phone is still set while the deletion runs).
-  const profileHistory = Array.isArray(resp?.profileHistory) ? (resp.profileHistory as ProfileEdit[]) : undefined;
-  const profileHistoryMore = resp?.profileHistoryMore === true;
+  const profileHistory = profileHistoryPageOf(resp);
   const profileHistoryHidden =
     resp?.profileHistoryHidden === true || isDeletedUser(resp?.user as Record<string, unknown> | undefined);
 
@@ -196,12 +210,7 @@ export function UserDetailPage() {
         </Card>
 
         <div className="lg:col-span-2">
-          <ProfileHistory
-            history={profileHistory}
-            more={profileHistoryMore}
-            deleted={profileHistoryHidden}
-            t={t}
-          />
+          <ProfileHistory userId={id || ""} first={profileHistory} deleted={profileHistoryHidden} t={t} />
         </div>
 
         {/* ESC-32: points, tier, tags, restrictions and events, with the admin actions. */}

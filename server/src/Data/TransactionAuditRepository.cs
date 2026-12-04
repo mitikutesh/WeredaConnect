@@ -96,11 +96,11 @@ public sealed class TransactionAuditRepository : ITransactionAuditRepository
 
     /// <inheritdoc />
     public async Task<(List<Dictionary<string, object>> Items, bool More)> GetLatestByTransactionAsync(
-        string transactionId, int limit)
+        string transactionId, int limit, string? before = null)
     {
         // One page, newest first. One row more than asked tells whether older rows exist (a LastEvaluatedKey alone
         // also comes back when the page ends exactly on the last row).
-        var response = await _dynamoDb.QueryAsync(new QueryRequest
+        var request = new QueryRequest
         {
             TableName = _tableName,
             KeyConditionExpression = "transactionId = :id",
@@ -110,7 +110,16 @@ public sealed class TransactionAuditRepository : ITransactionAuditRepository
             },
             ScanIndexForward = false,
             Limit = limit + 1
-        });
+        };
+        if (!string.IsNullOrEmpty(before))
+        {
+            // FUP-420: the next page older than the last row shown (timestamp is a reserved word).
+            request.KeyConditionExpression = "transactionId = :id AND #ts < :before";
+            request.ExpressionAttributeNames = new Dictionary<string, string> { { "#ts", "timestamp" } };
+            request.ExpressionAttributeValues[":before"] = new AttributeValue { S = before };
+        }
+
+        var response = await _dynamoDb.QueryAsync(request);
 
         var items = (response.Items ?? []).Select(DynamoDbHelper.FromItem).ToList();
         var more = items.Count > limit;
