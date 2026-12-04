@@ -9,7 +9,9 @@ import 'package:wereda_connect/core/models/crop_status_wire.dart';
 import 'package:wereda_connect/core/models/message.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_commitment.dart';
+import 'package:wereda_connect/core/models/order_status_sets.dart';
 import 'package:wereda_connect/core/models/order_status_wire.dart';
+import 'package:wereda_connect/core/models/rating.dart';
 import 'package:wereda_connect/core/models/trip.dart';
 import 'package:wereda_connect/core/models/trip_capacity.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
@@ -668,8 +670,11 @@ class IsarMarketplaceSync implements MarketplaceSync {
   /// forgets the photo path the phone kept ([_forgetArrivalPhoto], FUP-336),
   /// and so does the arrival photo's own `delivery_photo` refused for good
   /// (FUP-373: the executor hands it over without announcing it), only when
-  /// the kept path is that operation's file. Other entity types are left
-  /// alone.
+  /// the kept path is that operation's file. A rating refused for its order
+  /// (`RATING_FORBIDDEN`, FUP-546) was never stored, so its local copy is
+  /// removed and the order no longer shows it as rated; the executor keeps
+  /// a not-delivered refusal instead while [ratingAwaitsDelivery] holds.
+  /// Other entity types are left alone.
   Future<void> revertRejected(SyncOperation operation, String message) async {
     if (operation.entityType == 'delivery') {
       await _revertRejectedDelivery(operation);
@@ -718,6 +723,17 @@ class IsarMarketplaceSync implements MarketplaceSync {
               .messageIdEqualTo(operation.entityId)
               .deleteAll();
         });
+      }
+      return;
+    }
+    if (operation.entityType == 'rating') {
+      if (isRatingRefusalMessage(message)) {
+        await _isar.writeTxn(
+          () => _isar.ratings
+              .filter()
+              .ratingIdEqualTo(operation.entityId)
+              .deleteAll(),
+        );
       }
       return;
     }
@@ -985,6 +1001,47 @@ class IsarMarketplaceSync implements MarketplaceSync {
     } on FormatException {
       return null;
     }
+  }
+
+  /// FUP-546 review (sync-protocol.md 1.78.0): whether a rating the server
+  /// refused as not delivered may still land, so the executor retries it and
+  /// keeps it. True when this phone holds that its order is or is about to
+  /// be delivered: a delivery of the order reads `delivered` (the buyer's
+  /// confirm, saved here before the server has it), an operation of one of
+  /// its deliveries is still on its way (a confirm the server held back), or
+  /// the order reads delivered ([deliveredOrderStatuses]; the server's own
+  /// order read right after the confirm is eventually consistent). Once a
+  /// refused confirm went back to the server's delivery, none holds and the
+  /// rating is removed.
+  Future<bool> ratingAwaitsDelivery(SyncOperation operation) async {
+    final orderId = _ratingOrderId(operation);
+    if (orderId == null) return false;
+    final order =
+        await _isar.orders.filter().orderIdEqualTo(orderId).findFirst();
+    if (order != null && deliveredOrderStatuses.contains(order.status)) {
+      return true;
+    }
+    final deliveries =
+        await _isar.deliverys.filter().orderIdEqualTo(orderId).findAll();
+    for (final delivery in deliveries) {
+      if (delivery.status == DeliveryStatus.delivered) return true;
+      if (await _hasOpenUploads('delivery', delivery.deliveryId)) return true;
+    }
+    return false;
+  }
+
+  /// The order of a queued rating: its payload's `orderId`, else the
+  /// `{orderId}:{rateeId}` id.
+  static String? _ratingOrderId(SyncOperation operation) {
+    try {
+      final data = jsonDecode(operation.data);
+      final orderId = data is Map ? data['orderId'] : null;
+      if (orderId is String && orderId.isNotEmpty) return orderId;
+    } on FormatException {
+      // Fall back to the id.
+    }
+    final separator = operation.entityId.indexOf(':');
+    return separator > 0 ? operation.entityId.substring(0, separator) : null;
   }
 
   /// Whether an operation for this entity is still on its way to the server

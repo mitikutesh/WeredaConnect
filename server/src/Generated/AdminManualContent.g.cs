@@ -3099,7 +3099,7 @@ The farmer takes no photo. Every party of the delivery, and the admin, can see a
 4. The server checks the taker, that the object exists (`DELIVERY_PHOTO_MISSING`), its size and type, and that the handoff it belongs to is on the row. If the handoff has not reached the server yet, the photo waits (`deferred`).
 5. Before writing, the server copies the photo at the exact version it saw to a kept key under `evidence/photos/`, which no expiry rule touches. The delivery records the photo, its storage version, and the kept copy. The delivery version does not move, so this never conflicts with other phones.
 
-Every refusal starts with `DELIVERY_PHOTO_` and is final. A storage or table failure is `deferred` (`DELIVERY_PHOTO_PENDING`) and retried without using a retry.
+Every refusal starts with `DELIVERY_PHOTO_` and is final, with one exception: on `DELIVERY_PHOTO_MISSING` (the upload expired before the attach) a phone that still keeps the file uploads it once more under a new key. A storage or table failure is `deferred` (`DELIVERY_PHOTO_PENDING`) and retried without using a retry.
 
 Late evidence: on a system dispute (T8 or T9) that no admin has decided yet, the trucker's arrival photo and the buyer's drop-off photo are still accepted and marked late (`arrivalPhotoLateAt`, `dropoffPhotoLateAt`). The admin sees them marked "attached late". On any other disputed delivery without the handoff, the photo is refused.
 
@@ -7419,7 +7419,7 @@ Sources: mobile/lib/features/conflict_resolution/presentation/screens/conflict_r
 | `Internal server error.` | Unexpected server failure | Retried |
 | `CROP_UNAUTHORIZED`, `TRIP_UNAUTHORIZED`, `INTENT_UNAUTHORIZED`, `RATING_UNAUTHORIZED`, `MATCH_EVENT_UNAUTHORIZED`, `ORDER_UNAUTHORIZED`, `DELIVERY_UNAUTHORIZED` | Wrong role, or not the owner or party | Permanent, except the plain role gates ("Only farmers can ...") which are retried |
 | `CROP_VALIDATION`, `TRIP_VALIDATION`, `DELIVERY_VALIDATION` | Bad field values | Permanent |
-| `CROP_PROFILE_*`, `TRIP_PROFILE_*`, `ORDER_PROFILE_*`, `DELIVERY_PROFILE_*` (`UNAVAILABLE`, `INCOMPLETE`) | The user's profile could not be read or is missing data | Retried |
+| `CROP_PROFILE_*`, `TRIP_PROFILE_*`, `ORDER_PROFILE_*`, `DELIVERY_PROFILE_*` (`UNAVAILABLE`, `INCOMPLETE`) | The user's profile could not be read or is missing data | Retried. An `*_INCOMPLETE` is shown once, when the retries run out ("Not sent yet: your profile has no name"; a delivery's text names no one), once per entity while the app runs, and the operation stays queued; a profile edit that saves a name sends it again, otherwise Retry in the sync sheet |
 | `CROP_CONTACT_IN_TEXT`, `TRIP_CONTACT_IN_TEXT`, `AUTH_027`, the drop-off note's code | A phone number in text buyers read | Permanent, local change undone; writes a `CONTACT_IN_TEXT_REFUSED` fraud signal (weight 5) |
 | `ORDER_*` (all but `ORDER_KYC_REQUIRED` and `ORDER_PROFILE_*`) | Order refused | Permanent, local order put back |
 | `ORDER_KYC_REQUIRED` | Buyer must verify identity | Rejected, order put back, user asked to verify |
@@ -7431,7 +7431,8 @@ Sources: mobile/lib/features/conflict_resolution/presentation/screens/conflict_r
 | `TRIP_TERMINAL_STATE`, `TRIP_ALREADY_CANCELLED` | Trip already finished | Permanent, local trip put back |
 | `MESSAGE_CONTACT_LOCKED` | Chat not open | Permanent, local message removed |
 | `LOCATION_VALIDATION`, `LOCATION_NOT_TRUCKER`, `LOCATION_SHARING_ENDED`, `LOCATION_RATE_LIMITED`, `LOCATION_STALE` | Location point refused | Permanent, not announced |
-| `DELIVERY_PHOTO_*` | Handoff photo refused | Permanent, not announced |
+| `DELIVERY_PHOTO_*` | Handoff photo refused | Permanent, not announced. `DELIVERY_PHOTO_MISSING` while the phone still keeps the file: uploaded once more under a new key first |
+| `RATING_FORBIDDEN` | Not the buyer's order, not delivered yet, or in dispute | Permanent, the local rating removed; the in-dispute and not-delivered refusals have their own text. The not-delivered refusal is retried and the rating kept instead while the phone holds that the order is or is about to be delivered (its confirm saved there or still on its way, or the order reading delivered) |
 | `CHECKIN_VALIDATION`, `CHECKIN_NOT_PARTY`, `CHECKIN_TOO_EARLY`, `CHECKIN_TOO_FAR`, `CHECKIN_NOT_OPEN`, `CHECKIN_TOO_LATE` | Check-in refused | Permanent |
 | `USER_PROFILE_VALIDATION` | Bad profile edit | Permanent; the phone reloads the profile from the server |
 | `*_UNAVAILABLE` (`MESSAGE_`, `RATING_`, `INTENT_`, `USER_PROFILE_`, `MATCH_EVENT_`) | Feature not configured on this environment | Retried |

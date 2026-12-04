@@ -373,7 +373,7 @@ The farmer takes no photo. Every party of the delivery, and the admin, can see a
 4. The server checks the taker, that the object exists (`DELIVERY_PHOTO_MISSING`), its size and type, and that the handoff it belongs to is on the row. If the handoff has not reached the server yet, the photo waits (`deferred`).
 5. Before writing, the server copies the photo at the exact version it saw to a kept key under `evidence/photos/`, which no expiry rule touches. The delivery records the photo, its storage version, and the kept copy. The delivery version does not move, so this never conflicts with other phones.
 
-Every refusal starts with `DELIVERY_PHOTO_` and is final. A storage or table failure is `deferred` (`DELIVERY_PHOTO_PENDING`) and retried without using a retry.
+Every refusal starts with `DELIVERY_PHOTO_` and is final, with one exception: on `DELIVERY_PHOTO_MISSING` (the upload expired before the attach) a phone that still keeps the file uploads it once more under a new key. A storage or table failure is `deferred` (`DELIVERY_PHOTO_PENDING`) and retried without using a retry.
 
 Late evidence: on a system dispute (T8 or T9) that no admin has decided yet, the trucker's arrival photo and the buyer's drop-off photo are still accepted and marked late (`arrivalPhotoLateAt`, `dropoffPhotoLateAt`). The admin sees them marked "attached late". On any other disputed delivery without the handoff, the photo is refused.
 

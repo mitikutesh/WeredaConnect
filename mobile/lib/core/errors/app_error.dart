@@ -278,6 +278,30 @@ enum AppErrorCode {
   /// `TRIP_VALIDATION` on a queued trip change: the details the trucker
   /// entered were not accepted (BUG-L9).
   tripDetailsNotAccepted,
+
+  /// FUP-570: a crop listing, trip or order create refused because the
+  /// user's profile has no name (`CROP_PROFILE_INCOMPLETE`,
+  /// `TRIP_PROFILE_INCOMPLETE`, `ORDER_PROFILE_INCOMPLETE`). Web sends it at
+  /// once, so nothing was saved.
+  profileNameMissing,
+
+  /// The same on the phone once its retries ran out: the change stays queued
+  /// and goes again when the name is saved.
+  profileNameMissingKept,
+
+  /// FUP-570: a queued delivery create refused because one of its parties
+  /// has no name on their profile (`DELIVERY_PROFILE_INCOMPLETE`), once the
+  /// phone's retries ran out; the delivery stays queued. Web keeps the
+  /// delivery screens' own code (`DeliveryErrorCode.partyNameMissing`).
+  deliveryPartyNameMissingKept,
+
+  /// FUP-546: a rating refused because the order is in dispute
+  /// (`RATING_FORBIDDEN`); it was not saved, and the phone removed its copy.
+  ratingInDispute,
+
+  /// FUP-546: a rating refused because the order is not delivered yet
+  /// (`RATING_FORBIDDEN`); it was not saved, and the phone removed its copy.
+  ratingNotDelivered,
   unknown,
 }
 
@@ -356,6 +380,18 @@ AppErrorCode mapErrorToCode(Object error) {
     SyncRejectedException(:final message)
         when isAppUpdateRequiredMessage(message) =>
       AppErrorCode.appUpdateRequired,
+    // FUP-570: a create refused for the user's own profile, which has no
+    // name.
+    SyncRejectedException(:final message)
+        when isOwnProfileIncompleteMessage(message) =>
+      AppErrorCode.profileNameMissing,
+    // FUP-546: a rating refused for its order.
+    SyncRejectedException(:final message)
+        when isRatingInDisputeMessage(message) =>
+      AppErrorCode.ratingInDispute,
+    SyncRejectedException(:final message)
+        when isRatingNotDeliveredMessage(message) =>
+      AppErrorCode.ratingNotDelivered,
     SyncRejectedException(:final message)
         when isReputationRestrictedMessage(message) =>
       AppErrorCode.reputationRestricted,
@@ -562,6 +598,12 @@ String localizeErrorCode(
     AppErrorCode.listingDetailsNotAccepted =>
       l10n.errorListingDetailsNotAccepted,
     AppErrorCode.tripDetailsNotAccepted => l10n.errorTripDetailsNotAccepted,
+    AppErrorCode.profileNameMissing => l10n.errorProfileNameMissing,
+    AppErrorCode.profileNameMissingKept => l10n.errorProfileNameMissingKept,
+    AppErrorCode.deliveryPartyNameMissingKept =>
+      l10n.errorDeliveryPartyNameMissingKept,
+    AppErrorCode.ratingInDispute => l10n.errorRatingInDispute,
+    AppErrorCode.ratingNotDelivered => l10n.errorRatingNotDelivered,
     AppErrorCode.validation ||
     AppErrorCode.notFound ||
     AppErrorCode.server ||
@@ -576,7 +618,9 @@ String localizeErrorCode(
 /// delivery cancel refused after pickup was undone (ESC-08), and so was a
 /// delivery dispute that was refused or too late (ESC-07); a crop or trip
 /// change refused by reputation, bookings or active orders was undone (ESC-12
-/// part B); any other refused change was not saved on the server.
+/// part B); any other refused change was not saved on the server. A create
+/// refused for a profile with no name ran out of its retries and stays
+/// queued (FUP-570); a refused rating was removed (FUP-546).
 ///
 /// A code with its own text wins over the generic create text: "choose
 /// another truck" or "update the app" already says the order must be placed
@@ -593,6 +637,17 @@ AppErrorCode syncRejectionErrorCode({
     return entityType == 'order'
         ? AppErrorCode.appUpdateRequired
         : AppErrorCode.appUpdateRequiredKept;
+  }
+  // FUP-570: the order is kept too, unlike any other refused order create.
+  if (isOwnProfileIncompleteMessage(message)) {
+    return AppErrorCode.profileNameMissingKept;
+  }
+  if (isDeliveryProfileIncompleteMessage(message)) {
+    return AppErrorCode.deliveryPartyNameMissingKept;
+  }
+  if (isRatingInDisputeMessage(message)) return AppErrorCode.ratingInDispute;
+  if (isRatingNotDeliveredMessage(message)) {
+    return AppErrorCode.ratingNotDelivered;
   }
   // The real reason for any entity and action: the account is under review.
   if (isFraudAccountHeldMessage(message)) return AppErrorCode.accountHeld;

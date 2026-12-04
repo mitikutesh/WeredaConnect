@@ -390,4 +390,107 @@ void main() {
       );
     }
   });
+
+  // FUP-570 (sync-protocol.md 1.78.0): web creates the delivery straight on
+  // /sync, so a party without a name on their profile reaches the bloc and
+  // gets a text that names no one, for both kinds of delivery.
+  group('a delivery refused for a party without a name', () {
+    const refusal = SyncRejectedException(
+      'DELIVERY_PROFILE_INCOMPLETE: The farmer has no name on their profile. '
+      'Ask them to add one before creating a delivery.',
+    );
+
+    Future<void> expectPartyNameMissing(
+      DeliveryBloc bloc,
+      DeliveryEvent event,
+    ) async {
+      final done = expectLater(
+        bloc.stream,
+        emitsThrough(
+          isA<DeliveryError>().having(
+            (e) => e.code,
+            'code',
+            DeliveryErrorCode.partyNameMissing,
+          ),
+        ),
+      );
+      bloc.add(event);
+      await done;
+    }
+
+    test('a trucker delivery', () async {
+      final repository = _MockRepository();
+      when(
+        () => repository.createDelivery(
+          tripId: any(named: 'tripId'),
+          orderId: any(named: 'orderId'),
+          listingId: any(named: 'listingId'),
+          farmerId: any(named: 'farmerId'),
+          farmerName: any(named: 'farmerName'),
+          truckerId: any(named: 'truckerId'),
+          truckerName: any(named: 'truckerName'),
+          buyerId: any(named: 'buyerId'),
+          buyerName: any(named: 'buyerName'),
+          qrToken: any(named: 'qrToken'),
+        ),
+      ).thenThrow(refusal);
+      final bloc = DeliveryBloc(repository: repository);
+      addTearDown(bloc.close);
+
+      await expectPartyNameMissing(
+        bloc,
+        const CreateDelivery(
+          tripId: 'trip-1',
+          orderId: 'order-1',
+          listingId: 'listing-1',
+          farmerId: 'farmer-1',
+          farmerName: '',
+          truckerId: 'trucker-1',
+          truckerName: 'Trucker',
+          buyerId: 'buyer-1',
+          buyerName: 'Buyer',
+          qrToken: 'qr',
+        ),
+      );
+    });
+
+    test('a self-pickup delivery', () async {
+      final repository = _MockRepository();
+      when(
+        () => repository.createSelfPickupDelivery(
+          orderId: any(named: 'orderId'),
+          listingId: any(named: 'listingId'),
+          farmerId: any(named: 'farmerId'),
+          farmerName: any(named: 'farmerName'),
+          buyerId: any(named: 'buyerId'),
+          buyerName: any(named: 'buyerName'),
+        ),
+      ).thenThrow(refusal);
+      final bloc = DeliveryBloc(repository: repository);
+      addTearDown(bloc.close);
+
+      await expectPartyNameMissing(
+        bloc,
+        const CreateSelfPickupDelivery(
+          orderId: 'order-1',
+          listingId: 'listing-1',
+          farmerId: 'farmer-1',
+          farmerName: '',
+          buyerId: 'buyer-1',
+          buyerName: 'Buyer',
+        ),
+      );
+    });
+
+    test('has its own text in en, am and om', () async {
+      for (final locale in ['en', 'am', 'om']) {
+        final l10n = await AppLocalizations.delegate.load(Locale(locale));
+        final text =
+            localizeDeliveryError(l10n, DeliveryErrorCode.partyNameMissing);
+        expect(text, l10n.deliveryErrorPartyNameMissing, reason: locale);
+        expect(text, isNot(l10n.deliveryErrorGeneric), reason: locale);
+        expect(text, isNotEmpty, reason: locale);
+      }
+    });
+  });
 }
