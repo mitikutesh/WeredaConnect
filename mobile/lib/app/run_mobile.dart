@@ -233,7 +233,8 @@ Future<void> runMobile({
     // back to the server's view (sync-protocol.md 1.10.0); so do refused
     // deliveries, crop listings and trips (1.11.0, 1.12.0, 1.17.0), a
     // refused profile edit (1.72.0, FUP-315), and a refused rating is
-    // removed (1.78.0, FUP-546).
+    // removed (1.78.0, FUP-546; not a not-delivered one the executor keeps
+    // through ratingAwaitsDelivery below).
     onPermanentRejection: (operation, message) async {
       if (operation.entityType == userProfileEntityType) {
         await profileRepository.revertRefusedEdit(
@@ -263,6 +264,9 @@ Future<void> runMobile({
     // FUP-406: a handoff photo whose upload expired before its attach goes
     // up once more while the phone keeps the file.
     recoverRefused: deliveryPhotoPreflight.uploadAgainIfMissing,
+    // FUP-546: a rating refused as not delivered is retried, not removed,
+    // while this phone holds that its order is or is about to be delivered.
+    ratingAwaitsDelivery: marketplaceSync.ratingAwaitsDelivery,
   );
   final syncWorker = SyncWorker(
     executor: syncExecutor,

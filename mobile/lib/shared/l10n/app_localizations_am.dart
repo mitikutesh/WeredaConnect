@@ -6564,7 +6564,7 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get errorDeliveryPartyNameMissingKept =>
-      'ማድረሱ ገና አልተፈጠረም፤ በዚህ ትዕዛዝ ላይ ያለ አንድ ሰው በመገለጫው ላይ ስም የለውም። በስልክዎ ላይ ተቀምጧል። ስሙ በመገለጫ፣ መገለጫ አርትዕ ውስጥ ከታከለ በኋላ አሁን ላክ የሚለውን ይንኩ።';
+      'ማድረሱ ገና አልተፈጠረም፤ በዚህ ትዕዛዝ ላይ ያለ አንድ ሰው በመገለጫው ላይ ስም የለውም። በስልክዎ ላይ ተቀምጧል። ስሙ በመገለጫ፣ መገለጫ አርትዕ ውስጥ ከታከለ በኋላ እንደገና ሞክር የሚለውን ይንኩ።';
 
   @override
   String get errorRatingInDispute =>
@@ -6572,5 +6572,5 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get errorRatingNotDelivered =>
-      'ይህ ትዕዛዝ ገና አልደረሰም፣ ስለዚህ ደረጃዎ አልተቀመጠም። ከደረሰ በኋላ እንደገና ደረጃ ይስጡ።';
+      'ደረጃው አልተቀመጠም፤ ይህ ትዕዛዝ እንደደረሰ አልተመዘገበም።';
 }

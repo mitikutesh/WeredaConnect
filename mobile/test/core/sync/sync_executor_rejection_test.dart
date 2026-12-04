@@ -6,15 +6,23 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
 import 'package:isar/isar.dart';
+import 'package:mocktail/mocktail.dart';
 
+import 'package:wereda_connect/core/database/schemas/delivery.dart';
+import 'package:wereda_connect/core/database/schemas/order.dart';
+import 'package:wereda_connect/core/database/schemas/rating.dart';
 import 'package:wereda_connect/core/database/schemas/sync_operation.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
+import 'package:wereda_connect/core/network/api_client.dart';
 import 'package:wereda_connect/core/security/security_events.dart';
 import 'package:wereda_connect/core/sync/connectivity_monitor.dart';
+import 'package:wereda_connect/core/sync/isar_marketplace_sync.dart';
 import 'package:wereda_connect/core/sync/sync_executor.dart';
 import 'package:wereda_connect/core/sync/sync_queue.dart';
 
 import '../../helpers/wait_for.dart';
+
+class _MockApiClient extends Mock implements ApiClient {}
 
 class _FakeConnectivitySource implements ConnectivitySource {
   // Closed in tearDown.
@@ -57,6 +65,7 @@ void main() {
     required SecurityEvents securityEvents,
     PermanentRejectionHandler? onPermanentRejection,
     RefusalRecovery? recoverRefused,
+    RatingDeliveryCheck? ratingAwaitsDelivery,
   }) =>
       SyncExecutor(
         syncQueue: syncQueue,
@@ -68,12 +77,13 @@ void main() {
         onPermanentRejection: onPermanentRejection ??
             (op, message) async => reverts.add((op, message)),
         recoverRefused: recoverRefused,
+        ratingAwaitsDelivery: ratingAwaitsDelivery,
       );
 
   setUp(() async {
     tempDir = Directory.systemTemp.createTempSync('sync_rejection_test_');
     isar = await Isar.open(
-      [SyncOperationSchema],
+      [SyncOperationSchema, OrderSchema, DeliverySchema, RatingSchema],
       directory: tempDir.path,
       name: 'sync_rejection_${DateTime.now().microsecondsSinceEpoch}',
     );
@@ -2729,6 +2739,44 @@ void main() {
       });
     }
 
+    test('told once while the app runs, again only after a name is saved',
+        () async {
+      await enqueue(
+        'op-1',
+        entityType: 'crop_listing',
+        entityId: 'crop-1',
+        action: 'create',
+      );
+      await spendRetries(cropMessage);
+      await waitFor(() => rejections().isNotEmpty);
+      expect(rejections(), hasLength(1));
+
+      // A reconnect gives the retries back; they run out again, untold.
+      expect(await syncQueue.retryFailed(), 1);
+      await spendRetries(cropMessage);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        (await syncQueue.getOperation('op-1'))!.status,
+        SyncStatus.failed,
+      );
+      expect(rejections(), hasLength(1));
+
+      // A saved name clears what was told: a refusal after it is told.
+      await enqueue(
+        'op-name',
+        entityType: 'user',
+        entityId: 'farmer-1',
+        data: '{"displayName":"Abebe Kebede"}',
+      );
+      replyWith([
+        {'operationId': 'op-name', 'status': 'success', 'serverVersion': 2},
+      ]);
+      await executor.executeBatch();
+      await spendRetries(cropMessage);
+      await waitFor(() => rejections().length == 2);
+      expect(rejections().last.entityId, 'crop-1');
+    });
+
     test('a profile that could not be read is not told', () async {
       await enqueue(
         'op-1',
@@ -2922,6 +2970,206 @@ void main() {
       await executor.executeBatch();
 
       expect(asked, 0);
+    });
+  });
+
+  // FUP-546 review (sync-protocol.md 1.78.0): the server can answer
+  // "not delivered" to a rating that will pass (a confirm it held back in
+  // the same batch, its eventually consistent order read). While the phone
+  // holds that the order is or is about to be delivered, the rating is
+  // retried and kept, as before 1.78.0.
+  group('a rating refused as not delivered', () {
+    const notDelivered = 'RATING_FORBIDDEN: You can only rate a delivered '
+        'order (delivered, disbursing or settled).';
+    const inDispute =
+        'RATING_FORBIDDEN: This order is in dispute and cannot be rated.';
+    const deliveryId = 'del-1';
+    const ratingId = 'order-1:farmer-1';
+    late IsarMarketplaceSync sync;
+
+    setUp(() {
+      sync = IsarMarketplaceSync(api: _MockApiClient(), isar: isar);
+      executor.dispose();
+      executor = buildExecutor(
+        securityEvents: events,
+        onPermanentRejection: (op, message) async {
+          reverts.add((op, message));
+          await sync.revertRejected(op, message);
+        },
+        ratingAwaitsDelivery: sync.ratingAwaitsDelivery,
+      );
+    });
+
+    Future<void> putDelivery(DeliveryStatus status) => isar.writeTxn(() async {
+          await isar.deliverys.put(
+            Delivery()
+              ..deliveryId = deliveryId
+              ..orderId = 'order-1'
+              ..tripId = 'trip-1'
+              ..listingId = 'listing-1'
+              ..farmerId = 'farmer-1'
+              ..farmerName = 'Farmer'
+              ..truckerId = 'trucker-1'
+              ..truckerName = 'Trucker'
+              ..buyerId = 'buyer-1'
+              ..buyerName = 'Buyer'
+              ..qrToken = 'qr'
+              ..status = status
+              ..createdAt = DateTime.utc(2026, 11)
+              ..updatedAt = DateTime.utc(2026, 11)
+              ..version = 2,
+          );
+        });
+
+    /// The buyer rated: the phone's rating and its queued create.
+    Future<void> rate() async {
+      await isar.writeTxn(() async {
+        await isar.ratings.put(
+          Rating()
+            ..ratingId = ratingId
+            ..orderId = 'order-1'
+            ..raterId = 'buyer-1'
+            ..rateeId = 'farmer-1'
+            ..rateeRole = 'farmer'
+            ..stars = 4
+            ..createdAt = DateTime.utc(2026, 11)
+            ..updatedAt = DateTime.utc(2026, 11)
+            ..version = 1,
+        );
+      });
+      await enqueue(
+        'op-rating',
+        entityType: 'rating',
+        entityId: ratingId,
+        action: 'create',
+        data: '{"orderId":"order-1","stars":4}',
+      );
+    }
+
+    Future<void> enqueueConfirm() => enqueue(
+          'op-confirm',
+          entityType: 'delivery',
+          entityId: deliveryId,
+          data: '{"status":"delivered","version":2}',
+        );
+
+    Future<bool> ratingKept() async =>
+        await isar.ratings.filter().ratingIdEqualTo(ratingId).findFirst() !=
+        null;
+
+    test('behind a confirm held back in the same batch: kept and retried',
+        () async {
+      // The confirm is saved on the phone, so the live trip offers Rate.
+      await putDelivery(DeliveryStatus.delivered);
+      await enqueueConfirm();
+      await rate();
+      replyWith([
+        {
+          'operationId': 'op-confirm',
+          'status': 'deferred',
+          'message': 'DELIVERY_NONCE_PENDING: Waiting for the pickup code.',
+        },
+        error('op-rating', notDelivered),
+      ]);
+
+      await executor.executeBatch();
+      await Future<void>.delayed(Duration.zero);
+
+      final op = await syncQueue.getOperation('op-rating');
+      expect(op!.status, SyncStatus.pending);
+      expect(op.retryCount, 1);
+      expect(SyncQueue.isRejected(op), isFalse);
+      expect(await ratingKept(), isTrue);
+      expect(reverts, isEmpty);
+      expect(rejections(), isEmpty, reason: 'not told');
+
+      // The confirm lands, then the rating.
+      replyWith([
+        {'operationId': 'op-confirm', 'status': 'success', 'serverVersion': 3},
+        {'operationId': 'op-rating', 'status': 'success', 'serverVersion': 1},
+      ]);
+      await executor.executeBatch();
+      expect(
+        (await syncQueue.getOperation('op-rating'))!.status,
+        SyncStatus.synced,
+      );
+      expect(await ratingKept(), isTrue);
+    });
+
+    test("the server's stale order read after a confirm that landed: kept",
+        () async {
+      await putDelivery(DeliveryStatus.delivered);
+      await enqueueConfirm();
+      await syncQueue.markAsSynced('op-confirm');
+      await rate();
+      replyWith([error('op-rating', notDelivered)]);
+
+      await executor.executeBatch();
+      await Future<void>.delayed(Duration.zero);
+
+      final op = await syncQueue.getOperation('op-rating');
+      expect(op!.status, SyncStatus.pending);
+      expect(op.retryCount, 1);
+      expect(await ratingKept(), isTrue);
+      expect(rejections(), isEmpty);
+    });
+
+    test('after the confirm was refused and reverted: removed and told',
+        () async {
+      // The refused confirm went back to the server's delivery.
+      await putDelivery(DeliveryStatus.inTransit);
+      await enqueueConfirm();
+      await syncQueue.markAsRejected('op-confirm');
+      await rate();
+      replyWith([error('op-rating', notDelivered)]);
+
+      await executor.executeBatch();
+      await waitFor(() => rejections().isNotEmpty);
+
+      expect(await isRejected('op-rating'), isTrue);
+      expect(await ratingKept(), isFalse);
+      expect(
+        (await syncQueue.getOperation('op-rating'))!.reverted,
+        isTrue,
+      );
+      final event = rejections().single;
+      expect(
+        syncRejectionErrorCode(
+          entityType: event.entityType,
+          action: 'create',
+          message: event.message,
+        ),
+        AppErrorCode.ratingNotDelivered,
+      );
+    });
+
+    test('a dispute is final even with the delivery confirmed here', () async {
+      await putDelivery(DeliveryStatus.delivered);
+      await rate();
+      replyWith([error('op-rating', inDispute)]);
+
+      await executor.executeBatch();
+      await waitFor(() => rejections().isNotEmpty);
+
+      expect(await isRejected('op-rating'), isTrue);
+      expect(await ratingKept(), isFalse);
+    });
+
+    test('a check that throws keeps the rating', () async {
+      executor.dispose();
+      executor = buildExecutor(
+        securityEvents: events,
+        ratingAwaitsDelivery: (_) async => throw StateError('isar closed'),
+      );
+      await rate();
+      replyWith([error('op-rating', notDelivered)]);
+
+      await executor.executeBatch();
+
+      final op = await syncQueue.getOperation('op-rating');
+      expect(op!.status, SyncStatus.pending);
+      expect(SyncQueue.isRejected(op), isFalse);
+      expect(reverts, isEmpty);
     });
   });
 }

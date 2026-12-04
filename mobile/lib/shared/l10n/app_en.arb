@@ -5886,10 +5886,10 @@
   "@errorProfileNameMissingKept": {"description": "FUP-570, phone: a queued crop listing, trip or order create refused because the user's profile has no name, shown once its retries ran out. It stays queued and goes again once the name is saved. am and om machine drafted, native review owed (FUP-645)."},
   "deliveryErrorPartyNameMissing": "The delivery was not created: someone on this order has no name on their profile yet. Once the name is added in Profile, Edit profile, try again.",
   "@deliveryErrorPartyNameMissing": {"description": "FUP-570, web: a delivery create refused because one of the order's parties has no name on their profile (DELIVERY_PROFILE_INCOMPLETE). Says nobody's name or role. am and om machine drafted, native review owed (FUP-645)."},
-  "errorDeliveryPartyNameMissingKept": "The delivery is not created yet: someone on this order has no name on their profile. It is kept on your phone. Once the name is added in Profile, Edit profile, tap Send now.",
-  "@errorDeliveryPartyNameMissingKept": {"description": "FUP-570, phone: a queued delivery create refused because one of the order's parties has no name on their profile, shown once its retries ran out. Send now is the sync sheet's button (syncNow). am and om machine drafted, native review owed (FUP-645)."},
+  "errorDeliveryPartyNameMissingKept": "The delivery is not created yet: someone on this order has no name on their profile. It is kept on your phone. Once the name is added in Profile, Edit profile, tap Retry.",
+  "@errorDeliveryPartyNameMissingKept": {"description": "FUP-570, phone: a queued delivery create refused because one of the order's parties has no name on their profile, shown once its retries ran out. Retry is the sync sheet's button for failed changes (retry), not Send now. am and om machine drafted, native review owed (FUP-645)."},
   "errorRatingInDispute": "This order is in dispute, so it cannot be rated. Your rating was not saved.",
   "@errorRatingInDispute": {"description": "FUP-546: a rating refused because the order is in dispute (RATING_FORBIDDEN). The phone removed its copy. am and om machine drafted, native review owed (FUP-645)."},
-  "errorRatingNotDelivered": "This order is not delivered yet, so your rating was not saved. Rate it again after delivery.",
-  "@errorRatingNotDelivered": {"description": "FUP-546: a rating refused because the order is not delivered yet (RATING_FORBIDDEN). The phone removed its copy. am and om machine drafted, native review owed (FUP-645)."}
+  "errorRatingNotDelivered": "Rating not saved: this order is not marked delivered.",
+  "@errorRatingNotDelivered": {"description": "FUP-546: a rating refused because the order is not marked delivered (RATING_FORBIDDEN; the server sends the same text for a disputed or cancelled order, so it says nothing about later). The phone removed its copy. am and om machine drafted, native review owed (FUP-645)."}
 }

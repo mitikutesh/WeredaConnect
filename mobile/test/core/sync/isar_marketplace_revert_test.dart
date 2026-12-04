@@ -869,6 +869,107 @@ void main() {
     });
   });
 
+  // FUP-546 review (sync-protocol.md 1.78.0): a rating refused as not
+  // delivered may still land while this phone holds that its order is or
+  // is about to be delivered; the executor then retries it and keeps it.
+  group('ratingAwaitsDelivery (FUP-546 review)', () {
+    const deliveryId = '550e8400-e29b-41d4-a716-446655440000';
+
+    Future<void> putDelivery(DeliveryStatus status, {String? orderId}) =>
+        isar.writeTxn(() async {
+          await isar.deliverys.put(
+            Delivery()
+              ..deliveryId = deliveryId
+              ..orderId = orderId ?? 'order-1'
+              ..tripId = 'trip-1'
+              ..listingId = 'listing-1'
+              ..farmerId = 'farmer-1'
+              ..farmerName = 'Farmer'
+              ..truckerId = 'trucker-1'
+              ..truckerName = 'Trucker'
+              ..buyerId = 'buyer-1'
+              ..buyerName = 'Buyer'
+              ..qrToken = 'qr'
+              ..status = status
+              ..createdAt = DateTime.utc(2026, 11)
+              ..updatedAt = DateTime.utc(2026, 11)
+              ..version = 2,
+          );
+        });
+
+    Future<SyncOperation> confirm() => queue.enqueue(
+          userId: 'buyer-1',
+          entityType: 'delivery',
+          entityId: deliveryId,
+          action: 'update',
+          data: '{"status":"delivered","version":2}',
+          operationId: 'op-confirm',
+        );
+
+    Future<SyncOperation> rating({String? data}) => queue.enqueue(
+          userId: 'buyer-1',
+          entityType: 'rating',
+          entityId: 'order-1:farmer-1',
+          action: 'create',
+          data: data ?? '{"orderId":"order-1","stars":4}',
+          operationId: 'op-rating',
+        );
+
+    test('nothing on the phone says delivered: no', () async {
+      expect(await sync.ratingAwaitsDelivery(await rating()), isFalse);
+    });
+
+    test("the buyer's confirm saved here (delivery delivered): yes", () async {
+      await putDelivery(DeliveryStatus.delivered);
+      await putOrder(status: OrderStatus.inTransit);
+
+      expect(await sync.ratingAwaitsDelivery(await rating()), isTrue);
+    });
+
+    test('an operation of the delivery still waits: yes', () async {
+      await putDelivery(DeliveryStatus.inTransit);
+      await confirm();
+
+      expect(await sync.ratingAwaitsDelivery(await rating()), isTrue);
+    });
+
+    for (final status in [
+      OrderStatus.delivered,
+      OrderStatus.disbursing,
+      OrderStatus.settled,
+    ]) {
+      test('the order reads ${status.name}: yes', () async {
+        await putOrder(status: status);
+
+        expect(await sync.ratingAwaitsDelivery(await rating()), isTrue);
+      });
+    }
+
+    test('a refused confirm that went back to the server: no', () async {
+      await putDelivery(DeliveryStatus.inTransit);
+      final op = await confirm();
+      await queue.markAsRejected(op.operationId);
+      await putOrder(status: OrderStatus.inTransit);
+
+      expect(await sync.ratingAwaitsDelivery(await rating()), isFalse);
+    });
+
+    test("another order's delivery does not count", () async {
+      await putDelivery(DeliveryStatus.delivered, orderId: 'order-2');
+
+      expect(await sync.ratingAwaitsDelivery(await rating()), isFalse);
+    });
+
+    test('the order comes from the id when the payload has none', () async {
+      await putOrder(status: OrderStatus.delivered);
+
+      expect(
+        await sync.ratingAwaitsDelivery(await rating(data: '{"stars":4}')),
+        isTrue,
+      );
+    });
+  });
+
   // ESC-12 part B (sync-protocol.md 1.17.0): a crop listing or trip change
   // refused by reputation, bookings, active orders or the minimum app
   // version goes back to the server's row, with the order rules.

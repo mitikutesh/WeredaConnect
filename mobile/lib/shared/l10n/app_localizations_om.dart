@@ -6793,7 +6793,7 @@ class AppLocalizationsOm extends AppLocalizations {
 
   @override
   String get errorDeliveryPartyNameMissingKept =>
-      'Geejjibni ammaaf hin uumamne: namni ajaja kana irra jiru tokko ibsa isaa irratti maqaa hin qabu. Bilbila keessan irratti kuufameera. Erga maqaan Ibsa, Piroofaayilii gulaali keessatti dabalamee booda Amma ergi tuqaa.';
+      'Geejjibni ammaaf hin uumamne: namni ajaja kana irra jiru tokko ibsa isaa irratti maqaa hin qabu. Bilbila keessan irratti kuufameera. Erga maqaan Ibsa, Piroofaayilii gulaali keessatti dabalamee booda Irra Deebi\'ii Yaali tuqaa.';
 
   @override
   String get errorRatingInDispute =>
@@ -6801,5 +6801,5 @@ class AppLocalizationsOm extends AppLocalizations {
 
   @override
   String get errorRatingNotDelivered =>
-      'Ajajni kun ammaaf hin geenye, kanaaf sadarkeen keessan hin olkaa\'amne. Erga geejjibni xumuramee booda irra deebi\'aa sadarkeessaa.';
+      'Sadarkeen hin olkaa\'amne: ajajni kun akka geejjibame hin galmoofne.';
 }

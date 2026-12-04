@@ -98,6 +98,14 @@ typedef RefusalRecovery = Future<bool> Function(
   String message,
 );
 
+/// Asked about a rating the server refused as not delivered (FUP-546,
+/// sync-protocol.md 1.78.0): true while the phone holds that the order is or
+/// is about to be delivered (its delivery shows delivered, an operation of
+/// its delivery still waits, or the order reads delivered), so the rating is
+/// retried and kept instead of removed
+/// (`IsarMarketplaceSync.ratingAwaitsDelivery`).
+typedef RatingDeliveryCheck = Future<bool> Function(SyncOperation operation);
+
 /// The operation data the server gets. Keys the client keeps for itself
 /// (prefixed `_`, such as the order status a refused payment goes back to)
 /// are left out: the server refuses unknown fields.
@@ -364,15 +372,17 @@ class SyncBatchResult {
 ///   (FUP-553), or the same texts under an older server's `ORDER_VALIDATION`
 ///   → mark failed and retry like an unnamed code: the local order is kept
 /// - `error` with a `*_PROFILE_INCOMPLETE` code (FUP-570) → retried the same
-///   way, and announced once, when the operation's last retry is spent; a
-///   profile edit that saves a name then puts the failed operations back
-///   ([SyncQueue.retryFailed])
+///   way, and announced once per entity while the app runs, when the
+///   operation's last retry is spent; a profile edit that saves a name then
+///   puts the failed operations back ([SyncQueue.retryFailed])
 /// - `error` with `USER_PROFILE_VALIDATION` or `AUTH_027` on a profile edit
 ///   (`user`, FUP-315) → reject, never retried, undo through
 ///   [PermanentRejectionHandler] (the server's profile goes back on the
 ///   phone) and announce
 /// - `error` with `RATING_FORBIDDEN` (FUP-546) → reject, never retried,
-///   remove the local rating through [PermanentRejectionHandler] and announce
+///   remove the local rating through [PermanentRejectionHandler] and announce;
+///   but the not-delivered text while [RatingDeliveryCheck] says the order is
+///   or is about to be delivered → mark failed and retry, the rating kept
 /// - `error` that [RefusalRecovery] readied to go again (FUP-406: a handoff
 ///   photo whose upload expired) → kept pending without using a retry
 /// - `error` → mark failed (retry up to 3 times via [SyncQueue])
@@ -422,6 +432,12 @@ class SyncExecutor {
   final OperationPreflight? _preflight;
   final OperationSyncedHandler? _onOperationSynced;
   final RefusalRecovery? _recoverRefused;
+  final RatingDeliveryCheck? _ratingAwaitsDelivery;
+
+  /// FUP-570: the entities whose name refusal was already told while the app
+  /// runs (`entityType:entityId`), so a reconnect's retries do not tell it
+  /// again. Cleared when a profile edit saves a name.
+  final Set<String> _toldNameMissing = {};
 
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   StreamSubscription<void>? _stepUpSubscription;
@@ -526,6 +542,7 @@ class SyncExecutor {
     OperationPreflight? preflight,
     OperationSyncedHandler? onOperationSynced,
     RefusalRecovery? recoverRefused,
+    RatingDeliveryCheck? ratingAwaitsDelivery,
   })  : _syncQueue = syncQueue,
         _connectivityMonitor = connectivityMonitor,
         _dio = dio,
@@ -543,7 +560,8 @@ class SyncExecutor {
         _onPickupRejected = onPickupRejected,
         _preflight = preflight,
         _onOperationSynced = onOperationSynced,
-        _recoverRefused = recoverRefused;
+        _recoverRefused = recoverRefused,
+        _ratingAwaitsDelivery = ratingAwaitsDelivery;
 
   /// Stream of sync batch results for UI indicators.
   ///
@@ -1134,7 +1152,7 @@ class SyncExecutor {
           // skips them); they are settled after the batch.
           if (_isPermanentRejection(message) ||
               _isRefusedProfileEdit(operation, message) ||
-              _isRefusedRating(operation, message)) {
+              await _isRatingRefusedForGood(operation, message)) {
             await _syncQueue.markAsRejected(operationId);
             rejected.add((operation, message));
           } else {
@@ -1172,9 +1190,16 @@ class SyncExecutor {
       // now. Their spent retries are given back, as a reconnect does, so
       // they go in this sync run; a refusal in the same batch, answered
       // before the name was saved, is not announced.
+      _toldNameMissing.clear();
       await _syncQueue.retryFailed();
     } else {
-      _announceOncePerEntity(outOfRetriesForName);
+      // Told once per entity while the app runs, not after every
+      // reconnect's retries.
+      _announceOncePerEntity([
+        for (final held in outOfRetriesForName)
+          if (_toldNameMissing.add('${held.$1.entityType}:${held.$1.entityId}'))
+            held,
+      ]);
     }
 
     // An operation held for a step-up that got any other answer now (sent,
@@ -1430,9 +1455,32 @@ class SyncExecutor {
   /// FUP-546 (sync-protocol.md 1.78.0): a rating refused for its order
   /// (`RATING_FORBIDDEN`: not the buyer's, not delivered yet, or in dispute)
   /// is never resent; the handler removes the phone's copy, so the order
-  /// shows no rating that the server does not hold.
+  /// shows no rating that the server does not hold. The not-delivered text
+  /// may still be retried ([_isRatingRefusedForGood]).
   static bool _isRefusedRating(SyncOperation operation, String? message) =>
       operation.entityType == 'rating' && isRatingRefusalMessage(message);
+
+  /// FUP-546 review: a refused rating is final, except the not-delivered
+  /// text while the phone holds that the order is or is about to be
+  /// delivered ([RatingDeliveryCheck]). The server can answer that text to a
+  /// rating that will pass: behind a delivery confirm it held back in the
+  /// same batch (`deferred`), or from its eventually consistent order read
+  /// right after the confirm. A check that throws keeps the rating too: it
+  /// is retried as before 1.78.0.
+  Future<bool> _isRatingRefusedForGood(
+    SyncOperation operation,
+    String? message,
+  ) async {
+    if (!_isRefusedRating(operation, message)) return false;
+    final check = _ratingAwaitsDelivery;
+    if (check == null || !isRatingNotDeliveredMessage(message)) return true;
+    try {
+      return !await check(operation);
+    } on Object catch (e) {
+      debugPrint('[SYNC] rating delivery check failed: $e');
+      return false;
+    }
+  }
 
   /// FUP-570: a create refused because a profile has no name, the user's own
   /// or a delivery party's. Retried; told once its retries are spent.

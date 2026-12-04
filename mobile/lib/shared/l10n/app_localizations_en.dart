@@ -6724,7 +6724,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorDeliveryPartyNameMissingKept =>
-      'The delivery is not created yet: someone on this order has no name on their profile. It is kept on your phone. Once the name is added in Profile, Edit profile, tap Send now.';
+      'The delivery is not created yet: someone on this order has no name on their profile. It is kept on your phone. Once the name is added in Profile, Edit profile, tap Retry.';
 
   @override
   String get errorRatingInDispute =>
@@ -6732,5 +6732,5 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorRatingNotDelivered =>
-      'This order is not delivered yet, so your rating was not saved. Rate it again after delivery.';
+      'Rating not saved: this order is not marked delivered.';
 }

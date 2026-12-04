@@ -11333,10 +11333,10 @@ abstract class AppLocalizations {
   /// **'The delivery was not created: someone on this order has no name on their profile yet. Once the name is added in Profile, Edit profile, try again.'**
   String get deliveryErrorPartyNameMissing;
 
-  /// FUP-570, phone: a queued delivery create refused because one of the order's parties has no name on their profile, shown once its retries ran out. Send now is the sync sheet's button (syncNow). am and om machine drafted, native review owed (FUP-645).
+  /// FUP-570, phone: a queued delivery create refused because one of the order's parties has no name on their profile, shown once its retries ran out. Retry is the sync sheet's button for failed changes (retry), not Send now. am and om machine drafted, native review owed (FUP-645).
   ///
   /// In en, this message translates to:
-  /// **'The delivery is not created yet: someone on this order has no name on their profile. It is kept on your phone. Once the name is added in Profile, Edit profile, tap Send now.'**
+  /// **'The delivery is not created yet: someone on this order has no name on their profile. It is kept on your phone. Once the name is added in Profile, Edit profile, tap Retry.'**
   String get errorDeliveryPartyNameMissingKept;
 
   /// FUP-546: a rating refused because the order is in dispute (RATING_FORBIDDEN). The phone removed its copy. am and om machine drafted, native review owed (FUP-645).
@@ -11345,10 +11345,10 @@ abstract class AppLocalizations {
   /// **'This order is in dispute, so it cannot be rated. Your rating was not saved.'**
   String get errorRatingInDispute;
 
-  /// FUP-546: a rating refused because the order is not delivered yet (RATING_FORBIDDEN). The phone removed its copy. am and om machine drafted, native review owed (FUP-645).
+  /// FUP-546: a rating refused because the order is not marked delivered (RATING_FORBIDDEN; the server sends the same text for a disputed or cancelled order, so it says nothing about later). The phone removed its copy. am and om machine drafted, native review owed (FUP-645).
   ///
   /// In en, this message translates to:
-  /// **'This order is not delivered yet, so your rating was not saved. Rate it again after delivery.'**
+  /// **'Rating not saved: this order is not marked delivered.'**
   String get errorRatingNotDelivered;
 }
 
