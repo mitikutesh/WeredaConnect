@@ -2821,6 +2821,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Trips marked \"Not sent yet\" are saved on this phone only. Buyers see them once they are sent.';
 
   @override
+  String get myTripsChangeNotSentNote =>
+      'Changes marked \"Not sent yet\" are saved on this phone. They are sent when the phone has network.';
+
+  @override
   String get authNetworkTooSlow =>
       'The network is too slow right now. Move to a place with better signal and try again.';
 

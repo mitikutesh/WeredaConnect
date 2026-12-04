@@ -108,7 +108,7 @@ void main() {
 
     expect(await queue.hasWaitingOperationsFor('trip', 'trip-1'), isFalse);
     expect(
-      await queue.entityIdsWithWaitingOperations('trip', ['trip-1']),
+      await queue.waitingActionsFor('trip', ['trip-1']),
       isEmpty,
     );
   });

@@ -6,6 +6,7 @@ import 'package:wereda_connect/core/utils/board_day.dart';
 import 'package:wereda_connect/core/utils/etb_format.dart';
 import 'package:wereda_connect/core/utils/party_name.dart';
 import 'package:wereda_connect/features/reputation/domain/owner_reputation.dart';
+import 'package:wereda_connect/features/trip_listing/domain/trip_change_waiting.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/widgets/trip_status_kind.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
@@ -38,17 +39,19 @@ import 'package:wereda_connect/shared/widgets/status_chip.dart';
 /// reputation" label. Read from the row: no call per card. A trip without
 /// the copy, and the trucker's own list, look as before.
 ///
-/// [notSent] (the trucker's own list, FUP-541) marks a trip whose create or
-/// status change is still in this phone's queue: the pill reads "Not sent
+/// [notSent] (the trucker's own list, FUP-541) marks a trip whose change is
+/// still in this phone's queue. A waiting create: the pill reads "Not sent
 /// yet" with an upload icon on the orange tint, as My Crops marks a listing
-/// (BUG-36).
+/// (BUG-36), since the server does not hold the trip yet. A waiting cancel,
+/// start or delivery: the trip keeps its status pill, with a small "Not
+/// sent yet" mark under it.
 class TripCard extends StatelessWidget {
   final Trip trip;
   final VoidCallback? onTap;
   final VoidCallback? onCancel;
   final bool departureDayPassed;
   final bool showTrucker;
-  final bool notSent;
+  final TripChangeWaiting? notSent;
   final bool lead;
 
   const TripCard({
@@ -58,7 +61,7 @@ class TripCard extends StatelessWidget {
     this.onCancel,
     this.departureDayPassed = false,
     this.showTrucker = false,
-    this.notSent = false,
+    this.notSent,
     this.lead = false,
   });
 
@@ -223,7 +226,7 @@ class TripCard extends StatelessWidget {
                       // Open is the plain state: the role's tint pill, as
                       // "Active" on My Crops. Any other state keeps its
                       // own colour and icon.
-                      if (notSent)
+                      if (notSent == TripChangeWaiting.create)
                         FwPill(
                           key: const Key('trip_card_not_sent'),
                           label: l10n.listingNotSentYet,
@@ -240,6 +243,33 @@ class TripCard extends StatelessWidget {
                               ? StatusKind.warning
                               : tripStatusKind(trip.status),
                         ),
+                      if (notSent == TripChangeWaiting.statusChange) ...[
+                        const SizedBox(height: 4),
+                        Row(
+                          key: const Key('trip_card_change_not_sent'),
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.cloud_upload_outlined,
+                              size: 13,
+                              color: AppTheme.orangeInk,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                l10n.listingNotSentYet,
+                                maxLines: 2,
+                                textAlign: TextAlign.end,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.orangeInk,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),

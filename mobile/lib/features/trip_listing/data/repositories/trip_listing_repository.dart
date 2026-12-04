@@ -12,6 +12,7 @@ import 'package:wereda_connect/core/sync/sync_queue.dart';
 import 'package:wereda_connect/core/utils/phone_utils.dart';
 import 'package:wereda_connect/features/trip_listing/data/trip_destination.dart';
 import 'package:wereda_connect/features/trip_listing/domain/repositories/base_trip_listing_repository.dart';
+import 'package:wereda_connect/features/trip_listing/domain/trip_change_waiting.dart';
 
 /// Validation error thrown when trip data fails client-side checks.
 ///
@@ -492,10 +493,17 @@ class TripListingRepository extends BaseTripListingRepository {
   }
 
   @override
-  Future<bool> hasChangeWaiting(String tripId) =>
-      _syncQueue.hasWaitingOperationsFor('trip', tripId);
+  Future<TripChangeWaiting?> changeWaiting(String tripId) async =>
+      (await changesWaiting([tripId]))[tripId];
 
   @override
-  Future<Set<String>> tripsWithChangeWaiting(Iterable<String> tripIds) =>
-      _syncQueue.entityIdsWithWaitingOperations('trip', tripIds);
+  Future<Map<String, TripChangeWaiting>> changesWaiting(
+    Iterable<String> tripIds,
+  ) async {
+    final actions = await _syncQueue.waitingActionsFor('trip', tripIds);
+    return {
+      for (final MapEntry(key: tripId, value: waiting) in actions.entries)
+        if (TripChangeWaiting.of(waiting) case final change?) tripId: change,
+    };
+  }
 }

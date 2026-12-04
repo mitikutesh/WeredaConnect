@@ -341,16 +341,22 @@ void main() {
     });
 
     // FUP-541: My Crops and My Trips read their "Not sent yet" marks for
-    // the whole list at once, counted as hasWaitingOperationsFor counts.
+    // the whole list at once, counted as hasWaitingOperationsFor counts, and
+    // My Trips tells a waiting create from a waiting status change.
     test(
-        'entityIdsWithWaitingOperations gives the asked ids with a waiting '
-        'operation of the type, in one read', () async {
-      Future<void> op(String id, String entityId, {String type = 'trip'}) =>
+        'waitingActionsFor gives the waiting actions of the asked ids of the '
+        'type, in one read', () async {
+      Future<void> op(
+        String id,
+        String entityId, {
+        String type = 'trip',
+        String action = 'create',
+      }) =>
           syncQueue.enqueue(
             userId: 'user-001',
             entityType: type,
             entityId: entityId,
-            action: 'create',
+            action: action,
             data: '{}',
             operationId: id,
           );
@@ -367,6 +373,13 @@ void main() {
       await syncQueue.markAsSynced('op-synced');
       await op('op-crop', 'crop', type: 'crop_listing');
       await op('op-unasked', 'unasked');
+      // A trip sent, then cancelled offline; another created and cancelled
+      // offline.
+      await op('op-sent-create', 'cancelled');
+      await syncQueue.markAsSynced('op-sent-create');
+      await op('op-cancel', 'cancelled', action: 'update');
+      await op('op-both-create', 'both');
+      await op('op-both-cancel', 'both', action: 'update');
 
       final ids = [
         'pending',
@@ -375,23 +388,27 @@ void main() {
         'rejected',
         'synced',
         'crop',
+        'cancelled',
+        'both',
         'none',
       ];
-      final waiting =
-          await syncQueue.entityIdsWithWaitingOperations('trip', ids);
+      final waiting = await syncQueue.waitingActionsFor('trip', ids);
 
-      expect(waiting, {'pending', 'syncing', 'failed'});
+      expect(waiting, {
+        'pending': {'create'},
+        'syncing': {'create'},
+        'failed': {'create'},
+        'cancelled': {'update'},
+        'both': {'create', 'update'},
+      });
       for (final id in ids) {
         expect(
-          waiting.contains(id),
+          waiting.containsKey(id),
           await syncQueue.hasWaitingOperationsFor('trip', id),
           reason: id,
         );
       }
-      expect(
-        await syncQueue.entityIdsWithWaitingOperations('trip', const []),
-        isEmpty,
-      );
+      expect(await syncQueue.waitingActionsFor('trip', const []), isEmpty);
     });
 
     // E-1: what a logout would delete before it reached the server, by the

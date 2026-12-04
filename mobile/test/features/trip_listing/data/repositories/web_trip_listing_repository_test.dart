@@ -105,11 +105,8 @@ void main() {
     final api = _MockApiClient();
     final repository = WebTripListingRepository(api: api);
 
-    expect(await repository.hasChangeWaiting('trip-1'), isFalse);
-    expect(
-      await repository.tripsWithChangeWaiting(['trip-1', 'trip-2']),
-      isEmpty,
-    );
+    expect(await repository.changeWaiting('trip-1'), isNull);
+    expect(await repository.changesWaiting(['trip-1', 'trip-2']), isEmpty);
     verifyZeroInteractions(api);
   });
 

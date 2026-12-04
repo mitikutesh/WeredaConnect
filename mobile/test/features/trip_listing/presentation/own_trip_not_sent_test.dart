@@ -15,6 +15,7 @@ import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/trip_listing/data/repositories/web_trip_listing_repository.dart';
 import 'package:wereda_connect/features/trip_listing/domain/repositories/base_trip_listing_repository.dart';
+import 'package:wereda_connect/features/trip_listing/domain/trip_change_waiting.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_bloc.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_event.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_state.dart';
@@ -48,6 +49,13 @@ const _detailNote =
     'Saved on this phone only. Buyers will see it once it is sent.';
 const _privacyNote =
     'Only you see your trips here. Buyers find them in the Market.';
+const _changeListNote = 'Changes marked "Not sent yet" are saved on this '
+    'phone. They are sent when the phone has network.';
+const _changeDetailNote =
+    'Saved on your phone. It will be sent when you have network.';
+
+const _create = TripChangeWaiting.create;
+const _change = TripChangeWaiting.statusChange;
 
 Trip _trip(
   String id, {
@@ -71,10 +79,12 @@ Trip _trip(
       ..updatedAt = DateTime.utc(2026, 12)
       ..version = 1;
 
-/// FUP-541: the trucker's own trip whose create or status change is still in
-/// the phone's queue says "Not sent yet" on My Trips and on its detail, as
-/// an own crop listing does on My Crops (BUG-36). Never for a buyer, and
-/// never on web, which keeps no queue.
+/// FUP-541: the trucker's own trip whose create is still in the phone's
+/// queue says "Not sent yet" in place of its status on My Trips and on its
+/// detail, as an own crop listing does on My Crops (BUG-36), and buyers do
+/// not see it yet. A waiting cancel keeps the trip's status and adds a small
+/// "Not sent yet" with a neutral note. Never for a buyer, and never on web,
+/// which keeps no queue.
 void main() {
   late _MockAuthBloc authBloc;
   late _MockTripListingBloc tripBloc;
@@ -90,9 +100,9 @@ void main() {
     when(() => tripBloc.repository).thenReturn(trips);
     when(() => tripBloc.state).thenReturn(const TripListingInitial());
     when(() => tripBloc.stream).thenAnswer((_) => const Stream.empty());
-    when(() => trips.hasChangeWaiting(any())).thenAnswer((_) async => false);
-    when(() => trips.tripsWithChangeWaiting(any()))
-        .thenAnswer((_) async => <String>{});
+    when(() => trips.changeWaiting(any())).thenAnswer((_) async => null);
+    when(() => trips.changesWaiting(any()))
+        .thenAnswer((_) async => <String, TripChangeWaiting>{});
   });
 
   void signIn(String userId, UserRole role) {
@@ -101,16 +111,16 @@ void main() {
     );
   }
 
-  /// The queue holds a waiting change for [ids].
-  void waiting(Set<String> ids) {
-    when(() => trips.tripsWithChangeWaiting(any())).thenAnswer(
+  /// The queue holds these waiting changes, by trip id.
+  void waiting(Map<String, TripChangeWaiting> changes) {
+    when(() => trips.changesWaiting(any())).thenAnswer(
       (call) async => {
         for (final id in call.positionalArguments.single as Iterable)
-          if (ids.contains(id)) id as String,
+          if (changes[id] case final change?) id as String: change,
       },
     );
-    when(() => trips.hasChangeWaiting(any())).thenAnswer(
-      (call) async => ids.contains(call.positionalArguments.single),
+    when(() => trips.changeWaiting(any())).thenAnswer(
+      (call) async => changes[call.positionalArguments.single],
     );
   }
 
@@ -161,33 +171,67 @@ void main() {
           ),
         );
 
-    testWidgets('"Not sent yet" with an upload icon replaces Open',
-        (tester) async {
-      await card(tester, TripCard(trip: _trip('t1'), notSent: true));
+    testWidgets(
+        'a waiting create: "Not sent yet" with an upload icon '
+        'replaces Open', (tester) async {
+      await card(tester, TripCard(trip: _trip('t1'), notSent: _create));
 
       expect(find.byKey(const Key('trip_card_not_sent')), findsOneWidget);
       expect(find.text(_notSent), findsOneWidget);
       expect(find.byIcon(Icons.cloud_upload_outlined), findsOneWidget);
       expect(find.text('Open'), findsNothing);
+      expect(find.byKey(const Key('trip_card_change_not_sent')), findsNothing);
     });
 
-    testWidgets('a waiting start replaces In Transit too', (tester) async {
+    testWidgets('a waiting cancel keeps Cancelled and adds a small mark',
+        (tester) async {
+      await card(
+        tester,
+        TripCard(
+          trip: _trip('t1', status: TripStatus.cancelled),
+          notSent: _change,
+        ),
+      );
+
+      expect(find.text('Cancelled'), findsOneWidget);
+      expect(find.byKey(const Key('trip_card_not_sent')), findsNothing);
+      final mark = find.byKey(const Key('trip_card_change_not_sent'));
+      expect(mark, findsOneWidget);
+      expect(
+        find.descendant(of: mark, matching: find.text(_notSent)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: mark,
+          matching: find.byIcon(Icons.cloud_upload_outlined),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a waiting start keeps In Transit', (tester) async {
       await card(
         tester,
         TripCard(
           trip: _trip('t1', status: TripStatus.inTransit),
-          notSent: true,
+          notSent: _change,
         ),
       );
 
-      expect(find.text(_notSent), findsOneWidget);
-      expect(find.text('In Transit'), findsNothing);
+      expect(find.text('In Transit'), findsOneWidget);
+      expect(
+        find.byKey(const Key('trip_card_change_not_sent')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('trip_card_not_sent')), findsNothing);
     });
 
     testWidgets('no mark by default', (tester) async {
       await card(tester, TripCard(trip: _trip('t1')));
 
       expect(find.text(_notSent), findsNothing);
+      expect(find.byKey(const Key('trip_card_change_not_sent')), findsNothing);
       expect(find.byIcon(Icons.cloud_upload_outlined), findsNothing);
       expect(find.text('Open'), findsOneWidget);
     });
@@ -197,25 +241,72 @@ void main() {
     setUp(() => signIn('trucker-001', UserRole.trucker));
 
     testWidgets(
-        'the waiting trip says "Not sent yet", the sent one stays Open, and '
-        'a note says buyers do not see it yet', (tester) async {
-      waiting({'queued'});
+        'the waiting create says "Not sent yet", the sent one stays Open, '
+        'and a note says buyers do not see it yet', (tester) async {
+      waiting({'queued': _create});
       loaded([_trip('queued'), _trip('sent')]);
 
       await pump(tester, const Scaffold(body: BrowseTripsScreen()));
 
       final cards = tester.widgetList<TripCard>(find.byType(TripCard));
-      expect(cards.map((c) => c.notSent), [true, false]);
+      expect(cards.map((c) => c.notSent), [_create, null]);
       expect(find.text(_notSent), findsOneWidget);
       expect(find.text('Open'), findsOneWidget);
       expect(find.byKey(const Key('my_trips_not_sent_note')), findsOneWidget);
       expect(find.text(_listNote), findsOneWidget);
+      expect(
+        find.byKey(const Key('my_trips_change_not_sent_note')),
+        findsNothing,
+      );
+      expect(find.text(_privacyNote), findsOneWidget);
+    });
+
+    testWidgets(
+        'a waiting cancel keeps Cancelled with a small mark and a neutral '
+        'note, not the buyers one', (tester) async {
+      waiting({'cancelled': _change});
+      loaded([_trip('cancelled', status: TripStatus.cancelled)]);
+
+      await pump(tester, const Scaffold(body: BrowseTripsScreen()));
+
+      final cards = tester.widgetList<TripCard>(find.byType(TripCard));
+      expect(cards.map((c) => c.notSent), [_change]);
+      expect(find.text('Cancelled'), findsOneWidget);
+      expect(
+        find.byKey(const Key('trip_card_change_not_sent')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('trip_card_not_sent')), findsNothing);
+      expect(
+        find.byKey(const Key('my_trips_change_not_sent_note')),
+        findsOneWidget,
+      );
+      expect(find.text(_changeListNote), findsOneWidget);
+      expect(find.byKey(const Key('my_trips_not_sent_note')), findsNothing);
+      expect(find.text(_listNote), findsNothing);
+      expect(find.text(_privacyNote), findsOneWidget);
+    });
+
+    testWidgets('a waiting create and a waiting cancel show both notes',
+        (tester) async {
+      waiting({'new': _create, 'cancelled': _change});
+      loaded([
+        _trip('new'),
+        _trip('cancelled', status: TripStatus.cancelled),
+      ]);
+
+      await pump(tester, const Scaffold(body: BrowseTripsScreen()));
+
+      final cards = tester.widgetList<TripCard>(find.byType(TripCard));
+      expect(cards.map((c) => c.notSent), [_create, _change]);
+      expect(find.text(_listNote), findsOneWidget);
+      expect(find.text(_changeListNote), findsOneWidget);
       expect(find.text(_privacyNote), findsOneWidget);
     });
 
     testWidgets('one read of the queue for the list, own trips only',
         (tester) async {
-      waiting({'b'});
+      waiting({'b': _create});
       // FUP-608: the app-wide bloc can still hold another trucker's trip.
       loaded([
         _trip('a'),
@@ -225,15 +316,14 @@ void main() {
 
       await pump(tester, const Scaffold(body: BrowseTripsScreen()));
 
-      final asked =
-          verify(() => trips.tripsWithChangeWaiting(captureAny())).captured;
+      final asked = verify(() => trips.changesWaiting(captureAny())).captured;
       expect(asked, isNotEmpty);
       for (final ids in asked) {
         expect((ids as Iterable).toSet(), {'a', 'b'});
       }
-      verifyNever(() => trips.hasChangeWaiting(any()));
+      verifyNever(() => trips.changeWaiting(any()));
       final cards = tester.widgetList<TripCard>(find.byType(TripCard));
-      expect(cards.map((c) => c.notSent), [false, true]);
+      expect(cards.map((c) => c.notSent), [null, _create]);
     });
 
     testWidgets('nothing waiting: no mark and no note', (tester) async {
@@ -243,13 +333,16 @@ void main() {
 
       expect(find.text(_notSent), findsNothing);
       expect(find.byKey(const Key('my_trips_not_sent_note')), findsNothing);
+      expect(
+        find.byKey(const Key('my_trips_change_not_sent_note')),
+        findsNothing,
+      );
       expect(find.text(_privacyNote), findsOneWidget);
     });
 
     testWidgets('a queue that cannot be read leaves the cards unmarked',
         (tester) async {
-      when(() => trips.tripsWithChangeWaiting(any()))
-          .thenThrow(Exception('isar'));
+      when(() => trips.changesWaiting(any())).thenThrow(Exception('isar'));
       loaded([_trip('queued')]);
 
       await pump(tester, const Scaffold(body: BrowseTripsScreen()));
@@ -263,7 +356,7 @@ void main() {
       addTearDown(counts.close);
       final queue = _MockSyncQueue();
       when(() => queue.watchCounts()).thenAnswer((_) => counts.stream);
-      waiting({'queued'});
+      waiting({'queued': _create});
       loaded([_trip('queued')]);
 
       await pump(
@@ -281,9 +374,12 @@ void main() {
       expect(find.byKey(const Key('my_trips_not_sent_note')), findsNothing);
     });
 
-    testWidgets('the mark and the note are translated', (tester) async {
-      waiting({'queued'});
-      loaded([_trip('queued')]);
+    testWidgets('the marks and both notes are translated', (tester) async {
+      waiting({'queued': _create, 'cancelled': _change});
+      loaded([
+        _trip('queued'),
+        _trip('cancelled', status: TripStatus.cancelled),
+      ]);
       final am = await AppLocalizations.delegate.load(const Locale('am'));
       final om = await AppLocalizations.delegate.load(const Locale('om'));
 
@@ -293,10 +389,16 @@ void main() {
         locale: const Locale('am'),
       );
 
-      expect(find.text(am.listingNotSentYet), findsOneWidget);
+      expect(find.text(am.listingNotSentYet), findsNWidgets(2));
       expect(find.text(am.myTripsNotSentNote), findsOneWidget);
-      expect(am.myTripsNotSentNote, contains(am.listingNotSentYet));
-      expect(om.myTripsNotSentNote, contains(om.listingNotSentYet));
+      expect(find.text(am.myTripsChangeNotSentNote), findsOneWidget);
+      for (final l10n in [am, om]) {
+        expect(l10n.myTripsNotSentNote, contains(l10n.listingNotSentYet));
+        expect(
+          l10n.myTripsChangeNotSentNote,
+          contains(l10n.listingNotSentYet),
+        );
+      }
       expect(tester.takeException(), isNull);
     });
   });
@@ -304,28 +406,59 @@ void main() {
   testWidgets('a buyer browsing every trip never reads the queue',
       (tester) async {
     signIn('buyer-001', UserRole.buyer);
-    waiting({'queued'});
+    waiting({'queued': _create});
     loaded([_trip('queued')]);
 
     await pump(tester, const Scaffold(body: BrowseTripsScreen()));
 
     expect(find.byType(TripCard), findsOneWidget);
     expect(find.text(_notSent), findsNothing);
-    verifyNever(() => trips.tripsWithChangeWaiting(any()));
-    verifyNever(() => trips.hasChangeWaiting(any()));
+    verifyNever(() => trips.changesWaiting(any()));
+    verifyNever(() => trips.changeWaiting(any()));
   });
 
   group('the trip detail', () {
-    testWidgets('the owner sees "Not sent yet" with the note', (tester) async {
+    testWidgets(
+        'a waiting create: the owner sees "Not sent yet" with the '
+        'buyers note', (tester) async {
       signIn('trucker-001', UserRole.trucker);
-      waiting({'queued'});
+      waiting({'queued': _create});
 
       await pump(tester, TripDetailScreen(trip: _trip('queued')));
 
       expect(find.byKey(const Key('trip_not_sent_pill')), findsOneWidget);
       expect(find.text(_notSent), findsOneWidget);
       expect(find.text(_detailNote), findsOneWidget);
-      verify(() => trips.hasChangeWaiting('queued')).called(1);
+      expect(find.byKey(const Key('trip_change_not_sent_note')), findsNothing);
+      verify(() => trips.changeWaiting('queued')).called(1);
+    });
+
+    testWidgets(
+        'a waiting cancel keeps the Cancelled chip with a neutral not-sent '
+        'note', (tester) async {
+      signIn('trucker-001', UserRole.trucker);
+      waiting({'cancelled': _change});
+
+      await pump(
+        tester,
+        TripDetailScreen(
+          trip: _trip('cancelled', status: TripStatus.cancelled),
+        ),
+      );
+
+      expect(find.text('Cancelled'), findsWidgets);
+      expect(find.byKey(const Key('trip_not_sent_pill')), findsNothing);
+      final note = find.byKey(const Key('trip_change_not_sent_note'));
+      expect(note, findsOneWidget);
+      expect(
+        find.descendant(of: note, matching: find.text(_notSent)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: note, matching: find.text(_changeDetailNote)),
+        findsOneWidget,
+      );
+      expect(find.text(_detailNote), findsNothing);
     });
 
     testWidgets('a sent trip shows neither', (tester) async {
@@ -343,7 +476,7 @@ void main() {
       final queue = _MockSyncQueue();
       when(() => queue.watchCounts()).thenAnswer((_) => counts.stream);
       signIn('trucker-001', UserRole.trucker);
-      waiting({'queued'});
+      waiting({'queued': _create});
 
       await pump(tester, TripDetailScreen(trip: _trip('queued')), queue: queue);
       expect(find.text(_notSent), findsOneWidget);
@@ -363,12 +496,12 @@ void main() {
     ]) {
       testWidgets('${viewer.$1} never reads the queue', (tester) async {
         signIn(viewer.$1, viewer.$2);
-        waiting({'queued'});
+        waiting({'queued': _create});
 
         await pump(tester, TripDetailScreen(trip: _trip('queued')));
 
         expect(find.text(_notSent), findsNothing);
-        verifyNever(() => trips.hasChangeWaiting(any()));
+        verifyNever(() => trips.changeWaiting(any()));
       });
     }
 

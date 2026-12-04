@@ -7,6 +7,7 @@ import 'package:wereda_connect/core/network/api_client.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
 import 'package:wereda_connect/features/trip_listing/data/trip_destination.dart';
 import 'package:wereda_connect/features/trip_listing/domain/repositories/base_trip_listing_repository.dart';
+import 'package:wereda_connect/features/trip_listing/domain/trip_change_waiting.dart';
 
 /// Web-only trip listing repository.
 ///
@@ -341,12 +342,14 @@ class WebTripListingRepository extends BaseTripListingRepository {
 
   /// No queue on web: a trip change goes out at once or fails (FUP-541).
   @override
-  Future<bool> hasChangeWaiting(String tripId) async => false;
+  Future<TripChangeWaiting?> changeWaiting(String tripId) async => null;
 
   /// No queue on web, so no trip waits (FUP-541).
   @override
-  Future<Set<String>> tripsWithChangeWaiting(Iterable<String> tripIds) async =>
-      <String>{};
+  Future<Map<String, TripChangeWaiting>> changesWaiting(
+    Iterable<String> tripIds,
+  ) async =>
+      {};
 
   List<Trip> _parseTrips(Map<String, dynamic> data) {
     final items = data['trips'] as List<dynamic>? ??

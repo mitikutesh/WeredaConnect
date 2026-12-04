@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb, setEquals;
+import 'package:flutter/foundation.dart' show kIsWeb, mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -12,6 +12,7 @@ import 'package:wereda_connect/core/sync/sync_queue.dart'
     if (dart.library.html) 'package:wereda_connect/core/sync/sync_queue_web.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
+import 'package:wereda_connect/features/trip_listing/domain/trip_change_waiting.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_bloc.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_event.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_state.dart';
@@ -81,12 +82,14 @@ class _BrowseTripsScreenState extends State<BrowseTripsScreen> {
   /// The trucker's status pill; a buyer's list has no switch.
   TripListFilter _filter = TripListFilter.all;
 
-  /// FUP-541 (My Trips): the ids of the trucker's own trips whose create or
-  /// status change has not reached the server yet (the phone's sync queue).
-  /// Their card says "Not sent yet" with an upload icon, and a note under
-  /// the list says buyers do not see them yet, as My Crops does (BUG-36).
-  /// Always empty on web, which keeps no queue, and for a buyer.
-  Set<String> _notSent = const {};
+  /// FUP-541 (My Trips): the trucker's own trips with a change that has not
+  /// reached the server yet (the phone's sync queue), and which. A waiting
+  /// create says "Not sent yet" in place of the status, with a note under
+  /// the list that buyers do not see it yet, as My Crops does (BUG-36). A
+  /// waiting cancel, start or delivery keeps the status with a small mark,
+  /// and a neutral note: the server holds the trip. Always empty on web,
+  /// which keeps no queue, and for a buyer.
+  Map<String, TripChangeWaiting> _notSent = const {};
   int _notSentReads = 0;
   StreamSubscription<({int pending, int failed})>? _queueSub;
 
@@ -115,14 +118,14 @@ class _BrowseTripsScreenState extends State<BrowseTripsScreen> {
   Future<void> _loadNotSent() async {
     if (!_isOwnerMode || !mounted) return;
     final read = ++_notSentReads;
-    final Set<String> waiting;
+    final Map<String, TripChangeWaiting> waiting;
     try {
       final bloc = context.read<TripListingBloc>();
       final state = bloc.state;
       if (state is! TripsLoaded) return;
       final truckerId = _getTruckerId();
       // One read of the queue for the whole list, own trips only.
-      waiting = await bloc.repository.tripsWithChangeWaiting([
+      waiting = await bloc.repository.changesWaiting([
         for (final trip in state.trips)
           if (truckerId != null && trip.truckerId == truckerId) trip.tripId,
       ]);
@@ -132,7 +135,7 @@ class _BrowseTripsScreenState extends State<BrowseTripsScreen> {
       return;
     }
     if (!mounted || read != _notSentReads) return;
-    if (!setEquals(waiting, _notSent)) setState(() => _notSent = waiting);
+    if (!mapEquals(waiting, _notSent)) setState(() => _notSent = waiting);
   }
 
   @override
@@ -415,8 +418,12 @@ class _BrowseTripsScreenState extends State<BrowseTripsScreen> {
       icon: Icons.lock_outline,
       text: l10n.listsMyTripsPrivacyNote,
     );
-    // FUP-541: never claim buyers find a trip that is on this phone only.
-    final anyNotSent = isOwner && trips.any((t) => _notSent.contains(t.tripId));
+    // FUP-541: never claim buyers find a trip that is on this phone only;
+    // a waiting cancel, start or delivery gets the neutral note.
+    final shown = <TripChangeWaiting?>{
+      if (isOwner)
+        for (final t in trips) _notSent[t.tripId],
+    };
     final note = Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
       child: !isOwner
@@ -424,22 +431,30 @@ class _BrowseTripsScreenState extends State<BrowseTripsScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(l10n.listsAllTripsNote, style: FwText.body),
             )
-          : !anyNotSent
-              ? privacy
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    FwInfoNote(
-                      key: const Key('my_trips_not_sent_note'),
-                      icon: Icons.cloud_upload_outlined,
-                      text: l10n.myTripsNotSentNote,
-                      background: AppTheme.orangeTint,
-                      foreground: AppTheme.orangeInk,
-                    ),
-                    const SizedBox(height: 10),
-                    privacy,
-                  ],
-                ),
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (shown.contains(TripChangeWaiting.create)) ...[
+                  FwInfoNote(
+                    key: const Key('my_trips_not_sent_note'),
+                    icon: Icons.cloud_upload_outlined,
+                    text: l10n.myTripsNotSentNote,
+                    background: AppTheme.orangeTint,
+                    foreground: AppTheme.orangeInk,
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (shown.contains(TripChangeWaiting.statusChange)) ...[
+                  FwInfoNote(
+                    key: const Key('my_trips_change_not_sent_note'),
+                    icon: Icons.cloud_upload_outlined,
+                    text: l10n.myTripsChangeNotSentNote,
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                privacy,
+              ],
+            ),
     );
     final list = RefreshIndicator(
       onRefresh: () async {
@@ -483,7 +498,7 @@ class _BrowseTripsScreenState extends State<BrowseTripsScreen> {
             departureDayPassed: isOwner && tripHasLeft(trip, now),
             // Every trucker's trips: say whose truck it is (SIM-33).
             showTrucker: !isOwner,
-            notSent: isOwner && _notSent.contains(trip.tripId),
+            notSent: isOwner ? _notSent[trip.tripId] : null,
           );
         },
       ),

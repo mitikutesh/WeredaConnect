@@ -2844,6 +2844,10 @@ class AppLocalizationsOm extends AppLocalizations {
       'Imala \"Ammallee hin ergamne\" jedhan bilbila kana irratti qofa olkaa\'amaniiru. Erga ergamanii booda bitoonni ni argu.';
 
   @override
+  String get myTripsChangeNotSentNote =>
+      'Jijjiiramoonni \"Ammallee hin ergamne\" jedhan bilbila kana irratti olkaa\'amaniiru. Yeroo bilbilli neetworkii argatu ni ergamu.';
+
+  @override
   String get authNetworkTooSlow =>
       'Neetworkiin amma baay\'ee suuta jira. Bakka neetworkiin gaarii jirutti deemaatii irra deebi\'aa yaalaa.';
 
