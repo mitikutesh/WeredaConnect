@@ -270,7 +270,7 @@ Nothing is paid or refunded. Only the recorded ID changes; the audit trail keeps
 | Enter an ID that differs from the recorded one. | Same ID typed |
 | `ESCROW_048` | Reason missing or not 10 to 500 characters |
 | `ESCROW_037` | ID format wrong |
-| `ESCROW_047` | The ID is recorded on another payout |
+| `ESCROW_047` | The ID is recorded on another payout, or on the manual refund of an unapplied payment (the console names the payment and order) |
 | `ESCROW_035` | The leg is not recorded yet, or the gateway paid it (cannot be corrected here) |
 | `ESCROW_036` | The leg changed since the page loaded |
 
@@ -411,7 +411,7 @@ Recording: after paying in the portal, type the Telebirr transaction ID, press "
 | `ESCROW_015` | Not in the admin group |
 | `ESCROW_037` | ID format: 4 to 64 letters, digits or `. _ : / -` |
 | `ESCROW_046` | Another admin holds the claim. If you already paid, contact them so the leg is recorded once. |
-| `ESCROW_047` | The ID is already recorded on another leg; the console names it and links to that escrow |
+| `ESCROW_047` | The ID is already recorded on another leg (the console names it and links to that escrow) or on the manual refund of an unapplied payment (the console names the payment and order) |
 | `ESCROW_035` | No open leg any more (recorded, released or busy); the list reloads |
 | `ESCROW_036` | The reference conflicts with one already recorded for this escrow |
 
@@ -489,6 +489,7 @@ Endpoint: `POST /admin/payments/{orderId}/refund-manual`.
 | `ESCROW_044` | This payment funded its order, or may still fund it. Do not refund it. |
 | `ESCROW_045` | The escrow ledger refunds this payment. Record it in Manual Payouts instead. |
 | `ESCROW_036` | The reference conflicts with one already recorded for this order |
+| `ESCROW_047` | The refund ID is already recorded on a payout leg (the console names it and links to that escrow to correct it) or on another order's refund (the console names the payment and order). Check the ID in the portal. |
 
 Sources: admin/src/pages/UnappliedPaymentsPage.tsx, admin/src/hooks/useQuery.ts (useUnappliedPayments, useRecordManualRefund), server/src/Functions/AdminFunction.cs (HandleListUnappliedPaymentsAsync, HandleRecordManualRefundAsync), admin/src/i18n/en.json (unapplied.*, errors.ESCROW_04x)
 
@@ -753,7 +754,7 @@ Sources: admin/src/components/transactions/ChangeCommission.tsx, admin/src/lib/c
 Cancel delivery (shown when the delivery is `pickedUp` or `inTransit`):
 
 - If the escrow still holds the money (any status other than `completed`, `cancelled` or `refunded`), the console only explains: decide the money first, through a dispute verdict (which cancels the delivery itself) or the override refund, which is "API only for now".
-- Otherwise type a reason (10 to 500), "Review", confirm "Cancel this delivery? This cannot be undone." Only the delivery is cancelled: no money moves, the order keeps its status, and the order cannot get a new delivery afterwards. Endpoint: `POST /admin/deliveries/{id}/cancel`.
+- Otherwise type a reason (10 to 500), "Review", confirm "Cancel this delivery? This cannot be undone." Only the delivery is cancelled: no money moves, the order keeps its status, and the order cannot get a new delivery afterwards. The buyer, the farmer and the trucker get the notification "Delivery cancelled". Endpoint: `POST /admin/deliveries/{id}/cancel`.
 - Codes: `DELIVERY_ADMIN_CANCEL_INVALID` (reason), `DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (not on the road, or the order says the goods arrived), `DELIVERY_ADMIN_CANCEL_MONEY_HELD`, `DELIVERY_ADMIN_CANCEL_CHANGED`, `ADMIN_018` delivery not found.
 
 Pickup judgement card: the judgement (Waiting for the pickup deadline, Picked up, The trucker did not show up, The farmer did not show up, The buyer did not come to collect, Both checked in nothing scanned, The arrival could not be measured), judged at, deadline, farm point, and each arrival check-in with its GPS fix, distance to the farm point (measured within 5 km), lateness, and the last re-open.
@@ -764,7 +765,7 @@ Re-open (after you reconciled what happened with the parties, for example a scan
 2. Choose what happened: "Back to pending with a new deadline" (24, 48 or 72 hours from now; the server takes 1 to 168) or "Handoff confirmed".
 3. Type how you reconciled it (10 to 500), "Review", confirm.
 
-No money moves. A no-show re-open also takes the trip booking back and excuses the trucker's NO_SHOW reputation event; the console then says what happened to that event. Other no-show judgements (farmer or buyer no-show) cannot be re-opened here. Endpoints: `POST /admin/orders/{orderId}/reopen-pickup`, `POST /admin/orders/{orderId}/reopen-no-show`. Codes: `PICKUP_REOPEN_INVALID`, `PICKUP_REOPEN_NOT_ALLOWED`, `PICKUP_REOPEN_CHANGED`, `PICKUP_REOPEN_MONEY_NOT_HELD`, `PICKUP_REOPEN_TRIP_UNAVAILABLE`. Rules: chapter 05 (Delivery).
+No money moves. Back to pending, the trucker (or the buyer collecting) and the farmer get the notification "Pickup open again" with the new deadline; the buyer of a trip order gets it without a deadline. A no-show re-open also takes the trip booking back and excuses the trucker's NO_SHOW reputation event; the console then says what happened to that event. Other no-show judgements (farmer or buyer no-show) cannot be re-opened here. Endpoints: `POST /admin/orders/{orderId}/reopen-pickup`, `POST /admin/orders/{orderId}/reopen-no-show`. Codes: `PICKUP_REOPEN_INVALID`, `PICKUP_REOPEN_NOT_ALLOWED`, `PICKUP_REOPEN_CHANGED`, `PICKUP_REOPEN_MONEY_NOT_HELD`, `PICKUP_REOPEN_TRIP_UNAVAILABLE`. Rules: chapter 05 (Delivery).
 
 Sources: admin/src/components/transactions/CancelDelivery.tsx, ReopenPickup.tsx, PickupEvidenceCard.tsx, admin/src/lib/deliveryCancel.ts, admin/src/lib/pickup.ts (DEADLINE_HOURS), server/src/Functions/AdminFunction.DeliveryCancel.cs, AdminFunction.PickupReopen.cs, AdminFunction.NoShowReopen.cs, server/src/Helpers/PickupReopen.cs (MinDeadlineHours, MaxDeadlineHours)
 

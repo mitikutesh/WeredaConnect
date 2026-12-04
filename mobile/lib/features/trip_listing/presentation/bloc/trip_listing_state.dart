@@ -37,6 +37,19 @@ class TripsLoaded extends TripListingState {
   List<Object?> get props => [trips, fromWoredaFilter, toWoredaFilter];
 }
 
+/// The trucker's trips after [tripId] was cancelled (the cancel's
+/// optimistic list). A [TripsLoaded], so the list draws it; its own type
+/// tells the trip's detail screen that the cancel came through, which a
+/// list load (painted twice since FUP-414) must never look like.
+class TripCancelled extends TripsLoaded {
+  final String tripId;
+
+  const TripCancelled({required super.trips, required this.tripId});
+
+  @override
+  List<Object?> get props => [...super.props, tripId];
+}
+
 /// State after a trip has been successfully created.
 class TripCreated extends TripListingState {
   final Trip trip;

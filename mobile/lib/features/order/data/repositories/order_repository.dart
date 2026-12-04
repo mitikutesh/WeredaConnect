@@ -176,7 +176,7 @@ class OrderRepository extends BaseOrderRepository {
       userId: userId,
     );
     if (ops.isEmpty) return order;
-    return order..queuedCheckIns = _queuedCheckInsOf(ops);
+    return order..queuedCheckIns = _queuedCheckInsOf(order, ops);
   }
 
   /// FUP-327, FUP-371: the marks of [_withQueuedCheckIns] for many orders,
@@ -200,14 +200,17 @@ class OrderRepository extends BaseOrderRepository {
     }
     for (final order in orders) {
       final own = byOrder[order.orderId];
-      if (own != null) order.queuedCheckIns = _queuedCheckInsOf(own);
+      if (own != null) order.queuedCheckIns = _queuedCheckInsOf(order, own);
     }
     return orders;
   }
 
-  /// The marks of the check-in operations [ops] (oldest first): per kind
-  /// the first one, sent once any of them was applied.
+  /// The marks of the check-in operations [ops] of [order] (oldest first):
+  /// per kind the first one, sent once any of them was applied. A sent one
+  /// from before an admin's re-open that cleared the server's check-ins
+  /// ([_madeBeforeReopen]) is left out.
   static Map<String, QueuedCheckIn> _queuedCheckInsOf(
+    Order order,
     List<SyncOperation> ops,
   ) {
     final queued = <String, QueuedCheckIn>{};
@@ -215,6 +218,7 @@ class OrderRepository extends BaseOrderRepository {
       final kind = parseHandoffCheckInEntityId(op.entityId)?.kind;
       if (kind == null) continue;
       final sent = op.status == SyncStatus.synced;
+      if (sent && _madeBeforeReopen(order, kind, op)) continue;
       final first = queued[kind];
       queued[kind] = QueuedCheckIn(
         madeAt: first?.madeAt ?? op.createdAt.toUtc(),
@@ -222,6 +226,28 @@ class OrderRepository extends BaseOrderRepository {
       );
     }
     return queued;
+  }
+
+  /// FUP-332: whether the sent check-in [op] of [kind] was made under an
+  /// older pickup deadline ([handoffCheckInPickupDeadlineKey]) and the
+  /// server's copy of [order] has no check-in of that kind: an admin
+  /// re-opened the pickup and cleared the check-ins (FUP-330), so the
+  /// viewer checks in again. A check-in queued before the key existed counts
+  /// as before.
+  static bool _madeBeforeReopen(Order order, String kind, SyncOperation op) {
+    if (checkInOf(order, kind) != null) return false;
+    final Object? data;
+    try {
+      data = jsonDecode(op.data);
+    } on FormatException {
+      return false;
+    }
+    if (data is! Map<String, dynamic> ||
+        !data.containsKey(handoffCheckInPickupDeadlineKey)) {
+      return false;
+    }
+    return data[handoffCheckInPickupDeadlineKey] !=
+        order.pickupDeadlineAt?.toUtc().toIso8601String();
   }
 
   /// Create a new order (buyer action).
@@ -772,7 +798,8 @@ class OrderRepository extends BaseOrderRepository {
   /// comes with the next read of the order. Every `CHECKIN_*` refusal is
   /// permanent; the sync queue then rejects the operation, which takes the
   /// mark back, and says why. Only [userId]'s own queued check-ins count as
-  /// given.
+  /// given. The operation keeps the pickup deadline it was made under, never
+  /// sent ([handoffCheckInPickupDeadlineKey], FUP-332).
   @override
   Future<bool> checkIn(
     String orderId,
@@ -791,14 +818,16 @@ class OrderRepository extends BaseOrderRepository {
       entityType: handoffCheckInEntityType,
       entityId: handoffCheckInEntityId(orderId, kind),
       action: 'create',
-      data: jsonEncode(
-        handoffCheckInData(
+      data: jsonEncode({
+        ...handoffCheckInData(
           orderId: orderId,
           kind: kind,
           capturedAt: now,
           fix: fix,
         ),
-      ),
+        handoffCheckInPickupDeadlineKey:
+            order.pickupDeadlineAt?.toUtc().toIso8601String(),
+      }),
       operationId: _uuid.v4(),
     );
     return true;

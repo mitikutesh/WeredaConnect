@@ -1,7 +1,7 @@
 # Order Lifecycle Contract (Status Levels & Escrow Semantics)
 
 ## Version
-2.28.1
+2.29.0
 
 ## Parties
 - **Mobile / Web** (client) — displays the status timeline, requests buyer/farmer/logistics transitions via `POST /sync`
@@ -1050,7 +1050,10 @@ off while orders wait, the cron stamps the P1 marker and clears `pickupJudgement
   transaction conditioned on the version, the status, the judgement and the queue entry read, the
   delivery read and the escrow still holding the money (without a hold cap, when the entry goes). No money moves, no reputation event follows (these two judgements have none). A
   farmer or buyer no-show is never re-opened: it cancelled the order with its refund armed. A trucker
-  no-show is refused here too, and the message names its own action (below).
+  no-show is refused here too, and the message names its own action (below). Since 2.29.0 (FUP-332) the
+  `pending` exit tells the trucker (on a self-pickup the buyer collecting) and the farmer
+  `pickup_reopened` with the new deadline, and the buyer of a trip order `pickup_reopened_info` (no
+  deadline), once per re-open (`notifications-api.md` 1.10.0).
 - **Admin re-open of a trucker no-show (2.20.0, FUP-330).** `POST /admin/orders/{orderId}/reopen-no-show`
   (the route, admin group and body of `reopen-pickup`; `delivery-verification-api.md` 2.11.0 P.2 "Re-open of a
   trucker no-show") brings back a `trucker_no_show` order while it is still `awaiting_transport` from the
@@ -1079,8 +1082,11 @@ off while orders wait, the cron stamps the P1 marker and clears `pickupJudgement
   cancel) still gets its delivery back, and a party's or an admin's cancel never does.
   No money moves. The trucker's `NO_SHOW` (rule R10) is then excused in the same request through ESC-32's
   decision path, not put into review; the answer's `noShowEvent` says what happened to it. The re-open's
-  own write yields no reputation event. The order stream reads the status change as any other (the buyer
-  and the farmer get `order_confirmed`, or `picked_up` and `handoff_recorded`).
+  own write yields no reputation event. Since 2.29.0 (FUP-361) the `pending` exit tells the trucker and
+  the farmer `pickup_reopened` with the new deadline, and the buyer `pickup_reopened_info`, instead of
+  `order_confirmed`; the
+  `handoff_confirmed` exit reads as any pickup (`picked_up` and `handoff_recorded`; `notifications-api.md`
+  1.10.0).
 
 ## Drop-off judgement (2.18.0, ESC-36)
 
@@ -1199,6 +1205,7 @@ confirm step naming the old and the new total.
 
 ## Changelog
 
+- **2.29.0 (2026-12-03)**: Notices of an admin's re-open (FUP-332, FUP-361, `notifications-api.md` 1.10.0): a `pending` exit of `reopen-pickup` or `reopen-no-show` tells the trucker (on a self-pickup the buyer collecting) and the farmer `pickup_reopened` with the new `pickupDeadlineAt`, and the buyer of a trip order `pickup_reopened_info` without one, once per re-open (read from the `pickupReopen` stamp); the no-show re-open's `awaiting_transport → accepted` no longer emits `order_confirmed`. No change to the endpoints, the writes or the stored fields.
 - **2.28.1 (2026-11-30)**: Fraud signal on a refused list (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): `GET /orders` with a `buyerId`, `farmerId` or `truckerId` that is not the caller records `ROLE_FORBIDDEN` on the caller, the named id as the entity; no app sends another user's id there. The answer is unchanged. Not a source: `GET /orders/{id}` of an order the caller is no party to (a push for another account on a shared phone reads it, and the web route `/orders/{orderId}` can be opened from the browser history).
 - **2.28.0 (2026-11-29)**: Rating reminder (GCR-12, `notifications-api.md` 1.9.0, `data-models.md` 1.26.0): the order cron's new hourly action `rating_reminders` reads the deliveries confirmed 48 to 51 hours ago (the deliveries' `StatusIndex`, oldest first) and stamps the new server-only `ratingReminderAt` once on an order whose buyer can still rate it and has not rated every ratee (Fields above); the order notifier tells the buyer `rating_reminder`. The ratings are read through the cron's Query grant on `RateeIdCreatedAtIndex` (`createdAt` at least an hour before the confirm, the rating id as the filter); no new grant, no flag. The marker is dropped from client payloads. The escrow rule a rating and the reminder share (`RatingRules.EscrowStatusAsync`) is the sync's existing one, unchanged. No status, money or client-model change.
 - **2.27.0 (2026-11-27)**: Buyer profile refusals of an order create (FUP-553, `sync-protocol.md` 1.73.0): a create whose buyer profile cannot be read answers `ORDER_PROFILE_UNAVAILABLE`, one whose profile has no name `ORDER_PROFILE_INCOMPLETE`, with the same sentences (both were `ORDER_VALIDATION`). The mobile queue retries both and keeps the local order (before, the order was removed); web shows them as a failure. Nothing else changes. Also client only (FUP-552): on web a farmer's cancel of an order they accepted, or a trucker's drop-out, answered `AUTH_040` opens the password prompt in neutral words and is sent once more after it.

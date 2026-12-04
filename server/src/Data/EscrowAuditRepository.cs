@@ -241,7 +241,8 @@ public sealed class EscrowAuditRepository : IEscrowAuditRepository
 
     /// <inheritdoc />
     public async Task<AuditClaimWriteResult> AppendWithClaimAsync(
-        Dictionary<string, object> auditEntry, string claimTable, Dictionary<string, object> claimItem)
+        Dictionary<string, object> auditEntry, string claimTable, Dictionary<string, object> claimItem,
+        PayoutReferenceRecord? reference)
     {
         var request = new TransactWriteItemsRequest
         {
@@ -268,6 +269,10 @@ public sealed class EscrowAuditRepository : IEscrowAuditRepository
                 }
             }
         };
+        if (reference != null)
+        {
+            request.TransactItems.Add(PayoutReferenceFields.BuildPut(reference));
+        }
 
         try
         {
@@ -276,12 +281,18 @@ public sealed class EscrowAuditRepository : IEscrowAuditRepository
         }
         catch (TransactionCanceledException ex)
         {
-            // Reasons are per item, in request order: 0 the audit row, 1 the claim.
+            // Reasons are per item, in request order: 0 the audit row, 1 the claim, 2 the reference item.
             var reasons = ex.CancellationReasons ?? new List<CancellationReason>();
             string? Code(int index) => reasons.Count > index ? reasons[index]?.Code : null;
             if (Code(1) == "ConditionalCheckFailed")
             {
                 return AuditClaimWriteResult.ClaimTaken;
+            }
+
+            // Another payment's refund or a payout leg holds the reference: a new timestamp cannot help.
+            if (reference != null && Code(2) == "ConditionalCheckFailed")
+            {
+                return AuditClaimWriteResult.ReferenceTaken;
             }
 
             if (Code(0) == "ConditionalCheckFailed")

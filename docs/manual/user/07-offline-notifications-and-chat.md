@@ -189,6 +189,7 @@ Pickup and delivery:
 | **Handoff recorded** | Farmer | The same pickup scan |
 | **On the way** | Buyer | The crops are on the road |
 | **Truck nearby** | Buyer | The truck is within about 5 km. Sent once. |
+| **Delivery cancelled** | Buyer, farmer and trucker | The team cancelled a delivery after pickup. Its money was already settled. |
 | **Order delivered** | Buyer | Delivery confirmed. You have 48 hours to report a problem. |
 | **Delivered, payment coming** | Farmer and trucker | Delivery confirmed. You are paid after the 48 hour check. |
 | **Rate your order** | Buyer | About 48 hours after delivery, if you have not rated yet |

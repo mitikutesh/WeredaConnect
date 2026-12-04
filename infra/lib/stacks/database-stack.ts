@@ -196,8 +196,9 @@ export class DatabaseStack extends cdk.Stack {
     });
 
     // Deliveries table. The NEW_AND_OLD_IMAGES stream feeds
-    // OrderNotifyStreamFunction (ESC-21), which only reads INSERT events here
-    // and the MODIFY that stamps nearbyNotifiedAt (LT-07, truck_nearby).
+    // OrderNotifyStreamFunction (ESC-21), which only reads INSERT events here,
+    // the MODIFY that stamps nearbyNotifiedAt (LT-07, truck_nearby) and the
+    // MODIFY of an admin's cancel after pickup (FUP-342, delivery_cancelled).
     const deliveries = new WeredaDynamoTable(this, "DeliveriesTable", {
       tableName: `${prefix}-deliveries`,
       partitionKey: { name: "deliveryId", type: dynamodb.AttributeType.STRING },
