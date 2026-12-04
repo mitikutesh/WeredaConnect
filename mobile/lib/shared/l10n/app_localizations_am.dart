@@ -6313,6 +6313,10 @@ class AppLocalizationsAm extends AppLocalizations {
       'የጭነት መኪናው መድረስ ከማውረጃ ቦታው ጋር ሊገናኝ አልቻለም። ቡድናችን እያጣራው ነው፤ ገንዘቡ ተይዞ ይቆያል።';
 
   @override
+  String get notifDeliveryQueuedBody =>
+      'ቡድናችን ርክክቡን እያጣራ ነው፤ ቀጥሎ የሚሆነውን ይወስናል።';
+
+  @override
   String get profileEditTitle => 'መገለጫ አርትዕ';
 
   @override

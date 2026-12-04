@@ -506,8 +506,23 @@ public class PushTextTests
             "pickup_overdue#both_present_no_scan", "pickup_overdue#unchecked_check_in",
             "pickup_missed#both_present_no_scan", "pickup_missed#unchecked_check_in",
             "delivered#auto_confirmed", "delivered_payout_pending#auto_confirmed",
-            "dispute_opened#delivery_overdue", "dispute_opened#silent_buyer", "dispute_opened#dropoff_out_of_range");
+            "dispute_opened#delivery_overdue", "dispute_opened#silent_buyer", "dispute_opened#dropoff_out_of_range",
+            "dispute_opened#queued");
         PushText.ReasonKeys.Select(k => Split(k).Type).Should().OnlyContain(type => NotificationTypes.All.Contains(type));
+    }
+
+    [Fact]
+    public void AQueuedDropoff_SaysTheDeliveryIsUnderReview_AndNothingOfTheMoney()
+    {
+        // FUP-400: nothing could be frozen (no escrow, a refund armed, a manual payout, a settlement in flight).
+        var p = new Dictionary<string, string>(Full) { [P.Reason] = "queued" };
+
+        PushText.Render(NotificationTypes.DisputeOpened, "en", p).Should().Be((
+            "Delivery under review",
+            "Our team is checking the delivery of 500 kg teff and will decide what happens next."));
+        PushText.Render(NotificationTypes.DisputeOpened, "en", p).Body.Should().NotContain("money").And.NotContain("held");
+        PushText.Render(NotificationTypes.DisputeOpened, "am", p).Body.Should().NotContain("ገንዘቡ");
+        PushText.Render(NotificationTypes.DisputeOpened, "om", p).Body.Should().NotContain("maallaq");
     }
 
     [Theory]

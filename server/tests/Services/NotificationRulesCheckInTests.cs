@@ -631,4 +631,56 @@ public class NotificationRulesCheckInTests
 
         OrderChange(old, With(old, ("status", "disputed"))).Should().BeEmpty("the escrow row tells a party's dispute");
     }
+
+    // ===== the drop-off: a judgement queued for an admin (FUP-400) =====
+
+    /// <summary>The cron's <c>queued</c> stamp: only the judgement and its time, the status as it was.</summary>
+    private static Dictionary<string, object?> Queued(Dictionary<string, object?> old)
+        => With(old, (DropoffJudgement.Field, DropoffJudgement.Outcome.Queued), (DropoffJudgement.JudgedAtField, Iso(RecordTime)));
+
+    [Theory]
+    [InlineData(Buyer, "42500.00")]
+    [InlineData(Farmer, "40000.00")]
+    [InlineData(Trucker, "1500.00")]
+    public void AJudgementQueuedForAnAdmin_TellsEachParty_TheDeliveryIsUnderReview(string party, string ownAmount)
+    {
+        var old = OnTheRoad((DropoffJudgement.CheckInField, DropoffEntry(Received)));
+
+        var events = OrderChange(old, Queued(old));
+
+        Tells(events, (Buyer, T.DisputeOpened), (Farmer, T.DisputeOpened), (Trucker, T.DisputeOpened));
+        var told = For(events, party);
+        told.Params[P.Reason].Should().Be(DropoffJudgement.Outcome.Queued);
+        told.Params.Should().NotContainKey(P.Party, "the system queued it, no party disputed");
+        told.Params[P.CropType].Should().Be("teff");
+        told.Push.Should().BeTrue();
+        told.DeadlineUtc.Should().BeNull("nobody has to act");
+        told.Params[P.AmountEtb].Should().Be(ownAmount, "each party reads their own money");
+    }
+
+    [Theory]
+    [InlineData("pickup_confirmed", false)] // T8: no check-in
+    [InlineData("in_transit", false)]
+    [InlineData("in_transit", true)] // T9: after the trucker's check-in
+    public void AQueuedJudgement_AtT8OrT9_TellsAllThree(string status, bool checkedIn)
+    {
+        var old = OnTheRoad(("status", status));
+        if (checkedIn)
+        {
+            old = With(old, (DropoffJudgement.CheckInField, DropoffEntry(Received)));
+        }
+
+        OrderChange(old, Queued(old)).Should().HaveCount(3)
+            .And.OnlyContain(e => e.Type == T.DisputeOpened && e.Params[P.Reason] == DropoffJudgement.Outcome.Queued);
+    }
+
+    [Fact]
+    public void AQueuedJudgement_IsToldOnce_ALaterWriteOrAnotherStampTellsNobody()
+    {
+        var queued = Queued(OnTheRoad());
+
+        OrderChange(queued, With(queued, ("updatedAt", Iso(RecordTime.AddHours(1))))).Should().BeEmpty("the stamp did not change");
+        OrderChange(OnTheRoad(), With(OnTheRoad(), (DropoffJudgement.Field, DropoffJudgement.Outcome.Closed)))
+            .Should().BeEmpty("a judgement a party closed first tells nobody");
+    }
 }

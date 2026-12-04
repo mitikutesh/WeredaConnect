@@ -334,14 +334,14 @@ Run by the order cron's `commitment_deadlines` action, every 15 minutes, only wi
 | T8 passed, no check-in, but an out-of-range attempt by T8 | Frozen and `disputed` with reason `dropoff_out_of_range`; no reputation event; an admin decides |
 | T9 passed, check-in measured within 5 km, arrival photo attached, trucker neither `low` nor `restricted`, escrow plainly held | Delivery confirmed by the system (`autoConfirmedAt`), order `delivered`, escrow stamped as for a buyer's confirm |
 | T9 passed, anything above missing | Frozen and `disputed` with reason `silent_buyer`; no reputation event |
-| Money can be neither frozen nor confirmed | Nothing moves; the order enters the admin queue and is stamped `queued` |
+| Money can be neither frozen nor confirmed | Nothing moves; the order enters the admin queue and is stamped `queued`; the buyer, farmer and trucker are told once that the delivery is under review |
 | A party confirmed or disputed first | The judgement is closed (`closed`) |
 
 After the system's confirm or dispute of the trip's last delivery on the road, the trip becomes `delivered` as after a party's (section 2, trip completion). It runs right after the delivery write, so a lost order write does not keep the trip `inTransit`, and again on the next run that finishes such a lost order write.
 
-The buyer is told when the trucker checks in (`delivery_arrived`) and again 6 hours (`reminder-lead-hours`) before T9 (`delivery_confirm_reminder`). The hours are read from the order timings parameter (`ORDER_TIMINGS_PARAM_PATH`); `delivery-overdue-hours` and `silent-buyer-hours` are never below 24 hours.
+The buyer is told when the trucker checks in (`delivery_arrived`) and again 6 hours (`reminder-lead-hours`) before T9 (`delivery_confirm_reminder`). The reminder is skipped when the delivery has already left `pickedUp` or `inTransit` and the order has not followed yet; the order then follows it (chapter 04, section 9.2). The hours are read from the order timings parameter (`ORDER_TIMINGS_PARAM_PATH`); `delivery-overdue-hours` and `silent-buyer-hours` are never below 24 hours. After lowering `silent-buyer-hours` or raising `reminder-lead-hours`, follow "Changing a timing" in chapter 04, section 12.1.
 
-Sources: server/src/Functions/OrderCronFunction.DropoffJudgement.cs (CompleteTripAsync), server/src/Helpers/DropoffJudgement.cs (Decide, Due, ReminderDueAt), server/src/Helpers/OrderTimings.cs (defaults, DropoffFloor), server/src/Helpers/PickupJudgement.cs (SettleMargin), infra/lib/stacks/api-stack.ts (OrderCronCommitments rule)
+Sources: server/src/Functions/OrderCronFunction.DropoffJudgement.cs (CompleteTripAsync, RemindSilentBuyerAsync, DeliveryOffTheRoadAsync), server/src/Helpers/DropoffJudgement.cs (Decide, Due, ReminderDueAt), server/src/Helpers/OrderTimings.cs (defaults, DropoffFloor), server/src/Helpers/PickupJudgement.cs (SettleMargin), infra/lib/stacks/api-stack.ts (OrderCronCommitments rule)
 
 ## 6. Delivery photos
 
@@ -657,11 +657,12 @@ Sent from the database streams in the recipient's language (English, Amharic, Af
 | `delivery_arrived` | Counted drop-off check-in (flag) | Buyer | "The truck has arrived" / "... Please confirm or report a problem by {deadline}; after that it may be confirmed for you." |
 | `delivery_confirm_reminder` | Reminder stamp before T9 (flag) | Buyer | "Reminder: confirm your delivery" |
 | `dispute_opened` (reasons `delivery_overdue`, `silent_buyer`, `dropoff_out_of_range`) | System dispute at T8 or T9 (flag) | Buyer, farmer, trucker | "Delivery under review" with the reason's text |
+| `dispute_opened` (reason `queued`) | Judgement stamped `queued` at T8 or T9 (flag) | Buyer, farmer, trucker | "Delivery under review" / "Our team is checking the delivery of {qty} {crop} and will decide what happens next." |
 | `trucker_arrived`, `buyer_arrived`, `crops_ready`, `pickup_reminder` | Pickup check-ins (flag `pickupClassification`) | Counterpart | |
 
 Delivery status changes themselves are announced from the order's mirror, not from the delivery row. A reminder stamped after its deadline tells nobody. Bodies are cut below 140 characters and names are scrubbed of digit runs of 7 or more.
 
-Sources: server/src/Services/NotificationRules.cs (DeriveDelivery, DeriveDeliveryMarkers, OrderStatusChanged, DropoffCheckIn, PickupCheckIns), server/src/Services/NotificationEvent.cs (NotificationTypes), server/src/Helpers/PushText.cs (En, EnByReason, MaxBodyLength, FallbackLanguage)
+Sources: server/src/Services/NotificationRules.cs (DeriveDelivery, DeriveDeliveryMarkers, OrderStatusChanged, DropoffCheckIn, DropoffQueued, PickupCheckIns), server/src/Services/NotificationEvent.cs (NotificationTypes), server/src/Helpers/PushText.cs (En, EnByReason, MaxBodyLength, FallbackLanguage)
 
 ## 11. Feature flags and configuration
 

@@ -861,7 +861,11 @@ public static class PushText
             "The delivery[ of {qty} {crop}] was not confirmed after the truck arrived. Our team is checking it; the money stays held."),
         [ReasonKey(NotificationTypes.DisputeOpened, DropoffJudgement.OutOfRangeReason)] = new(
             "Delivery under review",
-            "The truck's arrival[ for {qty} {crop}] could not be matched to the drop-off place. Our team is checking it; the money stays held.")
+            "The truck's arrival[ for {qty} {crop}] could not be matched to the drop-off place. Our team is checking it; the money stays held."),
+        // FUP-400: the money could be neither frozen nor confirmed, so the text says nothing of it.
+        [ReasonKey(NotificationTypes.DisputeOpened, DropoffJudgement.Outcome.Queued)] = new(
+            "Delivery under review",
+            "Our team is checking the delivery[ of {qty} {crop}] and will decide what happens next.")
     };
 
     /// <summary>
@@ -1087,7 +1091,10 @@ public static class PushText
             "[የ{qty} {crop} ]ርክክቡ የጭነት መኪናው ከደረሰ በኋላ አልተረጋገጠም። ቡድናችን እያጣራው ነው፤ ገንዘቡ ተይዞ ይቆያል።"),
         [ReasonKey(NotificationTypes.DisputeOpened, DropoffJudgement.OutOfRangeReason)] = new(
             "ርክክቡ እየተጣራ ነው",
-            "የጭነት መኪናው መድረስ[ ለ{qty} {crop}] ከማውረጃ ቦታው ጋር ሊገናኝ አልቻለም። ቡድናችን እያጣራው ነው፤ ገንዘቡ ተይዞ ይቆያል።")
+            "የጭነት መኪናው መድረስ[ ለ{qty} {crop}] ከማውረጃ ቦታው ጋር ሊገናኝ አልቻለም። ቡድናችን እያጣራው ነው፤ ገንዘቡ ተይዞ ይቆያል።"),
+        [ReasonKey(NotificationTypes.DisputeOpened, DropoffJudgement.Outcome.Queued)] = new(
+            "ርክክቡ እየተጣራ ነው",
+            "ቡድናችን[ የ{qty} {crop}] ርክክቡን እያጣራ ነው፤ ቀጥሎ የሚሆነውን ይወስናል።")
     };
 
     private static readonly Dictionary<string, Template> Om = new(StringComparer.Ordinal)
@@ -1278,6 +1285,9 @@ public static class PushText
             "Erga konkolaataan ga'ee booda geejjibni[ {crop} {qty}] hin mirkanoofne. Gareen keenya ni qorata; maallaqni qabamee tura."),
         [ReasonKey(NotificationTypes.DisputeOpened, DropoffJudgement.OutOfRangeReason)] = new(
             "Geejjibni sakatta'amaa jira",
-            "Ga'umsi konkolaataa[ {crop} {qty}] bakka buusuu waliin wal hin simne. Gareen keenya ni qorata; maallaqni qabamee tura.")
+            "Ga'umsi konkolaataa[ {crop} {qty}] bakka buusuu waliin wal hin simne. Gareen keenya ni qorata; maallaqni qabamee tura."),
+        [ReasonKey(NotificationTypes.DisputeOpened, DropoffJudgement.Outcome.Queued)] = new(
+            "Geejjibni sakatta'amaa jira",
+            "Gareen keenya geejjiba[ {crop} {qty}] qorachaa jira; itti aansee maal akka ta'u ni murteessa.")
     };
 }

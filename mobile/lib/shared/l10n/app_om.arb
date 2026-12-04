@@ -3539,6 +3539,7 @@
   "notifDeliveryOverdueBody": "Geejjibni hanga yeroo isaatti hin galmoofne. Gareen keenya ni qorata; maallaqni qabamee tura.",
   "notifSilentBuyerBody": "Erga konkolaataan ga'ee booda geejjibni hin mirkanoofne. Gareen keenya ni qorata; maallaqni qabamee tura.",
   "notifDropoffOutOfRangeBody": "Ga'umsi konkolaataa bakka buusuu waliin wal hin simne. Gareen keenya ni qorata; maallaqni qabamee tura.",
+  "notifDeliveryQueuedBody": "Gareen keenya geejjibicha qorachaa jira; itti aansee maal akka ta'u ni murteessa.",
   "profileEditTitle": "Piroofaayilii gulaali",
   "profileEditSubtitle": "Maqaa fi aanaa",
   "profileEditNote": "Tarreeffamni, imalli fi ajajni amma booda uumtan maqaa fi aanaa keessan haaraa agarsiisu. Kanneen duraan uumtan odeeffannoo duraanii qabatu.",

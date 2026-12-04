@@ -381,14 +381,14 @@ Each judgement runs at its deadline plus 1 minute and stamps `dropoffJudgement` 
 | `dropoff_out_of_range` | T8, the trucker made an out-of-range attempt | escrow frozen, `disputed` with that reason | frozen; an admin decides | none |
 | `auto_confirmed` | T9, the check-in was measured, the delivery has its arrival photo, the trucker's reputation tier is neither `low` nor `restricted` and no restriction is active, and the escrow simply holds the money | the delivery is confirmed as the system (`autoConfirmedAt`), the order `delivered` | escrow stamped as if the buyer confirmed: 48 h dispute window from the confirm, payout delay (chapter 06) | none |
 | `silent_buyer` | T9, any of the above missing | escrow frozen, `disputed` (`silent_buyer`) | frozen | none |
-| `queued` | T8 or T9, the money can be neither frozen nor confirmed (no escrow, refund armed, manual payout queue, settlement in flight) | unchanged; admin queue with reason `delivery_overdue`, `dropoff_out_of_range` or `silent_buyer`. If the order is already queued for another reason, alarm `DROPOFF_QUEUE_NOT_WRITTEN`. | unchanged | none |
+| `queued` | T8 or T9, the money can be neither frozen nor confirmed (no escrow, refund armed, manual payout queue, settlement in flight) | unchanged; admin queue with reason `delivery_overdue`, `dropoff_out_of_range` or `silent_buyer`. If the order is already queued for another reason, alarm `DROPOFF_QUEUE_NOT_WRITTEN`. The stamp tells the buyer, the farmer and the trucker once that the delivery is under review (`dispute_opened`, reason `queued`); the text says nothing of the money. | unchanged | none |
 | `closed` | the buyer confirmed or a party disputed first | follows the delivery | as the confirm stamped it | none |
 
-A reminder goes to the buyer 6 hours before T9 (`dropoffReminderAt`), only if that time is after the check-in's receipt.
+A reminder goes to the buyer 6 hours before T9 (`dropoffReminderAt`), only if that time is after the check-in's receipt. The cron reads the delivery first: when it is no longer `pickedUp` or `inTransit` (the buyer confirmed or disputed and the order has not followed yet, or an admin cancelled the delivery), no reminder goes, the log says `lags its delivery`, and the order follows the delivery at once, as at T9 (a confirmed delivery takes the order to `delivered`; a dispute or a cancel ends the judgement as `closed`). When the delivery cannot be read, the reminder goes as before.
 
 If the flag is turned off while orders wait, the stamp is cleared when the order falls due and the order leaves the deadline index.
 
-Sources: server/src/Helpers/DropoffJudgement.cs (PickupStamp, LateStampGrace, CountedCheckIn, CountedAttempt, Due, SilentBuyerDeadline, Decide, HoldsAutoConfirm, IsPlainForConfirm, ReminderDueAt), server/src/Functions/OrderCronFunction.DropoffJudgement.cs (JudgeDropoffAsync, AutoConfirmAsync, StampConfirmedEscrowAsync, OpenDropoffDisputeAsync, QueueDropoffAsync, EndDropoffJudgementAsync), server/src/Helpers/ReputationDerivation.cs (R12)
+Sources: server/src/Helpers/DropoffJudgement.cs (PickupStamp, LateStampGrace, CountedCheckIn, CountedAttempt, Due, SilentBuyerDeadline, Decide, HoldsAutoConfirm, IsPlainForConfirm, ReminderDueAt), server/src/Functions/OrderCronFunction.DropoffJudgement.cs (JudgeDropoffAsync, AutoConfirmAsync, StampConfirmedEscrowAsync, OpenDropoffDisputeAsync, QueueDropoffAsync, EndDropoffJudgementAsync, RemindSilentBuyerAsync, DeliveryOffTheRoadAsync), server/src/Services/NotificationRules.cs (DropoffQueued), server/src/Helpers/ReputationDerivation.cs (R12)
 
 ---
 
@@ -489,6 +489,27 @@ The windows are SSM String parameters in hours under `/<prefix>/orders/` (`<pref
 
 The escrow's own timers (the 7 day auto-refund in SSM `/<prefix>/escrow/timeout-days`, value 7; the 21 day hold cap, called T12 in the contract; the 48 h dispute window) are in chapter 06.
 
+**Changing a timing.** Most windows are stored on the order when its clock starts (`farmerDeadlineAt`, `truckerDeadlineAt`, `buyerChoiceDeadlineAt`, `pickupDeadlineAt`, `dropoffDeadlineAt`), so a new value applies only to later orders. A changed `delivery-overdue-hours` (T8) is one of these. T1 and T2 are read live wherever they are checked (the hourly order-cron runs, and for T2 also the payment check) but are not in the deadline index, so they apply once the containers recycle (step 2 makes that at once) and need no repair. Two values decide for orders already in the deadline index: `silent-buyer-hours` (T9 is computed from the check-in's receipt on every read) and `reminder-lead-hours`. Every Lambda that writes an order stamps its next deadline (`nextDeadlineAt`) with its own container's values, and the order cron judges with its own. So after a change of either, an order-cron container that still holds the old value judges by it: after a raise of `silent-buyer-hours` it would judge at the old, earlier T9 (auto-confirm or a `silent_buyer` dispute) while the apps already show the later time. Once every container holds the new value, a deadline stamped too early is harmless (the sweep finds nothing due and moves it), but one stamped too late makes the judgement or the reminder late.
+
+- Any change of `silent-buyer-hours` or `reminder-lead-hours`: steps 1 and 2 (step 2 at least on order-cron).
+- After lowering `silent-buyer-hours` or raising `reminder-lead-hours`: also step 3.
+
+1. Put the value: `aws ssm put-parameter --name /<prefix>/orders/<name> --value <hours> --type String --overwrite` (`<prefix>` is `wereda-connect-<env>`). This alone is not lasting: a later CDK deploy can write the value in the code back (chapter 13, section 1). The lasting change is the value in `infra/lib/stacks/api-stack.ts` (`orderTimings`), deployed in a reviewed pull request; after that deploy, run steps 2 and 3 as for a hand change.
+2. Start new containers on every Lambda that reads the timings (chapter 13, section 3.1), so none judges or stamps another deadline with the old value. Any configuration change does it; the description is harmless. Do not run this while a CDK or CI deploy is running: a Lambda being updated answers `ResourceConflictException`.
+
+   ```bash
+   for fn in sync deliveries escrow escrow-cron telebirr-webhook orders messages order-cron admin trips order-notify-stream; do
+     aws lambda update-function-configuration --function-name wereda-connect-<env>-$fn \
+       --description "order timings changed $(date -u +%F)" > /dev/null &&
+     aws lambda wait function-updated --function-name wereda-connect-<env>-$fn
+   done
+   ```
+
+   `telebirr-webhook` exists only where Telebirr is live; its not-found error elsewhere can be ignored. The changed description stays until a deploy writes CDK's back. A server deploy that ships new server code (`deploy-server.yml`) also starts new containers on these Lambdas and leaves no such drift; use it instead when one is due anyway.
+3. Invoke order-cron `deadline_repair` (chapter 13, section 5.1). `outcome` should be `ok` (`partial` means the run ran out of time: invoke it again); `stamped` is how many deadlines it moved.
+
+Lowering `silent-buyer-hours` shortens the window of buyers whose check-in came before the change: the apps show the new, earlier time, and the order is judged at it. A reminder not yet sent goes at the new time. With `COMMITMENTS_ENABLED` off (staging and prod today) there is no deadline index: `deadline_repair` answers `disabled` and step 3 can be skipped.
+
 ### 12.2 How each deadline is computed and what happens
 
 | Timer | Formula | At expiry | Who is told |
@@ -499,8 +520,8 @@ The escrow's own timers (the 7 day auto-refund in SSM `/<prefix>/escrow/timeout-
 | T4 | `truckerDeadlineAt` = min(farmer accept + 24 h, departure - 12 h), never less than + 1 h | `awaiting_transport` (`trucker_expired`), booking released | Buyer: `transport_failed`; farmer: `transport_failed_keep_crops`; trucker: `request_expired` |
 | T5 | `buyerChoiceDeadlineAt` = entered `awaiting_transport` + 48 h | `cancelled` (`transport_not_arranged`), refund, stock back | Buyer and farmer: `order_cancelled` |
 | T7 | `pickupDeadlineAt` (7.1) | Without the pickup judgement: the marker `pickupOverdueNotifiedAt` is stamped once; the buyer may now cancel. With the judgement: judged at deadline + 1 min (section 8). | Buyer: `pickup_overdue`; farmer and trucker: `pickup_missed` |
-| T8 | `dropoffDeadlineAt` = `pickedUpAt` + 72 h (not before stamp + 24 h) | judged at + 1 min (section 9) | all three: `dispute_opened` with the reason |
-| T9 | counted drop-off check-in `receivedAt` + 48 h | judged at + 1 min | `delivered` notices, or `dispute_opened` |
+| T8 | `dropoffDeadlineAt` = `pickedUpAt` + 72 h (not before stamp + 24 h) | judged at + 1 min (section 9) | all three: `dispute_opened` with the reason (`queued`: under review) |
+| T9 | counted drop-off check-in `receivedAt` + 48 h | judged at + 1 min | `delivered` notices, or `dispute_opened` (`queued`: under review) |
 
 Reminders:
 
@@ -635,7 +656,7 @@ Tab "Admin queue" (`source=queue`) reads the `AdminQueueIndex`: orders whose row
 | `both_present_no_scan` | pickup judgement | Both checked in, nothing scanned. Order stays `accepted`, money held. |
 | `unchecked_check_in` | pickup judgement | A farmer no-show rests on an arrival that could not be measured. The pickup card on the transaction page says when the fix was flagged as a mock location or was coarser than 1,000 m. |
 | `late_pickup_evidence` | pickup judgement, late check-in or late scan | The absent party's evidence arrived after the judgement. |
-| `delivery_overdue`, `dropoff_out_of_range`, `silent_buyer` | drop-off judgement (`queued`) | The money could be neither frozen nor confirmed. |
+| `delivery_overdue`, `dropoff_out_of_range`, `silent_buyer` | drop-off judgement (`queued`) | The money could be neither frozen nor confirmed. The buyer, farmer and trucker are told once that the delivery is under review (`dispute_opened`, reason `queued`). |
 
 An entry is written without a version bump, only while the order is in the expected status and not already queued. Only one reason is kept at a time.
 
@@ -720,6 +741,7 @@ Sources: admin/src/pages/StuckOrdersPage.tsx, admin/src/i18n/en.json (stuckOrder
 | `in_transit` | `in_transit` | | |
 | `delivered` | `delivered` (48 h window end; reason `auto_confirmed` after T9) | `delivered_payout_pending` | `delivered_payout_pending` if committed |
 | `disputed` by T8 or T9 | `dispute_opened` (reason) | `dispute_opened` | `dispute_opened` |
+| `dropoffJudgement` becomes `queued` (T8 or T9) | `dispute_opened` (reason `queued`: under review) | same | same |
 | `settled` | `order_settled` | (payees hear from the escrow) | |
 | `disbursing` | | | |
 | Commission changed | `order_commission_changed` | | |
@@ -735,7 +757,7 @@ Sources: admin/src/pages/StuckOrdersPage.tsx, admin/src/i18n/en.json (stuckOrder
 
 Refunds, payouts, disputes from the escrow (`refund_sent`, `payout_sent`, `dispute_opened`, `dispute_resolved`, and others) are in chapters 06 and 07.
 
-Sources: server/src/Functions/OrderNotifyStreamFunction.cs, server/src/Services/NotificationRules.cs (DeriveOrder, OrderStatusChanged, FarmerAccepted, OrderCancelled, CommissionChanged, OrderMarkers, PickupCheckIns, DropoffCheckIn, DeriveDelivery), server/src/Services/NotificationEvent.cs (NotificationTypes)
+Sources: server/src/Functions/OrderNotifyStreamFunction.cs, server/src/Services/NotificationRules.cs (DeriveOrder, OrderStatusChanged, FarmerAccepted, OrderCancelled, CommissionChanged, OrderMarkers, PickupCheckIns, DropoffCheckIn, DropoffQueued, DeriveDelivery), server/src/Services/NotificationEvent.cs (NotificationTypes)
 
 ---
 
@@ -792,7 +814,7 @@ Sources: server/src/Services/OrderCommitment.cs, server/src/Functions/SyncFuncti
 
 **The deadline sweep did not act on an order.** Check the order-cron logs for `ORDER_DEADLINE_STUCK` (rule mismatch), `ORDER_DEADLINE_REFUND_WAITING` (money frozen or settling), `ORDER_DEADLINE_ROW_FAILED`, `ORDER_CRON_COMMITMENTS_UNCONFIGURED`, or a summary with `stopReason`. The daily `deadline_repair` restamps rows with a missing or wrong deadline; it can also be invoked by hand.
 
-**I changed an SSM order timing and nothing happened.** Each Lambda reads the timings once per container. The change takes effect as containers recycle. To force the order cron to pick it up at once, update its Lambda configuration (any change forces a cold start).
+**I changed an SSM order timing and nothing happened.** Each Lambda reads the timings once per container. The change takes effect as containers recycle. To force the order cron to pick it up at once, update its Lambda configuration (any change forces a cold start). After lowering `silent-buyer-hours` or raising `reminder-lead-hours`, follow "Changing a timing" in section 12.1.
 
 **Why was the buyer refused when ordering?** Common causes: the trip leaves within 24 h (commitments on), the trip has already left, the quantity exceeds the listing stock or the trip's free room, the buyer is the listing's farmer, the buyer's profile has no name, the app is older than build 3, or the buyer's account is under fraud review.
 
