@@ -3181,6 +3181,10 @@ class AppLocalizationsAm extends AppLocalizations {
       'ክፍያው በክርክር ላይ ስለሆነ ወይም እየተጠናቀቀ ስለሆነ ይህ ትዕዛዝ አሁን ሊሰረዝ አይችልም። ውጤቱን ይጠብቁ ወይም ድጋፍ ሰጪን ያግኙ።';
 
   @override
+  String get errorOrderCancelPaymentHeld =>
+      'የትዕዛዙ ክፍያ በቡድናችን እየተመረመረ ስለሆነ ይህ ትዕዛዝ አሁን ሊሰረዝ አይችልም። ምርመራው እስኪጠናቀቅ ይጠብቁ ወይም ድጋፍ ሰጪን ያግኙ።';
+
+  @override
   String get errorOrderCancelNotAllowed =>
       'ይህ ትዕዛዝ አሁን ሊሰረዝ አይችልም። መሰረዝ የሚቻለው ሰብሉ በጊዜው ካልተነሳና ምንም ካልተወሰደ ብቻ ነው።';
 

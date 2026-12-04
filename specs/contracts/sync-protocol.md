@@ -1,7 +1,7 @@
 # Sync Protocol Contract
 
 ## Version
-1.77.0
+1.81.0
 
 ## Parties
 - **Mobile** (client) — enqueues operations offline, syncs when connected
@@ -1497,7 +1497,9 @@ is being settled or held for review (1.13.0, escrow-protocol.md 1.25.0). The cli
 its payment is under dispute or being settled. Wait for the outcome or contact support." (en, am, om)
 instead of the pickup rule text. The phrase is now part of the contract: a server that rewords it must keep
 it, or the clients fall back to the pickup rule text. Still permanent, and the local cancel is still undone.
-Every other `ORDER_CANCEL_NOT_ALLOWED` keeps its text.
+Every other `ORDER_CANCEL_NOT_ALLOWED` keeps its text. Since 1.81.0 (FUP-180) the server also names the
+reason in a token before the sentence and the clients key on the token; the phrase stays for the apps
+between 1.49.0 and 1.81.0 and as the clients' fallback ("Payment reasons of a refused cancel").
 
 **`ORDER_KYC_REQUIRED` reason tokens.** In `ORDER_KYC_REQUIRED: <reason>: <text>` (1.5.0) a `<reason>` is
 lower-case words joined by underscores.
@@ -1526,13 +1528,55 @@ with nothing written:
 
 | Answer | When | Client |
 |---|---|---|
-| `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.` | The money is frozen by a dispute, being settled, in the manual payout queue or past a confirmed delivery | Permanent like every `ORDER_*` refusal: the local change is undone; the 1.49.0 payment text is shown where the client reads the phrase |
+| `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.` (since 1.81.0 with `payment_disputed` or `payment_settling` before the sentence) | The money is frozen by a dispute, being settled, in the manual payout queue or past a confirmed delivery | Permanent like every `ORDER_*` refusal: the local change is undone; the 1.49.0 payment text is shown where the client reads the phrase |
 | `The order's payment could not be read. Please try again later.` | The escrow read failed | Unprefixed, retried |
 | `The order's payment changed while the order was updated. Please try again later.` | The escrow kept changing over 3 writes | Unprefixed, retried |
 | `The order could not be updated right now. Please try again later.` | The transaction was cancelled by a conflicting transaction or throttling | Unprefixed, retried |
 
 A `conflict` (the order moved) and a success answer as before. With nothing in the way the success,
 `serverVersion` and `serverData` are the same as before.
+
+---
+
+## Payment reasons of a refused cancel (1.81.0, FUP-180)
+
+A cancel or close refused for the order's money now says why. The reason is a token between the code
+and the 1.49.0 sentence, the way `ORDER_KYC_REQUIRED: <reason>: <text>` (1.5.0) and
+`REPUTATION_RESTRICTED: counterparty: ...` (1.48.0) carry theirs:
+
+`ORDER_CANCEL_NOT_ALLOWED: <reason>: The payment is being settled or reviewed.`
+
+It is sent by the transport-failure cancel family (the buyer's cancel of an `accepted` order after its
+pickup deadline, 1.13.0; the buyer's and the farmer's cancel in `awaiting_transport` and the farmer's
+committed cancel, 1.29.0) and by a `funded` order's close (the farmer's reject, the buyer's cancel and
+`farmerResponse: decline`, 1.51.0). The escrow that decides is the first one the server's check finds
+that is not a plain hold (`escrow-protocol.md` 1.25.0 and 2.11.0).
+
+| Token | The escrow that refuses | Mobile and web text |
+|---|---|---|
+| `payment_disputed` | `disputed` or `dispute_resolved` | `errorOrderCancelPaymentBusy` (1.49.0, unchanged) |
+| `payment_settling` | anything else that owns the money: `escrowed` with a settlement lock, an open manual payout, a confirmed delivery or (a funded close) a ledger crop leg already decided; `initiated` or `released`; the order's own escrow already settled | `errorOrderCancelPaymentBusy` |
+| `payment_held` | `held` for review (FRD-03, `FRAUD_HOLD_ENABLED`, on in dev only). Only the transport-failure cancel family: a funded close goes ahead fenced on the hold instead (1.51.0) | `errorOrderCancelPaymentHeld` (new; en, am, om): "This order can't be cancelled now because our team is checking its payment. Wait until the check is done or contact support." |
+
+- When the cancel's transaction is refused by an escrow that changed after the check (the 1.25.0 race),
+  the server reads the escrows it planned to arm again (strongly consistent) and names the first that
+  is no longer a plain hold. If all of them are plain holds again, or that read fails, the refusal goes
+  out without a token, word for word as before 1.81.0. A funded close plans again after such a refusal
+  (1.51.0) and names what the new plan finds. Nothing is written in any of these cases.
+- Why a token and not a JSON field or a code of its own: every client layer that handles a `/sync`
+  refusal (the phone's queue, the notice it raises, the web's direct answer) passes only the `message`
+  string, and the protocol already carries reasons as tokens in it, so a token reaches all of them with
+  no change. A new code would take the payment text away from the apps since 1.49.0, which key on
+  `ORDER_CANCEL_NOT_ALLOWED` and the phrase. With the token the code, the phrase and the permanence
+  (the `ORDER_*` revert) are unchanged, so those apps show what they showed before.
+- Clients from this version key on the token. A token is read only right after
+  `ORDER_CANCEL_NOT_ALLOWED: ` and only as lower-case words joined by underscores. An answer without a
+  token this build knows (a server before 1.81.0, or a reason added later) falls back to the phrase and
+  shows `errorOrderCancelPaymentBusy`. The pickup refusals (`The crops can still be collected until ...`,
+  `The crops were already picked up.`, the pickup judgement, the parties deciding) carry no token and keep
+  `errorOrderCancelNotAllowed`.
+- Who meets it: the buyer and the farmer, as listed above. The trucker never does: their decline and
+  drop-out move the order to `awaiting_transport`, not to a close.
 
 ---
 
@@ -2045,6 +2089,7 @@ which the same operation always got anyway. Either side may deploy first.
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.81.0 | 2026-12-04 | Payment reasons of a refused cancel (FUP-180, `escrow-protocol.md` 2.39.0, `order-lifecycle.md` 2.31.0): a cancel or close refused for the order's money is `ORDER_CANCEL_NOT_ALLOWED: <reason>: The payment is being settled or reviewed.` with `payment_disputed`, `payment_settling` or `payment_held`; after the 1.25.0 race the escrows are read again for the reason, and an answer whose reason cannot be read goes out as before. The code, the 1.49.0 phrase and the revert are unchanged, so older apps show what they showed. Mobile and web key on the token, fall back to the phrase, and show a new text for `payment_held` (en, am, om). A token, not a field: every client layer passes the message only. 1.78.0 to 1.80.0 belong to changes in flight |
 | 1.77.0 | 2026-12-03 | Arrival check-ins, mobile (FUP-332, no wire change): a queued `handoff_check_in` of the pickup keeps the order's `pickupDeadlineAt` at the tap in the never-sent `_pickupDeadlineAt`; a sent one made under another deadline is no longer the local mark once the order's read has no check-in of its kind (an admin's no-show re-open cleared the check-ins with a new window), so the button comes back. One queued before it counts as before. Web reads the server's copy only and is unchanged. See "Arrival check-ins", Clients |
 | 1.76.0 | 2026-11-30 | FUP-68: a phone number refused in text (`CROP_CONTACT_IN_TEXT`, `TRIP_CONTACT_IN_TEXT`, `ORDER_CONTACT_IN_TEXT`, `AUTH_027`) also writes the soft signal `CONTACT_IN_TEXT_REFUSED` (5, once per entity, capped at 50) on the caller; responses unchanged (table in "Fraud signals from refusals"). FUP-48: a buyer's third transport-failure cancel after contact among the orders created in 30 days (counted from the buyer's orders), and each one after it, also writes `TRANSPORT_CANCEL_REPEAT` (weight 0, review only, at most one row per hour); the cancel's answer is unchanged. Clients unchanged |
 | 1.75.0 | 2026-11-30 | A mocked fix on a check-in (FUP-289, `delivery-verification-api.md` 2.22.0): `handoff_check_in` takes `mocked` with its fix, as `location_ping` does (absent or `null` is false, a non-boolean is `CHECKIN_VALIDATION`, ignored without a fix); a mocked check-in gets the answer any check-in gets, is stored unmeasured (`distanceChecked: false` in the order's `checkIns`) and writes `GPS_MOCKED` on its sender. Mobile sends `mocked: true` only when the platform flagged the fix (`Position.isMocked`), for the arrival, "Crops are ready" and the drop-off check-in, queued as before; web never sends it (the browser has no such flag). A server before 1.75.0 refuses the field (`Unknown fields: mocked.`, a permanent refusal that drops the check-in), so the server ships before the apps. See "Arrival check-ins" |
@@ -2128,5 +2173,5 @@ which the same operation always got anyway. Either side may deploy first.
 
 ---
 
-**Last Updated**: 2026-12-03
-**Version**: 1.77.0
+**Last Updated**: 2026-12-04
+**Version**: 1.81.0

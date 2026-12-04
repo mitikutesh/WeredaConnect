@@ -1,7 +1,7 @@
 # Escrow Protocol Contract (Telebirr Integration)
 
 ## Version
-2.37.0
+2.39.0
 
 ## Parties
 - **Mobile** (client) -- initiates payment intents, displays escrow status, submits disputes
@@ -550,9 +550,9 @@ is answered like a lost race. See "Additions in 1.25.0".
 | `409` | `ESCROW_038` | The escrow's settlement is waiting in the manual payout queue; it can no longer be disputed (1.8.0) |
 | `422` | `ESCROW_041` | The goods are not picked up yet: no `deliveryConfirmedAt`, the order before `pickup_confirmed` and its delivery before `pickedUp` (1.21.0) |
 | `503` | `ESCROW_012` | The order or delivery behind the escrow could not be read for the pickup check; nothing was written, retry (1.21.0) |
-| `409` | `ESCROW_INVALID_TRANSITION` | A release or refund holds the settlement lock (1.9.0), or the escrow changed while the dispute was written and is still `escrowed`: try again (1.12.0), or a refund is scheduled on it (`refundReason`), also when it was armed between the read and the write (1.25.0) |
+| `409` | `ESCROW_INVALID_TRANSITION` | A release or refund holds the settlement lock (1.9.0), or the escrow changed while the dispute was written and is still `escrowed`: try again (1.12.0), or a refund is scheduled on it (`refundReason`), also when it was armed between the read and the write (1.25.0); the scheduled refund carries `error.reason: refund_scheduled` (2.39.0) |
 | `422` | `ESCROW_INVALID_TRANSITION` | Escrow is in any state but `escrowed` or `disputed` (a `held` escrow is refused too, 1.7.0), also when it moved there between the read and the write (1.12.0) |
-| `422` | `ESCROW_INVALID_TRANSITION` | The buyer's `not_delivered` while the goods are on the road before the delivery deadline (2.28.0): the message starts `The goods are still on the way.` and names the time (UTC) from which it can be raised; see "Not delivered while on the road" |
+| `422` | `ESCROW_INVALID_TRANSITION` | The buyer's `not_delivered` while the goods are on the road before the delivery deadline (2.28.0): the message starts `The goods are still on the way.` and names the time (UTC) from which it can be raised, with `error.reason: goods_on_the_way` (2.39.0); see "Not delivered while on the road" |
 | `500` | `ESCROW_012` | Internal server error |
 | `503` | `ESCROW_012` | The escrow (or an admin caller's profile) could not be read for the step-up check; the dispute did not run and nothing was written, safe to retry (1.24.0; before, a Lambda error that API Gateway answered `502` without a code) |
 | `410` | `ACCOUNT_004` | The caller's account is being or has been deleted; carries `error.deletionState`; nothing written (1.28.0, ACC-02) |
@@ -4897,7 +4897,7 @@ money strongly consistent: every escrow the `OrderIndex` lists as active, and `e
 
 | The escrows found | What happens |
 |---|---|
-| `disputed` or `dispute_resolved`, or `escrowed` with a settlement lock, an open manual payout, a confirmed delivery, or a ledger crop leg already decided | Refused: `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.` (the 1.25.0 text the clients read, `sync-protocol.md` 1.51.0). Nothing is written. |
+| `disputed` or `dispute_resolved`, or `escrowed` with a settlement lock, an open manual payout, a confirmed delivery, or a ledger crop leg already decided | Refused: `ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or reviewed.` (the 1.25.0 text the clients read, `sync-protocol.md` 1.51.0; since 2.39.0 with the reason token `payment_disputed` or `payment_settling` before the sentence, `sync-protocol.md` 1.81.0). Nothing is written. |
 | plain `escrowed` holds, and any `held` for review (FRD-03) | One transaction: the order write (`version = <client's> AND status = <as read>`), the 1.25.0 refund arm on each plain hold (`refundReason: order_rejected` or `order_cancelled`), and a `ConditionCheck` that each `held` escrow is still `held`. A held escrow is not armed; its admin refunds it, as before. |
 | none of these (no record, `initiated`, already settled) | The order write and the separate best-effort refund schedule, as before. |
 
@@ -6992,10 +6992,38 @@ audit entry and, for a split, its reason (FUP-174).
 
 ---
 
+## Additions in 2.39.0 (dispute refusal reasons, FUP-180)
+
+Two refusals of `POST /escrow/dispute` share `ESCROW_INVALID_TRANSITION` with other answers, and the
+clients told them apart by the message (2.8.0, 2.28.0). The error object now names them in `reason`:
+
+| Refusal | Answer |
+|---|---|
+| A refund to the buyer is scheduled (1.25.0), from the first read or after a lost race | `409 {"error":{"code":"ESCROW_INVALID_TRANSITION","message":"A refund to the buyer is scheduled for this escrow; it can no longer be disputed.","reason":"refund_scheduled"}}` |
+| A buyer's `not_delivered` while the goods are on the road (2.28.0) | `422 {"error":{"code":"ESCROW_INVALID_TRANSITION","message":"The goods are still on the way. ...","reason":"goods_on_the_way"}}` |
+
+- `reason` is a new optional member of the shared error object (the one that carries `field` and
+  `retryAfterSeconds`), left out when null. No other answer sends it yet.
+- Why a field and not a code of its own: every released app keys these two on
+  `ESCROW_INVALID_TRANSITION` and the phrase, and shows an unknown escrow code as the generic failure. An
+  app ignores a member it does not know, so with the field the code and the message stay word for word
+  and those apps show what they showed before.
+- Clients from this version (mobile and web, the dispute screen and the queued escrow calls) key on
+  `reason`. An answer without one (a server before 2.39.0) falls back to the 2.8.0 and 2.28.0 phrases. A
+  `reason` the build does not know leaves the shared code (the generic invalid-transition text); the
+  phrase is not read then.
+- The cancel refusals on `/sync` got reasons in the same change, as tokens in the message
+  (`sync-protocol.md` 1.81.0): `payment_disputed`, `payment_settling`, `payment_held`.
+- Who meets them: the scheduled refund the buyer and the farmer (both may dispute); the goods on the way
+  only the buyer. The trucker cannot dispute through this endpoint (`403 ESCROW_019`).
+
+---
+
 ## Changelog
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.39.0 | 2026-12-04 | Dispute refusal reasons (FUP-180, "Additions in 2.39.0"): the error object gains the optional `reason`, sent as `refund_scheduled` on the `409 ESCROW_INVALID_TRANSITION` of a scheduled refund and `goods_on_the_way` on the `422` of a `not_delivered` dispute on the road; code and message unchanged, so older apps keep reading the phrase. Mobile and web key on `reason` and fall back to the phrases for an older server. The funded close's cancel refusal names its reason as a token (`sync-protocol.md` 1.81.0). 2.38.0 belongs to a change in flight |
 | 2.37.0 | 2026-12-03 | Drop-off evidence on the dispute evidence read (FUP-604, `delivery-verification-api.md` 2.27.0): `GET /admin/disputes/{escrowId}/evidence` adds `dropoffEvidence` (the order's stored `dropoffCheckIn` and `dropoffAttempt` with the fix, the sender, the distance and FUP-289's `mocked`), `{}` for an order stamped for the drop-off judgement with neither stored ("No check-in" on a T8 `delivery_overdue` dispute), left out for an order neither stamped nor storing one; no new read. The admin dispute page shows it on the Timeline tab, so a `silent_buyer` dispute resting on a mocked drop-off check-in shows why it was not measured (en, am, om). Admin only; no party read changes. 2.35.0 and 2.36.0 belong to changes in flight |
 | 2.36.0 | 2026-12-03 | The verdict's escrow-audit row at its own key (FUP-271, server only, no wire change, no new grant; "Additions in 2.36.0"). `POST /admin/disputes/{id}/resolve` puts `admin_dispute_resolved` once at `timestamp` = `disputeResolvedAt` with a deterministic `auditId` (conditional put), stores a split's trimmed `notes` on the escrow as `verdictReason` in the verdict's conditional write, and a replay that gets past the refusals puts the row again from the stored verdict, split and reason, so a row the first write lost is written and none is written twice (rows from before 2.36.0 share the key); an escrow never disputed (the FRD-03 held refund) gets none. 2.34.0 and 2.35.0 are other changes' numbers |
 | 2.35.0 | 2026-12-03 | Server only ("Additions in 2.35.0"). An order escrow still linked to a cancelled delivery whose replacement was never linked to it (FUP-191, the 2.9.0 known limit): the sync stamp at the replacement's confirmation, the refund sweep's safety net, the admin queue review and the order-money sweep's repair check the order's `activeDeliveryId` (read strongly consistent, the same order) when the linked delivery is `cancelled`, so such an escrow is stamped once its replacement is `delivered` and never refunded, and one already `disputed` takes the confirmed replacement and its order to `disputed` as a linked one does; the stamp does not link it, and the release then blocks `delivery_cancelled` for an admin, the buyer's sync dispute of the replacement is refused as another delivery's and T9 never auto-confirms it (owner question FUP-651). The hold-cap stamp's transaction cancelled by a conflicting write or throttling (FUP-356, 2.20.0) logs `ORDER_ESCROW_HOLD_CAP_STAMP_SKIPPED ... reason=transaction_cancelled codes=<codes>` (info) instead of the `ESCROW_SETTLEMENT_FAILED ... auto_refund_exception` money alarm; the next run repeats it. 2.34.0 is another change's number |

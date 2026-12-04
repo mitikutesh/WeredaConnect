@@ -56,7 +56,7 @@ Notifications that only exist with this switch: **Farmer accepted**, **Transport
 
 ## FRAUD_HOLD_ENABLED (chapters 02, 07)
 
-- A payment can show **Under Review** (**Payment paused while the platform reviews it. The money stays safe.**) with the bell entry **Payment under review**. While it shows, the farmer cannot accept that order and only **Reject** is offered. In production the payment is not marked this way today. The message **Your account is under review, so this action is paused. Contact support.** does not depend on this switch and is described in the chapters.
+- A payment can show **Under Review** (**Payment paused while the platform reviews it. The money stays safe.**) with the bell entry **Payment under review**. While it shows, the farmer cannot accept that order and only **Reject** is offered. A cancel of an accepted order while the payment is under review is refused with **This order can't be cancelled now because our team is checking its payment. Wait until the check is done or contact support.** (chapter 04). In production the payment is not marked this way today. The message **Your account is under review, so this action is paused. Contact support.** does not depend on this switch and is described in the chapters.
 
 ## COMMITMENTS_ENABLED (chapters 04, 05, 06, 08: the buyer's side)
 

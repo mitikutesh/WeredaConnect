@@ -8,7 +8,7 @@ import 'package:wereda_connect/core/security/security_events.dart';
 
 /// Base exception for all API errors
 sealed class ApiException implements Exception {
-  const ApiException(this.message, [this.statusCode, this.code]);
+  const ApiException(this.message, [this.statusCode, this.code, this.reason]);
 
   final String message;
   final int? statusCode;
@@ -19,6 +19,12 @@ sealed class ApiException implements Exception {
   /// cannot tell "already paid for this delivery" from "funds already held
   /// for this order" (SIM-24).
   final String? code;
+
+  /// Which refusal a shared [code] is (`error.reason`, FUP-180), for example
+  /// `refund_scheduled` under `ESCROW_INVALID_TRANSITION`
+  /// (escrow-protocol.md 2.39.0). Null when the server sent none, which every
+  /// server before that version does.
+  final String? reason;
 
   @override
   String toString() =>
@@ -32,7 +38,12 @@ final class NetworkException extends ApiException {
 
 /// Server returned an error response (4xx, 5xx)
 final class ServerException extends ApiException {
-  const ServerException(super.message, super.statusCode, [super.code]);
+  const ServerException(
+    super.message,
+    super.statusCode, [
+    super.code,
+    super.reason,
+  ]);
 }
 
 /// Authentication/authorization error (401, 403)
@@ -41,6 +52,7 @@ final class AuthException extends ApiException {
     super.message = 'Authentication failed',
     super.statusCode = 401,
     super.code,
+    super.reason,
   ]);
 }
 
@@ -158,15 +170,55 @@ const String orderCancelNotAllowedCode = 'ORDER_CANCEL_NOT_ALLOWED';
 bool isOrderCancelNotAllowedMessage(String? message) =>
     message != null && message.startsWith(orderCancelNotAllowedCode);
 
+/// The reason tokens of an order cancel refused for the order's money
+/// (FUP-180, sync-protocol.md 1.81.0), sent before the 1.49.0 sentence:
+/// `ORDER_CANCEL_NOT_ALLOWED: payment_held: The payment is ...`. A dispute
+/// froze or decided it, a settlement owns it, or it is held for review.
+const String orderCancelPaymentDisputedReason = 'payment_disputed';
+const String orderCancelPaymentSettlingReason = 'payment_settling';
+const String orderCancelPaymentHeldReason = 'payment_held';
+
+const Set<String> _orderCancelPaymentReasons = {
+  orderCancelPaymentDisputedReason,
+  orderCancelPaymentSettlingReason,
+  orderCancelPaymentHeldReason,
+};
+
+/// The sentence of the payment refusal that servers before sync-protocol.md
+/// 1.81.0 send with no reason token (1.49.0 pins it). Read only when no token
+/// this build knows is there.
+const String _orderCancelPaymentPhrase = 'payment is being settled or reviewed';
+
+final RegExp _orderCancelReasonPattern =
+    RegExp('^$orderCancelNotAllowedCode: ([a-z]+(?:_[a-z]+)*): ');
+
+/// The reason token of an `ORDER_CANCEL_NOT_ALLOWED` refusal (1.81.0), or
+/// null when it carries none: a refusal that is not about the payment, or
+/// any refusal of an older server.
+String? orderCancelRefusalReason(String? message) =>
+    isOrderCancelNotAllowedMessage(message)
+        ? _orderCancelReasonPattern.firstMatch(message!)?.group(1)
+        : null;
+
 /// Whether an order cancel was refused because of the order's money, not
-/// its pickup: a dispute froze the payment, or it is being settled or
-/// reviewed (`ORDER_CANCEL_NOT_ALLOWED: The payment is being settled or
-/// reviewed.`, FUP-32). The server has no code of its own for it, so the
-/// wording tells it apart (sync-protocol.md 1.49.0 pins it); the buyer is
-/// then told about the payment instead of the pickup rule (FUP-77).
-bool isOrderCancelPaymentBusyMessage(String? message) =>
-    isOrderCancelNotAllowedMessage(message) &&
-    message!.contains('payment is being settled or reviewed');
+/// its pickup (FUP-32): keyed on the reason token (FUP-180), so the buyer is
+/// told about the payment instead of the pickup rule (FUP-77). An answer
+/// without a token this build knows (an older server, or a reason added
+/// later) falls back to the 1.49.0 phrase.
+bool isOrderCancelPaymentBusyMessage(String? message) {
+  if (!isOrderCancelNotAllowedMessage(message)) return false;
+  if (_orderCancelPaymentReasons.contains(orderCancelRefusalReason(message))) {
+    return true;
+  }
+  // An older server, or a reason this build does not know.
+  return message!.contains(_orderCancelPaymentPhrase);
+}
+
+/// Whether an order cancel was refused because its payment is held for review
+/// (`ORDER_CANCEL_NOT_ALLOWED: payment_held: ...`, FUP-180). Only the token
+/// says it: an older server's answer reads as [isOrderCancelPaymentBusyMessage].
+bool isOrderCancelPaymentHeldMessage(String? message) =>
+    orderCancelRefusalReason(message) == orderCancelPaymentHeldReason;
 
 /// Sync rejection prefix when a party tries to cancel a delivery after pickup
 /// (ESC-08, sync-protocol.md 1.11.0).
@@ -734,6 +786,7 @@ final class ValidationException extends ApiException {
     super.message, [
     super.statusCode = 400,
     super.code,
+    super.reason,
   ]);
 }
 
@@ -743,12 +796,18 @@ final class NotFoundException extends ApiException {
     super.message = 'Resource not found',
     super.statusCode = 404,
     super.code,
+    super.reason,
   ]);
 }
 
 /// Conflict error (409) - used for sync conflicts
 final class ConflictException extends ApiException {
-  const ConflictException(super.message, [super.statusCode = 409, super.code]);
+  const ConflictException(
+    super.message, [
+    super.statusCode = 409,
+    super.code,
+    super.reason,
+  ]);
 
   /// Server data that conflicts with local data
   final Map<String, dynamic>? serverData = null;
@@ -760,6 +819,7 @@ final class RateLimitException extends ApiException {
     super.message = 'Rate limit exceeded',
     super.statusCode = 429,
     super.code,
+    super.reason,
   ]);
 }
 

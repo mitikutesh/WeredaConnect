@@ -1485,7 +1485,7 @@ public sealed partial class EscrowService
             }
             else if (ActiveEscrowStatuses.Contains(GetString(current, "status")) || escrowId == orderEscrowId)
             {
-                return OrderEscrowCancelPlan.Busy;
+                return OrderEscrowCancelPlan.BusyFor(BusyReasonOf(current));
             }
         }
 
@@ -1625,13 +1625,13 @@ public sealed partial class EscrowService
             }
             else if (status is "disputed" or "dispute_resolved")
             {
-                return OrderRefundPlan.Busy;
+                return OrderRefundPlan.BusyFor(OrderPaymentBusyReason.Disputed);
             }
             else if (status == "escrowed")
             {
                 if (!IsPlainEscrowed(current) || !IsLedgerCropHeld(current))
                 {
-                    return OrderRefundPlan.Busy;
+                    return OrderRefundPlan.BusyFor(OrderPaymentBusyReason.Settling);
                 }
 
                 held.Add(current);
@@ -1695,6 +1695,40 @@ public sealed partial class EscrowService
            && !IsManualPayoutOpen(escrow)
            && GetStringOrNull(escrow, SettlementLockFields.Lock) == null
            && string.IsNullOrEmpty(GetStringOrNull(escrow, "deliveryConfirmedAt"));
+
+    /// <summary>
+    /// FUP-180: why an escrow that is not a plain hold refuses an order cancel: a dispute froze or decided
+    /// it, it is held for review, or anything else (a settlement lock, an open manual payout, a confirmed
+    /// delivery, a payment still <c>initiated</c>, a payout under way, an order escrow that settled) is
+    /// a settlement.
+    /// </summary>
+    internal static OrderPaymentBusyReason BusyReasonOf(Dictionary<string, object> escrow)
+        => GetString(escrow, "status") switch
+        {
+            "disputed" or "dispute_resolved" => OrderPaymentBusyReason.Disputed,
+            EscrowHoldFields.Status => OrderPaymentBusyReason.Held,
+            _ => OrderPaymentBusyReason.Settling
+        };
+
+    /// <summary>
+    /// FUP-180: after a cancel's transaction was refused by one of the escrows it planned to arm
+    /// (<see cref="OrderLinkedWriteOutcome.LinkedItemRefused"/>), why: each one is read again strongly
+    /// consistent, and the first that is no longer a plain hold gives the reason
+    /// (<see cref="BusyReasonOf"/>). Null when all of them are plain holds again. Throws when a read fails.
+    /// </summary>
+    public async Task<OrderPaymentBusyReason?> BusyReasonAfterRefusalAsync(IReadOnlyList<Dictionary<string, object>> held)
+    {
+        foreach (var escrow in held)
+        {
+            var current = await _escrowRepo.GetByIdAsync(GetString(escrow, "escrowId"), consistentRead: true);
+            if (current != null && !IsPlainEscrowed(current))
+            {
+                return BusyReasonOf(current);
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// FUP-32: a refund is armed on this escrow (<c>refundReason</c> present: an order cancel or
@@ -2815,11 +2849,14 @@ public sealed partial class EscrowService
     internal const string NotDeliveredReason = "not_delivered";
 
     /// <summary>
-    /// The pinned start of the on-the-way refusal. The clients tell it from the other
-    /// <c>ESCROW_INVALID_TRANSITION</c> answers by this text (escrow-protocol.md 2.28.0), as they do for
-    /// the scheduled refund (FUP-77).
+    /// The pinned start of the on-the-way refusal. Apps before escrow-protocol.md 2.39.0 tell it from the
+    /// other <c>ESCROW_INVALID_TRANSITION</c> answers by this text (2.28.0), as they do for the scheduled
+    /// refund (FUP-77); later apps key on <see cref="GoodsOnTheWayReason"/>.
     /// </summary>
     internal const string GoodsOnTheWayText = "The goods are still on the way.";
+
+    /// <summary>FUP-180: the <c>error.reason</c> of the on-the-way refusal (escrow-protocol.md 2.39.0).</summary>
+    internal const string GoodsOnTheWayReason = "goods_on_the_way";
 
     /// <summary>
     /// Persona simulation BUG-8 (escrow-protocol.md 2.28.0): when a buyer may report a delivery that is
@@ -2861,7 +2898,8 @@ public sealed partial class EscrowService
         EscrowResult<DisputeEscrowResponse>.Failure(422, "ESCROW_INVALID_TRANSITION",
             $"{GoodsOnTheWayText} You can report them as not delivered after "
             + $"{opensAtUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC. "
-            + "For any other problem, choose another reason.");
+            + "For any other problem, choose another reason.",
+            reason: GoodsOnTheWayReason);
 
     /// <summary>
     /// Persona simulation BUG-6: the handoff evidence to stamp on a new dispute
@@ -6731,10 +6769,20 @@ public sealed partial class EscrowService
         409, "ESCROW_038",
         "This payment is already being paid out by an admin, so it can no longer be disputed. Contact support.");
 
-    /// <summary>409 ESCROW_INVALID_TRANSITION (FUP-32): no dispute on an escrow whose refund is scheduled.</summary>
+    /// <summary>
+    /// FUP-180: the <c>error.reason</c> of the scheduled-refund refusal (escrow-protocol.md 2.39.0). The clients
+    /// key on it; the message keeps the 2.8.0 phrase for apps before it.
+    /// </summary>
+    internal const string RefundScheduledReason = "refund_scheduled";
+
+    /// <summary>
+    /// 409 ESCROW_INVALID_TRANSITION (FUP-32): no dispute on an escrow whose refund is scheduled, with
+    /// <c>reason: refund_scheduled</c> (FUP-180).
+    /// </summary>
     private static EscrowResult<DisputeEscrowResponse> DisputeRefusedRefundScheduled() => EscrowResult<DisputeEscrowResponse>.Failure(
         409, "ESCROW_INVALID_TRANSITION",
-        "A refund to the buyer is scheduled for this escrow; it can no longer be disputed.");
+        "A refund to the buyer is scheduled for this escrow; it can no longer be disputed.",
+        reason: RefundScheduledReason);
 
     /// <summary>
     /// 422 ESCROW_INVALID_TRANSITION: no dispute on an escrow in <paramref name="status"/>, which is not
@@ -7633,13 +7681,34 @@ public enum OrderEscrowCancelReadiness
 }
 
 /// <summary>
+/// FUP-180: why an order's money refuses its cancel or close, sent to the client as the reason token of
+/// <c>ORDER_CANCEL_NOT_ALLOWED</c> (sync-protocol.md 1.81.0).
+/// </summary>
+public enum OrderPaymentBusyReason
+{
+    /// <summary>A dispute froze the money (<c>disputed</c>) or decided it (<c>dispute_resolved</c>).</summary>
+    Disputed,
+
+    /// <summary>A settlement owns the money: see <see cref="EscrowService.BusyReasonOf"/>.</summary>
+    Settling,
+
+    /// <summary>The money is held for review (<c>held</c>, FRD-03).</summary>
+    Held
+}
+
+/// <summary>
 /// FUP-32: what <see cref="EscrowService.PrepareOrderEscrowForCancelAsync"/> decided, with the plain
 /// <c>escrowed</c> rows it read when <see cref="OrderEscrowCancelReadiness.Ready"/> (empty otherwise).
 /// <see cref="EscrowService.CancelOrderWithRefundAsync"/> arms exactly these in the cancel's transaction.
+/// A <see cref="OrderEscrowCancelReadiness.Busy"/> plan says why (<see cref="BusyReason"/>, FUP-180).
 /// </summary>
-public sealed record OrderEscrowCancelPlan(OrderEscrowCancelReadiness Readiness, IReadOnlyList<Dictionary<string, object>> Held)
+public sealed record OrderEscrowCancelPlan(
+    OrderEscrowCancelReadiness Readiness,
+    IReadOnlyList<Dictionary<string, object>> Held,
+    OrderPaymentBusyReason? BusyReason = null)
 {
-    public static OrderEscrowCancelPlan Busy { get; } = new(OrderEscrowCancelReadiness.Busy, Array.Empty<Dictionary<string, object>>());
+    public static OrderEscrowCancelPlan BusyFor(OrderPaymentBusyReason reason)
+        => new(OrderEscrowCancelReadiness.Busy, Array.Empty<Dictionary<string, object>>(), reason);
 
     public static OrderEscrowCancelPlan Unavailable { get; } =
         new(OrderEscrowCancelReadiness.Unavailable, Array.Empty<Dictionary<string, object>>());
@@ -7661,18 +7730,21 @@ public enum OrderRefundReadiness
 /// <summary>
 /// FUP-53: what <see cref="EscrowService.PlanOrderRefundAsync"/> decided. <see cref="Held"/> are the
 /// plain <c>escrowed</c> rows <see cref="EscrowService.CloseOrderWithRefundAsync"/> arms;
-/// <see cref="UnderReview"/> are the <c>held</c> rows it only fences (their admin refunds them).
+/// <see cref="UnderReview"/> are the <c>held</c> rows it only fences (their admin refunds them). A
+/// <see cref="OrderRefundReadiness.Busy"/> plan says why (<see cref="BusyReason"/>, FUP-180): disputed
+/// or settling, never held (a held row is fenced, not refused).
 /// </summary>
 public sealed record OrderRefundPlan(
     OrderRefundReadiness Readiness,
     IReadOnlyList<Dictionary<string, object>> Held,
-    IReadOnlyList<Dictionary<string, object>> UnderReview)
+    IReadOnlyList<Dictionary<string, object>> UnderReview,
+    OrderPaymentBusyReason? BusyReason = null)
 {
     public static OrderRefundPlan Nothing { get; } = new(
         OrderRefundReadiness.Nothing, Array.Empty<Dictionary<string, object>>(), Array.Empty<Dictionary<string, object>>());
 
-    public static OrderRefundPlan Busy { get; } = new(
-        OrderRefundReadiness.Busy, Array.Empty<Dictionary<string, object>>(), Array.Empty<Dictionary<string, object>>());
+    public static OrderRefundPlan BusyFor(OrderPaymentBusyReason reason) => new(
+        OrderRefundReadiness.Busy, Array.Empty<Dictionary<string, object>>(), Array.Empty<Dictionary<string, object>>(), reason);
 }
 
 /// <summary>What <see cref="EscrowService.ReconcileOrderMoneyAsync"/> did with one order (ESC-09).</summary>

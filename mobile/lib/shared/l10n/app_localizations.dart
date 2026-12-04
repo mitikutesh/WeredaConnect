@@ -5878,11 +5878,17 @@ abstract class AppLocalizations {
   /// **'You get back everything you paid, including transport and the platform commission.'**
   String get cancelOrderTransportFailedBody;
 
-  /// The server refused to cancel an accepted order (ORDER_CANCEL_NOT_ALLOWED) because its payment is frozen by a dispute, being settled or under review (FUP-77)
+  /// The server refused to cancel an order (ORDER_CANCEL_NOT_ALLOWED) because a dispute froze or decided its payment, or it is being settled (FUP-77; reasons payment_disputed and payment_settling, FUP-180)
   ///
   /// In en, this message translates to:
   /// **'This order can\'t be cancelled now because its payment is under dispute or being settled. Wait for the outcome or contact support.'**
   String get errorOrderCancelPaymentBusy;
+
+  /// The server refused to cancel an order (ORDER_CANCEL_NOT_ALLOWED, reason payment_held) because its payment is held for review by the platform team (FUP-180). Neutral wording: never mention fraud or blame
+  ///
+  /// In en, this message translates to:
+  /// **'This order can\'t be cancelled now because our team is checking its payment. Wait until the check is done or contact support.'**
+  String get errorOrderCancelPaymentHeld;
 
   /// The server (ORDER_CANCEL_NOT_ALLOWED) or the app refused to cancel an accepted order: its pickup deadline has not passed, or the crops were picked up (ESC-06)
   ///

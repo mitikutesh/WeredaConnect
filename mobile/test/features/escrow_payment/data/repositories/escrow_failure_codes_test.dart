@@ -149,7 +149,83 @@ void main() {
     });
   });
 
+  // FUP-180 (escrow-protocol.md 2.39.0): the server names the refusal.
+  group('a dispute refusal keyed on error.reason', () {
+    test('the reason decides, whatever the text says', () {
+      expect(
+        escrowCodeOf(
+          const ConflictException(
+            'Reworded later.',
+            409,
+            'ESCROW_INVALID_TRANSITION',
+            'refund_scheduled',
+          ),
+          'ESCROW_009',
+        ),
+        escrowDisputeRefundScheduledCode,
+      );
+      expect(
+        escrowCodeOf(
+          const ServerException(
+            'Reworded later.',
+            422,
+            'ESCROW_INVALID_TRANSITION',
+            'goods_on_the_way',
+          ),
+          '',
+        ),
+        escrowDisputeGoodsOnTheWayCode,
+      );
+      // The queued dispute stores the same code.
+      expect(
+        escrowFailureCodeOf(
+          const ConflictException(
+            _refundScheduled,
+            409,
+            'ESCROW_INVALID_TRANSITION',
+            'refund_scheduled',
+          ),
+        ),
+        escrowDisputeRefundScheduledCode,
+      );
+    });
+
+    test('a reason the server sent wins over the old phrase', () {
+      // A reason this build does not know: the shared code, not a guess
+      // from the text.
+      expect(
+        escrowCodeOf(
+          const ConflictException(
+            _refundScheduled,
+            409,
+            'ESCROW_INVALID_TRANSITION',
+            'settlement_in_flight',
+          ),
+          'ESCROW_009',
+        ),
+        'ESCROW_INVALID_TRANSITION',
+      );
+    });
+
+    test('a reason under another code changes nothing', () {
+      expect(
+        escrowCodeOf(
+          const ConflictException(
+            'x',
+            409,
+            'ESCROW_038',
+            'refund_scheduled',
+          ),
+          'ESCROW_009',
+        ),
+        'ESCROW_038',
+      );
+    });
+  });
+
   group('a dispute refused because a refund is scheduled (FUP-77)', () {
+    // A server before escrow-protocol.md 2.39.0 sends no reason: the pinned
+    // phrase still tells it apart.
     test('escrowCodeOf reads it from the server text', () {
       expect(
         escrowCodeOf(
@@ -416,6 +492,20 @@ void main() {
           _refundScheduled,
           409,
           'ESCROW_INVALID_TRANSITION',
+        ),
+      );
+
+      expect((await dispute()).code, escrowDisputeRefundScheduledCode);
+    });
+
+    test('a dispute refused with the reason gets the refund code', () async {
+      answer(
+        '/escrow/dispute',
+        const ConflictException(
+          'Reworded later.',
+          409,
+          'ESCROW_INVALID_TRANSITION',
+          'refund_scheduled',
         ),
       );
 

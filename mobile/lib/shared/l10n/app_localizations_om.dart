@@ -3311,6 +3311,10 @@ class AppLocalizationsOm extends AppLocalizations {
       'Kaffaltiin isaa komii irra waan jiruuf ykn xumuramaa waan jiruuf ajajni kun amma haqamuu hin danda\'u. Bu\'aa isaa eegaa ykn deeggarsa qunnamaa.';
 
   @override
+  String get errorOrderCancelPaymentHeld =>
+      'Kaffaltiin ajaja kanaa gareen keenyaan sakatta\'amaa waan jiruuf ajajni kun amma haqamuu hin danda\'u. Hanga sakatta\'iinsi xumuramutti eegaa ykn deeggarsa qunnamaa.';
+
+  @override
   String get errorOrderCancelNotAllowed =>
       'Ajajni kun amma haqamuu hin danda\'u. Kan haqamu midhaan yeroodhaan yoo hin fudhatamin fi wanti tokkollee yoo hin fudhatamin qofa.';
 

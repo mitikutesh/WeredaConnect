@@ -71,12 +71,14 @@ Sources: `server/src/Services/EscrowService.cs` (DisputeAsync, ValidDisputeReaso
 | 6 | Escrow is not already `disputed` | `409 ESCROW_020` "A dispute already exists for this escrow." |
 | 7 | Escrow status is `escrowed` | `422 ESCROW_INVALID_TRANSITION` (held: "This payment is under review, so it cannot be disputed now."; dispute_resolved: "The dispute on this payment is already decided, so it cannot be disputed again.") |
 | 8 | No settlement waits in Manual Payouts | `409 ESCROW_038` "This payment is already being paid out by an admin, so it can no longer be disputed. Contact support." |
-| 9 | No refund is scheduled (order cancelled or rejected, or admin refunding) | `409 ESCROW_INVALID_TRANSITION` "A refund to the buyer is scheduled for this escrow; it can no longer be disputed." |
+| 9 | No refund is scheduled (order cancelled or rejected, or admin refunding) | `409 ESCROW_INVALID_TRANSITION` "A refund to the buyer is scheduled for this escrow; it can no longer be disputed.", with `error.reason: refund_scheduled` |
 | 10 | If the delivery is confirmed: within 48 hours of `deliveryConfirmedAt` | `400 ESCROW_018` "Dispute window has expired. Must be within 48 hours of delivery confirmation." |
 | 11 | Reason is one of the six codes; description at most 1000; evidence refs at most 5 of at most 200 | `400 ESCROW_017` |
 | 12 | If the delivery is not confirmed: the goods were picked up | `422 ESCROW_041` "A dispute can be opened only after the goods are picked up. Before pickup, cancel or reject the order instead." |
-| 13 | Buyer reporting `not_delivered` while the goods are on the road (delivery `pickedUp` or `inTransit`) before the drop-off deadline | `422 ESCROW_INVALID_TRANSITION` "The goods are still on the way. You can report them as not delivered after `yyyy-MM-dd HH:mm` UTC. For any other problem, choose another reason." |
+| 13 | Buyer reporting `not_delivered` while the goods are on the road (delivery `pickedUp` or `inTransit`) before the drop-off deadline | `422 ESCROW_INVALID_TRANSITION` "The goods are still on the way. You can report them as not delivered after `yyyy-MM-dd HH:mm` UTC. For any other problem, choose another reason.", with `error.reason: goods_on_the_way` |
 | 14 | Write race lost (a settlement took the lock, the order was closed, the payout was queued) | `409 ESCROW_INVALID_TRANSITION` or the matching refusal above; never a 500 |
+
+Steps 9 and 13 share their code with other refusals, so the error carries `reason`. The app keys its text on it; an app older than this field still finds these two by their wording, which therefore stays as it is.
 
 "Picked up" in step 12 means the order is at `pickup_confirmed`, `in_transit`, `delivered`, `disputed`, `dispute_resolved`, `disbursing` or `settled`, or its active delivery is `pickedUp`, `inTransit`, `delivered` or `disputed`. An escrow with no order and no delivery that can be read is allowed. If the order or delivery cannot be read, the answer is `503 ESCROW_012` and nothing is written.
 
@@ -732,7 +734,7 @@ Sources: `infra/lib/stacks/monitoring-stack.ts` (moneyLogAlarm, EscrowSettlement
 | `ESCROW_047` | 409 | This Telebirr transaction ID is already recorded on another payout leg or on an unapplied payment's refund |
 | `ESCROW_048` | 400 | Correction reason not 10 to 500 characters |
 | `ESCROW_049` | 409 | Not a double escrow, or it changed since the page loaded |
-| `ESCROW_INVALID_TRANSITION` | 409 / 422 | The escrow is not in a status that allows this (also the refund-scheduled and goods-on-the-way dispute refusals) |
+| `ESCROW_INVALID_TRANSITION` | 409 / 422 | The escrow is not in a status that allows this (also the refund-scheduled and goods-on-the-way dispute refusals, told apart by `error.reason`: `refund_scheduled`, `goods_on_the_way`) |
 | `ESCROW_VALIDATION` | 400 | A required field is missing or invalid (escrowId, trigger, disputedBy, reason length) |
 | `AUTH_040` | 403 | Fresh sign-in needed for an amount at or above the step-up threshold |
 

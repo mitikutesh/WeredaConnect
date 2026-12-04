@@ -1932,8 +1932,10 @@ public class EscrowServiceTests
 
         Assert.False(result.IsSuccess);
         Assert.Equal(422, result.Error!.HttpStatus);
-        // The code every released app already explains; the text is what the newer apps key on.
+        // The code every released app already explains; apps since FUP-180 key on the reason, older
+        // ones on the start of the text.
         Assert.Equal("ESCROW_INVALID_TRANSITION", result.Error.Code);
+        Assert.Equal("goods_on_the_way", result.Error.Reason);
         Assert.StartsWith("The goods are still on the way. You can report them as not delivered after ", result.Error.Message);
         Assert.EndsWith(" UTC. For any other problem, choose another reason.", result.Error.Message);
         await AssertNothingFrozen();
@@ -2275,8 +2277,10 @@ public class EscrowServiceTests
 
         Assert.Equal(409, result.Error!.HttpStatus);
         Assert.Equal("ESCROW_INVALID_TRANSITION", result.Error.Code);
-        // The existing answer, word for word: the clients read "refund to the buyer is scheduled" (FUP-77).
+        // The existing answer, word for word: apps before FUP-180 read "refund to the buyer is scheduled"
+        // (FUP-77); later ones the reason.
         Assert.Equal("A refund to the buyer is scheduled for this escrow; it can no longer be disputed.", result.Error.Message);
+        Assert.Equal("refund_scheduled", result.Error.Reason);
         await FreezeCarriedTheOrderCheck();
         await _mockIdempotencyRepo.Received(1).DeleteAsync(request.IdempotencyKey);
         await _mockIdempotencyRepo.DidNotReceive().UpdateAsync(Arg.Any<string>(), Arg.Any<string>());
@@ -2332,6 +2336,7 @@ public class EscrowServiceTests
 
         Assert.Equal(409, result.Error!.HttpStatus);
         Assert.Contains("refund to the buyer is scheduled", result.Error.Message);
+        Assert.Equal("refund_scheduled", result.Error.Reason);
         await _mockIdempotencyRepo.Received(1).DeleteAsync(request.IdempotencyKey);
     }
 
