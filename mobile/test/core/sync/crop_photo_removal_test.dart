@@ -190,7 +190,7 @@ void main() {
       expect(folderOf(_a).existsSync(), isFalse);
     });
 
-    test('a row that is there again keeps its files', () async {
+    test('a row that is there again keeps the files it points at', () async {
       final paths = await putWithPhotos(_a);
 
       await cleanup.afterRemoval([_a]);
@@ -198,6 +198,18 @@ void main() {
       for (final path in paths) {
         expect(File(path).existsSync(), isTrue);
       }
+    });
+
+    test('a row back without its files loses them', () async {
+      final paths = await putWithPhotos(_a);
+      await isar.writeTxn(() => isar.cropListings.putByListingId(listing(_a)));
+
+      await cleanup.afterRemoval([_a]);
+
+      for (final path in paths) {
+        expect(File(path).existsSync(), isFalse);
+      }
+      expect(folderOf(_a).existsSync(), isFalse);
     });
 
     test('a file another row points at stays; the rest go', () async {
@@ -397,6 +409,25 @@ void main() {
           expect(File(path).existsSync(), waiting, reason: 'waiting: $waiting');
         }
       }
+    });
+
+    // Review of FUP-488: the stale delete drops the row and the server's
+    // copy comes back without the phone's paths, so nothing points at the
+    // files any more.
+    test(
+        "pullCrops: another user's listing the server still lists keeps its "
+        'row and loses the files', () async {
+      final paths = await putWithPhotos(_a, farmerId: 'previous');
+      answer(list: [serverCrop(_a, farmerId: 'previous')]);
+
+      await buildSync(userId: 'me').pullCrops();
+
+      final row = (await load(_a))!;
+      expect(row.photos.every((p) => p.localPath == null), isTrue);
+      for (final path in paths) {
+        expect(File(path).existsSync(), isFalse);
+      }
+      expect(folderOf(_a).existsSync(), isFalse);
     });
 
     test(

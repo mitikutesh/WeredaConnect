@@ -17,26 +17,32 @@ class CropPhotoCleanup {
       : _isar = isar,
         _files = files ?? CropPhotoFileStore();
 
-  /// Deletes the photo files kept for [listingIds]. Called after the write
-  /// that removed their rows. A listing whose row is there again (a pull or
-  /// a create in between) keeps its files, and so does any file another row
-  /// still points at. Never throws: a file left behind only costs storage.
+  /// Deletes the photo files kept for [listingIds] that no crop listing row
+  /// points at. Called after the write that removed their rows. A row that
+  /// is there again keeps the files it points at (a pull or a create in
+  /// between); one that came back without them, as the server's copy of
+  /// another user's listing does, loses them. Never throws: a file left
+  /// behind only costs storage, and one listing that fails does not stop
+  /// the rest.
   Future<void> afterRemoval(Iterable<String> listingIds) async {
-    final ids = listingIds.toSet().toList();
+    final ids = listingIds.toSet();
     if (ids.isEmpty) return;
+    final List<String> withFiles;
+    final Set<String> inUse;
     try {
-      final rows = await _isar.cropListings.getAllByListingId(ids);
-      final gone = await _files.listingsWithPhotos([
-        for (var i = 0; i < ids.length; i++)
-          if (rows[i] == null) ids[i],
-      ]);
-      if (gone.isEmpty) return;
-      final inUse = await _pathsInUse();
-      for (final listingId in gone) {
-        await _files.deleteListing(listingId, keep: inUse);
-      }
+      withFiles = await _files.listingsWithPhotos(ids);
+      if (withFiles.isEmpty) return;
+      inUse = await _pathsInUse();
     } on Object catch (e) {
-      debugPrint('[CropPhotoCleanup] photo files not deleted: $e');
+      debugPrint('[CropPhotoCleanup] photo files not read: $e');
+      return;
+    }
+    for (final listingId in withFiles) {
+      try {
+        await _files.deleteListing(listingId, keep: inUse);
+      } on Object catch (e) {
+        debugPrint('[CropPhotoCleanup] photo files of $listingId kept: $e');
+      }
     }
   }
 
