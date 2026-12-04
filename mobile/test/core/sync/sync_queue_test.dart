@@ -330,13 +330,15 @@ void main() {
         data: '{}',
         operationId: 'op-watch',
       );
-      await waitFor(() => seen.last.pending == 1);
+      // The whole record: an answer reads the two counts one after the
+      // other, so one can show a half-applied change; a later one settles.
+      await waitFor(() => seen.last == (pending: 1, failed: 0));
       expect(seen.last, (pending: 1, failed: 0));
 
       for (var i = 0; i < SyncQueue.maxRetries; i++) {
         await syncQueue.markAsFailed('op-watch');
       }
-      await waitFor(() => seen.last.failed == 1);
+      await waitFor(() => seen.last == (pending: 0, failed: 1));
       expect(seen.last, (pending: 0, failed: 1));
     });
 
