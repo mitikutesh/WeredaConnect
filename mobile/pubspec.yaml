@@ -49,7 +49,7 @@ dependencies:
 
   # UI & UX
   flutter_svg: ^2.5.1
-  cached_network_image: ^4.0.7
+  cached_network_image: ^4.1.1
   shimmer: ^4.0.0
 
   # In-app Help: parses the bundled user manual (assets/help/en/); the
