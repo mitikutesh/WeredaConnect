@@ -2,6 +2,7 @@ using Amazon.DynamoDBv2;
 using Amazon.Lambda.APIGatewayEvents;
 using Amazon.Lambda.Core;
 using Amazon.Lambda.TestUtilities;
+using Amazon.S3;
 using NSubstitute;
 using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Functions;
@@ -14,7 +15,8 @@ namespace WeredaConnect.Server.Tests.Functions;
 /// <summary>
 /// FUP-111 (fraud-detection-architecture.md section 15): the REST read refusals no current app asks for
 /// write <c>ROLE_FORBIDDEN</c> on the caller, with the refused id as the entity; the ones the apps send
-/// for honest users write nothing; a failed write never changes the 403.
+/// for honest users write nothing; a failed write never changes the 403. FUP-610: the same for the
+/// photo upload refusals and <c>GET /intents</c>.
 /// </summary>
 public class ReadRefusalSignalTests
 {
@@ -415,6 +417,123 @@ public class ReadRefusalSignalTests
             Get("/orders", "admin-1", "admin", new() { { "buyerId", "buyer-2" } }), _ctx);
 
         Assert.Equal(403, response.StatusCode);
+        await AssertNoSignal();
+    }
+
+    // ── FUP-610: the photo uploads and GET /intents ───────────────────────
+
+    private const string CropId = "2d8b4e3a-1c5f-4a7b-8c9d-3e4f5a6b7c8d";
+
+    private static APIGatewayProxyRequest Post(string path, string userId, string? role, string id, string body)
+    {
+        var request = Get(path, userId, role, id: id);
+        request.HttpMethod = "POST";
+        request.Body = body;
+        return request;
+    }
+
+    private static APIGatewayProxyRequest CropPhotos(string userId, string? role)
+        => Post($"/crops/{CropId}/photos", userId, role, CropId,
+            """{"photos":[{"photoId":"7d1c0a52-3f0e-4c4b-9a8e-0f3b6c2d9e11","contentType":"image/jpeg","sizeBytes":1000}]}""");
+
+    private static APIGatewayProxyRequest DeliveryPhoto(string userId, string role, string type)
+        => Post("/deliveries/delivery-1/photos", userId, role, "delivery-1",
+            $$"""{"type":"{{type}}","sizeBytes":1000,"contentType":"image/webp"}""");
+
+    private CropFunction CropPhotoFunction(string? listingFarmerId)
+    {
+        _crops.GetByIdAsync(CropId).Returns(listingFarmerId == null
+            ? null
+            : new Dictionary<string, object> { ["cropId"] = CropId, ["farmerId"] = listingFarmerId, ["status"] = "available" });
+        return new CropFunction(_crops, Substitute.For<IAmazonS3>(), "incoming-bucket", "photos-bucket", _fraud);
+    }
+
+    private DeliveryFunction DeliveryPhotoFunction()
+    {
+        _deliveries.GetByIdAsync("delivery-1").Returns(new Dictionary<string, object>
+        {
+            ["deliveryId"] = "delivery-1",
+            ["buyerId"] = "buyer-2",
+            ["farmerId"] = "farmer-2",
+            ["truckerId"] = "trucker-2",
+            ["status"] = "pending",
+        });
+        return new DeliveryFunction(_deliveries, Substitute.For<IAmazonS3>(), "uploads-bucket", fraudService: _fraud);
+    }
+
+    [Fact]
+    public async Task CropPhotos_FarmerForAnotherFarmersListing_RecordsTheListing()
+    {
+        var response = await CropPhotoFunction("farmer-2").FunctionHandler(CropPhotos("farmer-1", "farmer"), _ctx);
+
+        Assert.Equal(403, response.StatusCode);
+        Assert.Contains("CROP_FORBIDDEN", response.Body);
+        await AssertSignal("farmer-1", CropId, "crop", "POST /crops/{id}/photos");
+    }
+
+    [Theory]
+    [InlineData("farmer-1")]
+    [InlineData(null)]
+    public async Task CropPhotos_OwnOrNewListing_RecordsNothing(string? listingFarmerId)
+    {
+        var response = await CropPhotoFunction(listingFarmerId).FunctionHandler(CropPhotos("farmer-1", "farmer"), _ctx);
+
+        Assert.Equal(200, response.StatusCode);
+        await AssertNoSignal();
+    }
+
+    [Theory]
+    [InlineData("trucker")]
+    [InlineData("buyer")]
+    [InlineData(null)]
+    public async Task CropPhotos_NotAFarmer_RecordsNothing(string? role)
+    {
+        // A create queued before an admin change_role still sends its photos with the new role's token.
+        var response = await CropPhotoFunction("user-1").FunctionHandler(CropPhotos("user-1", role), _ctx);
+
+        Assert.Equal(403, response.StatusCode);
+        Assert.Contains("CROP_FORBIDDEN", response.Body);
+        await AssertNoSignal();
+    }
+
+    [Theory]
+    [InlineData("pickup")]
+    [InlineData("dropoff")]
+    public async Task DeliveryPhotos_NonParticipant_RecordsTheDelivery(string type)
+    {
+        var response = await DeliveryPhotoFunction().FunctionHandler(DeliveryPhoto("trucker-1", "trucker", type), _ctx);
+
+        Assert.Equal(403, response.StatusCode);
+        Assert.Contains("DELIVERY_UNAUTHORIZED", response.Body);
+        await AssertSignal("trucker-1", "delivery-1", "delivery", "POST /deliveries/{id}/photos");
+    }
+
+    [Theory]
+    [InlineData("farmer-2", "farmer", "pickup")]
+    [InlineData("buyer-2", "buyer", "pickup")]
+    [InlineData("trucker-2", "trucker", "dropoff")]
+    public async Task DeliveryPhotos_PartyAskingForAnotherPartysPhoto_RecordsNothing(string userId, string role, string type)
+    {
+        // As at the delivery_photo attach (FRD-12): only an outsider writes the signal.
+        var response = await DeliveryPhotoFunction().FunctionHandler(DeliveryPhoto(userId, role, type), _ctx);
+
+        Assert.Equal(403, response.StatusCode);
+        Assert.Contains("DELIVERY_UNAUTHORIZED", response.Body);
+        await AssertNoSignal();
+    }
+
+    [Theory]
+    [InlineData("farmer")]
+    [InlineData("trucker")]
+    public async Task Intents_NonBuyerRole_RecordsNothing(string role)
+    {
+        // The buyer screens read GET /intents on every load, also right after an admin change_role.
+        var fn = new MatchFunction(_crops, Substitute.For<IIntentRepository>(), _fraud);
+
+        var response = await fn.FunctionHandler(Get("/intents", "user-1", role), _ctx);
+
+        Assert.Equal(403, response.StatusCode);
+        Assert.Contains("INTENT_FORBIDDEN", response.Body);
         await AssertNoSignal();
     }
 

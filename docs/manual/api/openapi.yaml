@@ -6034,7 +6034,9 @@ paths:
 
         ROLE VISIBILITY: farmers only. A buyer, trucker or a token without a user id is 403
         CROP_FORBIDDEN. The listing may not exist yet (photos go up before the create). When
-        it does exist it must be the caller's, else 403. The S3 key is always built from the
+        it does exist it must be the caller's, else 403, which also writes a `ROLE_FORBIDDEN`
+        fraud signal on the caller with the listing as the entity (FUP-610, best effort; the
+        role refusal writes none). The S3 key is always built from the
         caller's own id (`{farmerId}/{cropId}/{photoId}` in the incoming bucket), so a farmer can
         never write into another farmer's photos.
 
@@ -6237,7 +6239,8 @@ paths:
 
         ROLE VISIBILITY: buyers only. The query is keyed by the JWT `sub`, never a parameter,
         so a buyer reads only their own requests; any row whose `buyerId` differs is dropped as
-        a second check. A farmer or trucker gets 403 INTENT_FORBIDDEN.
+        a second check. A farmer or trucker gets 403 INTENT_FORBIDDEN, which writes no fraud
+        signal (FUP-610: the buyer screens read it also right after an admin role change).
 
         Only `active` rows are returned (a row without a status counts as active). Rows that
         lack an `intentId` or a `cropType` are left out instead of failing the list. Sort:
@@ -7768,7 +7771,10 @@ paths:
         `dropoff`: the delivery's buyer. `arrival`: the trucker, and only when
         `DROPOFF_CLASSIFICATION_ENABLED` and `COMMITMENTS_ENABLED` are both true on the
         deliveries Lambda (dropoff classification is false in every environment, so `arrival`
-        is refused as an invalid type today). The farmer is always refused.
+        is refused as an invalid type today). The farmer is always refused. A caller who is no
+        party to the delivery also writes a `ROLE_FORBIDDEN` fraud signal with the delivery as
+        the entity (FUP-610, best effort); a party asking for another party's photo writes none,
+        as at the attach.
 
         Order of checks: body `type` (pickup, dropoff, arrival when on), `sizeBytes` 1 to
         204800, `contentType` (`image/webp` default, or `image/jpeg`), delivery exists (404),
@@ -12088,7 +12094,8 @@ components:
           description: With a trip within 0.01 of kg / 100 x trip `pricePerQuintal`; without a trip absent or 0.
         paymentMethod:
           type: string
-          description: Checked only in live mode when moving to `payment_submitted`; must then be `telebirr`.
+          nullable: true
+          description: The payment rail, `telebirr` or `cbe_transfer`; anything else is `ORDER_VALIDATION`. Null or empty names no method (not stored on create, dropped on update). In live mode a move to `payment_submitted` that names a method must name `telebirr`.
         cbeTransactionId:
           type: string
           maxLength: 100

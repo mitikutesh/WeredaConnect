@@ -6,7 +6,7 @@ namespace WeredaConnect.Server.Helpers;
 
 /// <summary>
 /// FUP-339 (spec E7 "Truck breaks down: the trucker reports it; an admin may extend T8 once (audited)";
-/// delivery-verification-api.md 2.31.0 P.4 "An admin's extension of T8", order-lifecycle.md 2.33.0): the rules of an
+/// delivery-verification-api.md 2.31.0 P.4 "An admin's extension of T8", order-lifecycle.md 2.35.0): the rules of an
 /// admin's one extension of the drop-off deadline, as pure functions of the order row and the server clock.
 /// <c>AdminFunction</c> does the read and the one transaction; what it decides is here.
 /// <para>

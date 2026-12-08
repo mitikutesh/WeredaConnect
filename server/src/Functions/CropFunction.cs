@@ -37,7 +37,8 @@ public class CropFunction
     private readonly string? _incomingBucket;
     private readonly string? _photosBucket;
 
-    // FUP-111: a farmer's GET /crops naming another farmer writes ROLE_FORBIDDEN. Null without FRAUD_SIGNALS_TABLE.
+    // FUP-111: a farmer's GET /crops naming another farmer writes ROLE_FORBIDDEN; FUP-610: so does a farmer's
+    // POST /crops/{id}/photos for another farmer's listing. Null without FRAUD_SIGNALS_TABLE.
     private readonly IFraudDetectionService? _fraudService;
 
     /// <summary>Lifetime of a presigned PUT for one original.</summary>
@@ -342,6 +343,8 @@ public class CropFunction
         var role = AuthHelper.GetClaim(request, "custom:role");
         if (string.IsNullOrEmpty(callerId) || !string.Equals(role, "farmer", StringComparison.OrdinalIgnoreCase))
         {
+            // FUP-610: no signal. A phone still sends the photos of a create queued before an admin change_role
+            // with the new role's token, and builds before FUP-608 keep the old role's screens.
             return LambdaResponse.Error(403, "CROP_FORBIDDEN", "Only farmers can upload crop photos.");
         }
 
@@ -405,6 +408,10 @@ public class CropFunction
             var existing = await _cropRepo.GetByIdAsync(cropId);
             if (existing != null && GetStringOrNull(existing, "farmerId") != callerId)
             {
+                // FUP-610: the apps upload only for a listing id their create screen just made (a new UUID), so
+                // another farmer's listing is a probe (the listing is the entity).
+                await ReadRefusalSignal.RecordAsync(_fraudService, request, cropId, "crop",
+                    "CROP_FORBIDDEN: POST /crops/{id}/photos for another farmer's listing.", context);
                 return LambdaResponse.Error(403, "CROP_FORBIDDEN",
                     "Farmers can only add photos to their own crop listings.");
             }

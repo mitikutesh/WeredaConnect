@@ -1,7 +1,7 @@
 # Push Alerts API Contract
 
 ## Version
-1.6.0
+1.7.0
 
 ## Parties
 - **Mobile** (client): registers device tokens, syncs buyer intents, reads them back (1.5.0), receives push
@@ -190,7 +190,8 @@ own requests (role visibility: own intents).
 **Error Codes**:
 - `401 INTENT_UNAUTHORIZED`: no authenticated user
 - `403 INTENT_FORBIDDEN`: the caller is not a buyer (farmer, trucker, or a token without
-  `custom:role`); nothing is read
+  `custom:role`); nothing is read. It records no fraud signal (1.7.0, FUP-610): the buyer
+  screens read this on every load, also right after an admin role change away from buyer
 - `405 INTENT_VALIDATION`: a method other than GET
 - `503 INTENT_UNAVAILABLE`: intents are not provisioned on this environment
 - `500 INTENT_SERVER_ERROR`: the read failed
@@ -276,6 +277,7 @@ receive the previous user's alerts.
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.7.0 | 2026-12-08 | Docs only (FUP-610, `fraud-detection-architecture.md` 3.57.0, section 15): `403 INTENT_FORBIDDEN` stays out of the `ROLE_FORBIDDEN` fraud signal sources. The buyer's home and Find crops screens read `GET /intents` on every load, so after an admin `change_role` away from buyer an app before FUP-608 (old role kept) reads it with the new role's token, and any app retries a read answered 401 with the refreshed token, which carries the new role. No server or client change |
 | 1.6.0 | 2026-12-04 | `GET /intents` answers `complete` (FUP-305): `true` when the list is every active request the server holds for the caller (every page of the partition read, no active row left out as unreadable); `false` when the 50 page cap stopped the walk or an active row lacked an `intentId` or a `cropType`. The partition read is strongly consistent. The apps remove a local active request the list lacks only after a `complete: true` answer, and only one a read-back listed before (or, on mobile, whose `create` the server accepted), known before the read was sent, with no `buyer_intent` operation still to send (section 2a "Clients"). After a read-back that added requests, the apps count those requests' matches (FUP-306). Additive: a client before 1.6.0 ignores the field, and a client reading a server before 1.6.0 removes nothing |
 | 1.5.0 | 2026-11-12 | `GET /intents` (section 2a, SIM-56): the buyer reads back their own active requests, keyed by the JWT `sub` (no parameter can name another buyer); buyers only (`403 INTENT_FORBIDDEN` otherwise), `503 INTENT_UNAVAILABLE` without an intents table. Served by the match Lambda, which gains `INTENTS_TABLE` and `dynamodb:Query` on that table only. The apps merge it into My Requests on load and on refresh (mobile adds what the phone lacks, web fills the session list). Additive: no change to section 2 |
 | 1.4.0 | 2026-11-06 | `POST /device-tokens` on a shared phone: when the token's endpoint is bound to another user (their logout's DELETE was skipped offline), that user's row is deleted, then the endpoint is rebound to the caller; a disabled or stale endpoint of the caller is re-enabled; a failed delete fails closed (section 1, FUP-121). No wire change. |
@@ -286,5 +288,5 @@ receive the previous user's alerts.
 
 ---
 
-**Last Updated**: 2026-11-12
+**Last Updated**: 2026-12-08
 **Status**: Draft

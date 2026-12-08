@@ -65,6 +65,7 @@ public partial class SyncFunction
 
     // FUP-48: the orders each buyer cancelled after a transport failure in this batch, since the signal
     // writer keeps one CONTACT_THEN_TRANSPORT_CANCEL row per hour and the repeat count must see them all.
+    // FUP-607: keyed by party and user ("buyer:{id}", "farmer:{id}"), so the farmer's count sees them too.
     private readonly Dictionary<string, HashSet<string>> _batchTransportCancels = new(StringComparer.Ordinal);
 
     /// <summary>FRD-08: update and delete version conflicts in one batch that make a <c>STALE_VERSION_BURST</c>.</summary>
@@ -174,7 +175,7 @@ public partial class SyncFunction
     private const decimal LiveMaxPaymentEtb = 500_000m;
 
     /// <summary>FUP-20: the only payment method the live gateway funds (the ESC-01 checkout); bank transfers wait for ESC-46.</summary>
-    private const string LivePaymentMethod = "telebirr";
+    private const string LivePaymentMethod = OrderPaymentMethod.Telebirr;
 
     /// <summary>Client-echoed money must match the server's computation to the santim.</summary>
     private const double MoneyTolerance = 0.01;
@@ -335,41 +336,63 @@ public partial class SyncFunction
     /// order first, so a retried cancel writes no second row. Best effort: a failure logs and never changes the
     /// cancel.
     /// </summary>
-    internal async Task RecordTransportCancelRepeatAsync(string buyerId, string orderId, ILambdaContext context)
+    internal Task RecordTransportCancelRepeatAsync(string buyerId, string orderId, ILambdaContext context)
+        => RecordTransportCancelRepeatForAsync(OrderCommitment.Party.Buyer, buyerId, orderId, context);
+
+    /// <summary>
+    /// FUP-607: the farmer side of <see cref="RecordTransportCancelRepeatAsync"/>, after the same cancel. The farmer's
+    /// orders created in 30 days that their buyers cancelled the same way, counted from the farmer's orders index
+    /// (<see cref="TransactionPatternService.FarmerTransportCancelsAfterContactAsync"/>) plus this batch's own, so a
+    /// pair repeating weekly and one farmer with several buyers both show. From the
+    /// <see cref="FraudDetectionService.TransportCancelRepeatCount"/>th on, the cancel writes a
+    /// <c>TRANSPORT_CANCEL_REPEAT</c> row (weight 0, review only) on the farmer, the order as the entity, with the
+    /// same hour limit, retry check and best effort as the buyer's.
+    /// </summary>
+    internal Task RecordFarmerTransportCancelRepeatAsync(string farmerId, string orderId, ILambdaContext context)
+        => RecordTransportCancelRepeatForAsync(OrderCommitment.Party.Farmer, farmerId, orderId, context);
+
+    private async Task RecordTransportCancelRepeatForAsync(string party, string userId, string orderId, ILambdaContext context)
     {
-        if (_fraudService == null || PatternRules == null || string.IsNullOrEmpty(buyerId) || string.IsNullOrEmpty(orderId))
+        if (_fraudService == null || PatternRules == null || string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(orderId))
         {
             return;
         }
 
-        if (!_batchTransportCancels.TryGetValue(buyerId, out var inBatch))
+        var batchKey = $"{party}:{userId}";
+        if (!_batchTransportCancels.TryGetValue(batchKey, out var inBatch))
         {
-            _batchTransportCancels[buyerId] = inBatch = new HashSet<string>(StringComparer.Ordinal);
+            _batchTransportCancels[batchKey] = inBatch = new HashSet<string>(StringComparer.Ordinal);
         }
 
         inBatch.Add(orderId);
+        var farmer = party == OrderCommitment.Party.Farmer;
         try
         {
             var orders = new SortedSet<string>(
-                await PatternRules.BuyerTransportCancelsAfterContactAsync(
-                    buyerId, orderId, DateTime.UtcNow, FraudDetectionService.SignalTtlDays),
+                farmer
+                    ? await PatternRules.FarmerTransportCancelsAfterContactAsync(
+                        userId, orderId, DateTime.UtcNow, FraudDetectionService.SignalTtlDays)
+                    : await PatternRules.BuyerTransportCancelsAfterContactAsync(
+                        userId, orderId, DateTime.UtcNow, FraudDetectionService.SignalTtlDays),
                 StringComparer.Ordinal);
             orders.UnionWith(inBatch);
             if (orders.Count < FraudDetectionService.TransportCancelRepeatCount
-                || await _fraudService.HasSignalAsync(buyerId, FraudDetectionService.TransportCancelRepeatSignal, orderId))
+                || await _fraudService.HasSignalAsync(userId, FraudDetectionService.TransportCancelRepeatSignal, orderId))
             {
                 return;
             }
 
             var listed = string.Join(", ", orders.Take(MaxListedRepeatOrders)) + (orders.Count > MaxListedRepeatOrders ? ", ..." : "");
             await _fraudService.RecordFraudSignalAsync(
-                buyerId, FraudDetectionService.TransportCancelRepeatSignal, orderId, "order",
-                $"Buyer cancelled {orders.Count} orders after a transport failure while contact was open, in 30 days: {listed}.");
+                userId, FraudDetectionService.TransportCancelRepeatSignal, orderId, "order",
+                farmer
+                    ? $"Buyers cancelled {orders.Count} of this farmer's orders after a transport failure while contact was open, in 30 days: {listed}."
+                    : $"Buyer cancelled {orders.Count} orders after a transport failure while contact was open, in 30 days: {listed}.");
         }
         catch (Exception ex)
         {
             context.Logger.LogWarning(
-                $"Failed to record fraud signal {FraudDetectionService.TransportCancelRepeatSignal} for user {buyerId}: [{ex.GetType().Name}]");
+                $"Failed to record fraud signal {FraudDetectionService.TransportCancelRepeatSignal} for user {userId}: [{ex.GetType().Name}]");
         }
     }
 
@@ -7262,6 +7285,11 @@ public partial class SyncFunction
             };
         }
 
+        // FUP-71: an order names its payment method only when the buyer pays. A known rail sent at
+        // create (released apps send cbe_transfer) is stored as sent; a null or empty one is not
+        // stored at all, never defaulted.
+        OrderPaymentMethod.DropWhenNone(operation.Data);
+
         // LT-12: the drop-off note is stored trimmed, and not at all when empty. Like listing text it
         // may not carry a phone number (the farmer reads it before contact opens); checked after the
         // field rules, so one payload always gets the same answer.
@@ -7628,6 +7656,9 @@ public partial class SyncFunction
             return OrderValidationError(operation, string.Join(" ", updateValidationErrors));
         }
 
+        // FUP-71: a null or empty paymentMethod names no method; the stored one stays as it is.
+        OrderPaymentMethod.DropWhenNone(operation.Data);
+
         // FRD-03: set by the accept below when its write must check the escrow in the same transaction.
         EscrowRowKey? acceptFence = null;
 
@@ -7777,14 +7808,16 @@ public partial class SyncFunction
                 // transfer (cbe_transfer, the demo rail) has no funding path until ESC-46 builds
                 // CBE verification, so it is refused here, before the payment clock starts and
                 // before anything records a submitted payment. Only the update's own value counts:
-                // the stored one is a create-time default (the mobile create writes cbe_transfer),
-                // so an update without a method is left to the checkout.
+                // a stored one may be the create-time default of an app released before FUP-71
+                // (cbe_transfer), so an update without a method is left to the checkout. The field
+                // rules already refused an unknown rail (FUP-71), so the method here is a known one;
+                // the generic label is for a rail added to OrderPaymentMethod.Known later.
                 if (!IsMockPaymentsEnabled()
-                    && operation.Data.TryGetValue("paymentMethod", out var methodObj)
+                    && operation.Data.TryGetValue(OrderPaymentMethod.Field, out var methodObj)
                     && methodObj?.ToString() is string paymentMethod
                     && !string.Equals(paymentMethod, LivePaymentMethod, StringComparison.Ordinal))
                 {
-                    var methodLabel = paymentMethod == "cbe_transfer"
+                    var methodLabel = paymentMethod == OrderPaymentMethod.CbeTransfer
                         ? "Bank transfer (cbe_transfer)"
                         : $"Payment method '{paymentMethod}'";
                     return PaymentMethodUnavailable(operation,
@@ -8405,31 +8438,11 @@ public partial class SyncFunction
     /// SIM-13: give the listing its stock back when a funded order dies (rejected or
     /// cancelled). Idempotency per order and the race fence live in the repository
     /// (version CAS plus the listing's set of restored order ids). Best-effort, like
-    /// the decrement: a failure is logged and never fails the order update.
+    /// the decrement: a failure is logged and never fails the order update. FUP-125: the
+    /// helper the order cron's deadline cancels use too.
     /// </summary>
-    private async Task TryRestoreListingStockAsync(Dictionary<string, object> order, ILambdaContext context)
-    {
-        try
-        {
-            var listingId = order.TryGetValue("listingId", out var lid) ? lid?.ToString() : null;
-            var orderId = order.TryGetValue("orderId", out var oid) ? oid?.ToString() : null;
-            var quintals = ParseDouble(order, "quantity") / KgPerQuintal;
-            if (string.IsNullOrEmpty(listingId) || string.IsNullOrEmpty(orderId) || quintals <= 0)
-            {
-                return;
-            }
-
-            var restored = await _cropRepo.TryRestoreStockAsync(listingId, orderId, quintals);
-            context.Logger.LogInformation(restored
-                ? $"Listing {MoneyAlarmLog.LogId(listingId)}: +{quintals} quintals restored (order {MoneyAlarmLog.LogId(orderId)} died)"
-                : $"Listing {MoneyAlarmLog.LogId(listingId)}: nothing to restore for order {MoneyAlarmLog.LogId(orderId)} (already restored or listing gone)");
-        }
-        catch (Exception ex)
-        {
-            context.Logger.LogWarning(
-                $"Failed to restore listing stock for order: [{ex.GetType().Name}] {MoneyAlarmLog.LogText(ex.Message)}");
-        }
-    }
+    private Task TryRestoreListingStockAsync(Dictionary<string, object> order, ILambdaContext context)
+        => OrderSideEffects.RestoreListingStockAsync(_cropRepo, order, context);
 
     /// <summary>
     /// Whether the environment runs mocked payments (no real Telebirr gateway).
@@ -8501,31 +8514,12 @@ public partial class SyncFunction
     /// <summary>
     /// Best-effort refund scheduling for a rejected/cancelled funded order: expires
     /// the order's escrow so the hourly auto-refund cron pays the buyer back. A
-    /// failure here is money stuck in escrow — alarmable token, needs reconciliation.
+    /// failure here is money stuck in escrow: alarmable token, needs reconciliation.
+    /// FUP-125: the helper the order cron's deadline cancels use too.
     /// </summary>
-    private async Task TryScheduleOrderEscrowRefundAsync(
+    private Task TryScheduleOrderEscrowRefundAsync(
         string orderId, string reason, ILambdaContext context)
-    {
-        if (_orderEscrowService == null)
-        {
-            return;
-        }
-
-        try
-        {
-            var scheduled = await _orderEscrowService.ScheduleRefundForOrderAsync(
-                orderId, reason, "system", _batchAudit);
-            context.Logger.LogInformation(scheduled
-                ? $"Order escrow refund scheduled: orderId={MoneyAlarmLog.LogId(orderId)} reason={reason}"
-                : $"No refundable order escrow for orderId={MoneyAlarmLog.LogId(orderId)} ({reason}): "
-                  + "either none exists or delivery already confirmed.");
-        }
-        catch (Exception ex)
-        {
-            context.Logger.LogError(
-                $"ORDER_ESCROW_REFUND_SCHEDULE_FAILED orderId={MoneyAlarmLog.LogId(orderId)} reason=[{ex.GetType().Name}]");
-        }
-    }
+        => OrderSideEffects.ScheduleRefundAsync(_orderEscrowService, orderId, reason, _batchAudit, context);
 
     /// <summary>FUP-53: plans per funded order close (an escrow can change between the plan and the write).</summary>
     private const int FundedCloseAttempts = 3;
@@ -8923,6 +8917,9 @@ public partial class SyncFunction
                 $"Buyer cancelled after a transport failure while contact with farmer {ItemString(order, "farmerId")} was open.",
                 context);
             await RecordTransportCancelRepeatAsync(ItemString(order, "buyerId"), orderId, context);
+            // FUP-607: the same repetition seen from the farmer, review only (a refused handoff or a deal off the
+            // platform shows on the farmer's side too, also with a different buyer each time).
+            await RecordFarmerTransportCancelRepeatAsync(ItemString(order, "farmerId"), orderId, context);
         }
 
         // FRD-09: the farmer backed out of a funded order they had accepted (at fault). The other committed
@@ -10384,6 +10381,13 @@ public partial class SyncFunction
             {
                 errors.Add("cbeTransactionId must not exceed 100 characters.");
             }
+        }
+
+        // FUP-71: a known rail or none, on create and update, mock and live (OrderPaymentMethod).
+        if (data.TryGetValue(OrderPaymentMethod.Field, out var methodObj)
+            && OrderPaymentMethod.ValidationError(methodObj) is { } methodError)
+        {
+            errors.Add(methodError);
         }
 
         // LT-12: one line of at most 80 user-visible characters (OrderDropoffNote.Length).

@@ -8,8 +8,10 @@ namespace WeredaConnect.Server.Helpers;
 /// sources: a party filter that names another user (<c>GET /crops?farmerId=</c> by a farmer,
 /// <c>GET /trips?truckerId=</c> by a trucker, <c>GET /orders</c> and <c>GET /deliveries</c>),
 /// <c>GET /deliveries/{id}</c> and <c>GET /messages/{id}</c> by a caller who is no party to the row,
-/// and <c>GET /match</c> by a role other than buyer. The other read refusals are not sources: the
-/// apps send them for honest users (section 15, "Not sources").
+/// and <c>GET /match</c> by a role other than buyer. FUP-610 adds two photo upload refusals:
+/// <c>POST /crops/{id}/photos</c> by a farmer for another farmer's listing and
+/// <c>POST /deliveries/{id}/photos</c> by a caller who is no party to the delivery. The other
+/// refusals are not sources: the apps send them for honest users (section 15, "Not sources").
 /// </summary>
 internal static class ReadRefusalSignal
 {

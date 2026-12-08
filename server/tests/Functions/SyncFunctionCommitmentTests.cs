@@ -856,15 +856,25 @@ public class SyncFunctionCommitmentTests
     public async Task BuyerCancel_InAwaitingTransport_IsNotTheCancelRule()
     {
         // The buyer's cancel follows the trucker's failure; the ESC-48 signal covers the buyer side.
-        WithPatternRules();
+        var fraud = WithPatternRules();
+        // A farmer history the cancel rule would flag, if it ran.
+        _orders.QueryOrdersAsync(null, FarmerId, null, null, null, 50, null).Returns(History(
+            PastOrder("o-1", "cancelled", cancelledBy: "farmer", faultParty: "farmer"),
+            PastOrder("o-2"), PastOrder("o-3"), PastOrder("o-4")));
         _order = Order(OrderCommitment.AwaitingTransportStatus, version: 4, farmer: "accepted", trucker: "declined", activeDeliveryId: null);
 
         await SendAsync(BuyerId, new Dictionary<string, object> { { "status", "cancelled" }, { "version", 4 } });
 
-        // FUP-48 reads the buyer's own orders for its repeat count; the cancel rule reads no farmer or trucker history.
-        _orders.ReceivedCalls().Where(c => c.GetMethodInfo().Name == nameof(IOrderRepository.QueryOrdersAsync))
+        // FUP-48 and FUP-607 read the buyer's and the farmer's own orders for their repeat counts (one read each);
+        // the cancel rule reads no trucker history and flags no one.
+        var reads = _orders.ReceivedCalls().Where(c => c.GetMethodInfo().Name == nameof(IOrderRepository.QueryOrdersAsync))
             .Select(c => (Buyer: c.GetArguments()[0], Farmer: c.GetArguments()[1], Trucker: c.GetArguments()[2]))
-            .Should().OnlyContain(q => (string?)q.Buyer == BuyerId && q.Farmer == null && q.Trucker == null);
+            .ToList();
+        reads.Should().OnlyContain(q => q.Trucker == null
+            && (((string?)q.Buyer == BuyerId && q.Farmer == null) || (q.Buyer == null && (string?)q.Farmer == FarmerId)));
+        reads.Count(q => (string?)q.Farmer == FarmerId).Should().Be(1);
+        await fraud.DidNotReceive().RecordFraudSignalAsync(
+            Arg.Any<string>(), "CANCEL_AFTER_FUND_RATE", Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
     }
 
     [Fact]

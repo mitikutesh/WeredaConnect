@@ -1109,12 +1109,12 @@ The rule is enforced in the server, not only in the app. A farmer or trucker who
 | `GET /crops` | Forced to own listings (`farmerId` replaced by the caller's id) | 403 `CROP_FORBIDDEN` | All listings | All listings | `CROP_FORBIDDEN` "Only buyers and administrators can browse crop listings." |
 | `GET /crops?farmerId=` another farmer | 403 `CROP_FORBIDDEN` plus a `ROLE_FORBIDDEN` fraud signal | 403 | Allowed (that farmer's listings) | Allowed | "Farmers can only view their own crop listings." |
 | `GET /crops/{id}` | Own listing only, else 403 `CROP_FORBIDDEN` | 403 `CROP_FORBIDDEN` | Any | Any | |
-| `POST /crops/{id}/photos` | Own listing (or a listing not created yet) | 403 | 403 | 403 | `CROP_FORBIDDEN` "Only farmers can upload crop photos." |
+| `POST /crops/{id}/photos` | Own listing (or a listing not created yet); another farmer's listing is 403 `CROP_FORBIDDEN` plus a `ROLE_FORBIDDEN` fraud signal | 403 | 403 | 403 | `CROP_FORBIDDEN` "Only farmers can upload crop photos." (no signal) |
 | `GET /trips` | 403 `TRIP_FORBIDDEN` | Forced to own trips (`truckerId` replaced) | All trips | All trips | `TRIP_FORBIDDEN` "Only buyers and administrators can browse trip listings." |
 | `GET /trips?truckerId=` another trucker | 403 | 403 `TRIP_FORBIDDEN` plus a `ROLE_FORBIDDEN` fraud signal | Allowed | Allowed | "Truckers can only view their own trip listings." |
 | `GET /trips/{id}` | 403 `TRIP_FORBIDDEN` | Own trip only, else 403 | Any | Any | |
 | `GET /match` | 403 `MATCH_FORBIDDEN` plus a `ROLE_FORBIDDEN` signal | 403 plus signal | Allowed | Allowed | "Only buyers and administrators can match crop listings." |
-| `GET /intents` | 403 `INTENT_FORBIDDEN` | 403 `INTENT_FORBIDDEN` | Own intents only (keyed by the caller's id) | 403 (role is not buyer) | "Only buyers have buying requests." |
+| `GET /intents` | 403 `INTENT_FORBIDDEN` | 403 `INTENT_FORBIDDEN` | Own intents only (keyed by the caller's id) | 403 (role is not buyer) | "Only buyers have buying requests." (no signal) |
 | `/sync` `crop_listing` create | Allowed | `CROP_UNAUTHORIZED` | `CROP_UNAUTHORIZED` | | "Only farmers can create crop listings." |
 | `/sync` `trip` create | `TRIP_UNAUTHORIZED` | Allowed | `TRIP_UNAUTHORIZED` | | "Only truckers can create trip listings." |
 | `/sync` `buyer_intent` | `INTENT_UNAUTHORIZED` | `INTENT_UNAUTHORIZED` | Allowed | | "Only buyers can create purchase intents." |
@@ -2018,7 +2018,7 @@ The order arrives as a `POST /sync` operation (`entityType: order`, `action: cre
 | 3 | `buyerId` equals the signed-in user | `ORDER_UNAUTHORIZED: buyerId must match authenticated user.` (fraud signal) |
 | 4 | No commitment command in the payload (`farmerResponse`, `truckerResponse`, `declineReason`) | `ORDER_VALIDATION: ... cannot be set when creating an order.` (fraud signal) |
 | 5 | Only known fields | `ORDER_VALIDATION: Unknown fields: ...` |
-| 6 | Field rules: `listingId`, `buyerId`, `farmerId`, `buyerName`, `farmerName`, `cropType`, `quantity`, `pricePerUnit` present; `quantity` 0.01 to 1,000,000 kg; `pricePerUnit` above 0 and at most 10,000; `cropType` one of the allowed crops; names at most 100 characters; `cancelReason` and `rejectionReason` at most 500; `cbeTransactionId` at most 100; drop-off note and point rules | `ORDER_VALIDATION: <the problems>` |
+| 6 | Field rules: `listingId`, `buyerId`, `farmerId`, `buyerName`, `farmerName`, `cropType`, `quantity`, `pricePerUnit` present; `quantity` 0.01 to 1,000,000 kg; `pricePerUnit` above 0 and at most 10,000; `cropType` one of the allowed crops; names at most 100 characters; `cancelReason` and `rejectionReason` at most 500; `cbeTransactionId` at most 100; `paymentMethod` `telebirr`, `cbe_transfer` or none (null or empty; none is not stored, and the server sets no default); drop-off note and point rules | `ORDER_VALIDATION: <the problems>` (an unknown method: `paymentMethod must be telebirr or cbe_transfer.`) |
 | 7 | Drop-off note carries no phone number | refused (drop-off note rules) |
 | 8 | The buyer's fraud risk tier is not CRITICAL | `FRAUD_ACCOUNT_HELD: Your account is under review. Some actions are paused. Contact support.` |
 | 9 | The buyer's profile can be read and has a name (display name, else the Fayda legal name). The server stamps `buyerName` from the profile, never from the app. | `ORDER_PROFILE_UNAVAILABLE: Your profile could not be read. Please try again later.` or `ORDER_PROFILE_INCOMPLETE: Add your name to your profile before placing an order.` These two are retried by the app. |
@@ -3142,7 +3142,7 @@ The farmer takes no photo. Every party of the delivery, and the admin, can see a
 
 ### 6.3 Upload and attach
 
-1. The phone asks `POST /deliveries/{id}/photos` with the type, the size and the content type. Only the photo's taker may ask (`403 DELIVERY_UNAUTHORIZED`). A cancelled delivery answers `409 DELIVERY_PHOTO_REFUSED`. An arrival photo outside `pickedUp`/`inTransit` (and not late evidence) answers `409 DELIVERY_PHOTO_REFUSED`. A size out of range is `400 DELIVERY_PHOTO_TOO_LARGE`.
+1. The phone asks `POST /deliveries/{id}/photos` with the type, the size and the content type. Only the photo's taker may ask (`403 DELIVERY_UNAUTHORIZED`). Someone who is no party to the delivery also writes a `ROLE_FORBIDDEN` fraud signal; a party asking for another party's photo does not. A cancelled delivery answers `409 DELIVERY_PHOTO_REFUSED`. An arrival photo outside `pickedUp`/`inTransit` (and not late evidence) answers `409 DELIVERY_PHOTO_REFUSED`. A size out of range is `400 DELIVERY_PHOTO_TOO_LARGE`.
 2. The server answers a signed upload link to the key `uploads/photos/{deliveryId}/{type}-{ms}.{webp|jpg}`. The phone uploads straight to storage.
 3. The phone then sends the sync operation `delivery_photo` (id `{deliveryId}#{type}`, data `{"photoRef": key}`).
 4. The server checks the taker, that the object exists (`DELIVERY_PHOTO_MISSING`), its size and type, and that the handoff it belongs to is on the row. If the handoff has not reached the server yet, the photo waits (`deferred`).
@@ -3749,7 +3749,7 @@ When the buyer moves an order to `payment_submitted`, the sync Lambda runs these
 
    `AUTH_040` text: "Please sign in again to confirm this action." `AUTH_041` text: "Confirm it's you with Fayda to continue with this payment."
 7. Live gateway only: the total must be 100 to 500,000 ETB (`ORDER_PAYMENT_TOTAL_OUT_OF_RANGE`), because one Telebirr payment takes only that range.
-8. Live gateway only: only `paymentMethod` `telebirr` is accepted. A bank transfer (`cbe_transfer`) is refused with `ORDER_PAYMENT_METHOD_UNAVAILABLE`: "Bank transfer (cbe_transfer) is not available yet. Pay with Telebirr."
+8. Live gateway only: only `paymentMethod` `telebirr` is accepted. A bank transfer (`cbe_transfer`) is refused with `ORDER_PAYMENT_METHOD_UNAVAILABLE`: "Bank transfer (cbe_transfer) is not available yet. Pay with Telebirr." A method other than `telebirr` and `cbe_transfer` never gets this far: the field rules refuse it in every environment with `ORDER_VALIDATION: paymentMethod must be telebirr or cbe_transfer.` A payment that names no method is left to the Telebirr checkout.
 
 If all pass, the server stamps `paymentSubmittedAt` (the payment clock). Buyer payment pattern rules (fraud flags only) run after the write and never change the answer.
 
@@ -6033,7 +6033,7 @@ Column meanings:
 | `SHARED_DEVICE_TRADE` | 25 | high | soft | buyer and farmer | records | per entity, group cap 50 | live |
 | `REPEATED_PAIR` | 5 | low | soft | buyer and farmer | records | per entity, group cap 50 | live |
 | `CONTACT_THEN_TRANSPORT_CANCEL` | 10 (default) | medium | hard | buyer | records | per hour | live |
-| `TRANSPORT_CANCEL_REPEAT` | 0 | low | hard | buyer | records | per hour | live |
+| `TRANSPORT_CANCEL_REPEAT` | 0 | low | hard | buyer, farmer | records | per hour | live |
 | `ORDER_ROUTE_MISMATCH` | 0 | low | soft | buyer | records | per hour | live |
 | `CHAT_CONTACT_BEFORE_DELIVERY` | 0 | low | soft | message sender | records | per hour | live |
 | `NO_SHOW` | 15 | medium | hard | farmer or trucker | records | per entity, group cap 50 | behind `reputationPenalties` (off) |
@@ -6088,7 +6088,7 @@ These record requests that a normal, current app never sends. Each is written on
 
 **`IDOR_CREATE_CONFLICT` (40).** A crop, trip, order or delivery create whose id already belongs to a row the caller does not own and is not a party to. Create ids are generated on the device, so naming someone else's id is a probe. The answer is a conflict that echoes nothing. The owner's own retry is not a source. Counted every hour, never capped: probes in three different hours reach 120, CRITICAL.
 
-**`ROLE_FORBIDDEN` (25).** Written when a role gate, an id binding or a party check refuses the request. Sources in `/sync`: the role gates on crops, trips, orders, buyer intents, ratings and listing reports (only when the token carries a role claim; a token without it writes nothing); a create whose `farmerId`, `truckerId`, `buyerId`, `raterId` or `senderId` is not the caller; an update, delete, cancel or dispute of a row the caller is not a party to; delivery and order transitions by the wrong role; drop-off notes, delivery locations, handoff check-ins, drop-off check-ins, delivery photos and commitment answers by a non-party. On REST: `ESCROW_025` on `/escrow/initiate` and `/escrow/order-checkout` (a non-buyer role asked to pay); a farmer's `GET /crops?farmerId=` naming another farmer; a trucker's `GET /trips?truckerId=` naming another trucker; `GET /orders` and `GET /deliveries` with a party filter naming another user; `GET /deliveries/{id}` and `GET /messages/{id}` by a non-party; `GET /match` by a role other than buyer. An admin caller never writes this signal. On the REST reads, an id longer than 64 characters or containing anything other than letters, digits, `-`, `_`, `:` and `.` is stored as `unreadable-id`.
+**`ROLE_FORBIDDEN` (25).** Written when a role gate, an id binding or a party check refuses the request. Sources in `/sync`: the role gates on crops, trips, orders, buyer intents, ratings and listing reports (only when the token carries a role claim; a token without it writes nothing); a create whose `farmerId`, `truckerId`, `buyerId`, `raterId` or `senderId` is not the caller; an update, delete, cancel or dispute of a row the caller is not a party to; delivery and order transitions by the wrong role; drop-off notes, delivery locations, handoff check-ins, drop-off check-ins, delivery photos and commitment answers by a non-party. On REST: `ESCROW_025` on `/escrow/initiate` and `/escrow/order-checkout` (a non-buyer role asked to pay); a farmer's `GET /crops?farmerId=` naming another farmer; a trucker's `GET /trips?truckerId=` naming another trucker; `GET /orders` and `GET /deliveries` with a party filter naming another user; `GET /deliveries/{id}` and `GET /messages/{id}` by a non-party; `GET /match` by a role other than buyer; `POST /crops/{id}/photos` by a farmer for another farmer's listing (the listing as the entity); `POST /deliveries/{id}/photos` by a non-party (the delivery as the entity). Not sources, because the apps send them for honest users after an admin role change: the crop photo upload by a role other than farmer, and `GET /intents` by a role other than buyer. A party of a delivery asking for another party's photo writes nothing either, as at the photo attach. An admin caller never writes this signal. On the REST reads, an id longer than 64 characters or containing anything other than letters, digits, `-`, `_`, `:` and `.` is stored as `unreadable-id`.
 
 **`IMMUTABLE_FIELD_CHANGE` (25).** An update that tries to change an identity or money field of a crop, trip, delivery or order (for example the owner id or a price on a funded order), or an order update whose echoed `orderId` names a different order. Re-sending an unchanged value is not a source.
 
@@ -6176,11 +6176,13 @@ Sources: server/src/Services/RelationshipPatternRules.cs, server/src/Services/Re
 
 **`TRANSPORT_CANCEL_REPEAT` (0, hard).** Right after such a cancel, the server counts the buyer's orders created in the last 30 days that the buyer cancelled the same way (status `cancelled`, cancelled by the buyer, the pickup deadline cancel reason, the farmer had accepted, and no admin refund or dispute override), plus this order and any others in the same sync batch. From the 3rd such order, a row is written with the count and up to 10 order ids in the description. It is counted from the orders, not from earlier signal rows, so it still appears after an admin approved the earlier cancels. A retried cancel of the same order writes no second row. Weight 0: it never changes the score.
 
+The same cancel also counts the farmer's side: the farmer's orders created in the last 30 days that their buyers (the same buyer or different ones) cancelled the same way, plus this order and the batch's. From the 3rd such order, a `TRANSPORT_CANCEL_REPEAT` row is written on the farmer too, the order as the entity, its description starting "Buyers cancelled N of this farmer's orders" and naming up to 10 order ids. It shows a farmer whose handoffs keep failing after contact opened (a refused handoff, or a trade moved off the platform), also when each buyer is different. A trucker who never came causes the same cancels, so open the orders before you reject: the row is review only and never changes the farmer's score.
+
 **`ORDER_ROUTE_MISMATCH` (0).** A buyer created an order on a trip whose from-woreda matches neither the listing's woreda nor its location name (compared ignoring case and extra spaces). Nothing is refused because place names are typed freely.
 
 **`CHAT_CONTACT_BEFORE_DELIVERY` (0).** A message on an order or delivery thread contains a phone number while the order is not yet `delivered`, `disputed`, `dispute_resolved`, `disbursing` or `settled`. The message is stored as sent (contact is open by design after the farmer accepts). At most one row per order and sender in 30 days; the row never contains the message text.
 
-Sources: server/src/Functions/SyncFunction.cs (ProcessTransportFailureCancelAsync, RecordTransportCancelRepeatAsync, MaxListedRepeatOrders), server/src/Helpers/ContactReveal.cs (TransportCancelSignal, IsOpen), server/src/Services/TransactionPatternService.cs (BuyerTransportCancelsAfterContactAsync), server/src/Functions/SyncFunction.AbuseFlags.cs
+Sources: server/src/Functions/SyncFunction.cs (ProcessTransportFailureCancelAsync, RecordTransportCancelRepeatAsync, RecordFarmerTransportCancelRepeatAsync, MaxListedRepeatOrders), server/src/Helpers/ContactReveal.cs (TransportCancelSignal, IsOpen), server/src/Services/TransactionPatternService.cs (BuyerTransportCancelsAfterContactAsync, FarmerTransportCancelsAfterContactAsync), server/src/Functions/SyncFunction.AbuseFlags.cs
 
 ### 2.9 Reputation hooks (behind `reputationPenalties`, off everywhere)
 
@@ -9904,7 +9906,7 @@ Property names are camelCase in `data` and in `serverData`, like every other ent
 | `tripId`, `truckerId` | string | optional, together | immutable | Trip must exist, be `open` or `matched`, belong to that trucker, not have left, and have room. |
 | `truckerName` | string | optional (value replaced) | immutable | Replaced by the trip's trucker name, or removed. |
 | `transportCost` | number | optional | immutable | With a trip: within 0.01 of kg / 100 x trip `pricePerQuintal`. Without a trip: absent or 0. Always replaced by the server value. |
-| `paymentMethod` | string | optional | optional | Only checked in live mode when an update moves to `payment_submitted` in the same payload: must be `telebirr`. |
+| `paymentMethod` | string or null | optional | optional | `telebirr` or `cbe_transfer`; anything else is `ORDER_VALIDATION: paymentMethod must be telebirr or cbe_transfer.` A null or empty value names no method: not stored on create, dropped on update (the stored one stays). In live mode an update that moves to `payment_submitted` must also name `telebirr` if it names one. |
 | `cbeTransactionId` | string | optional | optional | At most 100 characters. |
 | `status` | string | ignored (forced `created`) | see transitions | |
 | `rejectionReason`, `cancelReason` | string | optional | optional | At most 500 characters. A reserved server cancel code is moved to `cancelNote`. |

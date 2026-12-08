@@ -7,7 +7,7 @@ using WeredaConnect.Server.Services;
 namespace WeredaConnect.Server.Functions;
 
 /// <summary>
-/// FUP-339 (spec E7, delivery-verification-api.md 2.31.0 P.4 "An admin's extension of T8", order-lifecycle.md 2.33.0):
+/// FUP-339 (spec E7, delivery-verification-api.md 2.31.0 P.4 "An admin's extension of T8", order-lifecycle.md 2.35.0):
 /// an admin moves the drop-off deadline of an order on the road once, after the trucker reported a breakdown. The rules
 /// are <see cref="DropoffExtension"/>; this file reads the order and writes one transaction: the order (version CAS,
 /// the deadline index restamped by the same write) and its transaction-audit row. Admin group only, a reason of 10 to
