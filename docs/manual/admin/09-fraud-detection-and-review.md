@@ -216,7 +216,7 @@ The same cancel also counts the farmer's side: the farmer's orders created in th
 
 **`CHAT_CONTACT_BEFORE_DELIVERY` (0).** A message on an order or delivery thread contains a phone number while the order is not yet `delivered`, `disputed`, `dispute_resolved`, `disbursing` or `settled`. The message is stored as sent (contact is open by design after the farmer accepts). At most one row per order and sender in 30 days; the row never contains the message text.
 
-Sources: server/src/Functions/SyncFunction.cs (ProcessTransportFailureCancelAsync, RecordTransportCancelRepeatAsync, MaxListedRepeatOrders), server/src/Helpers/ContactReveal.cs (TransportCancelSignal, IsOpen), server/src/Services/TransactionPatternService.cs (BuyerTransportCancelsAfterContactAsync, FarmerTransportCancelsAfterContactAsync), server/src/Functions/SyncFunction.cs (RecordFarmerTransportCancelRepeatAsync), server/src/Functions/SyncFunction.AbuseFlags.cs
+Sources: server/src/Functions/SyncFunction.cs (ProcessTransportFailureCancelAsync, RecordTransportCancelRepeatAsync, RecordFarmerTransportCancelRepeatAsync, MaxListedRepeatOrders), server/src/Helpers/ContactReveal.cs (TransportCancelSignal, IsOpen), server/src/Services/TransactionPatternService.cs (BuyerTransportCancelsAfterContactAsync, FarmerTransportCancelsAfterContactAsync), server/src/Functions/SyncFunction.AbuseFlags.cs
 
 ### 2.9 Reputation hooks (behind `reputationPenalties`, off everywhere)
 
