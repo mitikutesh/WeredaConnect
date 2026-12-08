@@ -602,6 +602,201 @@ void main() {
     });
   });
 
+  // FUP-672: a trucker's pickup refused for good, and the revert read after
+  // it fails. The server moves a delivery to pickedUp only from pending and
+  // checks the typed code, the QR nonce and the GPS after that, writing
+  // nothing: the phone goes back to pending at once, so Home offers "I have
+  // arrived" again before the next delivery pull.
+  group('a refused pickup whose revert read fails (FUP-672)', () {
+    const deliveryId = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+    const gpsRefusal = 'DELIVERY_GPS_PROXIMITY: pickup_far: Pickup GPS is '
+        '11.1km from listing location (max 5km).';
+    const codeRefusal =
+        'DELIVERY_CODE_MISMATCH: The typed code does not match this delivery.';
+    const nonceRefusal = "DELIVERY_NONCE_MISSING: The farmer's QR code never "
+        'reached the server for this pickup. Contact support.';
+
+    late DeliveryRepository deliveries;
+
+    Future<Delivery?> loadDelivery() =>
+        isar.deliverys.filter().deliveryIdEqualTo(deliveryId).findFirst();
+
+    setUp(() async {
+      deliveries = DeliveryRepository(isar: isar, syncQueue: queue);
+      await isar.writeTxn(() async {
+        await isar.deliverys.put(
+          Delivery()
+            ..deliveryId = deliveryId
+            ..tripId = 'trip-1'
+            ..listingId = 'listing-1'
+            ..farmerId = 'farmer-1'
+            ..farmerName = 'Farmer'
+            ..truckerId = 'trucker-1'
+            ..truckerName = 'Trucker'
+            ..buyerId = 'buyer-1'
+            ..buyerName = 'Buyer'
+            ..qrToken = 'qr'
+            ..status = DeliveryStatus.pending
+            ..createdAt = DateTime.utc(2026, 12)
+            ..updatedAt = DateTime.utc(2026, 12)
+            ..version = 1,
+        );
+      });
+      when(() => api.get<Map<String, dynamic>>('/deliveries/$deliveryId'))
+          .thenThrow(const NetworkException());
+    });
+
+    /// The trucker scans the pickup offline (local pickedUp at version 2,
+    /// the operation sent at version 1), then the server refuses it.
+    Future<SyncOperation> pickupThenReject() async {
+      await deliveries.confirmPickup(
+        deliveryId: deliveryId,
+        truckerId: 'trucker-1',
+        gpsPickup: LatLng()
+          ..latitude = 9.1
+          ..longitude = 38.7,
+        scannedQrNonce: 'n',
+      );
+      final picked = (await loadDelivery())!;
+      expect(picked.status, DeliveryStatus.pickedUp);
+      expect(picked.pickedUpAt, isNotNull);
+      expect(picked.gpsPickup, isNotNull);
+      final op = (await opsFor(deliveryId)).single;
+      await queue.markAsRejected(op.operationId);
+      return op;
+    }
+
+    for (final refusal in [gpsRefusal, codeRefusal, nonceRefusal]) {
+      test('goes back to pending: ${refusal.split(':').first}', () async {
+        final op = await pickupThenReject();
+
+        await sync.revertRejected(op, refusal);
+
+        final delivery = await loadDelivery();
+        expect(delivery!.status, DeliveryStatus.pending);
+        expect(delivery.version, 1);
+        // As the server's pending row: no pickup time or place yet.
+        expect(delivery.pickedUpAt, isNull);
+        expect(delivery.gpsPickup, isNull);
+        expect(delivery.pickupPhotoRef, isNull);
+      });
+    }
+
+    test('"Mark in transit" behind it goes back to pending too', () async {
+      final pickup = await pickupThenReject();
+      // Idempotency keys have millisecond resolution.
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+      await deliveries.markInTransit(
+        deliveryId: deliveryId,
+        truckerId: 'trucker-1',
+      );
+      final mark =
+          (await queue.waitingOperationsFor('delivery', deliveryId)).single;
+      // The queue rejects the mark with the pickup before the revert.
+      await queue.markAsRejected(mark.operationId);
+      expect((await loadDelivery())!.status, DeliveryStatus.inTransit);
+
+      await sync.revertRejected(pickup, gpsRefusal);
+
+      final delivery = await loadDelivery();
+      expect(delivery!.status, DeliveryStatus.pending);
+      expect(delivery.version, 1);
+    });
+
+    test(
+        'the mark refused from pending behind an earlier refused pickup '
+        '(FUP-493) goes back to pending', () async {
+      await pickupThenReject();
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+      await deliveries.markInTransit(
+        deliveryId: deliveryId,
+        truckerId: 'trucker-1',
+      );
+      final mark =
+          (await queue.waitingOperationsFor('delivery', deliveryId)).single;
+      await queue.markAsRejected(mark.operationId);
+
+      await sync.revertRejected(
+        mark,
+        "DELIVERY_INVALID_TRANSITION: Cannot transition from 'pending' to "
+        "'inTransit'.",
+      );
+
+      final delivery = await loadDelivery();
+      expect(delivery!.status, DeliveryStatus.pending);
+      expect(delivery.version, 1);
+    });
+
+    test(
+        'a pickup refused for a cancelled delivery keeps its status: the '
+        'server holds it cancelled, the next pull brings it', () async {
+      final op = await pickupThenReject();
+
+      await sync.revertRejected(
+        op,
+        'DELIVERY_ALREADY_CANCELLED: Cannot update a cancelled delivery.',
+      );
+
+      final delivery = await loadDelivery();
+      expect(delivery!.status, DeliveryStatus.pickedUp);
+      expect(delivery.version, 1);
+    });
+
+    test("the buyer's confirm refused for its GPS keeps its status", () async {
+      // Picked up and sent; the buyer confirms on this phone, refused.
+      final pickup = await pickupThenReject();
+      await isar.writeTxn(() => isar.syncOperations.delete(pickup.id));
+      await isar.writeTxn(() async {
+        final row = (await loadDelivery())!;
+        await isar.deliverys.put(row..version = 2);
+      });
+      await deliveries.confirmDelivery(
+        deliveryId: deliveryId,
+        buyerId: 'buyer-1',
+        gpsDropoff: LatLng()
+          ..latitude = 9.1
+          ..longitude = 38.7,
+        scannedQrNonce: 'n',
+      );
+      final confirm = (await opsFor(deliveryId)).single;
+      await queue.markAsRejected(confirm.operationId);
+
+      await sync.revertRejected(
+        confirm,
+        'DELIVERY_GPS_PROXIMITY: dropoff_far: Drop-off GPS is 9.0km from '
+        'both drop-off points (max 5km).',
+      );
+
+      final delivery = await loadDelivery();
+      expect(delivery!.status, DeliveryStatus.delivered);
+      expect(delivery.version, 2);
+    });
+
+    test('a read that answers puts the server delivery back, as before',
+        () async {
+      final op = await pickupThenReject();
+      when(() => api.get<Map<String, dynamic>>('/deliveries/$deliveryId'))
+          .thenAnswer(
+        (_) async => {
+          'delivery': {
+            'deliveryId': deliveryId,
+            'farmerId': 'farmer-1',
+            'truckerId': 'trucker-1',
+            'buyerId': 'buyer-1',
+            'status': 'pending',
+            'version': 1,
+          },
+        },
+      );
+
+      await sync.revertRejected(op, gpsRefusal);
+
+      final delivery = await loadDelivery();
+      expect(delivery!.status, DeliveryStatus.pending);
+      expect(delivery.version, 1);
+    });
+  });
+
   group('pullOrder (ESC-44)', () {
     test('a queued payment: null, and no request', () async {
       await putOrder(status: OrderStatus.created);

@@ -364,6 +364,9 @@ class TripListingRepository extends BaseTripListingRepository {
     required String tripId,
     required String truckerId,
   }) async {
+    if (await _removeRefusedCreate(tripId: tripId, truckerId: truckerId)) {
+      return;
+    }
     await _transitionTrip(
       tripId: tripId,
       truckerId: truckerId,
@@ -372,6 +375,28 @@ class TripListingRepository extends BaseTripListingRepository {
       statusErrorMessage: 'Trip cannot be cancelled in its current state.',
       newStatus: TripStatus.cancelled,
     );
+  }
+
+  /// FUP-693 (sync-protocol.md 1.82.0): the trucker's own trip whose create
+  /// was refused for good ([TripChangeWaiting.refused]) was never on the
+  /// server, so a cancel has nothing to send (an update of it could only
+  /// get a retried "Trip not found."). The trip leaves the phone instead;
+  /// any operation of it still waiting is rejected, and all of them leave
+  /// the "Not sent" count. The row goes first: an app killed before the
+  /// operations are settled leaves a count, never an Open trip without its
+  /// mark. True when the trip was removed.
+  Future<bool> _removeRefusedCreate({
+    required String tripId,
+    required String truckerId,
+  }) async {
+    final trip = await _isar.trips.getByTripId(tripId);
+    if (trip == null || trip.truckerId != truckerId) return false;
+    final refused = await _syncQueue.refusedCreatesFor('trip', [tripId]);
+    if (!refused.contains(tripId)) return false;
+    await _isar.writeTxn(() => _isar.trips.deleteByTripId(tripId));
+    await _syncQueue.rejectOpenOperationsFor('trip', tripId);
+    await _syncQueue.markRevertedFor('trip', tripId);
+    return true;
   }
 
   /// Start a trip: `matched -> inTransit`, or `open -> inTransit` when the
@@ -500,10 +525,15 @@ class TripListingRepository extends BaseTripListingRepository {
   Future<Map<String, TripChangeWaiting>> changesWaiting(
     Iterable<String> tripIds,
   ) async {
-    final actions = await _syncQueue.waitingActionsFor('trip', tripIds);
+    final ids = tripIds.toSet();
+    final actions = await _syncQueue.waitingActionsFor('trip', ids);
+    // FUP-693: a refused create wins; nothing queued on it can land.
+    final refused = await _syncQueue.refusedCreatesFor('trip', ids);
     return {
+      for (final tripId in refused) tripId: TripChangeWaiting.refused,
       for (final MapEntry(key: tripId, value: waiting) in actions.entries)
-        if (TripChangeWaiting.of(waiting) case final change?) tripId: change,
+        if (!refused.contains(tripId))
+          if (TripChangeWaiting.of(waiting) case final change?) tripId: change,
     };
   }
 }

@@ -56,7 +56,7 @@ Each contract file follows this structure:
 
 | Contract | File | Version | Parties |
 |----------|------|---------|---------|
-| Sync Protocol | `sync-protocol.md` | 1.81.0 | Mobile, Backend |
+| Sync Protocol | `sync-protocol.md` | 1.82.0 | Mobile, Backend |
 | Authentication API | `auth-api.md` | 2.17.0 | Mobile, Backend, Infrastructure |
 | User Entity (profile read and edit: `GET /user/profile`, the `/sync` `user` entity) | `user-entity.md` | 2.5.0 | Mobile, Web, Backend, Admin, Infrastructure |
 | Rating API | `rating-api.md` | 1.9.0 | Mobile, Web, Backend, Infrastructure, Admin |

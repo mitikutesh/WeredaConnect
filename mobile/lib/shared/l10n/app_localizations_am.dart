@@ -2745,6 +2745,25 @@ class AppLocalizationsAm extends AppLocalizations {
       '\"ገና አልተላከም\" የሚል ምልክት ያላቸው ለውጦች በዚህ ስልክ ላይ ተቀምጠዋል። ስልኩ ኔትወርክ ሲያገኝ ይላካሉ።';
 
   @override
+  String get listingNotAccepted => 'ተቀባይነት አላገኘም';
+
+  @override
+  String get listingNotAcceptedNote =>
+      'ይህ ዝርዝር ተቀባይነት አላገኘም፣ ስለዚህ ገዢዎች አያዩትም። ይሰርዙትና እንደገና ያቅርቡት።';
+
+  @override
+  String get tripNotAcceptedNote =>
+      'ይህ ጉዞ ተቀባይነት አላገኘም፣ ስለዚህ ገዢዎች አያዩትም። ይሰርዙትና እንደገና ያቅርቡት።';
+
+  @override
+  String get myCropsNotAcceptedNote =>
+      '\"ተቀባይነት አላገኘም\" የሚል ምልክት ያላቸውን ዝርዝሮች ገዢዎች አያዩም። እንዲህ ያለውን ዝርዝር ይሰርዙና እንደገና ያቅርቡት።';
+
+  @override
+  String get myTripsNotAcceptedNote =>
+      '\"ተቀባይነት አላገኘም\" የሚል ምልክት ያላቸውን ጉዞዎች ገዢዎች አያዩም። እንዲህ ያለውን ጉዞ ይሰርዙና እንደገና ያቅርቡት።';
+
+  @override
   String get authNetworkTooSlow =>
       'ኔትወርኩ አሁን በጣም ቀርፋፋ ነው። የተሻለ ኔትወርክ ወዳለበት ቦታ ሄደው እንደገና ይሞክሩ።';
 

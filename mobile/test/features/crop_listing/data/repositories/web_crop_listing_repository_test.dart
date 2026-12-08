@@ -506,6 +506,11 @@ void main() {
       await repository.listingsWithChangeWaiting(['crop-1', 'crop-2']),
       isEmpty,
     );
+    // FUP-693: a refused web create was never stored.
+    expect(
+      await repository.listingsWithCreateRefused(['crop-1', 'crop-2']),
+      isEmpty,
+    );
     verifyZeroInteractions(api);
   });
 

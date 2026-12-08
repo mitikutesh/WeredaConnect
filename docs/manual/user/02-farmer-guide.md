@@ -96,6 +96,7 @@ More rules:
 - Your listing appears in **My Crops** with the label **Active**.
 - If it shows **Not sent yet**, it is saved on this phone only. Buyers will see it once it is sent. A new listing is sent only after its photos have uploaded, so you need a working connection for a moment.
 - When it is sent, every buyer can find it in their market.
+- If it shows **Not accepted**, WeredaConnect received the new listing and refused it, so buyers do not see it. My Crops says **Buyers do not see listings marked "Not accepted". Delete such a listing and post it again.** Open the listing, tap **Delete**, and list the crop again with the details corrected. Delete takes it off your phone at once, even without network. A listing marked **Not accepted** cannot be edited.
 
 ### If something goes wrong
 

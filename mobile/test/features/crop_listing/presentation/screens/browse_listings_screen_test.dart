@@ -475,10 +475,20 @@ void main() {
             },
           );
 
+      /// The queue holds a create of [ids] refused for good (FUP-693).
+      void refused(Set<String> ids) =>
+          when(() => crops.listingsWithCreateRefused(any())).thenAnswer(
+            (call) async => {
+              for (final id in call.positionalArguments.single as Iterable)
+                if (ids.contains(id)) id as String,
+            },
+          );
+
       setUp(() {
         crops = MockCropListingRepository();
         when(() => cropListingBloc.repository).thenReturn(crops);
         waiting(const {});
+        refused(const {});
       });
 
       testWidgets(
@@ -580,6 +590,101 @@ void main() {
         expect(find.text('ገና አልተላከም'), findsOneWidget);
         final om = await AppLocalizations.delegate.load(const Locale('om'));
         expect(om.listingNotSentYet, 'Ammallee hin ergamne');
+      });
+
+      group('FUP-693: a create refused for good', () {
+        const notAcceptedNote = Key('my_crops_not_accepted_note');
+        const refusedIcon = Key('listing_card_refused_icon');
+        const refusedNote = 'Buyers do not see listings marked "Not '
+            'accepted". Delete such a listing and post it again.';
+
+        testWidgets(
+            'says "Not accepted" with an error icon, never "Not sent yet", '
+            'with a note to delete it and post it again', (tester) async {
+          // A refused create's later edit still waits in the queue: the
+          // refusal wins.
+          waiting({'refused', 'queued'});
+          refused({'refused'});
+          loaded([_own(id: 'refused'), _own(id: 'queued')]);
+
+          await tester.pumpWidget(buildTestWidget(ownerMode: true));
+          await tester.pumpAndSettle();
+
+          final cards =
+              tester.widgetList<OwnListingCard>(find.byType(OwnListingCard));
+          expect(cards.map((c) => c.status), ['Not accepted', 'Not sent yet']);
+          expect(cards.map((c) => c.statusRefused), [true, false]);
+          expect(cards.map((c) => c.statusPending), [false, true]);
+          expect(find.byKey(refusedIcon), findsOneWidget);
+          expect(find.byKey(notAcceptedNote), findsOneWidget);
+          expect(find.text(refusedNote), findsOneWidget);
+          // The waiting listing keeps its own note.
+          expect(find.byKey(notSentNote), findsOneWidget);
+          expect(find.text(privacyNote), findsOneWidget);
+        });
+
+        testWidgets('only a refused create: no "Not sent yet" note',
+            (tester) async {
+          waiting({'refused'});
+          refused({'refused'});
+          loaded([_own(id: 'refused')]);
+
+          await tester.pumpWidget(buildTestWidget(ownerMode: true));
+          await tester.pumpAndSettle();
+
+          expect(find.byKey(notAcceptedNote), findsOneWidget);
+          expect(find.byKey(notSentNote), findsNothing);
+          expect(find.text('Not sent yet'), findsNothing);
+        });
+
+        testWidgets('a refusal that cannot be read keeps the waiting mark',
+            (tester) async {
+          waiting({'queued'});
+          when(() => crops.listingsWithCreateRefused(any()))
+              .thenThrow(Exception('isar'));
+          loaded([_own(id: 'queued')]);
+
+          await tester.pumpWidget(buildTestWidget(ownerMode: true));
+          await tester.pumpAndSettle();
+
+          expect(find.text('Not sent yet'), findsOneWidget);
+          expect(find.byKey(refusedIcon), findsNothing);
+          expect(find.byKey(notAcceptedNote), findsNothing);
+        });
+
+        testWidgets('the buyer market never reads it', (tester) async {
+          refused({'refused'});
+          loaded([_listing(id: 'refused')]);
+
+          await tester.pumpWidget(buildTestWidget());
+          await tester.pumpAndSettle();
+
+          expect(find.text('Not accepted'), findsNothing);
+          expect(find.byKey(notAcceptedNote), findsNothing);
+          verifyNever(() => crops.listingsWithCreateRefused(any()));
+        });
+
+        testWidgets('the mark and note are translated', (tester) async {
+          refused({'refused'});
+          loaded([_own(id: 'refused')]);
+          final am = await AppLocalizations.delegate.load(const Locale('am'));
+          final om = await AppLocalizations.delegate.load(const Locale('om'));
+
+          await tester.pumpWidget(
+            buildTestWidget(ownerMode: true, locale: const Locale('am')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text(am.listingNotAccepted), findsOneWidget);
+          expect(find.text(am.myCropsNotAcceptedNote), findsOneWidget);
+          for (final l10n in [am, om]) {
+            expect(
+              l10n.myCropsNotAcceptedNote,
+              contains(l10n.listingNotAccepted),
+            );
+          }
+          expect(tester.takeException(), isNull);
+        });
       });
     });
 

@@ -57,6 +57,14 @@ const _changeDetailNote =
 const _create = TripChangeWaiting.create;
 const _change = TripChangeWaiting.statusChange;
 
+// FUP-693: a create refused for good that the phone kept.
+const _refused = TripChangeWaiting.refused;
+const _notAccepted = 'Not accepted';
+const _refusedListNote = 'Buyers do not see trips marked "Not accepted". '
+    'Cancel such a trip and post it again.';
+const _refusedDetailNote = 'This trip was not accepted, so buyers do not see '
+    'it. Cancel it and post it again.';
+
 Trip _trip(
   String id, {
   String truckerId = 'trucker-001',
@@ -227,6 +235,56 @@ void main() {
       expect(find.byKey(const Key('trip_card_not_sent')), findsNothing);
     });
 
+    testWidgets(
+        'a refused create: "Not accepted" with an error icon replaces Open '
+        '(FUP-693)', (tester) async {
+      await card(
+        tester,
+        TripCard(trip: _trip('t1'), notSent: _refused, onCancel: () {}),
+      );
+
+      expect(find.byKey(const Key('trip_card_not_accepted')), findsOneWidget);
+      expect(find.text(_notAccepted), findsOneWidget);
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.text('Open'), findsNothing);
+      expect(find.text(_notSent), findsNothing);
+      expect(find.byKey(const Key('trip_card_not_sent')), findsNothing);
+      // The way off the phone stays.
+      expect(find.text('Cancel Trip'), findsOneWidget);
+    });
+
+    testWidgets(
+        'a refused create cancelled offline before the refusal keeps Cancel '
+        'Trip, its way off the phone (FUP-693)', (tester) async {
+      var cancels = 0;
+      await card(
+        tester,
+        TripCard(
+          trip: _trip('t1', status: TripStatus.cancelled),
+          notSent: _refused,
+          onCancel: () => cancels++,
+        ),
+      );
+
+      expect(find.text(_notAccepted), findsOneWidget);
+      expect(find.text('Cancelled'), findsNothing);
+      await tester.tap(find.text('Cancel Trip'));
+      expect(cancels, 1);
+    });
+
+    testWidgets('a cancelled trip that was not refused offers no cancel',
+        (tester) async {
+      await card(
+        tester,
+        TripCard(
+          trip: _trip('t1', status: TripStatus.cancelled),
+          onCancel: () {},
+        ),
+      );
+
+      expect(find.text('Cancel Trip'), findsNothing);
+    });
+
     testWidgets('no mark by default', (tester) async {
       await card(tester, TripCard(trip: _trip('t1')));
 
@@ -284,6 +342,29 @@ void main() {
       expect(find.text(_changeListNote), findsOneWidget);
       expect(find.byKey(const Key('my_trips_not_sent_note')), findsNothing);
       expect(find.text(_listNote), findsNothing);
+      expect(find.text(_privacyNote), findsOneWidget);
+    });
+
+    testWidgets(
+        'a refused create says "Not accepted" with a note to cancel and post '
+        'it again, never that buyers see it once sent (FUP-693)',
+        (tester) async {
+      waiting({'refused': _refused, 'queued': _create});
+      loaded([_trip('refused'), _trip('queued'), _trip('sent')]);
+
+      await pump(tester, const Scaffold(body: BrowseTripsScreen()));
+
+      final cards = tester.widgetList<TripCard>(find.byType(TripCard));
+      expect(cards.map((c) => c.notSent), [_refused, _create, null]);
+      expect(find.text(_notAccepted), findsOneWidget);
+      expect(find.text('Open'), findsOneWidget);
+      expect(
+        find.byKey(const Key('my_trips_not_accepted_note')),
+        findsOneWidget,
+      );
+      expect(find.text(_refusedListNote), findsOneWidget);
+      // The waiting create keeps its own note.
+      expect(find.text(_listNote), findsOneWidget);
       expect(find.text(_privacyNote), findsOneWidget);
     });
 
@@ -401,6 +482,31 @@ void main() {
       }
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+        'am: the refused mark and its note; om names the same mark '
+        '(FUP-693)', (tester) async {
+      waiting({'refused': _refused});
+      loaded([_trip('refused')]);
+      final am = await AppLocalizations.delegate.load(const Locale('am'));
+      final om = await AppLocalizations.delegate.load(const Locale('om'));
+
+      await pump(
+        tester,
+        const Scaffold(body: BrowseTripsScreen()),
+        locale: const Locale('am'),
+      );
+
+      expect(find.text(am.listingNotAccepted), findsOneWidget);
+      expect(find.text(am.myTripsNotAcceptedNote), findsOneWidget);
+      for (final l10n in [am, om]) {
+        expect(
+          l10n.myTripsNotAcceptedNote,
+          contains(l10n.listingNotAccepted),
+        );
+      }
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('a buyer browsing every trip never reads the queue',
@@ -461,6 +567,61 @@ void main() {
       expect(find.text(_detailNote), findsNothing);
     });
 
+    testWidgets(
+        'a refused create: the owner sees "Not accepted" with a note to '
+        'cancel and post it again (FUP-693)', (tester) async {
+      signIn('trucker-001', UserRole.trucker);
+      waiting({'refused': _refused});
+
+      await pump(tester, TripDetailScreen(trip: _trip('refused')));
+
+      expect(find.byKey(const Key('trip_not_accepted_pill')), findsOneWidget);
+      expect(find.text(_notAccepted), findsOneWidget);
+      expect(find.byKey(const Key('trip_not_accepted_note')), findsOneWidget);
+      expect(find.text(_refusedDetailNote), findsOneWidget);
+      expect(find.byKey(const Key('trip_not_sent_pill')), findsNothing);
+      expect(find.text(_detailNote), findsNothing);
+      // Cancel is still there: it takes the trip off the phone.
+      expect(find.text('Cancel Trip'), findsOneWidget);
+    });
+
+    testWidgets(
+        'a refused create cancelled offline before the refusal: Cancel Trip '
+        'is offered and sends the cancel; a cancelled trip that was not '
+        'refused has none (FUP-693)', (tester) async {
+      signIn('trucker-001', UserRole.trucker);
+      waiting({'refused': _refused});
+
+      await pump(
+        tester,
+        TripDetailScreen(trip: _trip('refused', status: TripStatus.cancelled)),
+      );
+
+      expect(find.text(_notAccepted), findsOneWidget);
+      await tester.tap(find.text('Cancel Trip'));
+      await tester.pumpAndSettle();
+      // The confirm dialog's own Cancel Trip.
+      await tester.tap(find.text('Cancel Trip').last);
+      await tester.pumpAndSettle();
+      final sent = verify(() => tripBloc.add(captureAny())).captured;
+      expect(
+        sent.whereType<CancelTrip>().map((e) => (e.tripId, e.truckerId)),
+        [('refused', 'trucker-001')],
+      );
+    });
+
+    testWidgets('a cancelled trip that was not refused has no Cancel Trip',
+        (tester) async {
+      signIn('trucker-001', UserRole.trucker);
+
+      await pump(
+        tester,
+        TripDetailScreen(trip: _trip('gone', status: TripStatus.cancelled)),
+      );
+
+      expect(find.text('Cancel Trip'), findsNothing);
+    });
+
     testWidgets('a sent trip shows neither', (tester) async {
       signIn('trucker-001', UserRole.trucker);
 
@@ -501,6 +662,17 @@ void main() {
         await pump(tester, TripDetailScreen(trip: _trip('queued')));
 
         expect(find.text(_notSent), findsNothing);
+        verifyNever(() => trips.changeWaiting(any()));
+      });
+
+      testWidgets('${viewer.$1} never sees "Not accepted" (FUP-693)',
+          (tester) async {
+        signIn(viewer.$1, viewer.$2);
+        waiting({'refused': _refused});
+
+        await pump(tester, TripDetailScreen(trip: _trip('refused')));
+
+        expect(find.text(_notAccepted), findsNothing);
         verifyNever(() => trips.changeWaiting(any()));
       });
     }

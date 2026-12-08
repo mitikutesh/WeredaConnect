@@ -14,13 +14,16 @@ import 'package:wereda_connect/core/database/schemas/message.dart';
 import 'package:wereda_connect/core/database/schemas/order.dart';
 import 'package:wereda_connect/core/database/schemas/sync_operation.dart';
 import 'package:wereda_connect/core/database/schemas/trip.dart';
+import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
+import 'package:wereda_connect/core/network/api_exception.dart';
 import 'package:wereda_connect/core/security/security_events.dart';
 import 'package:wereda_connect/core/sync/connectivity_monitor.dart';
 import 'package:wereda_connect/core/sync/isar_marketplace_sync.dart';
 import 'package:wereda_connect/core/sync/sync_executor.dart';
 import 'package:wereda_connect/core/sync/sync_queue.dart';
 import 'package:wereda_connect/features/delivery_verification/data/repositories/delivery_repository.dart';
+import 'package:wereda_connect/features/order/presentation/widgets/action_needed_list.dart';
 
 import '../../helpers/wait_for.dart';
 
@@ -313,6 +316,84 @@ void main() {
     expect(await queue.retryFailed(), 0);
     await executor.syncNow();
     expect(syncPosts, 1);
+  });
+
+  // FUP-672: the refusal arrives, then the phone loses the network before
+  // the revert reads the delivery back. Before, only the version went back
+  // and the phone kept pickedUp, so Home hid "I have arrived" until a later
+  // delivery pull. The server holds pending, and the phone says so at once.
+  test(
+      'a pickup refused for its GPS whose revert read fails is pending at '
+      'once, and Home offers "I have arrived" again (FUP-672)', () async {
+    await deliveries.confirmPickup(
+      deliveryId: _deliveryId,
+      truckerId: 'trucker-1',
+      gpsPickup: LatLng()
+        ..latitude = 9.1
+        ..longitude = 38.7,
+      scannedQrNonce: 'n',
+    );
+    final pickup =
+        (await queue.waitingOperationsFor('delivery', _deliveryId)).single;
+    when(() => api.get<Map<String, dynamic>>('/deliveries/$_deliveryId'))
+        .thenThrow(const NetworkException());
+    const refusal = 'DELIVERY_GPS_PROXIMITY: pickup_far: Pickup GPS is 11.1km '
+        'from listing location (max 5km).';
+    adapter.onPost(
+      '/sync',
+      (server) => server.reply(200, {
+        'syncBatchId': 'b',
+        'results': [
+          {
+            'operationId': pickup.operationId,
+            'status': 'error',
+            'message': refusal,
+          },
+        ],
+      }),
+      data: Matchers.any,
+    );
+
+    await executor.executeBatch();
+    await waitFor(() => emitted.whereType<SyncOperationRejected>().isNotEmpty);
+
+    final delivery = await loadDelivery();
+    expect(delivery.status, DeliveryStatus.pending);
+    expect(delivery.version, 1);
+    expect(await queue.getFailedCount(), 0);
+
+    // Home's Action needed card reads that status (FUP-411, _pastPickup).
+    final now = DateTime.now().toUtc();
+    final order = Order()
+      ..orderId = 'order-1'
+      ..listingId = 'listing-1'
+      ..buyerId = 'buyer-1'
+      ..farmerId = 'farmer-1'
+      ..buyerName = 'Buyer'
+      ..farmerName = 'Farmer'
+      ..cropType = 'teff'
+      ..quantity = 500
+      ..pricePerUnit = 45
+      ..totalPrice = 22500
+      ..status = OrderStatus.accepted
+      ..createdAt = DateTime.utc(2026, 11, 10)
+      ..version = 4
+      ..tripId = 'trip-1'
+      ..truckerId = 'trucker-1'
+      ..fulfillment = 'trucker'
+      ..farmerResponse = 'accepted'
+      ..truckerResponse = 'accepted'
+      ..pickupDate = now.subtract(const Duration(hours: 2))
+      ..pickupDeadlineAt = now.add(const Duration(hours: 6))
+      ..pickupJudgement = 'pending';
+    final items = actionNeededItems(
+      orders: [order],
+      userId: 'trucker-1',
+      role: UserRole.trucker,
+      liveDeliveries: {order.orderId: delivery.status},
+      now: now,
+    );
+    expect(items.single.kind, ActionNeededKind.checkInAtFarm);
   });
 
   const gpsRefusal = 'DELIVERY_GPS_PROXIMITY: pickup_far: Pickup GPS is '
