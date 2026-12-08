@@ -263,15 +263,6 @@ Found by the user while testing on dev. IDs continue the FUP sequence so every o
 
 ---
 
-## Follow-ups from the three-party commitments slice (2026-10-27) - @Scope tasks
-
-From the follow-ups of #231, #234, #237 and #238. FUP-120 to FUP-122 above come from the same slice.
-
-| ID | Sev | Scope | Task | Done when |
-|---|---|---|---|---|
-
----
-
 ## EPIC LT: Live Trip (2026-10-28) - @Scope tasks
 
 Goal: after pickup the buyer and the farmer see where the truck is, from hourly check-ins that work offline, on a map the phone draws from shipped data; Amharic and Afaan Oromo show the Ethiopian clock. Design (APPROVED 2026-10-28, decisions D1 to D8): `specs/features/live-trip.md`; contract `specs/contracts/live-trip-api.md` 1.0.0; shared clock cases `specs/contracts/fixtures/ethiopian-clock-cases.json`; design canvas https://claude.ai/artifact/K6DUM33R6apPwa2jmdsLax.

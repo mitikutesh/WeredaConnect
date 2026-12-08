@@ -2324,5 +2324,5 @@ Older clients keep the old behaviour: a refused create looks posted, and a refus
 
 ---
 
-**Last Updated**: 2026-12-04
-**Version**: 1.82.0
+**Last Updated**: 2026-12-08
+**Version**: 1.85.0
