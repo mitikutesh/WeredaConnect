@@ -11991,7 +11991,8 @@ components:
           description: With a trip within 0.01 of kg / 100 x trip `pricePerQuintal`; without a trip absent or 0.
         paymentMethod:
           type: string
-          description: Checked only in live mode when moving to `payment_submitted`; must then be `telebirr`.
+          nullable: true
+          description: The payment rail, `telebirr` or `cbe_transfer`; anything else is `ORDER_VALIDATION`. Null or empty names no method (not stored on create, dropped on update). In live mode a move to `payment_submitted` that names a method must name `telebirr`.
         cbeTransactionId:
           type: string
           maxLength: 100

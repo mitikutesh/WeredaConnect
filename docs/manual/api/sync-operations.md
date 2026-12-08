@@ -268,7 +268,7 @@ Property names are camelCase in `data` and in `serverData`, like every other ent
 | `tripId`, `truckerId` | string | optional, together | immutable | Trip must exist, be `open` or `matched`, belong to that trucker, not have left, and have room. |
 | `truckerName` | string | optional (value replaced) | immutable | Replaced by the trip's trucker name, or removed. |
 | `transportCost` | number | optional | immutable | With a trip: within 0.01 of kg / 100 x trip `pricePerQuintal`. Without a trip: absent or 0. Always replaced by the server value. |
-| `paymentMethod` | string | optional | optional | Only checked in live mode when an update moves to `payment_submitted` in the same payload: must be `telebirr`. |
+| `paymentMethod` | string or null | optional | optional | `telebirr` or `cbe_transfer`; anything else is `ORDER_VALIDATION: paymentMethod must be telebirr or cbe_transfer.` A null or empty value names no method: not stored on create, dropped on update (the stored one stays). In live mode an update that moves to `payment_submitted` must also name `telebirr` if it names one. |
 | `cbeTransactionId` | string | optional | optional | At most 100 characters. |
 | `status` | string | ignored (forced `created`) | see transitions | |
 | `rejectionReason`, `cancelReason` | string | optional | optional | At most 500 characters. A reserved server cancel code is moved to `cancelNote`. |

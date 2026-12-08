@@ -1,7 +1,7 @@
 # Order Lifecycle Contract (Status Levels & Escrow Semantics)
 
 ## Version
-2.32.0
+2.34.0
 
 ## Parties
 - **Mobile / Web** (client) — displays the status timeline, requests buyer/farmer/logistics transitions via `POST /sync`
@@ -183,6 +183,9 @@ Before the listing and trip reads, `buyerName` is stamped from the buyer's profi
 | Trip must exist, be `open` or `matched`, belong to `truckerId`, and have a positive `pricePerQuintal` | `Trip not found.` / `Trip is not open for orders (status: x).` / `truckerId must be the trucker on the trip.` / `Trip has no valid pricePerQuintal.` |
 | Trip must not have left (2.3.0, L-7): its departure day in Ethiopia is not over (`trip-listing-api.md` 2.2.0). Checked after the owner, whatever `COMMITMENTS_ENABLED`; a trip with no readable `departureDate` is not refused here | `ORDER_TRIP_NOT_ELIGIBLE: This trip has already left; choose another trip.` (its own code, not `ORDER_VALIDATION`) |
 | `transportCost`, if sent, == `quantity` / 100 × trip `pricePerQuintal` (within 0.01); without a trip it must be absent or 0 | `transportCost must equal quantity/100 x the trip pricePerQuintal (X ETB).` / `transportCost requires a tripId.` |
+| `paymentMethod`, if sent, is `telebirr` or `cbe_transfer`, or null or empty (no method). Since 2.34.0 (FUP-71); before, any string was stored. Checked with the field rules, before the listing read | `paymentMethod must be telebirr or cbe_transfer.` |
+
+Since 2.34.0 (FUP-71) an order names no payment method at create: a null or empty `paymentMethod` is not stored, and the server writes no default. The buyer names the rail on `payment_submitted` (Payment gates). Apps released before 2.34.0 send `paymentMethod: cbe_transfer` on every create; it is a known rail, so their creates (queued ones included) are accepted and the value is stored as sent. It claims no payment: the live gate reads only the payment's own value.
 
 The server then overwrites `farmerName` (from the listing) and `truckerName` (from the trip). Since 2.11.0 (FUP-130) the client's value is never kept: a listing without a real name (missing, blank, the farmer's id or any UUID) stores `farmerName` as the empty string (the field stays on the row, released apps read it as a string), and a trip without one leaves `truckerName` off the row. An id is never stored as a name; clients show their own localized role label for an empty name. The server then computes:
 
@@ -207,7 +210,7 @@ Client previews of an order total (place order, the listing detail price breakdo
 
 `POST /sync` with `entityType: order`, `action: update` (SIM-06):
 
-- **Updatable**: `status` and its companions `rejectionReason`, `cancelReason`, `paymentMethod`, `cbeTransactionId` (length limits as on create). Status transitions and actor rules are unchanged (see above). Since 2.5.0 also `dropoffNote`, and since 2.8.0 `deliveryLatitude` with `deliveryLongitude`, by the buyer only and only before pickup (Drop-off landmark and Drop-off place, below).
+- **Updatable**: `status` and its companions `rejectionReason`, `cancelReason`, `paymentMethod`, `cbeTransactionId` (length limits as on create; since 2.34.0 `paymentMethod` is a known rail as on create, in mock and live mode, and a null or empty one is dropped, so the stored method stays). Status transitions and actor rules are unchanged (see above). Since 2.5.0 also `dropoffNote`, and since 2.8.0 `deliveryLatitude` with `deliveryLongitude`, by the buyer only and only before pickup (Drop-off landmark and Drop-off place, below).
 - **Echo keys** the clients send: `orderId` must equal the operation `entityId` (`orderId does not match the operation entityId.`), `updatedAt` is dropped (the repository stamps it), `version` feeds the optimistic-concurrency check. Client-sent `cancelledAt` / `respondedAt` / `paymentVerifiedAt` / `paymentSubmittedAt` (1.7.0) / `pendingPaymentAt` (1.20.0) are dropped and re-stamped by the server, and the server-only Telebirr references (`telebirrMerchOrderId`, `telebirrPaymentOrderId`, `telebirrTransId`) are dropped.
 - **Immutable after create**: `listingId`, `buyerId`, `farmerId`, `buyerName`, `farmerName`, `cropType`, `quantity`, `pricePerUnit`, `tripId`, `truckerId`, `truckerName`, `transportCost`. An unchanged echo is dropped; a changed value is rejected with `ORDER_VALIDATION: <field> is immutable and cannot be changed on update.` This holds in every status, including after `funded`.
 - **Server-owned money** (`cropCost`, `commissionRate`, `commissionAmount`, `orderTotal`) is always dropped from the payload, so `orderTotal` can never drift from its inputs.
@@ -340,7 +343,7 @@ leg), so it carries the checks `POST /escrow/initiate` already made:
 | buyer's risk tier MEDIUM and the password not fresh, at any amount; above 10,000 ETB after the Fayda row above (1.9.0; built in 1.25.0, FRD-04) | `AUTH_040: ...` |
 | buyer's risk tier HIGH: Fayda login not fresh, then password not fresh, at any amount (1.9.0; built in 1.25.0, FRD-04) | `AUTH_041: ...` first, then `AUTH_040: ...` on the retry |
 | live gateway (`TELEBIRR_MOCK` off) and `orderTotal` outside 100 to 500,000 ETB, what one Telebirr payment can take (1.7.0; its own code since 1.24.0, FUP-22, it was `ORDER_VALIDATION` with the same sentence; bank transfers are ESC-46) | `ORDER_PAYMENT_TOTAL_OUT_OF_RANGE: This order total (X ETB) is outside what one Telebirr payment can take (100 to 500000 ETB).` |
-| live gateway (`TELEBIRR_MOCK` off) and the update's `paymentMethod` present and not `telebirr` (1.19.0, FUP-20; checked last, after the total; bank transfers are ESC-46) | `ORDER_PAYMENT_METHOD_UNAVAILABLE: Bank transfer (cbe_transfer) is not available yet. Pay with Telebirr.`; for any other value `ORDER_PAYMENT_METHOD_UNAVAILABLE: Payment method '<value>' is not available yet. Pay with Telebirr.` |
+| live gateway (`TELEBIRR_MOCK` off) and the update's `paymentMethod` present and not `telebirr` (1.19.0, FUP-20; checked last, after the total; bank transfers are ESC-46) | `ORDER_PAYMENT_METHOD_UNAVAILABLE: Bank transfer (cbe_transfer) is not available yet. Pay with Telebirr.`; for another known rail (none today; an unknown value is `ORDER_VALIDATION` since 2.34.0) `ORDER_PAYMENT_METHOD_UNAVAILABLE: Payment method '<value>' is not available yet. Pay with Telebirr.` |
 
 The gates fail closed when the profiles cannot be read. Mock auto-funding (`TELEBIRR_MOCK`)
 runs only after they pass. The client reverts the local order to its previous status on
@@ -354,8 +357,11 @@ Fayda-verified yet gets `buyer_fayda` first; that link is also the fresh Fayda l
 resubmitted payment passes both gates.
 
 The payment method gate (1.19.0, FUP-20) reads only the update's own `paymentMethod`, never
-the stored one (the mobile order create writes `cbe_transfer` as a default on every order), so
-an update that carries no method is left to the checkout. It is decided before any write (no
+the stored one (apps released before 2.34.0 write `cbe_transfer` at create), so an update that
+carries no method, or a null or empty one (2.34.0), is left to the checkout. Since 2.34.0 an
+unknown rail never reaches it: the field rules refuse it first with `ORDER_VALIDATION:
+paymentMethod must be telebirr or cbe_transfer.`, in mock mode too, so only `cbe_transfer` gets
+the gate's refusal today. It is decided before any write (no
 `paymentSubmittedAt`, no transaction-audit row, no idempotency key) and is permanent under the
 `ORDER_*` rule (`sync-protocol.md` 1.16.0): the client reverts the local order and shows
 `paymentMethodUnavailable`. Mock mode funds every method as before.
@@ -1224,6 +1230,7 @@ confirm step naming the old and the new total.
 
 ## Changelog
 
+- **2.34.0 (2026-12-08)**: Payment method hygiene (FUP-71, `sync-protocol.md` 1.85.0, `data-models.md` 1.31.0): `paymentMethod` is `telebirr`, `cbe_transfer`, or none (null or empty), on create and on update, in mock and live mode; any other value is refused by the field rules with `ORDER_VALIDATION: paymentMethod must be telebirr or cbe_transfer.` and nothing is written (before, any string was stored, and mock mode funded it). A create without a method stores none (null and empty are not stored); an update's null or empty method is dropped and the stored one stays. The mobile create no longer writes the `cbe_transfer` default (the web create never did); the checkout names the rail on `payment_submitted` as before. Apps released before 2.34.0 still send `cbe_transfer` at create and are accepted. The FUP-20 live gate is unchanged: a live `payment_submitted` with `cbe_transfer` is `ORDER_PAYMENT_METHOD_UNAVAILABLE`; an unknown rail is now refused before it.
 - **2.32.0 (2026-12-04)**: Drop-off follow-ups, behind `dropoffClassification` (FUP-400, FUP-394). The `queued` judgement's stamp tells the three parties that the delivery is under review (`notifications-api.md` 1.12.0, `dispute_opened` with `reason: queued`); the write itself is unchanged. The silent buyer's reminder reads the order's delivery first and stamps no `dropoffReminderAt` for a delivery known to have left the road, and the order follows that delivery at once, as at T9; an unreadable delivery is reminded of as before. FUP-394: after lowering `silent-buyer-hours` (or raising `reminder-lead-hours`), the order timings runbook starts new containers on the Lambdas that read the timings and then runs `deadline_repair` (Drop-off judgement, "T9 on the order"); no code change for it. No new status, field or client-model change.
 - **2.31.0 (2026-12-04)**: Payment reasons of a refused cancel (FUP-180, `sync-protocol.md` 1.81.0): the money check of the transport-failure cancel and of a funded order's close names its reason before the unchanged sentence, `ORDER_CANCEL_NOT_ALLOWED: payment_disputed|payment_settling|payment_held: The payment is being settled or reviewed.`; after a transaction an escrow refused, the escrows are read again for it. 2.30.0 was not used (the change it was kept for shipped as 2.32.0).
 - **2.29.0 (2026-12-03)**: Notices of an admin's re-open (FUP-332, FUP-361, `notifications-api.md` 1.10.0): a `pending` exit of `reopen-pickup` or `reopen-no-show` tells the trucker (on a self-pickup the buyer collecting) and the farmer `pickup_reopened` with the new `pickupDeadlineAt`, and the buyer of a trip order `pickup_reopened_info` without one, once per re-open (read from the `pickupReopen` stamp); the no-show re-open's `awaiting_transport → accepted` no longer emits `order_confirmed`. No change to the endpoints, the writes or the stored fields.

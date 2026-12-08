@@ -1,7 +1,7 @@
 # Sync Protocol Contract
 
 ## Version
-1.81.0
+1.85.0
 
 ## Parties
 - **Mobile** (client) — enqueues operations offline, syncs when connected
@@ -693,9 +693,19 @@ With the live gateway (`TELEBIRR_MOCK` off) only the Telebirr checkout funds an 
 (for any other value: `ORDER_PAYMENT_METHOD_UNAVAILABLE: Payment method '<value>' is not available yet. Pay with Telebirr.`).
 It is decided after the KYC, step-up and Telebirr total gates and before any write: no
 `paymentSubmittedAt`, no transaction-audit row, no idempotency key. Only the update's own
-value is checked, never the stored one (the mobile create writes `cbe_transfer` as a default
-on every order); an update without a `paymentMethod` is left to the checkout. Mock mode (dev,
-staging) still funds every method. Bank transfers return with ESC-46.
+value is checked, never the stored one (apps released before 1.85.0 write `cbe_transfer` at
+create); an update without a `paymentMethod`, or with a null or empty one, is left to the
+checkout. Mock mode (dev, staging) still funds every known method. Bank transfers return with
+ESC-46.
+
+Since 1.85.0 (FUP-71, `order-lifecycle.md` 2.34.0) the field rules of an order create and update
+accept only `telebirr`, `cbe_transfer` or no method (null or empty) in `paymentMethod`, in mock
+and live mode. Any other value is `ORDER_VALIDATION: paymentMethod must be telebirr or cbe_transfer.`,
+permanent under the `ORDER_*` rule, decided before any read or write, so an unknown rail never
+reaches the gate above. A null or empty method is not stored on a create and is dropped from an
+update (the stored one stays). Every shipped app sends only the two known rails (older mobile
+builds send `cbe_transfer` on every create; the current mobile and web creates send none), so no
+queued operation of an installed app is refused by it.
 
 | Server answer | Mobile client (sync queue) | Web client |
 |---|---|---|
@@ -2167,6 +2177,7 @@ not-delivered and dispute rating texts retried, an expired upload given up.
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.85.0 | 2026-12-08 | Payment method field rule (FUP-71, `order-lifecycle.md` 2.34.0, `data-models.md` 1.31.0): an order create or update whose `paymentMethod` is not `telebirr`, `cbe_transfer`, null or empty is `ORDER_VALIDATION: paymentMethod must be telebirr or cbe_transfer.` in mock and live mode, before any read or write; a null or empty method is not stored on create and dropped on update. The mobile create no longer sends the `cbe_transfer` default; older apps still do and are accepted. The live `ORDER_PAYMENT_METHOD_UNAVAILABLE` gate (1.16.0) is unchanged for `cbe_transfer`. No client change for the code: `ORDER_VALIDATION` is already permanent everywhere. |
 | 1.81.0 | 2026-12-04 | Payment reasons of a refused cancel (FUP-180, `escrow-protocol.md` 2.39.0, `order-lifecycle.md` 2.31.0): a cancel or close refused for the order's money is `ORDER_CANCEL_NOT_ALLOWED: <reason>: The payment is being settled or reviewed.` with `payment_disputed`, `payment_settling` or `payment_held`; after the 1.25.0 race the escrows are read again for the reason, and an answer whose reason cannot be read goes out as before. The code, the 1.49.0 phrase and the revert are unchanged, so older apps show what they showed. Mobile and web key on the token, fall back to the phrase, and show a new text for `payment_held` (en, am, om). A token, not a field: every client layer passes the message only. |
 | 1.80.0 | 2026-12-04 | A removed listing's photo files, mobile (FUP-488, no wire change): every path that removes a `crop_listing` row on the phone (refused create; 404, 403 or deleted row on the revert read; a deleted row from a conflict or the crop pull; the farmer's own pull; another user's row the crop pull drops) also deletes that listing's photo files, except any file a crop listing row still points at. Was: the files stayed on the phone. Web unchanged. See "A removed listing's photo files" |
 | 1.78.0 | 2026-12-03 | Names, ratings and expired photo uploads, client only (FUP-570, FUP-546, FUP-406; `rating-api.md` 1.9.0, `delivery-verification-api.md` 2.26.0). Mobile: a `CROP_`, `TRIP_`, `ORDER_` or `DELIVERY_PROFILE_INCOMPLETE` stays retried and is told once, when its last retry is spent, as kept on the phone; a profile edit that saves a name gives the failed operations their retries back in the same run. A `RATING_FORBIDDEN` is permanent, removes the local rating and leaves the "Sync failed" count, told with its own text for the dispute and not-delivered refusals; the not-delivered refusal is retried and kept instead while the phone holds that the order is or is about to be delivered. The name refusal is told once per entity while the app runs; failed operations go again on Retry. A `DELIVERY_PHOTO_MISSING` on a photo the phone still keeps uploads it once more under a new key, without a retry; a second miss or a file that is gone is given up as before. Web: the `*_PROFILE_INCOMPLETE` refusals say to add a name (a delivery names no one), and the two rating refusals have their own texts. No server change. See Names, ratings and expired photo uploads |

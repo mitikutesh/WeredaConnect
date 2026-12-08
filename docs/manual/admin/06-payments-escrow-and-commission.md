@@ -211,7 +211,7 @@ When the buyer moves an order to `payment_submitted`, the sync Lambda runs these
 
    `AUTH_040` text: "Please sign in again to confirm this action." `AUTH_041` text: "Confirm it's you with Fayda to continue with this payment."
 7. Live gateway only: the total must be 100 to 500,000 ETB (`ORDER_PAYMENT_TOTAL_OUT_OF_RANGE`), because one Telebirr payment takes only that range.
-8. Live gateway only: only `paymentMethod` `telebirr` is accepted. A bank transfer (`cbe_transfer`) is refused with `ORDER_PAYMENT_METHOD_UNAVAILABLE`: "Bank transfer (cbe_transfer) is not available yet. Pay with Telebirr."
+8. Live gateway only: only `paymentMethod` `telebirr` is accepted. A bank transfer (`cbe_transfer`) is refused with `ORDER_PAYMENT_METHOD_UNAVAILABLE`: "Bank transfer (cbe_transfer) is not available yet. Pay with Telebirr." A method other than `telebirr` and `cbe_transfer` never gets this far: the field rules refuse it in every environment with `ORDER_VALIDATION: paymentMethod must be telebirr or cbe_transfer.` A payment that names no method is left to the Telebirr checkout.
 
 If all pass, the server stamps `paymentSubmittedAt` (the payment clock). Buyer payment pattern rules (fraud flags only) run after the write and never change the answer.
 

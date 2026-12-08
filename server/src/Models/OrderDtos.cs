@@ -145,7 +145,10 @@ public sealed record OrderDto
     /// <summary>Total order amount (cropCost + transportCost + commissionAmount).</summary>
     public required double OrderTotal { get; init; }
 
-    /// <summary>Payment method: "cbe_transfer".</summary>
+    /// <summary>
+    /// Payment method: "telebirr" or "cbe_transfer"; null while none was named (FUP-71: no create
+    /// default; apps released before it still send cbe_transfer at create).
+    /// </summary>
     public string? PaymentMethod { get; init; }
 
     /// <summary>CBE Transaction ID entered by buyer.</summary>

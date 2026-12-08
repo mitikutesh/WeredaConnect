@@ -93,7 +93,8 @@ class Order {
   /// Full order total (cropCost + transportCost + commissionAmount)
   double? orderTotal;
 
-  /// Payment method (e.g. "cbe_transfer")
+  /// Payment method (`telebirr` or `cbe_transfer`); null until the buyer
+  /// pays (FUP-71: the create no longer writes a default).
   String? paymentMethod;
 
   /// CBE transaction reference entered by buyer

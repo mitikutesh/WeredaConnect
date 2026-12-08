@@ -2018,7 +2018,7 @@ The order arrives as a `POST /sync` operation (`entityType: order`, `action: cre
 | 3 | `buyerId` equals the signed-in user | `ORDER_UNAUTHORIZED: buyerId must match authenticated user.` (fraud signal) |
 | 4 | No commitment command in the payload (`farmerResponse`, `truckerResponse`, `declineReason`) | `ORDER_VALIDATION: ... cannot be set when creating an order.` (fraud signal) |
 | 5 | Only known fields | `ORDER_VALIDATION: Unknown fields: ...` |
-| 6 | Field rules: `listingId`, `buyerId`, `farmerId`, `buyerName`, `farmerName`, `cropType`, `quantity`, `pricePerUnit` present; `quantity` 0.01 to 1,000,000 kg; `pricePerUnit` above 0 and at most 10,000; `cropType` one of the allowed crops; names at most 100 characters; `cancelReason` and `rejectionReason` at most 500; `cbeTransactionId` at most 100; drop-off note and point rules | `ORDER_VALIDATION: <the problems>` |
+| 6 | Field rules: `listingId`, `buyerId`, `farmerId`, `buyerName`, `farmerName`, `cropType`, `quantity`, `pricePerUnit` present; `quantity` 0.01 to 1,000,000 kg; `pricePerUnit` above 0 and at most 10,000; `cropType` one of the allowed crops; names at most 100 characters; `cancelReason` and `rejectionReason` at most 500; `cbeTransactionId` at most 100; `paymentMethod` `telebirr`, `cbe_transfer` or none (null or empty; none is not stored, and the server sets no default); drop-off note and point rules | `ORDER_VALIDATION: <the problems>` (an unknown method: `paymentMethod must be telebirr or cbe_transfer.`) |
 | 7 | Drop-off note carries no phone number | refused (drop-off note rules) |
 | 8 | The buyer's fraud risk tier is not CRITICAL | `FRAUD_ACCOUNT_HELD: Your account is under review. Some actions are paused. Contact support.` |
 | 9 | The buyer's profile can be read and has a name (display name, else the Fayda legal name). The server stamps `buyerName` from the profile, never from the app. | `ORDER_PROFILE_UNAVAILABLE: Your profile could not be read. Please try again later.` or `ORDER_PROFILE_INCOMPLETE: Add your name to your profile before placing an order.` These two are retried by the app. |
@@ -3723,7 +3723,7 @@ When the buyer moves an order to `payment_submitted`, the sync Lambda runs these
 
    `AUTH_040` text: "Please sign in again to confirm this action." `AUTH_041` text: "Confirm it's you with Fayda to continue with this payment."
 7. Live gateway only: the total must be 100 to 500,000 ETB (`ORDER_PAYMENT_TOTAL_OUT_OF_RANGE`), because one Telebirr payment takes only that range.
-8. Live gateway only: only `paymentMethod` `telebirr` is accepted. A bank transfer (`cbe_transfer`) is refused with `ORDER_PAYMENT_METHOD_UNAVAILABLE`: "Bank transfer (cbe_transfer) is not available yet. Pay with Telebirr."
+8. Live gateway only: only `paymentMethod` `telebirr` is accepted. A bank transfer (`cbe_transfer`) is refused with `ORDER_PAYMENT_METHOD_UNAVAILABLE`: "Bank transfer (cbe_transfer) is not available yet. Pay with Telebirr." A method other than `telebirr` and `cbe_transfer` never gets this far: the field rules refuse it in every environment with `ORDER_VALIDATION: paymentMethod must be telebirr or cbe_transfer.` A payment that names no method is left to the Telebirr checkout.
 
 If all pass, the server stamps `paymentSubmittedAt` (the payment clock). Buyer payment pattern rules (fraud flags only) run after the write and never change the answer.
 
@@ -9874,7 +9874,7 @@ Property names are camelCase in `data` and in `serverData`, like every other ent
 | `tripId`, `truckerId` | string | optional, together | immutable | Trip must exist, be `open` or `matched`, belong to that trucker, not have left, and have room. |
 | `truckerName` | string | optional (value replaced) | immutable | Replaced by the trip's trucker name, or removed. |
 | `transportCost` | number | optional | immutable | With a trip: within 0.01 of kg / 100 x trip `pricePerQuintal`. Without a trip: absent or 0. Always replaced by the server value. |
-| `paymentMethod` | string | optional | optional | Only checked in live mode when an update moves to `payment_submitted` in the same payload: must be `telebirr`. |
+| `paymentMethod` | string or null | optional | optional | `telebirr` or `cbe_transfer`; anything else is `ORDER_VALIDATION: paymentMethod must be telebirr or cbe_transfer.` A null or empty value names no method: not stored on create, dropped on update (the stored one stays). In live mode an update that moves to `payment_submitted` must also name `telebirr` if it names one. |
 | `cbeTransactionId` | string | optional | optional | At most 100 characters. |
 | `status` | string | ignored (forced `created`) | see transitions | |
 | `rejectionReason`, `cancelReason` | string | optional | optional | At most 500 characters. A reserved server cancel code is moved to `cancelNote`. |
