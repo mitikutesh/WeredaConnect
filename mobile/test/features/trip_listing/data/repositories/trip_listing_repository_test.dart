@@ -1309,8 +1309,11 @@ void main() {
         );
       });
 
-      test('a change failed out of retries still waits, a refused one not',
-          () async {
+      // FUP-693: a create refused for good no longer waits; it reads
+      // refused instead.
+      test(
+          'a change failed out of retries still waits, a refused create '
+          'reads refused', () async {
         final failed = await create();
         final refused = await create();
         final ops = await syncQueue.getPendingOperations();
@@ -1325,10 +1328,16 @@ void main() {
           await repository.changeWaiting(failed.tripId),
           TripChangeWaiting.create,
         );
-        expect(await repository.changeWaiting(refused.tripId), isNull);
+        expect(
+          await repository.changeWaiting(refused.tripId),
+          TripChangeWaiting.refused,
+        );
         expect(
           await repository.changesWaiting([failed.tripId, refused.tripId]),
-          {failed.tripId: TripChangeWaiting.create},
+          {
+            failed.tripId: TripChangeWaiting.create,
+            refused.tripId: TripChangeWaiting.refused,
+          },
         );
       });
 
@@ -1371,6 +1380,165 @@ void main() {
           await repository.changesWaiting([other.tripId, 'unknown']),
           {other.tripId: TripChangeWaiting.create},
         );
+      });
+    });
+
+    // FUP-693: a trip create the server refused for good by a code that
+    // says nothing it holds (TRIP_VALIDATION) stays on the phone, reads
+    // refused, and its cancel only takes it off the phone.
+    group('a create refused for good', () {
+      Future<Trip> createRefused() async {
+        final trip = await repository.createTrip(
+          truckerId: 'trucker-001',
+          truckerName: 'Test Trucker',
+          truckerPhone: '+251911000000',
+          fromWoreda: 'Bishoftu',
+          toWoreda: 'Addis Ababa',
+          departureDate: DateTime.now().add(const Duration(days: 2)).toUtc(),
+          capacity: 150.0,
+          pricePerQuintal: 120.0,
+        );
+        final op =
+            (await syncQueue.waitingOperationsFor('trip', trip.tripId)).single;
+        await syncQueue.markAsRejected(op.operationId);
+        return trip;
+      }
+
+      test('wins over a change queued on top of it', () async {
+        final trip = await createRefused();
+        // A status change an earlier build queued after the refusal.
+        await syncQueue.enqueue(
+          userId: 'trucker-001',
+          entityType: 'trip',
+          entityId: trip.tripId,
+          action: 'update',
+          data: jsonEncode({'status': 'cancelled', 'version': 1}),
+          operationId: 'op-late-cancel',
+        );
+
+        expect(
+          await repository.changeWaiting(trip.tripId),
+          TripChangeWaiting.refused,
+        );
+      });
+
+      test('cancel takes it off the phone and sends nothing', () async {
+        final trip = await createRefused();
+        await syncQueue.enqueue(
+          userId: 'trucker-001',
+          entityType: 'trip',
+          entityId: trip.tripId,
+          action: 'update',
+          data: jsonEncode({'status': 'cancelled', 'version': 1}),
+          operationId: 'op-late-cancel',
+        );
+        expect(await syncQueue.getFailedCount(), 1);
+
+        await repository.cancelTrip(
+          tripId: trip.tripId,
+          truckerId: 'trucker-001',
+        );
+
+        expect(await isar.trips.getByTripId(trip.tripId), isNull);
+        // Nothing waits or counts as "Not sent", and nothing new was queued.
+        expect(await syncQueue.getPendingOperations(), isEmpty);
+        expect(
+          await syncQueue.hasWaitingOperationsFor('trip', trip.tripId),
+          isFalse,
+        );
+        expect(await syncQueue.getFailedCount(), 0);
+        expect(await repository.changeWaiting(trip.tripId), isNull);
+        expect(
+          await isar.syncOperations
+              .filter()
+              .entityIdEqualTo(trip.tripId)
+              .count(),
+          2,
+        );
+      });
+
+      test(
+          'a trip cancelled offline before its create was refused reads '
+          'refused, and a second cancel takes it off the phone', () async {
+        final trip = await repository.createTrip(
+          truckerId: 'trucker-001',
+          truckerName: 'Test Trucker',
+          truckerPhone: '+251911000000',
+          fromWoreda: 'Bishoftu',
+          toWoreda: 'Addis Ababa',
+          departureDate: DateTime.now().add(const Duration(days: 2)).toUtc(),
+          capacity: 150.0,
+          pricePerQuintal: 120.0,
+        );
+        // Idempotency keys have millisecond resolution.
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+        await repository.cancelTrip(
+          tripId: trip.tripId,
+          truckerId: 'trucker-001',
+        );
+        final ops = await syncQueue.waitingOperationsFor('trip', trip.tripId);
+        expect(ops.map((o) => o.action), ['create', 'update']);
+        // The sync refuses the create and rejects the cancel behind it.
+        await syncQueue.markAsRejected(ops.first.operationId);
+        await syncQueue.rejectOpenOperationsFor('trip', trip.tripId);
+        expect(
+          (await isar.trips.getByTripId(trip.tripId))!.status,
+          TripStatus.cancelled,
+        );
+        expect(
+          await repository.changeWaiting(trip.tripId),
+          TripChangeWaiting.refused,
+        );
+
+        await repository.cancelTrip(
+          tripId: trip.tripId,
+          truckerId: 'trucker-001',
+        );
+
+        expect(await isar.trips.getByTripId(trip.tripId), isNull);
+        expect(await syncQueue.getPendingOperations(), isEmpty);
+        expect(await syncQueue.getFailedCount(), 0);
+      });
+
+      test("another trucker's cancel is refused as before", () async {
+        final trip = await createRefused();
+
+        await expectLater(
+          () => repository.cancelTrip(
+            tripId: trip.tripId,
+            truckerId: 'trucker-002',
+          ),
+          throwsA(isA<TripValidationException>()),
+        );
+        expect(await isar.trips.getByTripId(trip.tripId), isNotNull);
+        expect(
+          await repository.changeWaiting(trip.tripId),
+          TripChangeWaiting.refused,
+        );
+      });
+
+      test('a refused cancel of a trip the server holds is not one', () async {
+        final trip = await repository.createTrip(
+          truckerId: 'trucker-001',
+          truckerName: 'Test Trucker',
+          truckerPhone: '+251911000000',
+          fromWoreda: 'Bishoftu',
+          toWoreda: 'Addis Ababa',
+          departureDate: DateTime.now().add(const Duration(days: 2)).toUtc(),
+          capacity: 150.0,
+          pricePerQuintal: 120.0,
+        );
+        final create = (await syncQueue.getPendingOperations()).single;
+        await syncQueue.markAsSynced(create.operationId);
+        await repository.cancelTrip(
+          tripId: trip.tripId,
+          truckerId: 'trucker-001',
+        );
+        final cancel = (await syncQueue.getPendingOperations()).single;
+        await syncQueue.markAsRejected(cancel.operationId);
+
+        expect(await repository.changeWaiting(trip.tripId), isNull);
+        expect(await isar.trips.getByTripId(trip.tripId), isNotNull);
       });
     });
   });

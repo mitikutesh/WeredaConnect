@@ -62,6 +62,10 @@ A farmer can create at most 5 new listings in one hour. The app also refuses a s
 
 Not yet. It is saved on your phone only. Buyers see it once your phone has network and the app has sent it, with its photos. See [Offline use, notifications and chat](./07-offline-notifications-and-chat.md).
 
+### My listing or trip says "Not accepted". What do I do?
+
+WeredaConnect refused it, and buyers do not see it. Delete the listing (a trip: **Cancel Trip**) and post it again with the details corrected. This takes it off your phone at once, even without network. See [Farmer guide](./02-farmer-guide.md) and [Trucker guide](./03-trucker-guide.md).
+
 ### How can I be told when a crop I need is listed?
 
 Tap the orange **Buy** button and save a buying request. When a farmer adds a listing that fits, your Android phone shows a notification. See [Buyer guide](./04-buyer-guide.md).

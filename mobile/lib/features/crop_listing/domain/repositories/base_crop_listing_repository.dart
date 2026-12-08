@@ -100,6 +100,15 @@ abstract class BaseCropListingRepository {
   /// "Not sent yet" mark). Always empty on web.
   Future<Set<String>> listingsWithChangeWaiting(Iterable<String> listingIds);
 
+  /// FUP-693 (sync-protocol.md 1.82.0): the ids among [listingIds] whose
+  /// create was refused for good by a code that says nothing the server
+  /// holds (`CROP_VALIDATION`) while the phone kept the listing, in one read
+  /// of the queue. Buyers never saw them and nothing of them waits any more:
+  /// My Crops and the detail say "Not accepted" in place of Active, and
+  /// [deleteListing] only takes such a listing off the phone. Always empty
+  /// on web, which keeps no queue.
+  Future<Set<String>> listingsWithCreateRefused(Iterable<String> listingIds);
+
   /// The `data` of a SIM-56 edit: the listing id, the changed fields only,
   /// and the base [version]. Shared by the Isar and web repositories.
   static Map<String, dynamic> editPayload({

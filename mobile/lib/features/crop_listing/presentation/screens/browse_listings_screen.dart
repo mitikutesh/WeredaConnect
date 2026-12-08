@@ -164,6 +164,13 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
   /// a note under the list says buyers do not see them yet. Always empty on
   /// web, which keeps no queue.
   Set<String> _notSent = const {};
+
+  /// FUP-693 (My Crops): the farmer's listings whose create was refused for
+  /// good and that the phone kept. Their card says "Not accepted" instead of
+  /// "Active" (it wins over "Not sent yet": nothing queued on it can land),
+  /// and a note under the list says to delete and post it again. Read with
+  /// [_notSent]; always empty on web.
+  Set<String> _notAccepted = const {};
   int _notSentReads = 0;
   StreamSubscription<({int pending, int failed})>? _queueSub;
 
@@ -186,21 +193,34 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
     if (!widget.ownerMode || !mounted) return;
     final read = ++_notSentReads;
     final Set<String> waiting;
+    final List<String> ids;
+    final CropListingBloc bloc;
     try {
-      final bloc = context.read<CropListingBloc>();
+      bloc = context.read<CropListingBloc>();
       final state = bloc.state;
       if (state is! CropListingsLoaded) return;
+      ids = [for (final listing in _visible(state)) listing.listingId];
       // FUP-541: one read of the queue for the whole list.
-      waiting = await bloc.repository.listingsWithChangeWaiting(
-        _visible(state).map((listing) => listing.listingId),
-      );
+      waiting = await bloc.repository.listingsWithChangeWaiting(ids);
     } on Object catch (e) {
       // Secondary detail: the cards stay without the mark.
       debugPrint('[MyCrops] queue read failed: $e');
       return;
     }
+    // FUP-693: read on its own, so a failure leaves the other mark.
+    var refused = const <String>{};
+    try {
+      refused = await bloc.repository.listingsWithCreateRefused(ids);
+    } on Object catch (e) {
+      debugPrint('[MyCrops] refused creates not read: $e');
+    }
     if (!mounted || read != _notSentReads) return;
-    if (!setEquals(waiting, _notSent)) setState(() => _notSent = waiting);
+    if (!setEquals(waiting, _notSent) || !setEquals(refused, _notAccepted)) {
+      setState(() {
+        _notSent = waiting;
+        _notAccepted = refused;
+      });
+    }
   }
 
   @override
@@ -931,22 +951,43 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
                               final privacy =
                                   _PrivacyNote(text: l10n.myCropsPrivacyNote);
                               // BUG-36: never claim buyers see a listing
-                              // that is still on this phone only.
-                              final anyNotSent = listings.any(
-                                (l) => _notSent.contains(l.listingId),
+                              // that is still on this phone only, nor
+                              // (FUP-693) one whose create was refused.
+                              final anyRefused = listings.any(
+                                (l) => _notAccepted.contains(l.listingId),
                               );
-                              if (!anyNotSent) return privacy;
+                              final anyNotSent = listings.any(
+                                (l) =>
+                                    _notSent.contains(l.listingId) &&
+                                    !_notAccepted.contains(l.listingId),
+                              );
+                              if (!anyNotSent && !anyRefused) return privacy;
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  _PrivacyNote(
-                                    key: const Key('my_crops_not_sent_note'),
-                                    text: l10n.myCropsNotSentNote,
-                                    icon: Icons.cloud_upload_outlined,
-                                    background: AppTheme.orangeTint,
-                                    foreground: AppTheme.orangeInk,
-                                  ),
-                                  const SizedBox(height: 10),
+                                  if (anyRefused) ...[
+                                    _PrivacyNote(
+                                      key: const Key(
+                                        'my_crops_not_accepted_note',
+                                      ),
+                                      text: l10n.myCropsNotAcceptedNote,
+                                      icon: Icons.error_outline,
+                                      background: AppTheme.statusErrorContainer,
+                                      foreground:
+                                          AppTheme.onStatusErrorContainer,
+                                    ),
+                                    const SizedBox(height: 10),
+                                  ],
+                                  if (anyNotSent) ...[
+                                    _PrivacyNote(
+                                      key: const Key('my_crops_not_sent_note'),
+                                      text: l10n.myCropsNotSentNote,
+                                      icon: Icons.cloud_upload_outlined,
+                                      background: AppTheme.orangeTint,
+                                      foreground: AppTheme.orangeInk,
+                                    ),
+                                    const SizedBox(height: 10),
+                                  ],
                                   privacy,
                                 ],
                               );
@@ -974,7 +1015,9 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
                                 if (widget.ownerMode) {
                                   // MyCrops board: the farmer's own card,
                                   // kilograms first.
-                                  final notSent =
+                                  final refused =
+                                      _notAccepted.contains(listing.listingId);
+                                  final notSent = !refused &&
                                       _notSent.contains(listing.listingId);
                                   return OwnListingCard(
                                     crop: crop,
@@ -984,10 +1027,16 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
                                     price: _pricePerKgFormat
                                         .format(listing.pricePerKg.round()),
                                     priceUnit: l10n.etbPerKg,
-                                    status: notSent
-                                        ? l10n.listingNotSentYet
-                                        : _statusLabel(listing.status, l10n),
+                                    status: refused
+                                        ? l10n.listingNotAccepted
+                                        : notSent
+                                            ? l10n.listingNotSentYet
+                                            : _statusLabel(
+                                                listing.status,
+                                                l10n,
+                                              ),
                                     statusPending: notSent,
+                                    statusRefused: refused,
                                     lead: index == 0,
                                     leading: listing.photos.isEmpty
                                         ? null

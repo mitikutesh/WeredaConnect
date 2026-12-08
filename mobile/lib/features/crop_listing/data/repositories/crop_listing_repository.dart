@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import 'package:wereda_connect/core/models/crop_listing.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
 import 'package:wereda_connect/core/sync/sync_queue.dart';
+import 'package:wereda_connect/features/crop_listing/data/services/crop_photo_cleanup.dart';
 import 'package:wereda_connect/features/crop_listing/data/services/crop_photo_file_store.dart';
 import 'package:wereda_connect/features/crop_listing/domain/crop_photos.dart';
 import 'package:wereda_connect/features/crop_listing/domain/repositories/base_crop_listing_repository.dart';
@@ -210,7 +211,9 @@ class CropListingRepository extends BaseCropListingRepository {
     return BaseCropListingRepository.filterBySearch(results, searchQuery);
   }
 
-  /// Mark a listing as expired (soft delete).
+  /// Mark a listing as expired (soft delete). FUP-693: a listing whose
+  /// create was refused for good ([listingsWithCreateRefused]) is removed
+  /// from the phone instead ([_removeRefusedCreate]).
   @override
   Future<void> deleteListing({
     required String listingId,
@@ -223,6 +226,7 @@ class CropListingRepository extends BaseCropListingRepository {
 
     if (listing == null) return;
     if (listing.farmerId != farmerId) return;
+    if (await _removeRefusedCreate(listingId)) return;
 
     final now = DateTime.now().toUtc();
 
@@ -346,6 +350,32 @@ class CropListingRepository extends BaseCropListingRepository {
       (await _syncQueue.waitingActionsFor('crop_listing', listingIds))
           .keys
           .toSet();
+
+  @override
+  Future<Set<String>> listingsWithCreateRefused(
+    Iterable<String> listingIds,
+  ) =>
+      _syncQueue.refusedCreatesFor('crop_listing', listingIds);
+
+  /// FUP-693 (sync-protocol.md 1.82.0): the server never held a listing
+  /// whose create it refused for good, so its delete has nothing to send (a
+  /// delete of it could only get a retried "Crop listing not found."). The
+  /// listing leaves the phone with its photo files (FUP-488); any operation
+  /// of it still waiting is rejected, and all of them leave the "Not sent"
+  /// count. The row goes first: an app killed before the operations are
+  /// settled leaves a count, never an Active listing without its mark. True
+  /// when the listing was removed.
+  Future<bool> _removeRefusedCreate(String listingId) async {
+    final refused =
+        await _syncQueue.refusedCreatesFor('crop_listing', [listingId]);
+    if (!refused.contains(listingId)) return false;
+    await _isar.writeTxn(() => _isar.cropListings.deleteByListingId(listingId));
+    await _syncQueue.rejectOpenOperationsFor('crop_listing', listingId);
+    await _syncQueue.markRevertedFor('crop_listing', listingId);
+    await CropPhotoCleanup(isar: _isar, files: _photoFiles)
+        .afterRemoval([listingId]);
+    return true;
+  }
 
   /// Whether the form's [base] is still the phone's copy: the version and
   /// every field an edit or an order changes.

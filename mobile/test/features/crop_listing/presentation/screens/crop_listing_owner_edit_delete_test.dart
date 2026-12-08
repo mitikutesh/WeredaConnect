@@ -107,6 +107,8 @@ void main() {
     // Nothing waits in the queue, and the copy read again before an edit is
     // the one shown (each test that needs more says so).
     when(() => cropRepo.hasChangeWaiting(any())).thenAnswer((_) async => false);
+    when(() => cropRepo.listingsWithCreateRefused(any()))
+        .thenAnswer((_) async => <String>{});
     when(() => cropRepo.getListingById(any()))
         .thenAnswer((_) async => _listing());
     orderBloc = _MockOrderBloc();
@@ -301,6 +303,107 @@ void main() {
         expect(find.byKey(pill), findsNothing);
         expect(find.byKey(note), findsNothing);
         verifyNever(() => cropRepo.hasChangeWaiting(any()));
+      });
+    }
+  });
+
+  // FUP-693: a listing whose create /sync refused for good looked live.
+  group('FUP-693: a create refused for good on the detail', () {
+    const pill = Key('listing_not_accepted_pill');
+    const note = Key('listing_not_accepted_note');
+
+    void refused() => when(
+          () => cropRepo.listingsWithCreateRefused(any()),
+        ).thenAnswer((_) async => {'listing-1'});
+
+    testWidgets(
+        'the owner sees "Not accepted" and a note to delete it and post it '
+        'again; Delete stays, Edit goes', (tester) async {
+      refused();
+      // Its later change still waits: the refusal wins.
+      when(() => cropRepo.hasChangeWaiting('listing-1'))
+          .thenAnswer((_) async => true);
+
+      await open(tester);
+
+      expect(find.byKey(pill), findsOneWidget);
+      expect(find.text('Not accepted'), findsOneWidget);
+      expect(find.byKey(note), findsOneWidget);
+      expect(
+        find.text(
+          'This listing was not accepted, so buyers do not see it. Delete it '
+          'and post it again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('listing_not_sent_pill')), findsNothing);
+      expect(find.text('Active'), findsNothing);
+      expect(find.byKey(edit), findsNothing);
+      expect(find.byKey(delete), findsOneWidget);
+      final shown = tester.widget<FwPill>(find.byKey(pill));
+      expect(shown.icon, Icons.error_outline);
+      expect(shown.background, AppTheme.statusErrorContainer);
+    });
+
+    testWidgets('Delete sends the delete as for any listing', (tester) async {
+      refused();
+      await open(tester);
+
+      await tester.tap(find.byKey(delete));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('crop_detail_delete_confirm')));
+      await tester.pump();
+
+      final removal = sent.single as DeleteCropListing;
+      expect(removal.listingId, 'listing-1');
+      expect(removal.farmerId, 'farmer-001');
+    });
+
+    testWidgets(
+        'deleted offline before the refusal (expired on the phone): Delete '
+        'is still offered and sends the delete', (tester) async {
+      refused();
+      await open(tester, listing: _listing(status: ListingStatus.expired));
+
+      expect(find.byKey(pill), findsOneWidget);
+      expect(find.byKey(edit), findsNothing);
+      expect(find.byKey(delete), findsOneWidget);
+      await tester.tap(find.byKey(delete));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('crop_detail_delete_confirm')));
+      await tester.pump();
+
+      final removal = sent.single as DeleteCropListing;
+      expect(removal.listingId, 'listing-1');
+      expect(removal.farmerId, 'farmer-001');
+    });
+
+    testWidgets('a refusal that cannot be read shows the listing as before',
+        (tester) async {
+      when(() => cropRepo.listingsWithCreateRefused(any()))
+          .thenThrow(Exception('isar'));
+
+      await open(tester);
+
+      expect(find.byKey(pill), findsNothing);
+      expect(find.text('Active'), findsOneWidget);
+      expect(find.byKey(edit), findsOneWidget);
+    });
+
+    for (final (role, userId) in [
+      (UserRole.buyer, 'buyer-1'),
+      (UserRole.trucker, 'trucker-1'),
+      (UserRole.farmer, 'farmer-002'),
+    ]) {
+      testWidgets('never for ${role.name} $userId, and the queue is not read',
+          (tester) async {
+        refused();
+
+        await open(tester, userId: userId, role: role);
+
+        expect(find.byKey(pill), findsNothing);
+        expect(find.byKey(note), findsNothing);
+        verifyNever(() => cropRepo.listingsWithCreateRefused(any()));
       });
     }
   });
