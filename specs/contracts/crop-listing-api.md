@@ -1,7 +1,7 @@
 # Crop Listing API Contract
 
 ## Version
-1.19.1
+1.20.0
 
 ## Parties
 - **Mobile** (client) — farmers creating and browsing crop listings
@@ -272,7 +272,7 @@ The device sends `PUT uploadUrl` with the raw bytes, `Content-Type` equal to `co
 
 **Error Codes**:
 - `400 CROP_VALIDATION`: bad id, body, count, type or size
-- `403 CROP_FORBIDDEN`: not a farmer, or the listing belongs to another farmer
+- `403 CROP_FORBIDDEN`: not a farmer, or the listing belongs to another farmer. Since 1.20.0 (FUP-610) the second also records a `ROLE_FORBIDDEN` fraud signal on the caller, the listing as the entity (best effort, the answer is the same): the apps ask only for the id their create screen made for a new listing. The role refusal records none (a create queued before an admin role change still sends its photos)
 - `500 CROP_SERVER_ERROR`: signing failed or photo storage is not configured
 
 ### Photo Renditions (1.6.0)
@@ -646,10 +646,11 @@ Users manually enter woreda/zone/region (not GPS-only) because:
 | 1.17.0 | 2026-11-19 | A create for an existing id is a conflict, not a fraud refusal (persona simulation BUG-13, rule 8, `sync-protocol.md` 1.70.0): the id is looked up before the fraud listing checks, which are skipped for an id that exists; the farmer's re-queued create gets the create-conflict echo with the row and no fraud signal. No client change. |
 | 1.18.0 | 2026-11-27 | The owner's profile has its own codes (FUP-74, `sync-protocol.md` 1.72.0): a create whose profile cannot be read is `CROP_PROFILE_UNAVAILABLE`, one whose profile has no name `CROP_PROFILE_INCOMPLETE`; both were `CROP_VALIDATION`, which now judges only the operation and is permanent on mobile. Nothing else changes |
 | 1.19.0 | 2026-11-27 | `farmerReliability`, retired in 1.12.0 (ESC-30), leaves the read model (FUP-186, `match-api.md` 1.6.0, `data-models.md` 1.25.0): `CropDto` no longer returns it, also for a listing that still stores it (the stored attribute is left on old rows, and `/sync` still drops a client value). Every app reads it as an optional number, so none fails on its absence; the apps no longer read or store it |
+| 1.20.0 | 2026-12-08 | Fraud signal on a refused photo upload (FUP-610, `fraud-detection-architecture.md` 3.57.0, section 15): a farmer's `POST /crops/{id}/photos` for a listing that exists and is another farmer's records `ROLE_FORBIDDEN` on the caller, the listing as the entity; no app sends another farmer's listing id there. The answer is unchanged. Not a source: the role refusal (`Only farmers can upload crop photos.`), which a create queued before an admin role change sends, as do builds before FUP-608 |
 | 1.19.1 | 2026-11-30 | Fraud signal on a refused list (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): a farmer's `GET /crops` with another farmer's `farmerId` records `ROLE_FORBIDDEN` on the caller, the named id as the entity; no app sends another farmer's id there. The answer is unchanged. Not sources: the role refusals (after an admin role change an app keeps its old role and calls the old role's routes) and `GET /crops/{id}` of another farmer's listing (threads and listing details an account opened before its role change) |
 
 ---
 
-**Last Updated**: 2026-11-30
-**Version**: 1.19.1
+**Last Updated**: 2026-12-08
+**Version**: 1.20.0
 **Status**: Implemented (Phase R3)

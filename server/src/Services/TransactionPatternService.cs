@@ -249,8 +249,22 @@ internal sealed class TransactionPatternService
     /// <c>CONTACT_THEN_TRANSPORT_CANCEL</c> rows, which the signal writer folds into one per hour. One read of the
     /// buyer's orders on <c>BuyerIdCreatedAtIndex</c>, newest first, at most the page cap.
     /// </summary>
-    public async Task<IReadOnlyCollection<string>> BuyerTransportCancelsAfterContactAsync(
+    public Task<IReadOnlyCollection<string>> BuyerTransportCancelsAfterContactAsync(
         string buyerId, string orderId, DateTime nowUtc, int windowDays)
+        => TransportCancelsAfterContactAsync(OrderCommitment.Party.Buyer, buyerId, orderId, nowUtc, windowDays);
+
+    /// <summary>
+    /// FUP-607: the same orders seen from the farmer: the farmer's orders created in the last
+    /// <paramref name="windowDays"/> days that their buyers (one or several) cancelled after a transport failure
+    /// while contact was open, with <paramref name="orderId"/> always in. One read of the farmer's orders on
+    /// <c>FarmerIdCreatedAtIndex</c>, newest first, at most the page cap.
+    /// </summary>
+    public Task<IReadOnlyCollection<string>> FarmerTransportCancelsAfterContactAsync(
+        string farmerId, string orderId, DateTime nowUtc, int windowDays)
+        => TransportCancelsAfterContactAsync(Farmer, farmerId, orderId, nowUtc, windowDays);
+
+    private async Task<IReadOnlyCollection<string>> TransportCancelsAfterContactAsync(
+        string party, string userId, string orderId, DateTime nowUtc, int windowDays)
     {
         var orders = new SortedSet<string>(StringComparer.Ordinal);
         if (string.IsNullOrWhiteSpace(orderId))
@@ -259,13 +273,13 @@ internal sealed class TransactionPatternService
         }
 
         orders.Add(orderId);
-        if (_orders == null || string.IsNullOrWhiteSpace(buyerId))
+        if (_orders == null || string.IsNullOrWhiteSpace(userId))
         {
             return orders;
         }
 
         var settings = Settings with { WindowDays = windowDays };
-        foreach (var order in await ReadRecentOrdersAsync(OrderCommitment.Party.Buyer, buyerId, nowUtc, settings))
+        foreach (var order in await ReadRecentOrdersAsync(party, userId, nowUtc, settings))
         {
             if (Str(order, "status") == "cancelled"
                 && Str(order, OrderCommitment.CancelledByField) == OrderCommitment.Party.Buyer

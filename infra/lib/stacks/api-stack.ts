@@ -784,7 +784,8 @@ export class ApiStack extends cdk.Stack {
         // ESC-29 (reputation-api.md 8.3 and section 7): off, nothing is hidden and no owner field is returned.
         REPUTATION_PENALTIES_ENABLED: reputationPenalties,
         REPUTATION_PUBLIC_TAGS_ENABLED: reputationPublicTags,
-        // FUP-111: a farmer's GET /crops naming another farmer is a ROLE_FORBIDDEN signal.
+        // FUP-111: a farmer's GET /crops naming another farmer is a ROLE_FORBIDDEN signal; FUP-610: so is
+        // a farmer's POST /crops/{id}/photos for another farmer's listing.
         FRAUD_SIGNALS_TABLE: props.fraudSignalsTable.tableName,
       },
       timeout: cdk.Duration.seconds(10),
@@ -1570,7 +1571,7 @@ export class ApiStack extends cdk.Stack {
         DROPOFF_CLASSIFICATION_ENABLED: dropoffClassification,
         COMMITMENTS_ENABLED: commitmentsEnabled,
         // FUP-111: a party filter naming another user, or GET /deliveries/{id} by a non-party, is a
-        // ROLE_FORBIDDEN signal.
+        // ROLE_FORBIDDEN signal; FUP-610: so is POST /deliveries/{id}/photos by a non-party.
         FRAUD_SIGNALS_TABLE: props.fraudSignalsTable.tableName,
       },
       timeout: cdk.Duration.seconds(15),
