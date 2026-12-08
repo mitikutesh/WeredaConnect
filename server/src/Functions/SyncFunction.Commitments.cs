@@ -952,31 +952,11 @@ public partial class SyncFunction
     /// <summary>
     /// Give an order's quintals back to its trip when the order leaves it (reject, cancel, trucker
     /// decline or drop-out). Idempotent; a failure is logged with the alarmable
-    /// <c>TRIP_RELEASE_FAILED</c> token and never fails the order write it follows.
+    /// <c>TRIP_RELEASE_FAILED</c> token and never fails the order write it follows. FUP-125: the
+    /// helper the order cron and the escrow cancels use too (<see cref="TripBookingRelease"/>).
     /// </summary>
-    private async Task TryReleaseBookingAsync(Dictionary<string, object> order, ILambdaContext context)
-    {
-        var tripId = ItemString(order, "tripId");
-        var orderId = ItemString(order, "orderId");
-        var quintals = ParseDouble(order, "quantity") / KgPerQuintal;
-        if (!CommitmentsEnabled || tripId.Length == 0 || orderId.Length == 0 || quintals <= 0)
-        {
-            return;
-        }
-
-        try
-        {
-            var released = await _tripRepo.TryReleaseCapacityAsync(tripId, orderId, quintals);
-            context.Logger.LogInformation(released
-                ? $"Trip {MoneyAlarmLog.LogId(tripId)}: {quintals} quintals released from order {MoneyAlarmLog.LogId(orderId)}."
-                : $"Trip {MoneyAlarmLog.LogId(tripId)}: nothing to release for order {MoneyAlarmLog.LogId(orderId)}.");
-        }
-        catch (Exception ex)
-        {
-            context.Logger.LogError(
-                $"TRIP_RELEASE_FAILED tripId={MoneyAlarmLog.LogId(tripId)} orderId={MoneyAlarmLog.LogId(orderId)} reason=[{ex.GetType().Name}]");
-        }
-    }
+    private Task TryReleaseBookingAsync(Dictionary<string, object> order, ILambdaContext context)
+        => CommitmentsEnabled ? TripBookingRelease.ReleaseAsync(_tripRepo, order, context) : Task.CompletedTask;
 }
 
 /// <summary>

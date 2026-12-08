@@ -1147,14 +1147,14 @@ public partial class OrderCronFunction
         }
 
         run.FarmerExpired++;
-        await RestoreStockAsync(order, orderId, run, crops);
+        await OrderSideEffects.RestoreListingStockAsync(crops, order, run.Context);
 
         // The farmer never agreed, so no booking was confirmed; the money hold still took the
         // capacity when it reserved the trip (unless the trip was full or there is none).
         if (OrderCommitment.HasTrip(order)
             && trucker is not (OrderCommitment.Response.None or OrderCommitment.Response.FailedCapacity))
         {
-            await ReleaseTripCapacityAsync(order, orderId, run, trips);
+            await TripBookingRelease.ReleaseAsync(trips, order, run.Context);
         }
 
         return DeadlineOutcome.Applied;
@@ -1176,7 +1176,7 @@ public partial class OrderCronFunction
         }
 
         run.TruckerExpired++;
-        await ReleaseTripCapacityAsync(order, orderId, run, trips);
+        await TripBookingRelease.ReleaseAsync(trips, order, run.Context);
         return DeadlineOutcome.Applied;
     }
 
@@ -1351,7 +1351,7 @@ public partial class OrderCronFunction
         }
 
         run.BuyerChoiceExpired++;
-        await RestoreStockAsync(order, orderId, run, crops);
+        await OrderSideEffects.RestoreListingStockAsync(crops, order, run.Context);
         return DeadlineOutcome.Applied;
     }
 
@@ -1633,7 +1633,7 @@ public partial class OrderCronFunction
     /// <summary>FUP-210: plans per deadline cancel that refunds (an escrow can change between the plan and the write).</summary>
     private const int RefundCancelAttempts = 3;
 
-    /// <summary>FUP-210: the <c>refundReason</c> a deadline cancel arms (the one <see cref="ScheduleRefundAsync"/> arms too).</summary>
+    /// <summary>FUP-210: the <c>refundReason</c> a deadline cancel arms (the one <see cref="OrderSideEffects.ScheduleRefundAsync"/> arms too after a cancel without an escrow record).</summary>
     private const string DeadlineRefundReason = "order_cancelled";
 
     /// <summary>
@@ -1694,7 +1694,7 @@ public partial class OrderCronFunction
                     return DeadlineOutcome.Conflict;
                 }
 
-                await ScheduleRefundAsync(orderId, run, escrow);
+                await OrderSideEffects.ScheduleRefundAsync(escrow, orderId, DeadlineRefundReason, AuditContext.ForSystem(), run.Context);
                 return DeadlineOutcome.Applied;
             }
 
@@ -1773,86 +1773,6 @@ public partial class OrderCronFunction
             $"Commitment deadlines: order {MoneyAlarmLog.LogId(orderId)} moved on before its {what} was stamped.");
         return DeadlineOutcome.Conflict;
     }
-
-    /// <summary>
-    /// Expire the order's escrow so the hourly refund sweep pays the buyer back. The same alarm
-    /// token as SyncFunction's cancel path: a failure here leaves the buyer's money held. FUP-210:
-    /// only after a cancel whose plan found no escrow record holding the money; otherwise
-    /// <see cref="CancelWithRefundAsync"/> arms in the cancel's own transaction.
-    /// </summary>
-    private static async Task ScheduleRefundAsync(string orderId, CommitmentRun run, EscrowService escrow)
-    {
-        try
-        {
-            var scheduled = await escrow.ScheduleRefundForOrderAsync(
-                orderId, "order_cancelled", "system", AuditContext.ForSystem());
-            run.Context.Logger.LogInformation(scheduled
-                ? $"Order escrow refund scheduled: orderId={MoneyAlarmLog.LogId(orderId)} reason=order_cancelled"
-                : $"No refundable order escrow for orderId={MoneyAlarmLog.LogId(orderId)} (order_cancelled): "
-                  + "either none exists or delivery already confirmed.");
-        }
-        catch (Exception ex)
-        {
-            run.Context.Logger.LogError(
-                $"ORDER_ESCROW_REFUND_SCHEDULE_FAILED orderId={MoneyAlarmLog.LogId(orderId)} reason=[{ex.GetType().Name}]");
-        }
-    }
-
-    /// <summary>Give the listing back the stock the funded order took (SIM-13; idempotent per order).</summary>
-    private static async Task RestoreStockAsync(
-        Dictionary<string, object> order, string orderId, CommitmentRun run, ICropRepository crops)
-    {
-        var listingId = GetString(order, "listingId");
-        var quintals = QuintalsOf(order);
-        if (listingId.Length == 0 || quintals <= 0)
-        {
-            return;
-        }
-
-        try
-        {
-            var restored = await crops.TryRestoreStockAsync(listingId, orderId, quintals);
-            run.Context.Logger.LogInformation(restored
-                ? $"Listing {MoneyAlarmLog.LogId(listingId)}: +{quintals} quintals restored (order {MoneyAlarmLog.LogId(orderId)} cancelled by the commitment cron)"
-                : $"Listing {MoneyAlarmLog.LogId(listingId)}: nothing to restore for order {MoneyAlarmLog.LogId(orderId)}");
-        }
-        catch (Exception ex)
-        {
-            run.Context.Logger.LogWarning(
-                $"Commitment deadlines: stock restore for order {MoneyAlarmLog.LogId(orderId)} failed [{ex.GetType().Name}]; the listing keeps the reservation.");
-        }
-    }
-
-    /// <summary>Free the capacity the order holds on its trip (idempotent per order).</summary>
-    private static async Task ReleaseTripCapacityAsync(
-        Dictionary<string, object> order, string orderId, CommitmentRun run, ITripRepository trips)
-    {
-        var tripId = GetString(order, "tripId");
-        var quintals = QuintalsOf(order);
-        if (tripId.Length == 0 || quintals <= 0)
-        {
-            return;
-        }
-
-        try
-        {
-            var released = await trips.TryReleaseCapacityAsync(tripId, orderId, quintals);
-            run.Context.Logger.LogInformation(released
-                ? $"Trip {MoneyAlarmLog.LogId(tripId)}: +{quintals} quintals released (order {MoneyAlarmLog.LogId(orderId)})"
-                : $"Trip {MoneyAlarmLog.LogId(tripId)}: nothing to release for order {MoneyAlarmLog.LogId(orderId)}");
-        }
-        catch (Exception ex)
-        {
-            run.Context.Logger.LogWarning(
-                $"Commitment deadlines: capacity release for order {MoneyAlarmLog.LogId(orderId)} failed [{ex.GetType().Name}]; the trip keeps the booking.");
-        }
-    }
-
-    /// <summary>The order's quantity (kilograms) as quintals, 0 when unreadable.</summary>
-    private static double QuintalsOf(Dictionary<string, object> order)
-        => double.TryParse(GetString(order, "quantity"), NumberStyles.Any, CultureInfo.InvariantCulture, out var kg)
-            ? kg / 100.0
-            : 0.0;
 
     private static string GetString(Dictionary<string, object> item, string key)
         => item.TryGetValue(key, out var value) ? value?.ToString() ?? "" : "";

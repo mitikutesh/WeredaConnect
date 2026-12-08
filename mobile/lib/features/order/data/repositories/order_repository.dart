@@ -308,7 +308,7 @@ class OrderRepository extends BaseOrderRepository {
       ..commissionRate = effectiveCommissionRate
       ..commissionAmount = commissionAmount
       ..orderTotal = orderTotal
-      ..paymentMethod = 'cbe_transfer'
+      // FUP-71: no payment method until the buyer pays; the checkout names it.
       ..dropoffNote = note
       ..deliveryLatitude = point?.latitude
       ..deliveryLongitude = point?.longitude
@@ -343,7 +343,6 @@ class OrderRepository extends BaseOrderRepository {
           'commissionRate': effectiveCommissionRate,
           'commissionAmount': commissionAmount,
           'orderTotal': orderTotal,
-          'paymentMethod': 'cbe_transfer',
           if (tripId != null) 'tripId': tripId,
           if (truckerId != null) 'truckerId': truckerId,
           if (truckerName != null) 'truckerName': truckerName,

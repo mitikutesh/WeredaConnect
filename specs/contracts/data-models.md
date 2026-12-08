@@ -1,7 +1,7 @@
 # Data Models Contract
 
-**Version**: 1.29.0
-**Last Updated**: 2026-12-04
+**Version**: 1.31.0
+**Last Updated**: 2026-12-08
 **Status**: IMPLEMENTED
 **Owner**: @Mobile
 
@@ -349,7 +349,7 @@ the mobile queue and `web` from the web queue, is named by the queue when it sen
 | `transportCost` | double? | No | `quantity / 100 × pricePerQuintal`, to the santim; 0 without a trip | server |
 | `commissionRate`, `commissionAmount` | double | Yes | Rate from SSM (default 0.05) at create; since 1.23.0 an admin may set another rate (0 to 0.20) on an unpaid order (order-lifecycle 2.26.0); `cropCost × rate` to the santim, never on transport | server |
 | `orderTotal` | double | Yes | `cropCost + transportCost + commissionAmount`, an exact 2 decimal sum; what the buyer pays | server |
-| `paymentMethod` | String? | No | `telebirr` or `cbe_transfer` | buyer on `payment_submitted` |
+| `paymentMethod` | String? | No | `telebirr` or `cbe_transfer`; absent when none was named. Since 1.31.0 any other value is refused (`ORDER_VALIDATION`) and the create writes no default (apps released before it send `cbe_transfer` at create) | buyer on `payment_submitted` |
 | `cbeTransactionId` | String? | No | Bank reference (demo builds) | buyer |
 | `paymentVerifiedAt` | String? | No | When the money was confirmed held (`→ funded`) | server |
 | `status` | String | Yes | snake_case wire status (`order-lifecycle.md`) | per the actor rules |
@@ -531,6 +531,7 @@ See `specs/contracts/sync-protocol.md` for detailed API specification.
 | 1.27.0 | 2026-12-03 | The `payout-ref#` reference item in escrow-idempotency is also written by the FUP-02 manual refund of an unapplied payment (escrow-protocol 2.34.0, FUP-216): `escrowId` `escrow-order-{orderId}`, `ref` `unapplied-refund#{paymentOrderId}`; the payout reference backfill writes it for the refunds recorded before. No client field changes | @Server |
 | 1.28.0 | 2026-12-03 | The admin reads a check-in's stored `mocked` flag and the stored `dropoffCheckIn` and `dropoffAttempt` (FUP-604, `delivery-verification-api.md` 2.27.0, `escrow-protocol.md` 2.37.0): `pickupEvidence` check-ins add `mocked`, and the admin transaction and dispute reads add `dropoffEvidence`. Admin routes only; no party read, sync result or client schema changes. 1.27.0 is FUP-216's | @Server @Admin |
 | 1.29.0 | 2026-12-04 | A stored check-in entry (`checkIns.{kind}`, `dropoffCheckIn`, `dropoffAttempt`) may carry `coarse: true` (FUP-445, `delivery-verification-api.md` 2.29.0, `escrow-protocol.md` 2.40.0): its fix was coarser than 1,000 m, so it is stored with `distanceChecked: false`; written only when true, read by the admin's transaction and dispute views only. No party read, sync result or client schema changes | @Server @Admin |
+| 1.31.0 | 2026-12-08 | Order `paymentMethod` is `telebirr`, `cbe_transfer` or absent (FUP-71, `order-lifecycle.md` 2.34.0, `sync-protocol.md` 1.85.0): any other value is refused on create and update with `ORDER_VALIDATION`; a null or empty value is never stored; the mobile create no longer writes the `cbe_transfer` default (the Isar schema and the web model keep the nullable field, no shape change). Rows written before keep their value | @Server @Mobile |
 
 ---
 

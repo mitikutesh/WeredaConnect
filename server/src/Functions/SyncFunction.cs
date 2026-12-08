@@ -175,7 +175,7 @@ public partial class SyncFunction
     private const decimal LiveMaxPaymentEtb = 500_000m;
 
     /// <summary>FUP-20: the only payment method the live gateway funds (the ESC-01 checkout); bank transfers wait for ESC-46.</summary>
-    private const string LivePaymentMethod = "telebirr";
+    private const string LivePaymentMethod = OrderPaymentMethod.Telebirr;
 
     /// <summary>Client-echoed money must match the server's computation to the santim.</summary>
     private const double MoneyTolerance = 0.01;
@@ -7283,6 +7283,11 @@ public partial class SyncFunction
             };
         }
 
+        // FUP-71: an order names its payment method only when the buyer pays. A known rail sent at
+        // create (released apps send cbe_transfer) is stored as sent; a null or empty one is not
+        // stored at all, never defaulted.
+        OrderPaymentMethod.DropWhenNone(operation.Data);
+
         // LT-12: the drop-off note is stored trimmed, and not at all when empty. Like listing text it
         // may not carry a phone number (the farmer reads it before contact opens); checked after the
         // field rules, so one payload always gets the same answer.
@@ -7649,6 +7654,9 @@ public partial class SyncFunction
             return OrderValidationError(operation, string.Join(" ", updateValidationErrors));
         }
 
+        // FUP-71: a null or empty paymentMethod names no method; the stored one stays as it is.
+        OrderPaymentMethod.DropWhenNone(operation.Data);
+
         // FRD-03: set by the accept below when its write must check the escrow in the same transaction.
         EscrowRowKey? acceptFence = null;
 
@@ -7798,14 +7806,16 @@ public partial class SyncFunction
                 // transfer (cbe_transfer, the demo rail) has no funding path until ESC-46 builds
                 // CBE verification, so it is refused here, before the payment clock starts and
                 // before anything records a submitted payment. Only the update's own value counts:
-                // the stored one is a create-time default (the mobile create writes cbe_transfer),
-                // so an update without a method is left to the checkout.
+                // a stored one may be the create-time default of an app released before FUP-71
+                // (cbe_transfer), so an update without a method is left to the checkout. The field
+                // rules already refused an unknown rail (FUP-71), so the method here is a known one;
+                // the generic label is for a rail added to OrderPaymentMethod.Known later.
                 if (!IsMockPaymentsEnabled()
-                    && operation.Data.TryGetValue("paymentMethod", out var methodObj)
+                    && operation.Data.TryGetValue(OrderPaymentMethod.Field, out var methodObj)
                     && methodObj?.ToString() is string paymentMethod
                     && !string.Equals(paymentMethod, LivePaymentMethod, StringComparison.Ordinal))
                 {
-                    var methodLabel = paymentMethod == "cbe_transfer"
+                    var methodLabel = paymentMethod == OrderPaymentMethod.CbeTransfer
                         ? "Bank transfer (cbe_transfer)"
                         : $"Payment method '{paymentMethod}'";
                     return PaymentMethodUnavailable(operation,
@@ -8426,31 +8436,11 @@ public partial class SyncFunction
     /// SIM-13: give the listing its stock back when a funded order dies (rejected or
     /// cancelled). Idempotency per order and the race fence live in the repository
     /// (version CAS plus the listing's set of restored order ids). Best-effort, like
-    /// the decrement: a failure is logged and never fails the order update.
+    /// the decrement: a failure is logged and never fails the order update. FUP-125: the
+    /// helper the order cron's deadline cancels use too.
     /// </summary>
-    private async Task TryRestoreListingStockAsync(Dictionary<string, object> order, ILambdaContext context)
-    {
-        try
-        {
-            var listingId = order.TryGetValue("listingId", out var lid) ? lid?.ToString() : null;
-            var orderId = order.TryGetValue("orderId", out var oid) ? oid?.ToString() : null;
-            var quintals = ParseDouble(order, "quantity") / KgPerQuintal;
-            if (string.IsNullOrEmpty(listingId) || string.IsNullOrEmpty(orderId) || quintals <= 0)
-            {
-                return;
-            }
-
-            var restored = await _cropRepo.TryRestoreStockAsync(listingId, orderId, quintals);
-            context.Logger.LogInformation(restored
-                ? $"Listing {MoneyAlarmLog.LogId(listingId)}: +{quintals} quintals restored (order {MoneyAlarmLog.LogId(orderId)} died)"
-                : $"Listing {MoneyAlarmLog.LogId(listingId)}: nothing to restore for order {MoneyAlarmLog.LogId(orderId)} (already restored or listing gone)");
-        }
-        catch (Exception ex)
-        {
-            context.Logger.LogWarning(
-                $"Failed to restore listing stock for order: [{ex.GetType().Name}] {MoneyAlarmLog.LogText(ex.Message)}");
-        }
-    }
+    private Task TryRestoreListingStockAsync(Dictionary<string, object> order, ILambdaContext context)
+        => OrderSideEffects.RestoreListingStockAsync(_cropRepo, order, context);
 
     /// <summary>
     /// Whether the environment runs mocked payments (no real Telebirr gateway).
@@ -8522,31 +8512,12 @@ public partial class SyncFunction
     /// <summary>
     /// Best-effort refund scheduling for a rejected/cancelled funded order: expires
     /// the order's escrow so the hourly auto-refund cron pays the buyer back. A
-    /// failure here is money stuck in escrow — alarmable token, needs reconciliation.
+    /// failure here is money stuck in escrow: alarmable token, needs reconciliation.
+    /// FUP-125: the helper the order cron's deadline cancels use too.
     /// </summary>
-    private async Task TryScheduleOrderEscrowRefundAsync(
+    private Task TryScheduleOrderEscrowRefundAsync(
         string orderId, string reason, ILambdaContext context)
-    {
-        if (_orderEscrowService == null)
-        {
-            return;
-        }
-
-        try
-        {
-            var scheduled = await _orderEscrowService.ScheduleRefundForOrderAsync(
-                orderId, reason, "system", _batchAudit);
-            context.Logger.LogInformation(scheduled
-                ? $"Order escrow refund scheduled: orderId={MoneyAlarmLog.LogId(orderId)} reason={reason}"
-                : $"No refundable order escrow for orderId={MoneyAlarmLog.LogId(orderId)} ({reason}): "
-                  + "either none exists or delivery already confirmed.");
-        }
-        catch (Exception ex)
-        {
-            context.Logger.LogError(
-                $"ORDER_ESCROW_REFUND_SCHEDULE_FAILED orderId={MoneyAlarmLog.LogId(orderId)} reason=[{ex.GetType().Name}]");
-        }
-    }
+        => OrderSideEffects.ScheduleRefundAsync(_orderEscrowService, orderId, reason, _batchAudit, context);
 
     /// <summary>FUP-53: plans per funded order close (an escrow can change between the plan and the write).</summary>
     private const int FundedCloseAttempts = 3;
@@ -10408,6 +10379,13 @@ public partial class SyncFunction
             {
                 errors.Add("cbeTransactionId must not exceed 100 characters.");
             }
+        }
+
+        // FUP-71: a known rail or none, on create and update, mock and live (OrderPaymentMethod).
+        if (data.TryGetValue(OrderPaymentMethod.Field, out var methodObj)
+            && OrderPaymentMethod.ValidationError(methodObj) is { } methodError)
+        {
+            errors.Add(methodError);
         }
 
         // LT-12: one line of at most 80 user-visible characters (OrderDropoffNote.Length).
