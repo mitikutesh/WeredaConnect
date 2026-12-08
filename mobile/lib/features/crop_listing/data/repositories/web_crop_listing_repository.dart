@@ -318,6 +318,13 @@ class WebCropListingRepository extends BaseCropListingRepository {
   ) async =>
       <String>{};
 
+  /// No queue on web: a refused create was never stored (FUP-693).
+  @override
+  Future<Set<String>> listingsWithCreateRefused(
+    Iterable<String> listingIds,
+  ) async =>
+      <String>{};
+
   @override
   Future<CropListing?> getListingById(String listingId) async {
     try {

@@ -77,6 +77,14 @@ class SyncQueue {
   ) async =>
       {};
 
+  /// No queue on web, so no create is ever refused after it was saved
+  /// (FUP-693): a refused web create was never stored.
+  Future<Set<String>> refusedCreatesFor(
+    String entityType,
+    Iterable<String> entityIds,
+  ) async =>
+      {};
+
   /// No queue on web, so nothing waits (ESC-35).
   Future<List<SyncOperation>> waitingOperationsFor(
     String entityType,

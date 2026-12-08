@@ -413,6 +413,65 @@ void main() {
       expect(await syncQueue.waitingActionsFor('trip', const []), isEmpty);
     });
 
+    // FUP-693: My Crops and My Trips mark a create refused for good that the
+    // phone kept, in one read for the whole list.
+    test(
+        'refusedCreatesFor gives the asked ids of the type whose create was '
+        'refused for good and kept', () async {
+      Future<void> op(
+        String id,
+        String entityId, {
+        String type = 'trip',
+        String action = 'create',
+      }) =>
+          syncQueue.enqueue(
+            userId: 'user-001',
+            entityType: type,
+            entityId: entityId,
+            action: action,
+            data: '{}',
+            operationId: id,
+          );
+      await op('op-refused', 'refused');
+      await syncQueue.markAsRejected('op-refused');
+      // Its row was put back (removed) by the revert: nothing to mark.
+      await op('op-reverted', 'reverted');
+      await syncQueue.markAsRejected('op-reverted');
+      await syncQueue.markRevertedFor('trip', 'reverted');
+      // Out of retries, not refused: it goes again on a reconnect.
+      await op('op-failed', 'failed');
+      for (var i = 0; i < SyncQueue.maxRetries; i++) {
+        await syncQueue.markAsFailed('op-failed');
+      }
+      await op('op-pending', 'pending');
+      await op('op-synced', 'synced');
+      await syncQueue.markAsSynced('op-synced');
+      // A refused cancel of a trip the server holds is not a refused create.
+      await op('op-update', 'update', action: 'update');
+      await syncQueue.markAsRejected('op-update');
+      await op('op-crop', 'crop', type: 'crop_listing');
+      await syncQueue.markAsRejected('op-crop');
+      await op('op-unasked', 'unasked');
+      await syncQueue.markAsRejected('op-unasked');
+
+      final ids = [
+        'refused',
+        'reverted',
+        'failed',
+        'pending',
+        'synced',
+        'update',
+        'crop',
+        'none',
+      ];
+      expect(await syncQueue.refusedCreatesFor('trip', ids), {'refused'});
+      expect(
+        await syncQueue.refusedCreatesFor('crop_listing', ids),
+        {'crop'},
+      );
+      expect(await syncQueue.refusedCreatesFor('trip', const []), isEmpty);
+    });
+
     // E-1: what a logout would delete before it reached the server, by the
     // logout's own `{userId}:` key prefix.
     test('getUnsentCountForUser counts the user\'s unsent operations only',

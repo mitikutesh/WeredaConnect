@@ -23,8 +23,9 @@ import 'package:wereda_connect/shared/widgets/status_chip.dart';
 /// [lead] (the first card of a list) draws the raised card with the black
 /// tile, as the board leads with one.
 ///
-/// [onCancel] (the trucker's own open or matched trips only) adds a plain
-/// Cancel Trip action inside the card.
+/// [onCancel] (the trucker's own open or matched trips only, and any trip
+/// whose create was refused for good) adds a plain Cancel Trip action
+/// inside the card.
 ///
 /// [departureDayPassed] (the trucker's own list, L-7) marks an open or
 /// matched trip whose departure day is over: the pill reads "Date passed"
@@ -44,7 +45,9 @@ import 'package:wereda_connect/shared/widgets/status_chip.dart';
 /// yet" with an upload icon on the orange tint, as My Crops marks a listing
 /// (BUG-36), since the server does not hold the trip yet. A waiting cancel,
 /// start or delivery: the trip keeps its status pill, with a small "Not
-/// sent yet" mark under it.
+/// sent yet" mark under it. A create refused for good (FUP-693): the pill
+/// reads "Not accepted" with an error icon on the error tint, since buyers
+/// never saw the trip.
 class TripCard extends StatelessWidget {
   final Trip trip;
   final VoidCallback? onTap;
@@ -82,7 +85,10 @@ class TripCard extends StatelessWidget {
     final booked = bookedQuintals(trip);
     final beforePickup =
         trip.status == TripStatus.open || trip.status == TripStatus.matched;
-    final canCancel = onCancel != null && beforePickup;
+    // FUP-693: a refused create keeps Cancel whatever its status on the
+    // phone (one cancelled offline before the refusal): it is the way off.
+    final canCancel = onCancel != null &&
+        (beforePickup || notSent == TripChangeWaiting.refused);
     final datePassed = departureDayPassed && beforePickup;
     final trucker =
         showTrucker ? partyDisplayName(trip.truckerName, l10n).trim() : '';
@@ -233,6 +239,14 @@ class TripCard extends StatelessWidget {
                           icon: Icons.cloud_upload_outlined,
                           background: AppTheme.orangeTint,
                           foreground: AppTheme.orangeInk,
+                        )
+                      else if (notSent == TripChangeWaiting.refused)
+                        FwPill(
+                          key: const Key('trip_card_not_accepted'),
+                          label: l10n.listingNotAccepted,
+                          icon: Icons.error_outline,
+                          background: AppTheme.statusErrorContainer,
+                          foreground: AppTheme.onStatusErrorContainer,
                         )
                       else if (trip.status == TripStatus.open && !datePassed)
                         FwPill(label: statusLabel)
