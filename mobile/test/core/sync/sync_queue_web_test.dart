@@ -111,5 +111,7 @@ void main() {
       await queue.waitingActionsFor('trip', ['trip-1']),
       isEmpty,
     );
+    // FUP-693: a refused web create was never stored.
+    expect(await queue.refusedCreatesFor('trip', ['trip-1']), isEmpty);
   });
 }

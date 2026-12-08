@@ -366,6 +366,165 @@ void main() {
       expect(deleteData['status'], ListingStatus.expired.name);
     });
 
+    // FUP-693: a create the server refused for good by a code that says
+    // nothing it holds (CROP_VALIDATION) stays on the phone and is marked;
+    // its delete only takes it off the phone.
+    group('a create refused for good', () {
+      Future<CropListing> createRefused({
+        String farmerId = 'farmer-001',
+      }) async {
+        final listing = await repository.createListing(
+          photos: testCropPhotos(),
+          farmerId: farmerId,
+          cropType: 'teff',
+          quantity: 50.0,
+          pricePerKg: 45.0,
+          latitude: 9.0,
+          longitude: 38.0,
+          locationName: 'Ada',
+          description: 'Teff',
+        );
+        final op = (await syncQueue.getPendingOperations())
+            .singleWhere((o) => o.entityId == listing.listingId);
+        await syncQueue.markAsRejected(op.operationId);
+        return listing;
+      }
+
+      test('is read as refused, a waiting or sent one not', () async {
+        final refused = await createRefused();
+        final waiting = await repository.createListing(
+          photos: testCropPhotos(),
+          farmerId: 'farmer-001',
+          cropType: 'teff',
+          quantity: 10.0,
+          pricePerKg: 45.0,
+          latitude: 9.0,
+          longitude: 38.0,
+          locationName: 'Ada',
+          description: 'Teff',
+        );
+
+        final ids = [refused.listingId, waiting.listingId];
+        expect(await repository.listingsWithCreateRefused(ids), {
+          refused.listingId,
+        });
+        expect(
+          await repository.listingsWithChangeWaiting(ids),
+          {waiting.listingId},
+        );
+        await sentAll();
+        expect(await repository.listingsWithCreateRefused(ids), {
+          refused.listingId,
+        });
+      });
+
+      test('delete takes it and its photo files off the phone, sends nothing',
+          () async {
+        final listing = await createRefused();
+        final paths = [
+          for (final photo in listing.photos) photo.localPath!,
+        ];
+        expect(paths, isNotEmpty);
+        expect(paths.every((path) => File(path).existsSync()), isTrue);
+        expect(await syncQueue.getFailedCount(), 1);
+
+        await repository.deleteListing(
+          listingId: listing.listingId,
+          farmerId: 'farmer-001',
+        );
+
+        expect(
+          await isar.cropListings.getByListingId(listing.listingId),
+          isNull,
+        );
+        expect(paths.any((path) => File(path).existsSync()), isFalse);
+        // Nothing waits or counts as "Not sent", and no delete was queued.
+        expect(await syncQueue.getPendingOperations(), isEmpty);
+        expect(await syncQueue.getFailedCount(), 0);
+        expect(
+          await repository.listingsWithCreateRefused([listing.listingId]),
+          isEmpty,
+        );
+        expect(
+          await isar.syncOperations
+              .filter()
+              .entityIdEqualTo(listing.listingId)
+              .count(),
+          1,
+        );
+      });
+
+      test(
+          'a listing deleted offline before its create was refused reads '
+          'refused, and a second delete takes it off the phone', () async {
+        final listing = await repository.createListing(
+          photos: testCropPhotos(),
+          farmerId: 'farmer-001',
+          cropType: 'teff',
+          quantity: 50.0,
+          pricePerKg: 45.0,
+          latitude: 9.0,
+          longitude: 38.0,
+          locationName: 'Ada',
+          description: 'Teff',
+        );
+        // Idempotency keys have millisecond resolution.
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+        await repository.deleteListing(
+          listingId: listing.listingId,
+          farmerId: 'farmer-001',
+        );
+        final ops = (await syncQueue.getPendingOperations())
+            .where((o) => o.entityId == listing.listingId)
+            .toList();
+        expect(ops.map((o) => o.action), ['create', 'delete']);
+        // The sync refuses the create and rejects the delete behind it.
+        await syncQueue.markAsRejected(ops.first.operationId);
+        await syncQueue.rejectOpenOperationsFor(
+          'crop_listing',
+          listing.listingId,
+        );
+        expect(
+          (await isar.cropListings.getByListingId(listing.listingId))!.status,
+          ListingStatus.expired,
+        );
+        expect(
+          await repository.listingsWithCreateRefused([listing.listingId]),
+          {listing.listingId},
+        );
+
+        await repository.deleteListing(
+          listingId: listing.listingId,
+          farmerId: 'farmer-001',
+        );
+
+        expect(
+          await isar.cropListings.getByListingId(listing.listingId),
+          isNull,
+        );
+        expect(await syncQueue.getPendingOperations(), isEmpty);
+        expect(await syncQueue.getFailedCount(), 0);
+      });
+
+      test("another farmer's delete changes nothing", () async {
+        final listing = await createRefused();
+
+        await repository.deleteListing(
+          listingId: listing.listingId,
+          farmerId: 'farmer-002',
+        );
+
+        expect(
+          await isar.cropListings.getByListingId(listing.listingId),
+          isNotNull,
+        );
+        expect(
+          await repository.listingsWithCreateRefused([listing.listingId]),
+          {listing.listingId},
+        );
+      });
+    });
+
     group('updateListing (SIM-56)', () {
       /// A listing whose create already reached the server: nothing of it
       /// waits in the queue.

@@ -87,8 +87,9 @@ class _BrowseTripsScreenState extends State<BrowseTripsScreen> {
   /// create says "Not sent yet" in place of the status, with a note under
   /// the list that buyers do not see it yet, as My Crops does (BUG-36). A
   /// waiting cancel, start or delivery keeps the status with a small mark,
-  /// and a neutral note: the server holds the trip. Always empty on web,
-  /// which keeps no queue, and for a buyer.
+  /// and a neutral note: the server holds the trip. A create refused for
+  /// good (FUP-693) says "Not accepted", with a note to cancel it and post
+  /// it again. Always empty on web, which keeps no queue, and for a buyer.
   Map<String, TripChangeWaiting> _notSent = const {};
   int _notSentReads = 0;
   StreamSubscription<({int pending, int failed})>? _queueSub;
@@ -434,6 +435,16 @@ class _BrowseTripsScreenState extends State<BrowseTripsScreen> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (shown.contains(TripChangeWaiting.refused)) ...[
+                  FwInfoNote(
+                    key: const Key('my_trips_not_accepted_note'),
+                    icon: Icons.error_outline,
+                    text: l10n.myTripsNotAcceptedNote,
+                    background: AppTheme.statusErrorContainer,
+                    foreground: AppTheme.onStatusErrorContainer,
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 if (shown.contains(TripChangeWaiting.create)) ...[
                   FwInfoNote(
                     key: const Key('my_trips_not_sent_note'),

@@ -362,6 +362,12 @@ const String deliveryAlreadyCancelledCode = 'DELIVERY_ALREADY_CANCELLED';
 bool isDeliveryAlreadyCancelledMessage(String? message) =>
     message != null && message.startsWith(deliveryAlreadyCancelledCode);
 
+/// The start of the server's refusal of a delivery status change while the
+/// delivery is `pending` (`SyncFunction`, delivery update): it holds the
+/// delivery where a refused pickup left it (FUP-493, FUP-672).
+const String deliveryTransitionFromPendingText =
+    "DELIVERY_INVALID_TRANSITION: Cannot transition from 'pending'";
+
 /// Sync rejection prefixes when a change reaches a trip that is over
 /// (`cancelled`, `delivered` or deleted; trip-listing-api.md 2.4.0). A
 /// trucker who is behind gets a `conflict` with the row; the error is left

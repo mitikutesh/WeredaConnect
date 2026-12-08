@@ -79,7 +79,7 @@ There are two different cases.
 
 One case needs you. A listing, trip or order is not sent while your profile has no name: **Not sent yet: your profile has no name.** Add your name in **Profile**, **Edit profile**, and the change goes by itself. A delivery also needs a name for everyone on the order. If one is missing the app says **The delivery is not created yet: someone on this order has no name on their profile.** Once the name is added, open the bell and tap **Retry**.
 
-**It was refused.** WeredaConnect received the change and did not accept it. The app then puts the item back the way it was and tells you why. Common reasons:
+**It was refused.** WeredaConnect received the change and did not accept it. The app then puts the item back the way it was and tells you why. A new listing or trip whose details were refused stays on your phone marked **Not accepted**, and buyers do not see it: delete the listing or cancel the trip, which takes it off your phone at once, and post it again. Common reasons:
 
 - A phone number in a listing, a trip, your profile or a drop-off landmark. Remove the number and save again.
 - A second listing for the same crop, quantity and place, or more than 5 new listings in one hour.

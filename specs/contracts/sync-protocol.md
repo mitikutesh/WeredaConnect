@@ -2037,7 +2037,7 @@ characters can only be a Fayda name with no display name.
 
 | Server answer | Mobile client (sync queue) | Web client |
 |---|---|---|
-| `CROP_VALIDATION:` or `TRIP_VALIDATION:` | Permanent: rejected, never resent, not reset by a reconnect. Not reverted (it says nothing the server holds): the local row stays and counts as failed, as for `SYNC_VALIDATION`. Explained with `errorListingDetailsNotAccepted` or `errorTripDetailsNotAccepted` (the immutable-field text with `errorChangeNotSaved`, as before). | Unchanged: a failure (no queue). |
+| `CROP_VALIDATION:` or `TRIP_VALIDATION:` | Permanent: rejected, never resent, not reset by a reconnect. Not reverted (it says nothing the server holds): the local row stays and counts as failed, as for `SYNC_VALIDATION`; since 1.82.0 a refused create is marked Not accepted (Refused creates kept on the phone). Explained with `errorListingDetailsNotAccepted` or `errorTripDetailsNotAccepted` (the immutable-field text with `errorChangeNotSaved`, as before). | Unchanged: a failure (no queue). |
 | The same with `profile could not be read` or `Add your name to your profile` (a server before 1.72.0) | Retried, as before. | Unchanged. |
 | `CROP_PROFILE_UNAVAILABLE:`, `CROP_PROFILE_INCOMPLETE:`, `TRIP_PROFILE_UNAVAILABLE:`, `TRIP_PROFILE_INCOMPLETE:` | Retried like any code no rule names (three tries per sync, again on reconnect), not announced. Since 1.78.0 an `*_INCOMPLETE` is told once its retries are spent (Names, ratings and expired photo uploads). | A failure, like any refusal; since 1.78.0 an `*_INCOMPLETE` says to add a name. |
 | `SYNC_VALIDATION: Unsupported entity type: ...` | Permanent under the `SYNC_VALIDATION` rule. A `cropListing` operation is no longer queued (1.20.0). A refused `handoff_check_in` still reads as check-ins not open: the check-in rules take the text with or without the prefix. | A refused check-in still says check-ins are not open. |
@@ -2173,11 +2173,71 @@ not-delivered and dispute rating texts retried, an expired upload given up.
 
 ---
 
+## Refused creates kept on the phone, and a refused pickup's failed read (1.82.0, FUP-693, FUP-672)
+
+Mobile only; no wire change, and either side may deploy first.
+
+**A create refused for good (FUP-693).** Since 1.72.0 a `crop_listing` or `trip` create refused with
+`CROP_VALIDATION` or `TRIP_VALIDATION` is permanent and not reverted, as is one refused under the 1.17.0
+row "Any other refusal of a crop listing or trip" (`SYNC_VALIDATION`, `*_UNAUTHORIZED`, a `FRAUD_*` code
+that is not reverted). The local row stayed, and My Trips, My Crops and the detail showed it as Open or
+Active, so the trucker or farmer took it for posted. A cancel or delete of it then went to a server that
+never held it, and the answer ("Trip not found." or "Crop listing not found.", no code) was retried
+without end.
+
+The row offered two ways: remove it with a message, or keep it and say so. Chosen: keep it and say so.
+- Safer: removing deletes what the user typed, and a listing's photos, in a sync run the user did not
+  watch. The refusal is told once, in a snackbar the user may miss, and then the item would be gone.
+- Offline-friendlier: keeping needs no network and leaves the choice to the user. It also follows the
+  1.72.0 rule (the refusal says nothing the server holds, so nothing is reverted).
+- No new mechanism: it is one more state of the FUP-541 "Not sent yet" reads (one queue read per list,
+  read again when the queue changes).
+
+| Case | Mobile client |
+|---|---|
+| The farmer's own listing or the trucker's own trip whose `create` is rejected for good (`SyncQueue.isRejected`) and not flagged `reverted` | Kept and marked **Not accepted** (error tint and icon) on My Crops or My Trips and on the detail, in place of the status pill. The mark wins over "Not sent yet": nothing queued on the row can land. A note says buyers do not see it, and to delete or cancel it and post it again. The crop detail offers Delete only, no Edit. Still counted in "Sync failed" until it is removed. |
+| The owner cancels such a trip or deletes such a listing, whatever its status on the phone (one cancelled or deleted offline before the refusal reads `cancelled` or `expired`, and still offers Cancel Trip or Delete) | Removed on the phone at once, nothing sent: the row goes (a listing with its photo files, 1.80.0), every operation of it still open is rejected, and all its operations are flagged `reverted`, so they leave the "Sync failed" count. Another user's cancel or delete is refused as before. |
+| A create rejected by a code that reverts it (1.17.0, 1.43.0, 1.69.0) | Unchanged: the row is already removed. |
+| A create still waiting or with retries left (a transient error, `*_PROFILE_INCOMPLETE`, 1.78.0) | Unchanged: "Not sent yet". |
+| A refused update or cancel of a trip or listing the server holds | Unchanged: never marked Not accepted (only a refused create is). |
+
+Read with `SyncQueue.refusedCreatesFor(entityType, ids)`, one query per list. The buyer's browse and
+the other roles never read it; the farmer still sees only their own crops and the trucker only their
+own trips. Web has no queue: a refused create fails at once with the form still open, and the web
+repositories answer an empty set. Texts (en, am, om; am and om await native review, FUP-711):
+`listingNotAccepted`, `listingNotAcceptedNote`, `tripNotAcceptedNote`, `myCropsNotAcceptedNote`,
+`myTripsNotAcceptedNote`.
+
+**A refused pickup whose revert read fails (FUP-672).** A refused delivery change is put back from
+`GET /deliveries/{id}` (1.11.0). When that read failed, the fallback put back only the version, for the
+next delivery pull. After a trucker's refused pickup the phone kept `pickedUp`, and Home, which offers
+"I have arrived" only before pickup, hid it until that pull.
+
+The server moves a delivery to `pickedUp` only from `pending`, and checks the typed code, the QR nonce
+and the GPS after that rule, writing nothing when one fails. So since 1.82.0:
+
+| Refusal of the delivery operation, revert read failed | Mobile client |
+|---|---|
+| A pickup (`status: pickedUp`) refused with `DELIVERY_CODE_MISMATCH`, `DELIVERY_CODE_LOCKED`, `DELIVERY_CODE_GPS_REQUIRED`, `DELIVERY_NONCE_MISSING` or `DELIVERY_GPS_PROXIMITY` | The version goes back as before, and a local `pickedUp` or `inTransit` goes back to `pending`, without the pickup time, place and photo the scan stamped: what the server holds. Home shows "I have arrived" again at once. |
+| A status change answered `DELIVERY_INVALID_TRANSITION: Cannot transition from 'pending'` (the 1.67.1 mark behind a refused pickup) | The same: the answer says the server holds `pending`. |
+| `DELIVERY_ALREADY_CANCELLED` (checked before the transition rule: the server holds `cancelled`) and every other refusal, a buyer's confirm included | Unchanged: the version only; the next pull brings the server's status. |
+| The read answers | Unchanged: the server's row replaces the phone's. |
+
+Chosen over Home reading the queue: the revert is where the phone learns what the server holds, so Home
+and the delivery detail agree with no new query. A self-pickup buyer's refused `delivered` with a failed
+read keeps the old fallback (FUP-712). Web reads the server's copy and is unchanged.
+
+Older clients keep the old behaviour: a refused create looks posted, and a refused pickup stays
+`pickedUp` until the next delivery pull.
+
+---
+
 ## Changelog
 
 | Version | Date | Change |
 |---------|------|--------|
 | 1.85.0 | 2026-12-08 | Payment method field rule (FUP-71, `order-lifecycle.md` 2.34.0, `data-models.md` 1.31.0): an order create or update whose `paymentMethod` is not `telebirr`, `cbe_transfer`, null or empty is `ORDER_VALIDATION: paymentMethod must be telebirr or cbe_transfer.` in mock and live mode, before any read or write; a null or empty method is not stored on create and dropped on update. The mobile create no longer sends the `cbe_transfer` default; older apps still do and are accepted. The live `ORDER_PAYMENT_METHOD_UNAVAILABLE` gate (1.16.0) is unchanged for `cbe_transfer`. No client change for the code: `ORDER_VALIDATION` is already permanent everywhere. |
+| 1.82.0 | 2026-12-04 | Refused creates kept on the phone, and a refused pickup's failed read, mobile (FUP-693, FUP-672, no wire change). A `crop_listing` or `trip` create rejected for good and not reverted (`CROP_VALIDATION`, `TRIP_VALIDATION` and the other unreverted refusals) is kept and marked **Not accepted** on My Crops, My Trips and the detail, with a note to delete or cancel it and post it again; that delete or cancel removes it on the phone without sending anything and takes its operations out of the "Sync failed" count. Was: it looked posted, and its cancel or delete was retried without end. A pickup refused by its code, QR nonce or GPS, or a status change answered `DELIVERY_INVALID_TRANSITION` from `pending`, whose revert read fails also goes back to `pending` on the phone, so Home offers "I have arrived" at once. Was: the version only, the status stayed `pickedUp` until the next pull. Web unchanged. See "Refused creates kept on the phone, and a refused pickup's failed read" |
 | 1.81.0 | 2026-12-04 | Payment reasons of a refused cancel (FUP-180, `escrow-protocol.md` 2.39.0, `order-lifecycle.md` 2.31.0): a cancel or close refused for the order's money is `ORDER_CANCEL_NOT_ALLOWED: <reason>: The payment is being settled or reviewed.` with `payment_disputed`, `payment_settling` or `payment_held`; after the 1.25.0 race the escrows are read again for the reason, and an answer whose reason cannot be read goes out as before. The code, the 1.49.0 phrase and the revert are unchanged, so older apps show what they showed. Mobile and web key on the token, fall back to the phrase, and show a new text for `payment_held` (en, am, om). A token, not a field: every client layer passes the message only. |
 | 1.80.0 | 2026-12-04 | A removed listing's photo files, mobile (FUP-488, no wire change): every path that removes a `crop_listing` row on the phone (refused create; 404, 403 or deleted row on the revert read; a deleted row from a conflict or the crop pull; the farmer's own pull; another user's row the crop pull drops) also deletes that listing's photo files, except any file a crop listing row still points at. Was: the files stayed on the phone. Web unchanged. See "A removed listing's photo files" |
 | 1.78.0 | 2026-12-03 | Names, ratings and expired photo uploads, client only (FUP-570, FUP-546, FUP-406; `rating-api.md` 1.9.0, `delivery-verification-api.md` 2.26.0). Mobile: a `CROP_`, `TRIP_`, `ORDER_` or `DELIVERY_PROFILE_INCOMPLETE` stays retried and is told once, when its last retry is spent, as kept on the phone; a profile edit that saves a name gives the failed operations their retries back in the same run. A `RATING_FORBIDDEN` is permanent, removes the local rating and leaves the "Sync failed" count, told with its own text for the dispute and not-delivered refusals; the not-delivered refusal is retried and kept instead while the phone holds that the order is or is about to be delivered. The name refusal is told once per entity while the app runs; failed operations go again on Retry. A `DELIVERY_PHOTO_MISSING` on a photo the phone still keeps uploads it once more under a new key, without a retry; a second miss or a file that is gone is given up as before. Web: the `*_PROFILE_INCOMPLETE` refusals say to add a name (a delivery names no one), and the two rating refusals have their own texts. No server change. See Names, ratings and expired photo uploads |
@@ -2265,4 +2325,4 @@ not-delivered and dispute rating texts retried, an expired upload given up.
 ---
 
 **Last Updated**: 2026-12-04
-**Version**: 1.81.0
+**Version**: 1.82.0

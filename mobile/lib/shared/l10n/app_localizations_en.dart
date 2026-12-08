@@ -2825,6 +2825,25 @@ class AppLocalizationsEn extends AppLocalizations {
       'Changes marked \"Not sent yet\" are saved on this phone. They are sent when the phone has network.';
 
   @override
+  String get listingNotAccepted => 'Not accepted';
+
+  @override
+  String get listingNotAcceptedNote =>
+      'This listing was not accepted, so buyers do not see it. Delete it and post it again.';
+
+  @override
+  String get tripNotAcceptedNote =>
+      'This trip was not accepted, so buyers do not see it. Cancel it and post it again.';
+
+  @override
+  String get myCropsNotAcceptedNote =>
+      'Buyers do not see listings marked \"Not accepted\". Delete such a listing and post it again.';
+
+  @override
+  String get myTripsNotAcceptedNote =>
+      'Buyers do not see trips marked \"Not accepted\". Cancel such a trip and post it again.';
+
+  @override
   String get authNetworkTooSlow =>
       'The network is too slow right now. Move to a place with better signal and try again.';
 
