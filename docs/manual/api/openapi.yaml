@@ -2169,6 +2169,10 @@ paths:
         `escrow-order-{orderId}`, those the order index names, and the one the delivery index names) is
         `completed`, `cancelled` or `refunded`.
 
+        A delivery whose order row is missing (left by a `settle_as_is` verdict; FUP-352) is taken from
+        `pending`, `pickedUp` or `inTransit` once at least one escrow behind it is found and every one is settled;
+        the transaction has no order check and the audit metadata says `orderStatus=missing`.
+
         Effect: one transaction moves the delivery to `cancelled` with `cancelReason: admin_cancelled`,
         `cancelledAt` and version plus one, writes the transaction-audit row `admin_delivery_cancelled` (from the
         delivery status to `cancelled`, metadata the order status, escrows checked and the reason), and checks the
@@ -2238,8 +2242,9 @@ paths:
           description: |
             `DELIVERY_ADMIN_CANCEL_CHANGED`: the delivery, its order or an escrow changed since the page read it;
             nothing written.
-            `DELIVERY_ADMIN_CANCEL_NOT_ALLOWED`: the delivery is `pending`, `delivered`, `disputed`, already
-            `cancelled` or another status, or the order's status does not allow it.
+            `DELIVERY_ADMIN_CANCEL_NOT_ALLOWED`: the delivery is `pending` (its order is there), `delivered`,
+            `disputed`, already `cancelled` or another status, or the order's status does not allow it, or its
+            order row is missing and no escrow behind it is found.
             `DELIVERY_ADMIN_CANCEL_MONEY_HELD`: an escrow behind the delivery is not decided yet; decide the money
             first (a dispute verdict with a disposition, or the refund).
           content:
@@ -2263,7 +2268,7 @@ paths:
       tags:
         - Admin Orders
       operationId: adminActOnOrder
-      summary: Re-open a judged pickup or no-show, or change an unpaid order's commission
+      summary: Re-open a judged pickup or no-show, change an unpaid order's commission, or extend the drop-off deadline once
       description: |
         Admin group only for every action. Any other `{action}` is `404 ADMIN_002`. Each write is one conditional
         write or transaction on the order as read (`expectedVersion`), and the same request again answers
@@ -2306,6 +2311,15 @@ paths:
         and the `commissionChange` stamp in one conditional write. Audit: transaction-audit
         `admin_commission_changed` (metadata fromRate, toRate, fromTotal, toTotal, reason). The buyer is told
         through the orders stream (`order_commission_changed`).
+
+        `extend-dropoff` (body `reason`, `expectedVersion`, `hours`; FUP-339). After the trucker reported a
+        breakdown, moves the drop-off deadline T8 (`dropoffDeadlineAt`) once, `hours` (1 to 48, a server constant)
+        later. Only for a `pickup_confirmed` or `in_transit` order stamped for the drop-off judgement with
+        `dropoffJudgement: pending`, `DROPOFF_CLASSIFICATION_ENABLED` on, no counted drop-off check-in, T8 not passed
+        and no extension yet. One transaction: the order (version CAS, version plus one) with the new
+        `dropoffDeadlineAt`, the server-only `dropoffExtension` stamp and the next deadline re-derived (so the
+        deadline index moves), and the transaction-audit row `dropoff_deadline_extended` (metadata from, to, hours,
+        reason). No money, delivery or notification moves.
       security:
         - adminJwt: []
       x-roles:
@@ -2317,6 +2331,7 @@ paths:
         - server/src/Functions/AdminFunction.PickupReopen.cs
         - server/src/Functions/AdminFunction.NoShowReopen.cs
         - server/src/Functions/AdminFunction.CommissionChange.cs
+        - server/src/Functions/AdminFunction.DropoffExtension.cs
       parameters:
         - name: orderId
           in: path
@@ -2332,6 +2347,7 @@ paths:
               - reopen-pickup
               - reopen-no-show
               - commission
+              - extend-dropoff
       requestBody:
         required: true
         content:
@@ -2340,6 +2356,7 @@ paths:
               oneOf:
                 - $ref: "#/components/schemas/AdminPickupReopenRequest"
                 - $ref: "#/components/schemas/AdminCommissionChangeRequest"
+                - $ref: "#/components/schemas/AdminDropoffExtensionRequest"
             examples:
               reopenPending:
                 summary: reopen-pickup or reopen-no-show with a new pickup window
@@ -2360,15 +2377,22 @@ paths:
                   commissionRate: 0.035
                   reason: Agreed 3.5 percent with the buyer cooperative for this bulk order.
                   expectedVersion: 2
+              extendDropoff:
+                summary: extend-dropoff after a breakdown the trucker reported
+                value:
+                  reason: Trucker called at 08:10, the axle broke near Woliso; a mechanic is on the way.
+                  expectedVersion: 9
+                  hours: 24
       responses:
         "200":
-          description: The re-open or commission change (or its replay).
+          description: The re-open, commission change or drop-off extension (or its replay).
           content:
             application/json:
               schema:
                 oneOf:
                   - $ref: "#/components/schemas/AdminPickupReopenResponse"
                   - $ref: "#/components/schemas/AdminCommissionChangeResponse"
+                  - $ref: "#/components/schemas/AdminDropoffExtensionResponse"
         "400":
           description: |
             `ADMIN_005`: invalid JSON or no body.
@@ -2377,6 +2401,8 @@ paths:
             `pending`, or sent with `handoff_confirmed` (the field is named).
             `COMMISSION_CHANGE_INVALID`: `commissionRate` missing or not 0 to 0.20 with at most 4 decimals;
             `reason` not 10 to 500 characters; `expectedVersion` missing or not above 0 (the field is named).
+            `DROPOFF_EXTEND_INVALID`: `reason` not 10 to 500 characters; `expectedVersion` missing or not above 0;
+            `hours` missing or outside 1 to 48 (the field is named).
           content:
             application/json:
               schema:
@@ -2407,6 +2433,10 @@ paths:
             `COMMISSION_CHANGE_CHANGED`: the order changed since the page read it.
             `COMMISSION_CHANGE_NOT_ALLOWED`: the order is not unpaid, its payment is verified or on its way, it has
             no crop cost, or it already has this rate.
+            `DROPOFF_EXTEND_CHANGED`: the order changed since the page read it.
+            `DROPOFF_EXTEND_NOT_ALLOWED`: the order is off the road, not judged at the drop-off, extended already
+            (once only), already judged, has no deadline, has a counted drop-off check-in, T8 has passed, or the
+            judgement is off; the message says which.
           content:
             application/json:
               schema:
@@ -2420,7 +2450,8 @@ paths:
         "503":
           description: |
             `ADMIN_004`: a table the action needs is not configured (orders for commission; orders, deliveries and
-            escrows for reopen-pickup; plus trips for reopen-no-show).
+            escrows for reopen-pickup; plus trips for reopen-no-show; orders and the transaction audit for
+            extend-dropoff).
           content:
             application/json:
               schema:
@@ -9649,6 +9680,17 @@ components:
           $ref: "#/components/schemas/AdminCheckInEvidence"
         attempt:
           $ref: "#/components/schemas/AdminCheckInEvidence"
+        deadlineAt:
+          type: string
+          description: The drop-off deadline T8 as stored (transaction view only).
+        extendable:
+          type: boolean
+          description: True while an admin may extend T8 now (transaction view only); absent otherwise.
+        extensionMaxHours:
+          type: integer
+          description: With `extendable`, the most hours one extension adds.
+        extension:
+          $ref: "#/components/schemas/AdminDropoffExtension"
     AdminPickupReopenStamp:
       type: object
       properties:
@@ -10586,6 +10628,61 @@ components:
           type: number
         orderTotalBefore:
           type: number
+        version:
+          type: integer
+        alreadyApplied:
+          type: boolean
+        message:
+          type: string
+    AdminDropoffExtension:
+      type: object
+      description: An admin's one extension of the drop-off deadline T8 (FUP-339).
+      required:
+        - hours
+      properties:
+        at:
+          type: string
+        hours:
+          type: integer
+        fromDeadlineAt:
+          type: string
+        toDeadlineAt:
+          type: string
+    AdminDropoffExtensionRequest:
+      type: object
+      required:
+        - reason
+        - expectedVersion
+        - hours
+      properties:
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: What the trucker reported; kept in the audit row only.
+        expectedVersion:
+          type: integer
+          minimum: 1
+        hours:
+          type: integer
+          minimum: 1
+          maximum: 48
+    AdminDropoffExtensionResponse:
+      type: object
+      required:
+        - orderId
+        - version
+        - alreadyApplied
+        - message
+      properties:
+        orderId:
+          type: string
+        status:
+          type: string
+        dropoffDeadlineAt:
+          type: string
+        extension:
+          $ref: "#/components/schemas/AdminDropoffExtension"
         version:
           type: integer
         alreadyApplied:

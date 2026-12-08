@@ -1,7 +1,7 @@
 # Escrow Protocol Contract (Telebirr Integration)
 
 ## Version
-2.40.0
+2.41.0
 
 ## Parties
 - **Mobile** (client) -- initiates payment intents, displays escrow status, submits disputes
@@ -3700,7 +3700,9 @@ and nothing is written when all of these hold:
 - the delivery deadline has not passed. The deadline is the order's `dropoffDeadlineAt` (T8 of
   `order-lifecycle.md` Deadlines) when it carries one, else the delivery's `pickedUpAt` plus
   `delivery-overdue-hours` (72 by default), which is how T8 is computed. A delivery with neither is not
-  held back.
+  held back. Since 2.41.0 (FUP-339) an admin may move `dropoffDeadlineAt` once, up to 48 hours later, after the
+  trucker reported a breakdown (`delivery-verification-api.md` 2.31.0 P.4): this refusal then holds until the new
+  T8, and the buyer is not told of the extension (FUP-732).
 
 Message: `The goods are still on the way. You can report them as not delivered after <yyyy-MM-dd HH:mm> UTC.
 For any other problem, choose another reason.` Every other reason (`damaged_goods`, `wrong_quantity`,
@@ -4347,7 +4349,7 @@ Answer `200`:
 | `delivery` | `DeliveryDto` | Left out when none is linked. No phone and no QR token; `pickupPhotoUrl` and `dropoffPhotoUrl` as on the transaction view (`delivery-verification-api.md` 1.25.0) |
 | `timeline` | array | The stitched timeline of `GET /admin/transactions/{orderId}` (order, delivery and escrow legs, time order) |
 | `handoffs` | array | The handoffs that happened, see below |
-| `dropoffEvidence` | object | 2.37.0, FUP-604: the order's stored drop-off check-in (`checkIn`) and out-of-range attempt (`attempt`), each with the fix, the sender, the distance to the nearest drop-off point, `distanceChecked`, `late`, `outOfRange`, `mocked` and, since 2.40.0 (FUP-445), `coarse` (a fix coarser than 1,000 m, counted as not measured), as on the transaction view (`delivery-verification-api.md` 2.27.0 and 2.29.0, P.4 "The admin's evidence"); `{}` for an order stamped for the drop-off judgement with neither stored (a T8 `delivery_overdue` dispute: the console says "No check-in"); left out without an order, or when the order is not stamped and stores neither. Read from the order row already read |
+| `dropoffEvidence` | object | 2.37.0, FUP-604: the order's stored drop-off check-in (`checkIn`) and out-of-range attempt (`attempt`), each with the fix, the sender, the distance to the nearest drop-off point, `distanceChecked`, `late`, `outOfRange`, `mocked` and, since 2.40.0 (FUP-445), `coarse` (a fix coarser than 1,000 m, counted as not measured), and since 2.41.0 (FUP-339) `extension` (`{at, hours, fromDeadlineAt, toDeadlineAt}`: an admin's one extension of T8, once made), as on the transaction view (`delivery-verification-api.md` 2.27.0 and 2.29.0, P.4 "The admin's evidence"); `{}` for an order stamped for the drop-off judgement with neither stored (a T8 `delivery_overdue` dispute: the console says "No check-in"); left out without an order, or when the order is not stamped and stores neither. Read from the order row already read |
 | `messages` | array | Only with `include=messages`: `MessageDto` (`messaging.md`), oldest first |
 | `messagesTruncated` | bool | Only with `include=messages`: a thread held more than 100 messages (its newest 100 are returned) |
 
@@ -5982,9 +5984,10 @@ or sync change.
   no exit until FUP-347 decides how a double escrow under a verdict settles.
 - `settle_as_is` restores no listing stock and releases no trip booking, even for a `buyer_wins` whose live
   order never got going (its delivery row missing): the farmer relists by hand, as after a disposition.
-- A delivery whose order row is missing stays as it is after `settle_as_is`: `pending` (a `buyer_wins` refunded
-  with the goods still at the farm), `pickedUp` or `inTransit`. FUP-19's admin cancel refuses a delivery whose
-  order is missing, so it needs a hand repair (FUP-352).
+- A delivery whose order row is missing stays as it is after `settle_as_is`: `pickedUp` or `inTransit`, or `pending`
+  (a `buyer_wins` refunded with the goods still at the farm). (Resolved in 2.41.0, FUP-352: FUP-19's admin cancel
+  takes such a delivery, a `pending` one too, once an escrow behind it is found and every one is settled; the
+  dispute page offers it under the dispute's delivery, `delivery-verification-api.md` 2.31.0.)
 - A `farmer_wins` on an order cancelled after delivery pays the farmer, and the trucker leg when the escrow
   carries one, as `settle_now` does; no leg is withheld (ESC-40, D5).
 - The wait's alarm reads the age only where the sweep refuses the verdict; a wait the sweep never reads (a risk
@@ -7090,6 +7093,7 @@ clients told them apart by the message (2.8.0, 2.28.0). The error object now nam
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.41.0 | 2026-12-08 | The buyer's `not_delivered` dispute of goods on the road opens at the order's `dropoffDeadlineAt`, which an admin may now extend once (FUP-339): the refusal holds until the new T8 (§Not delivered while on the road); no code or text change. Admin only otherwise. The dispute evidence's `dropoffEvidence` adds `extension` (FUP-339, `delivery-verification-api.md` 2.31.0): an admin's one extension of the drop-off deadline T8 (`at`, `hours`, `fromDeadlineAt`, `toDeadlineAt`), absent until made. The known limit of `settle_as_is` on a delivery whose order row is missing is resolved (FUP-352): the admin delivery cancel takes it (`pending`, `pickedUp` or `inTransit`) once an escrow behind it is found and every one is `completed`, `cancelled` or `refunded`, and the dispute page offers it. No money rule changes |
 | 2.40.0 | 2026-12-04 | A coarse check-in on the dispute evidence read (FUP-445, `delivery-verification-api.md` 2.29.0): each entry of `dropoffEvidence` on `GET /admin/disputes/{escrowId}/evidence` adds `coarse`, true when the stored check-in's fix was coarser than 1,000 m (stored unmeasured since 2.29.0, so T9 opened the `silent_buyer` dispute instead of confirming), `false` for an entry stored before. Admin only; nothing else changes. 2.39.0 belongs to a change in flight |
 | 2.39.0 | 2026-12-04 | Dispute refusal reasons (FUP-180, "Additions in 2.39.0"): the error object gains the optional `reason`, sent as `refund_scheduled` on the `409 ESCROW_INVALID_TRANSITION` of a scheduled refund and `goods_on_the_way` on the `422` of a `not_delivered` dispute on the road; code and message unchanged, so older apps keep reading the phrase. Mobile and web key on `reason` and fall back to the phrases for an older server. The funded close's cancel refusal names its reason as a token (`sync-protocol.md` 1.81.0) |
 | 2.38.0 | 2026-12-04 | Newly overdue lines for the admin queue and the dispute wait (FUP-466, FUP-467, server and monitoring only, no new grant; "Additions in 2.38.0"). escrow-cron logs `ADMIN_QUEUE_NEWLY_OVERDUE` (the fields of `ADMIN_QUEUE_OVERDUE`) once per queue entry and due time, keyed on the review's due time (`adminQueuedAt`, or the later `pickupDeadlineAt` of an `accepted` order, so a deadline an admin's pickup reopen moved is announced again), and once per capped escrow whose order is missing or that has none, keyed on its hold cap; the escrow service logs `DISPUTE_VERDICT_WAIT_NEWLY_OVERDUE` (the fields of `DISPUTE_VERDICT_WAIT_OVERDUE`) once per recorded wait, keyed on `disputeDispositionAt` (else `disputeResolvedAt`; the same wait sent again keeps that time, a wait recorded after a different choice is announced again), on the hourly sweep's call only (an admin's release or refund never writes the marker). Each after a conditional marker write on the escrow row (`adminQueueOverdueLoggedFor`, `disputeWaitOverdueLoggedFor`), never on the order row; no version or `updatedAt` change; a write that fails for a reason other than its condition logs the line anyway. New filters and edge-triggered alarms `admin-queue-newly-overdue` and `dispute-verdict-wait-newly-overdue` (5 minute periods, 2 evaluation periods, 1 datapoint), which notify even while their level alarms are in ALARM. Run summary `adminQueueNewlyOverdue`. Docs: the 1.33.0 Reads name the order detail (the farmer's receive card and the trucker's pay card) as a place the payout date shows (FUP-525). No endpoint, DTO, status, amount or client change |

@@ -75,7 +75,7 @@ Sources: `server/src/Services/EscrowService.cs` (DisputeAsync, ValidDisputeReaso
 | 10 | If the delivery is confirmed: within 48 hours of `deliveryConfirmedAt` | `400 ESCROW_018` "Dispute window has expired. Must be within 48 hours of delivery confirmation." |
 | 11 | Reason is one of the six codes; description at most 1000; evidence refs at most 5 of at most 200 | `400 ESCROW_017` |
 | 12 | If the delivery is not confirmed: the goods were picked up | `422 ESCROW_041` "A dispute can be opened only after the goods are picked up. Before pickup, cancel or reject the order instead." |
-| 13 | Buyer reporting `not_delivered` while the goods are on the road (delivery `pickedUp` or `inTransit`) before the drop-off deadline | `422 ESCROW_INVALID_TRANSITION` "The goods are still on the way. You can report them as not delivered after `yyyy-MM-dd HH:mm` UTC. For any other problem, choose another reason.", with `error.reason: goods_on_the_way` |
+| 13 | Buyer reporting `not_delivered` while the goods are on the road (delivery `pickedUp` or `inTransit`) before the drop-off deadline (an admin's extension of the deadline moves this time too, chapter 04, section 15.6) | `422 ESCROW_INVALID_TRANSITION` "The goods are still on the way. You can report them as not delivered after `yyyy-MM-dd HH:mm` UTC. For any other problem, choose another reason.", with `error.reason: goods_on_the_way` |
 | 14 | Write race lost (a settlement took the lock, the order was closed, the payout was queued) | `409 ESCROW_INVALID_TRANSITION` or the matching refusal above; never a 500 |
 
 Steps 9 and 13 share their code with other refusals, so the error carries `reason`. The app keys its text on it; an app older than this field still finds these two by their wording, which therefore stays as it is.
@@ -249,6 +249,7 @@ Rules:
 
 - `settle_now` needs the goods picked up: "settle_now needs the goods picked up; before pickup choose wait_for_delivery."
 - `settle_as_is` is refused (`422 ADMIN_016`) when another choice fits, when the verdict is a split, and for a farmer_wins whose goods never left the farm, came back to the farmer, or whose order already shows a payout, and for a double escrow. If even `settle_as_is` is refused on a recorded verdict, the order must be repaired by hand: escalate.
+- `settle_as_is` leaves a delivery whose order row is missing as it was (`pending`, `pickedUp` or `inTransit`). Once the escrow is `completed`, `cancelled` or `refunded`, the dispute page offers "Cancel delivery" for it under the dispute's details, with a reason (chapter 05, section 8.3). A `pending` one is cancelled without telling anyone.
 - Listing stock is never restored by a disposition. The console says the farmer relists what is still sellable.
 - A disposition is audited first (escrow-audit `dispute_resolved_goods_returned`, `dispute_resolved_delivered_anyway`, `dispute_resolved_settled_early`, `dispute_resolved_waiting_for_delivery` or `dispute_resolved_settled_as_is`, with metadata `disposition=..;reason=..;legs=..`, plus a transaction-audit row). If the audit write fails nothing moves: `503 ESCROW_012`, send the same verdict again.
 - If the order or delivery did not move: `503 ESCROW_012` "The verdict and its disposition are recorded, but the order or delivery did not move (...). Nothing was settled: send the same verdict again to finish."

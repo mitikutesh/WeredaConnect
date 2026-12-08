@@ -2297,6 +2297,8 @@ The trucker's `arrived_dropoff` check-in (it needs GPS and the arrival photo, `C
 
 The buyer, farmer and trucker see `dropoffConfirmAt` (T9) on the order while it waits for T9.
 
+An admin may move T8 once, 1 to 48 hours later, after the trucker reported a breakdown (section 15.6). The parties see the new `dropoffDeadlineAt` on their next sync.
+
 ### 9.2 The judgement
 
 Each judgement runs at its deadline plus 1 minute and stamps `dropoffJudgement` and `dropoffJudgedAt`.
@@ -2456,11 +2458,13 @@ Reminders:
 | Farmer | T3 - 6 h | window from funding to T3 at least 12 h; row has a stored `farmerResponse` | `farmerReminderAt` | farmer: `request_reminder` |
 | Trucker | T4 - 6 h | window from asked to T4 at least 12 h | `truckerReminderAt` | trucker: `request_reminder` |
 | Buyer choice | T5 - 6 h | always (the window is always the full 48 h) | `buyerChoiceReminderAt` | buyer: `request_reminder` |
-| Pickup check-in | T7 - 6 h, never before the check-in window opens | pickup judgement pending, a check-in kind missing | `pickupReminderAt` | each party whose check-in is missing: `pickup_reminder` |
+| Pickup check-in | T7 - 6 h, never before the check-in window opens | pickup judgement pending, a check-in kind missing, the order's delivery not picked up yet | `pickupReminderAt` | each party whose check-in is missing: `pickup_reminder` |
 | Silent buyer | T9 - 6 h | after the check-in's receipt | `dropoffReminderAt` | buyer: `delivery_confirm_reminder` |
 | Rating | 48 to 51 h after the delivery was confirmed | buyer has not rated a ratee, no dispute anywhere | `ratingReminderAt` | buyer: `rating_reminder` |
 
 A marker stamped only after its deadline (the cron was down) tells nobody. Markers are written without changing the order `version`.
+
+Both check-in reminders read the order's delivery first, because an order can lag its delivery (a scan whose order follow was lost). Pickup check-in: when the delivery is already `pickedUp` or later, no reminder goes, the log says `lags its delivery`, and the order is looked at again an hour later until the pickup judgement finds the pickup and the order follows it. Silent buyer: section 9.2. When the delivery cannot be read, the reminder goes as before.
 
 Worked timeline (commitments on, trip order, times in UTC):
 
@@ -2590,7 +2594,7 @@ Tab "Missed deadlines" (`source=deadline`) reads the `DeadlineIndex`: first part
 
 ### 15.2 Admin actions on an order
 
-All three are `POST /admin/orders/{orderId}/{action}`, admin pool, `admin` group only (else 403). Any other action: `404 ADMIN_002`. A missing body or bad JSON: `400 ADMIN_005`. No such order: `404 ADMIN_012`. Tables not configured: `503 ADMIN_004`.
+All four are `POST /admin/orders/{orderId}/{action}`, admin pool, `admin` group only (else 403). Any other action: `404 ADMIN_002`. A missing body or bad JSON: `400 ADMIN_005`. No such order: `404 ADMIN_012`. Tables not configured: `503 ADMIN_004`.
 
 ### 15.3 Re-open a judged pickup (`reopen-pickup`)
 
@@ -2643,6 +2647,22 @@ Then the trucker's `NO_SHOW` is excused with the note "Excused: support re-opene
 ### 15.5 Change the commission of an unpaid order (`commission`)
 
 Body: `commissionRate` (0 to 0.20, at most 4 decimals), `reason` (10 to 500), `expectedVersion`. Only while the order is `created` or `pending_payment`, has no `paymentVerifiedAt` and no active payment hold. Recomputes `commissionAmount` and `orderTotal`; the farmer's and trucker's legs never change. The buyer is told (`order_commission_changed`). Errors: `COMMISSION_CHANGE_INVALID`, `COMMISSION_CHANGE_NOT_ALLOWED`, `COMMISSION_CHANGE_CHANGED`. Details are in chapter 06.
+
+### 15.6 Extend the drop-off deadline once (`extend-dropoff`)
+
+Console: transaction page, "Drop-off check-in" card, "Extend the drop-off deadline". Use it when the trucker reported a breakdown on the road (today they call support; there is no in-app report yet). The card shows the drop-off deadline as stored and, once made, the extension (hours, from, to, when).
+
+Request body: `reason` (10 to 500 characters after trimming: write what the trucker reported, it is kept in the audit trail), `expectedVersion` (the order version the page read), `hours` (1 to 48). The console offers 12, 24 or 48 hours. The bound of 48 hours is a server constant (`DropoffExtension.MaxHours`); the spec names none, so the owner may set another.
+
+Preconditions, in order (each refusal writes nothing):
+
+1. Same request again (the stored extension was made from `expectedVersion`): `200` with `alreadyApplied: true`.
+2. The order version equals `expectedVersion`, else `409 DROPOFF_EXTEND_CHANGED`.
+3. The order is `pickup_confirmed` or `in_transit`, stamped for the drop-off judgement, not extended before (once only), `dropoffJudgement: pending`, with `dropoffClassification` on, a `dropoffDeadlineAt`, no counted drop-off check-in (that order waits for T9, not T8), and T8 not passed. Else `409 DROPOFF_EXTEND_NOT_ALLOWED` with the reason.
+
+Effects, in one transaction: `dropoffDeadlineAt` moves to T8 plus `hours`, `version` + 1, the server-only stamp `dropoffExtension` (`at`, `hours`, `fromDeadlineAt`, `toDeadlineAt`, `fromVersion`), the next deadline re-derived from the written row (so the order is judged at the new T8 plus 1 minute), and the audit row `dropoff_deadline_extended` (metadata `from=..;to=..;hours=..;reason=..`; the timeline says "Drop-off deadline extended by an admin"). Log `DROPOFF_DEADLINE_EXTENDED`. No money, delivery, trip or reputation moves and nobody gets a push. Know this before you extend: the buyer can report the goods as not delivered only after the drop-off deadline (chapter 07), so the extension also makes the buyer wait up to the added hours longer, and the buyer's app only says "The goods are still on the way" with the new time. Tell the buyer by phone why. Answers: `400 DROPOFF_EXTEND_INVALID` (with `field`), `409 DROPOFF_EXTEND_NOT_ALLOWED`, `409 DROPOFF_EXTEND_CHANGED`.
+
+Sources: server/src/Functions/AdminFunction.DropoffExtension.cs (HandleDropoffExtensionAsync, ExtensionRequestProblem), server/src/Helpers/DropoffExtension.cs (RefusalOf, MaxHours, ExtendedDeadline, IsReplay, ViewOf), server/src/Helpers/DropoffJudgement.cs (EvidenceOf), admin/src/components/transactions/ExtendDropoff.tsx, admin/src/components/transactions/DropoffEvidenceCard.tsx, admin/src/i18n/en.json (dropoffExtend, errors.DROPOFF_EXTEND_*)
 
 Sources: admin/src/pages/StuckOrdersPage.tsx, admin/src/i18n/en.json (stuckOrders, pickup.reopen, pickup.noShowReopen), server/src/Functions/AdminFunction.Legs.cs (HandleListStuckOrdersAsync, OverdueDeadline, StuckOrderGrace, StuckOrderMaxPages), server/src/Data/AdminQueueFields.cs, server/src/Functions/AdminFunction.PickupReopen.cs (HandleOrderActionAsync, ReopenRequestProblem), server/src/Helpers/PickupReopen.cs (RefusalOf, HandoffRefusalOf, HoldsMoney, QueuePlanOf), server/src/Functions/AdminFunction.NoShowReopen.cs, server/src/Helpers/NoShowReopen.cs (RefusalOf, NoShowEvent, ExcuseNote, TripUnavailableCode), specs/contracts/order-lifecycle.md (Admin commission change)
 
@@ -2852,6 +2872,7 @@ Sources: server/src/Functions/DeliveryFunction.cs (HandleGetDeliveriesAsync, Han
 | `pickedUp` or `inTransit` | `delivered` | System (order cron, T9) | Only with `dropoffClassification` on (section 5.6). |
 | `pickedUp` or `inTransit` | `disputed` | System (order cron, T8 or T9) | Only with `dropoffClassification` on. |
 | `pickedUp` or `inTransit` | `cancelled` | Admin | Admin cancel after pickup (section 8.3), once the money is decided. |
+| `pending`, `pickedUp` or `inTransit`, order row missing | `cancelled` | Admin | Admin cancel of a delivery whose order is missing, after a `settle_as_is` verdict (section 8.3), once its money is settled. |
 | `delivered` | `disputed` | Any party | Within 48 hours of `confirmedAt`. At or above the step-up threshold (default 10,000 ETB) a fresh password is needed (`AUTH_040`). The escrow is frozen first. |
 
 No party can cancel after pickup. The refusal is `DELIVERY_CANCEL_NOT_ALLOWED: A delivery can be cancelled only before pickup (status: ...). After pickup, open a dispute or contact support.`
@@ -3087,6 +3108,8 @@ Run by the order cron's `commitment_deadlines` action, every 15 minutes, only wi
 | T9 passed, anything above missing | Frozen and `disputed` with reason `silent_buyer`; no reputation event |
 | Money can be neither frozen nor confirmed | Nothing moves; the order enters the admin queue and is stamped `queued`; the buyer, farmer and trucker are told once that the delivery is under review |
 | A party confirmed or disputed first | The judgement is closed (`closed`) |
+
+An admin may move T8 once, 1 to 48 hours later, when the trucker reported a breakdown (chapter 04, section 15.6). The order is then judged at the new T8 as any other, and the buyer can report the goods as not delivered only from the new T8.
 
 After the system's confirm or dispute of the trip's last delivery on the road, the trip becomes `delivered` as after a party's (section 2, trip completion). It runs right after the delivery write, so a lost order write does not keep the trip `inTransit`, and again on the next run that finishes such a lost order write.
 
@@ -3346,12 +3369,15 @@ Server preconditions, in order:
 | Delivery exists, not deleted | `404 ADMIN_018` |
 | Same request again (already admin-cancelled from this version) | `200` with `alreadyCancelled: true`, nothing written |
 | Version equals the page's version | `409 DELIVERY_ADMIN_CANCEL_CHANGED` |
-| Delivery is `pickedUp` or `inTransit` | `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (pending: any party can cancel; delivered or disputed: use the dispute verdict) |
-| Order exists and is `pickup_confirmed`, `in_transit`, `dispute_resolved`, `cancelled` or `rejected` | `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (an order still `accepted` must catch up with its delivery first) |
+| Delivery is `pickedUp` or `inTransit`, or `pending` when its order row is missing | `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (pending: any party can cancel; delivered or disputed: use the dispute verdict) |
+| Order is `pickup_confirmed`, `in_transit`, `dispute_resolved`, `cancelled` or `rejected`, or its row is missing | `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (an order still `accepted` must catch up with its delivery first) |
+| Order row missing: at least one escrow behind the delivery is found | `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (nothing shows its money is settled) |
 | Every escrow of the order and of the delivery is `completed`, `cancelled` or `refunded` | `409 DELIVERY_ADMIN_CANCEL_MONEY_HELD` |
 | Nothing changed between the reads and the write | `409 DELIVERY_ADMIN_CANCEL_CHANGED` |
 
 Effects, in one transaction: the delivery becomes `cancelled` with `cancelReason: admin_cancelled`, `cancelledAt` and version plus one, and a transaction-audit row `admin_delivery_cancelled` with the admin, the order status, every escrow checked and the reason. Nothing else moves: no money, no order status, no trip booking, no listing stock. The order keeps the cancelled delivery in its slot, so it can never get a new delivery. After the cancel no handoff, check-in or drop-off code can act on the delivery. The buyer, the farmer and the trucker (no trucker on a self-pickup) are told `delivery_cancelled`, once (chapter 10).
+
+A delivery whose order is missing: a `settle_as_is` verdict (chapter 07, section 3.4) settles the money and leaves the delivery as it was, `pending` (a `buyer_wins` refunded with the goods still at the farm), `pickedUp` or `inTransit`. The dispute page shows "The order of this delivery cannot be found, so the delivery is still open" and a "Cancel delivery" button under the dispute's details, once the dispute's escrow is `completed`, `cancelled` or `refunded`. The same endpoint cancels it; there is no order to check, the audit row says `orderStatus=missing`, and the answer says "The delivery is cancelled. Its order is missing and its money was already settled." A `pending` one tells nobody (its goods never left the farm); a `pickedUp` or `inTransit` one tells its parties `delivery_cancelled` as above.
 
 Sources: server/src/Functions/AdminFunction.DeliveryCancel.cs, server/src/Helpers/AdminDeliveryCancel.cs, admin/src/components/transactions/CancelDelivery.tsx, admin/src/lib/deliveryCancel.ts, admin/src/i18n/en.json (cancelDelivery.*, errors.DELIVERY_ADMIN_CANCEL_*)
 
@@ -3484,7 +3510,7 @@ It is sent once per delivery, only at a check-in within 5 km of the planned drop
 No. Only before pickup. After pickup the way out is a dispute (after delivery) or the admin cancel (section 8.3), once the money is decided.
 
 **The admin "Cancel delivery" button is missing.**
-It shows only for `pickedUp` or `inTransit` deliveries, and only when the order's escrow is settled (`completed`, `cancelled` or `refunded`). Decide the money first through the dispute verdict or the refund. An order still `accepted` while its delivery is picked up is also refused: the order must catch up first.
+It shows only for `pickedUp` or `inTransit` deliveries, and only when the order's escrow is settled (`completed`, `cancelled` or `refunded`). Decide the money first through the dispute verdict or the refund. An order still `accepted` while its delivery is picked up is also refused: the order must catch up first. For a delivery whose order row is missing (after `settle_as_is`), look on the dispute page, not the transaction page: it offers the cancel there, a `pending` delivery too.
 
 **After an admin cancel, the order cannot get a new delivery.**
 By design. The goods left the farm under the cancelled delivery, so its order keeps the slot.
@@ -4483,7 +4509,7 @@ Sources: `server/src/Services/EscrowService.cs` (DisputeAsync, ValidDisputeReaso
 | 10 | If the delivery is confirmed: within 48 hours of `deliveryConfirmedAt` | `400 ESCROW_018` "Dispute window has expired. Must be within 48 hours of delivery confirmation." |
 | 11 | Reason is one of the six codes; description at most 1000; evidence refs at most 5 of at most 200 | `400 ESCROW_017` |
 | 12 | If the delivery is not confirmed: the goods were picked up | `422 ESCROW_041` "A dispute can be opened only after the goods are picked up. Before pickup, cancel or reject the order instead." |
-| 13 | Buyer reporting `not_delivered` while the goods are on the road (delivery `pickedUp` or `inTransit`) before the drop-off deadline | `422 ESCROW_INVALID_TRANSITION` "The goods are still on the way. You can report them as not delivered after `yyyy-MM-dd HH:mm` UTC. For any other problem, choose another reason.", with `error.reason: goods_on_the_way` |
+| 13 | Buyer reporting `not_delivered` while the goods are on the road (delivery `pickedUp` or `inTransit`) before the drop-off deadline (an admin's extension of the deadline moves this time too, chapter 04, section 15.6) | `422 ESCROW_INVALID_TRANSITION` "The goods are still on the way. You can report them as not delivered after `yyyy-MM-dd HH:mm` UTC. For any other problem, choose another reason.", with `error.reason: goods_on_the_way` |
 | 14 | Write race lost (a settlement took the lock, the order was closed, the payout was queued) | `409 ESCROW_INVALID_TRANSITION` or the matching refusal above; never a 500 |
 
 Steps 9 and 13 share their code with other refusals, so the error carries `reason`. The app keys its text on it; an app older than this field still finds these two by their wording, which therefore stays as it is.
@@ -4657,6 +4683,7 @@ Rules:
 
 - `settle_now` needs the goods picked up: "settle_now needs the goods picked up; before pickup choose wait_for_delivery."
 - `settle_as_is` is refused (`422 ADMIN_016`) when another choice fits, when the verdict is a split, and for a farmer_wins whose goods never left the farm, came back to the farmer, or whose order already shows a payout, and for a double escrow. If even `settle_as_is` is refused on a recorded verdict, the order must be repaired by hand: escalate.
+- `settle_as_is` leaves a delivery whose order row is missing as it was (`pending`, `pickedUp` or `inTransit`). Once the escrow is `completed`, `cancelled` or `refunded`, the dispute page offers "Cancel delivery" for it under the dispute's details, with a reason (chapter 05, section 8.3). A `pending` one is cancelled without telling anyone.
 - Listing stock is never restored by a disposition. The console says the farmer relists what is still sellable.
 - A disposition is audited first (escrow-audit `dispute_resolved_goods_returned`, `dispute_resolved_delivered_anyway`, `dispute_resolved_settled_early`, `dispute_resolved_waiting_for_delivery` or `dispute_resolved_settled_as_is`, with metadata `disposition=..;reason=..;legs=..`, plus a transaction-audit row). If the audit write fails nothing moves: `503 ESCROW_012`, send the same verdict again.
 - If the order or delivery did not move: `503 ESCROW_012` "The verdict and its disposition are recorded, but the order or delivery did not move (...). Nothing was settled: send the same verdict again to finish."
@@ -6921,7 +6948,7 @@ When the pickup outcome is one an admin decides (both checked in and nothing sca
 | `delivered` | Order becomes `delivered` | Buyer, with a deadline 48 hours after the change; reason `auto_confirmed` if the system confirmed it for a silent buyer | Inbox + Device | Yes | `notifDeliveredTitle` (or `notifAutoConfirmedTitle`) |
 | `delivered_payout_pending` | Order becomes `delivered` | Farmer (crop cost); trucker (transport cost) if committed | Inbox + Device | No | `notifDeliveredPayoutPendingTitle` |
 | `rating_reminder` | The order job stamps `ratingReminderAt` (48 hours after delivery confirmation, while a party is unrated and nothing is disputed) | Buyer | Inbox + Device | No | `notifRateReminderTitle` |
-| `delivery_cancelled` | An admin cancelled the delivery after pickup ("Cancel delivery", `cancelReason: admin_cancelled`) | Buyer, farmer and trucker of the delivery (no trucker on a self-pickup). Once per delivery | Inbox + Device | No | `notifDeliveryCancelledTitle` |
+| `delivery_cancelled` | An admin cancelled the delivery after pickup ("Cancel delivery", `cancelReason: admin_cancelled`). Not sent when the cancelled delivery was still `pending` (a delivery whose order is missing, after `settle_as_is`) | Buyer, farmer and trucker of the delivery (no trucker on a self-pickup). Once per delivery | Inbox + Device | No | `notifDeliveryCancelledTitle` |
 
 ### 4.4 Money and disputes
 
@@ -8377,11 +8404,14 @@ Cancel delivery (shown when the delivery is `pickedUp` or `inTransit`):
 
 - If the escrow still holds the money (any status other than `completed`, `cancelled` or `refunded`), the console only explains: decide the money first, through a dispute verdict (which cancels the delivery itself) or the override refund, which is "API only for now".
 - Otherwise type a reason (10 to 500), "Review", confirm "Cancel this delivery? This cannot be undone." Only the delivery is cancelled: no money moves, the order keeps its status, and the order cannot get a new delivery afterwards. The buyer, the farmer and the trucker get the notification "Delivery cancelled". Endpoint: `POST /admin/deliveries/{id}/cancel`.
-- Codes: `DELIVERY_ADMIN_CANCEL_INVALID` (reason), `DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (not on the road, or the order says the goods arrived), `DELIVERY_ADMIN_CANCEL_MONEY_HELD`, `DELIVERY_ADMIN_CANCEL_CHANGED`, `ADMIN_018` delivery not found.
+- Codes: `DELIVERY_ADMIN_CANCEL_INVALID` (reason), `DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (not on the road, the order says the goods arrived, or, with the order missing, nothing shows the payment is settled), `DELIVERY_ADMIN_CANCEL_MONEY_HELD`, `DELIVERY_ADMIN_CANCEL_CHANGED`, `ADMIN_018` delivery not found.
+- A delivery whose order is missing (left by a `settle_as_is` verdict): the dispute page shows "The order of this delivery cannot be found, so the delivery is still open" and the same "Cancel delivery" under the dispute's details, a `pending` delivery too, once the dispute's escrow is settled. Its form says "Cancel this delivery whose order is missing". A `pending` one is cancelled without a notification (chapter 05, section 8.3).
 
 Pickup judgement card: the judgement (Waiting for the pickup deadline, Picked up, The trucker did not show up, The farmer did not show up, The buyer did not come to collect, Both checked in nothing scanned, The arrival could not be measured), judged at, deadline, farm point, and each arrival check-in with its GPS fix, distance to the farm point (measured within 5 km), lateness, and the last re-open. A check-in whose fix the phone flagged as a mock location says "The phone flagged this fix as a mock location: kept, counted as not measured", so "The arrival could not be measured" shows its reason on the card (the same flag is the sender's `GPS_MOCKED` row in Fraud Review). A check-in whose fix was coarser than 1,000 m says "The fix was coarser than 1,000 m: kept, counted as not measured" (no Fraud Review row).
 
 Drop-off check-in card (transaction page, and the dispute's Timeline tab): the trucker's "Arrival at the drop-off" check-in ("No check-in" when there is none, as on a `delivery_overdue` dispute) and, when one was kept, the "Attempt more than 5 km from every drop-off point", each with the same lines as a pickup check-in, the distance to the nearest drop-off point, and the mock location and coarse fix lines. A mocked or coarse drop-off check-in is never counted as measured, so the system does not confirm the delivery for a silent buyer and opens a `silent_buyer` dispute instead: the card tells you why.
+
+On the transaction page the card also shows the "Drop-off deadline" (T8 as stored) and, once made, "Deadline extended" (by how many hours, from and to, and when). While the order can still be extended, "Extend the drop-off deadline" opens a form: the hours added (12, 24 or 48), what the trucker reported (10 to 500 characters), "Review", then "Yes, extend". It can be done once per order; no money moves and nobody is notified. The buyer's "not delivered" report opens only at the drop-off deadline, so it moves with the extension: tell the buyer by phone. Codes: `DROPOFF_EXTEND_INVALID`, `DROPOFF_EXTEND_NOT_ALLOWED` (extended already, T8 passed, the trucker checked in, or the order is off the road), `DROPOFF_EXTEND_CHANGED`. Endpoint: `POST /admin/orders/{orderId}/extend-dropoff` (chapter 04, section 15.6).
 
 Re-open (after you reconciled what happened with the parties, for example a scan that reached the server late):
 
@@ -8391,7 +8421,7 @@ Re-open (after you reconciled what happened with the parties, for example a scan
 
 No money moves. Back to pending, the trucker (or the buyer collecting) and the farmer get the notification "Pickup open again" with the new deadline; the buyer of a trip order gets it without a deadline. A no-show re-open also takes the trip booking back and excuses the trucker's NO_SHOW reputation event; the console then says what happened to that event. Other no-show judgements (farmer or buyer no-show) cannot be re-opened here. Endpoints: `POST /admin/orders/{orderId}/reopen-pickup`, `POST /admin/orders/{orderId}/reopen-no-show`. Codes: `PICKUP_REOPEN_INVALID`, `PICKUP_REOPEN_NOT_ALLOWED`, `PICKUP_REOPEN_CHANGED`, `PICKUP_REOPEN_MONEY_NOT_HELD`, `PICKUP_REOPEN_TRIP_UNAVAILABLE`. Rules: chapter 05 (Delivery).
 
-Sources: admin/src/components/transactions/CancelDelivery.tsx, ReopenPickup.tsx, PickupEvidenceCard.tsx, CheckInEvidence.tsx, DropoffEvidenceCard.tsx, admin/src/lib/deliveryCancel.ts, admin/src/lib/pickup.ts (DEADLINE_HOURS), server/src/Functions/AdminFunction.DeliveryCancel.cs, AdminFunction.PickupReopen.cs, AdminFunction.NoShowReopen.cs, server/src/Helpers/PickupReopen.cs (MinDeadlineHours, MaxDeadlineHours)
+Sources: admin/src/components/transactions/CancelDelivery.tsx, ReopenPickup.tsx, PickupEvidenceCard.tsx, CheckInEvidence.tsx, DropoffEvidenceCard.tsx, ExtendDropoff.tsx, admin/src/pages/DisputeDetailPage.tsx, admin/src/lib/deliveryCancel.ts (orphanDeliveryOf), admin/src/lib/pickup.ts (DEADLINE_HOURS, extensionHours), server/src/Functions/AdminFunction.DeliveryCancel.cs, AdminFunction.PickupReopen.cs, AdminFunction.NoShowReopen.cs, server/src/Helpers/PickupReopen.cs (MinDeadlineHours, MaxDeadlineHours)
 
 ---
 
@@ -9494,7 +9524,7 @@ Admin console: stuck orders and order actions.
 | Method | Path | Sign-in | Who may call | What it does | Handler |
 |---|---|---|---|---|---|
 | GET | `/admin/orders/queue` | Admin token | admin | Stuck orders, from the admin queue or from passed deadlines | `server/src/Functions/AdminFunction.Legs.cs` |
-| POST | `/admin/orders/{orderId}/{action}` | Admin token | admin | Re-open a judged pickup or no-show, or change an unpaid order's commission | `server/src/Functions/AdminFunction.PickupReopen.cs` |
+| POST | `/admin/orders/{orderId}/{action}` | Admin token | admin | Re-open a judged pickup or no-show, change an unpaid order's commission, or extend the drop-off deadline once | `server/src/Functions/AdminFunction.PickupReopen.cs` |
 
 ## Admin Deliveries
 

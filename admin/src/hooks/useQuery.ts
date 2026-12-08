@@ -495,6 +495,26 @@ export function useCancelDelivery() {
       }),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["admin", "transactions"] });
+      // FUP-352: the dispute page offers the cancel of a delivery whose order row is missing.
+      queryClient.invalidateQueries({ queryKey: ["admin", "disputes"] });
+      queryClient.invalidateQueries({ queryKey: ["admin", "audit"] });
+    },
+  });
+}
+
+// FUP-339: extend the drop-off deadline (T8) of an order on the road once, after the trucker reported a breakdown
+// (delivery-verification-api 2.31.0 P.4). The transaction page, the stuck orders and the audit log reload either way.
+export function useExtendDropoff() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...body }: { orderId: string; reason: string; expectedVersion: number; hours: number }) =>
+      api.post<{ alreadyApplied?: boolean; dropoffDeadlineAt?: string }>(
+        `/admin/orders/${encodeURIComponent(orderId)}/extend-dropoff`,
+        body,
+      ),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["admin", "orders"] });
       queryClient.invalidateQueries({ queryKey: ["admin", "audit"] });
     },
   });

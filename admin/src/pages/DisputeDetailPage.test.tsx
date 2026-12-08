@@ -28,12 +28,14 @@ const mocks = vi.hoisted(() => ({
   evidenceIds: [] as string[],
   messages: undefined as unknown as TrailQuery,
   messageCalls: [] as { escrowId: string; open: boolean }[],
+  cancelMutate: vi.fn<(vars: unknown, opts?: { onSuccess?: (result: { alreadyCancelled?: boolean }) => void }) => void>(),
 }));
 
 type MutateOptions = { onSuccess?: () => void; onError?: (err: unknown) => void; onSettled?: () => void };
 
 vi.mock("@/hooks/useQuery", () => ({
   useResolveDispute: () => ({ mutate: mocks.mutate, isPending: false }),
+  useCancelDelivery: () => ({ mutate: mocks.cancelMutate, isPending: false }),
   useEscrowDetail: () => mocks.escrow,
   useDeliveryTrail: (deliveryId: string) => {
     mocks.trailIds.push(deliveryId);
@@ -1177,5 +1179,99 @@ describe("DisputeDetailPage per-leg verdict (ESC-24)", () => {
     expect(trucker.value).toBe("0");
     const result = screen.getByRole("group", { name: "Resulting amounts" });
     expect(within(result).getByText("Buyer is refunded").nextElementSibling?.textContent).toBe("1,500.00 Birr");
+  });
+});
+
+/* FUP-352: a settle_as_is verdict can leave a delivery whose order row is missing; once the money is settled the
+ * dispute page offers its cancel (a pending one too), the page reads the delivery from the dispute's evidence. */
+describe("DisputeDetailPage delivery whose order is missing (FUP-352)", () => {
+  const REASON = "Order row is gone after settle as is; goods stayed at the farm.";
+
+  function orphanEscrow(status = "refunded", orderId: string | null = "ord-352") {
+    return {
+      escrow: {
+        ...escrow("del-352").escrow,
+        status,
+        ...(orderId ? { orderId } : {}),
+        dispute: { reason: "short_delivery", createdAt: "2026-10-27T09:50:00Z", resolution: "buyer_wins" },
+      },
+    };
+  }
+
+  function orphanEvidence(withOrder = false): DisputeEvidence {
+    return {
+      escrow: { escrowId: "escrow-1" },
+      ...(withOrder ? { order: { orderId: "ord-352", status: "dispute_resolved" } } : {}),
+      delivery: { deliveryId: "del-352", status: "pending", version: 4 },
+      timeline: [],
+      handoffs: [],
+    };
+  }
+
+  beforeEach(() => {
+    mocks.escrow.data = orphanEscrow();
+    mocks.escrow.isLoading = false;
+    mocks.escrow.isError = false;
+    mocks.trail = trailQuery();
+    mocks.trail.isLoading = true;
+    mocks.evidence = trailQuery();
+    mocks.evidence.data = orphanEvidence();
+    mocks.messages = trailQuery();
+    mocks.cancelMutate.mockReset();
+  });
+
+  it("offers the cancel of the open delivery once the money is settled, with the delivery's id and version", async () => {
+    mocks.cancelMutate.mockImplementation((_vars, opts) => opts?.onSuccess?.({ alreadyCancelled: false }));
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(screen.getByText(/The order of this delivery cannot be found, so the delivery is still open/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Cancel delivery" }));
+    await user.type(screen.getByLabelText("Why the delivery is cancelled"), REASON);
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Yes, cancel the delivery" }));
+
+    expect(mocks.cancelMutate).toHaveBeenCalledWith(
+      { deliveryId: "del-352", reason: REASON, expectedVersion: 4 },
+      expect.anything(),
+    );
+    expect(screen.getByText("Delivery cancelled.").getAttribute("role")).toBe("status");
+  });
+
+  it("says to settle the money first while it is not settled", () => {
+    mocks.escrow.data = orphanEscrow("dispute_resolved");
+    renderPage();
+
+    expect(screen.queryByRole("button", { name: "Cancel delivery" })).toBeNull();
+    expect(screen.getByText(/The payment is still held/)).toBeTruthy();
+  });
+
+  it("offers nothing when the order is there", () => {
+    mocks.evidence.data = orphanEvidence(true);
+    renderPage();
+
+    expect(screen.queryByRole("button", { name: "Cancel delivery" })).toBeNull();
+    expect(screen.queryByText(/The order of this delivery cannot be found/)).toBeNull();
+  });
+
+  it("offers nothing for an escrow that names no order, or while the evidence loads", () => {
+    mocks.escrow.data = orphanEscrow("refunded", null);
+    const { unmount } = renderPage();
+    expect(screen.queryByRole("button", { name: "Cancel delivery" })).toBeNull();
+    unmount();
+
+    mocks.escrow.data = orphanEscrow();
+    mocks.evidence.data = undefined;
+    mocks.evidence.isLoading = true;
+    renderPage();
+    expect(screen.queryByRole("button", { name: "Cancel delivery" })).toBeNull();
+  });
+
+  it("says nothing more for a delivery already cancelled", () => {
+    mocks.evidence.data = { ...orphanEvidence(), delivery: { deliveryId: "del-352", status: "cancelled", version: 5 } };
+    renderPage();
+
+    expect(screen.queryByRole("button", { name: "Cancel delivery" })).toBeNull();
+    expect(screen.queryByText(/The order of this delivery cannot be found/)).toBeNull();
   });
 });

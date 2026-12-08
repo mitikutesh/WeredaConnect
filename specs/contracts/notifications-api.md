@@ -1,7 +1,7 @@
 # Notifications API Contract
 
 ## Version
-1.12.0
+1.13.0
 
 ## Parties
 - **Mobile** (client): pulls the inbox, renders the entries and the Action-needed cards, receives the Android push, opens the order on tap
@@ -342,7 +342,9 @@ self-pickup has none). Any other cancel (a party's, the judgement's, an escrow r
 here, as before. The event's `entity` is `delivery` and its `orderId` the delivery's order, so a tap
 opens the order. Not behind a flag (FUP-19 has none). The deliveries filter passes this `MODIFY` only
 (`eventName: MODIFY`, new `status` `cancelled`, new `cancelReason` `admin_cancelled`, old `status` not
-`cancelled`).
+`cancelled`). Since 1.13.0 (FUP-352) an admin's cancel from `pending` (only a delivery whose order row is missing,
+after a `settle_as_is` verdict, `delivery-verification-api.md` 2.31.0) tells nobody: the notice says "after pickup",
+and those goods never left the farm.
 
 ### Escrows table (`MODIFY`)
 
@@ -564,6 +566,7 @@ is the server's rendering of the same `type` + `params` at send time and is not 
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.13.0 | 2026-12-08 | `delivery_cancelled` is not sent for an admin's cancel from `pending` (FUP-352, `delivery-verification-api.md` 2.31.0): the admin cancel now takes a `pending` delivery whose order row is missing (left by a `settle_as_is` verdict), whose goods never left the farm, so the "after pickup" notice would be wrong; the rule reads the old `status` it already has. A cancel from `pickedUp` or `inTransit` tells the three parties as before. No new type, text or infra |
 | 1.12.0 | 2026-12-04 | A queued drop-off judgement speaks (FUP-400, `order-lifecycle.md` 2.32.0): the order cron's write that stamps `dropoffJudgement: queued` (the money could be neither frozen nor confirmed: no escrow, a refund armed, the manual payout queue or a settlement in flight; the order waits in the admin queue and nothing moves) tells the buyer, the farmer and the trucker `dispute_opened` with the new `reason: queued`, once, not action-required, with its own words ("Delivery under review": our team is checking the delivery and will decide what happens next; nothing of the money). Behind `dropoffClassification` (the stamp exists only with it on); no new type, param key or infra (the orders filter passes every `MODIFY`). Push text in en, am and om, inbox text on both clients (am and om machine drafted, native review owed, FUP-698). Also the silent buyer's reminder: the cron reads the order's delivery before it stamps `dropoffReminderAt`, so a delivery known to have left the road (a lost order follow, an admin's cancel after pickup) gets no `delivery_confirm_reminder`. The freeze-window races of the system's dispute stay open (section 3, FUP-696). |
 | 1.11.0 | 2026-12-04 | `data.recipientId` (FUP-609, section 2): every push names its recipient's `userId`, and the phone drops an order or reputation push for another account than the one signed in now (`PushNotificationService.isOrderPushFor`), foreground and tapped, so a shared phone no longer reads `GET /orders/{orderId}` of the previous account's order under the new one (`403 ORDER_FORBIDDEN`). A push without the field, from an older server, is handled as before, so the server and the app may ship in either order. Additive; no new type, no inbox change, web unchanged (no push). `GET /orders/{id}` by a non-party stays out of the fraud signals for now (`fraud-detection-architecture.md` 3.56.0, section 15) |
 | 1.10.0 | 2026-12-03 | Three types. `pickup_reopened` (FUP-332, FUP-361): to the trucker (on a self-pickup the buyer collecting) and the farmer when an admin re-opens a judged pickup with a new window (`pickupReopen` with `exit: pending`, from `reopen-pickup` or `reopen-no-show`), once per re-open, `deadlineAt` = the new `pickupDeadlineAt`, action-required; `pickup_reopened_info` to the buyer of a trip order for the same re-open, without a deadline, not action-required; the no-show re-open's `awaiting_transport → accepted` no longer emits `order_confirmed`; a `handoff_confirmed` re-open emits nothing of its own. Behind `pickupClassification` in practice (the judgement exists only with it on). `delivery_cancelled` (FUP-342): to the delivery's buyer, farmer and trucker when an admin cancels the delivery after pickup (`cancelReason: admin_cancelled`, FUP-19), once per delivery, entity `delivery`, not action-required, no flag. Infra: a third filter on the deliveries source (that `MODIFY` only); the orders filter already passes the re-open; no new grant. Push text in en, am and om, inbox text on both clients (am and om machine drafted, native review owed, FUP-631). Client: the order detail asks for the check-ins again after a re-open (`sync-protocol.md` 1.77.0) |

@@ -387,7 +387,10 @@
     "back": "Back",
     "cancel": "Keep it",
     "done": "Delivery cancelled.",
-    "already": "This delivery was already cancelled."
+    "already": "This delivery was already cancelled.",
+    "orphanTitle": "Cancel this delivery whose order is missing",
+    "orphanHint": "The order of this delivery cannot be found (a settle-as-is verdict), so the delivery stays open. Once the payment is settled, cancel it here: only the delivery is cancelled and no money moves.",
+    "orphanNote": "The order of this delivery cannot be found, so the delivery is still open. Once the payment is settled it can be cancelled here."
   },
   "pickup": {
     "title": "Pickup judgement",
@@ -468,7 +471,29 @@
     "kind_checkIn": "Arrival at the drop-off (trucker)",
     "kind_attempt": "Attempt more than 5 km from every drop-off point (trucker)",
     "distance": "Distance to the nearest drop-off point",
-    "outOfRange": "More than 5 km from every drop-off point: kept as evidence, never counted as a check-in"
+    "outOfRange": "More than 5 km from every drop-off point: kept as evidence, never counted as a check-in",
+    "deadline": "Drop-off deadline",
+    "extension": "Deadline extended",
+    "extensionValue": "by {hours} hours, from {from} to {to}"
+  },
+  "dropoffExtend": {
+    "action": "Extend the drop-off deadline",
+    "title": "Extend the drop-off deadline once",
+    "hint": "Use this when the trucker reported a breakdown on the road (to support, by phone). If the trucker has not checked in at the drop-off by the new deadline, the order is judged then. It can be extended only once, and no money moves.",
+    "hours": "Hours added",
+    "hoursOption": "{hours} hours more",
+    "reason": "What the trucker reported",
+    "reasonHint": "10 to 500 characters. It is kept in the audit trail.",
+    "review": "Review",
+    "confirmQuestion": "Move the drop-off deadline {hours} hours later?",
+    "once": "This can be done only once for this order.",
+    "buyerWaits": "The buyer can report the goods as not delivered only after the new deadline, and is not told why. Tell the buyer by phone.",
+    "confirm": "Yes, extend",
+    "back": "Back",
+    "cancel": "Cancel",
+    "done": "The drop-off deadline is now {deadline}.",
+    "doneShort": "The drop-off deadline is extended.",
+    "already": "This extension was already applied."
   },
   "conduct": {
     "title": "Handoff conduct",
@@ -986,7 +1011,8 @@
     "action_double_escrow_refund": "Refund of a second payment decided (admin)",
     "action_admin_delivery_cancelled": "Delivery cancelled (admin)",
     "action_admin_pickup_reopened": "Pickup re-opened by an admin",
-    "action_admin_commission_changed": "Commission changed by an admin"
+    "action_admin_commission_changed": "Commission changed by an admin",
+    "action_dropoff_deadline_extended": "Drop-off deadline extended by an admin"
   },
   "analytics": {
     "title": "Transaction Volume",
@@ -1121,9 +1147,12 @@
     "ESCROW_021": "Only an admin in the admin group can do this.",
     "ESCROW_049": "This escrow is not a second payment, or it changed since the page was loaded. Reload the page and check the order's own escrow.",
     "DELIVERY_ADMIN_CANCEL_INVALID": "Give a reason of 10 to 500 characters for the cancel.",
-    "DELIVERY_ADMIN_CANCEL_NOT_ALLOWED": "This delivery cannot be cancelled here: it is not on the road, or its order says the goods arrived. Reload the page.",
+    "DELIVERY_ADMIN_CANCEL_NOT_ALLOWED": "This delivery cannot be cancelled here: it is not on the road, its order says the goods arrived, or (its order missing) nothing shows its payment is settled. Reload the page.",
     "DELIVERY_ADMIN_CANCEL_MONEY_HELD": "The payment is still held. Decide the money first (a dispute verdict or the refund), then cancel.",
     "DELIVERY_ADMIN_CANCEL_CHANGED": "The delivery, its order or the payment changed since the page was loaded. Reload and check before you try again.",
+    "DROPOFF_EXTEND_INVALID": "Check the form: the reason must be 10 to 500 characters and the hours within the allowed range.",
+    "DROPOFF_EXTEND_NOT_ALLOWED": "This drop-off deadline cannot be extended: it was extended once already, it has passed, the trucker checked in, or the order is no longer on the road. Reload the page.",
+    "DROPOFF_EXTEND_CHANGED": "The order changed since the page was loaded. Reload and check before you try again.",
     "PICKUP_REOPEN_INVALID": "Check the form: the reason must be 10 to 500 characters.",
     "PICKUP_REOPEN_NOT_ALLOWED": "This judgement cannot be re-opened any more. Reload to see the order as it is now.",
     "PICKUP_REOPEN_CHANGED": "The order, its delivery or its payment changed since the page was loaded. Reload and check before you try again.",

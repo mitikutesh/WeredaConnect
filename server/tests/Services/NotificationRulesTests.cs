@@ -917,6 +917,13 @@ public class NotificationRulesTests
             (Buyer, T.DeliveryCancelled), (Farmer, T.DeliveryCancelled));
     }
 
+    [Fact]
+    public void FUP352_AnAdminCancel_OfAPendingDeliveryWhoseOrderIsMissing_TellsNobody_TheGoodsNeverLeftTheFarm()
+    {
+        // The notice says "after pickup"; a pending delivery of a missing order (settle_as_is) was never picked up.
+        DeliveryWrite(Delivery("trucker", ("status", "pending")), AdminCancel).Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("escrow_refunded")]

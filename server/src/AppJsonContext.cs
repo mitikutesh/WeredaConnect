@@ -254,6 +254,10 @@ namespace WeredaConnect.Server;
 [JsonSerializable(typeof(AdminCheckInEvidenceDto))]
 // FUP-604: the drop-off check-in and attempt on the admin transaction and dispute views
 [JsonSerializable(typeof(AdminDropoffEvidenceDto))]
+// FUP-339: an admin's one extension of the drop-off deadline (T8)
+[JsonSerializable(typeof(AdminDropoffExtensionDto))]
+[JsonSerializable(typeof(DropoffExtensionRequest))]
+[JsonSerializable(typeof(DropoffExtensionResponse))]
 // GCR-07: the conduct stamps of the order's parties on the transaction view (reputation-api.md 9.5)
 [JsonSerializable(typeof(AdminConductDto))]
 [JsonSerializable(typeof(AdminConductPartyDto))]

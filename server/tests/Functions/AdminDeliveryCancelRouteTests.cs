@@ -386,10 +386,78 @@ public class AdminDeliveryCancelRouteTests
         _transactions.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task AMissingOrderRow_IsRefused()
+    // ===== FUP-352: a delivery whose order row is missing (after settle_as_is) =====
+
+    [Theory]
+    [InlineData("pending")] // a buyer_wins refunded with the goods still at the farm
+    [InlineData("pickedUp")]
+    [InlineData("inTransit")]
+    public async Task AMissingOrderRow_WithItsEscrowSettled_IsCancelled_AndAuditedAsMissing(string status)
     {
         _order = null;
+        _delivery = Delivery(status);
+
+        var response = await Cancel();
+
+        response.StatusCode.Should().Be(200, response.Body);
+        var body = Json(response);
+        body.GetProperty("fromStatus").GetString().Should().Be(status);
+        body.GetProperty("status").GetString().Should().Be("cancelled");
+        body.GetProperty("cancelReason").GetString().Should().Be("admin_cancelled");
+        body.GetProperty("message").GetString().Should().Contain("Its order is missing");
+
+        var items = _transactions.Should().ContainSingle().Subject.TransactItems;
+        items.Should().HaveCount(3, "the delivery, its audit row and the escrow check: there is no order row to check");
+        items[0].Update.ExpressionAttributeValues[":from"].S.Should().Be(status);
+        var audit = items[1].Put;
+        audit.Item["transactionId"].S.Should().Be(OrderId, "the timeline stays under the order id the delivery names");
+        audit.Item["action"].S.Should().Be("admin_delivery_cancelled");
+        audit.Item["fromState"].S.Should().Be(status);
+        audit.Item["metadata"].S.Should().Be($"orderStatus=missing;escrows={OrderEscrowId}:refunded;reason={Reason}");
+        items[2].ConditionCheck.TableName.Should().Be(EscrowsTable);
+        items[2].ConditionCheck.ExpressionAttributeValues[":status"].S.Should().Be("refunded");
+        items.Should().NotContain(i => i.ConditionCheck != null && i.ConditionCheck.TableName == OrdersTable);
+    }
+
+    [Fact]
+    public async Task AMissingOrderRow_WithNoEscrowFound_IsRefused()
+    {
+        _order = null;
+        _orderIndex.Clear();
+        _escrows.Clear();
+
+        var response = await Cancel();
+
+        response.StatusCode.Should().Be(409);
+        ErrorCode(response).Should().Be("DELIVERY_ADMIN_CANCEL_NOT_ALLOWED");
+        Json(response).GetProperty("error").GetProperty("message").GetString().Should().Contain("no payment behind it was found");
+        _transactions.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("dispute_resolved")] // settle_as_is recorded, the sweep has not settled it yet
+    [InlineData("released")]
+    [InlineData("escrowed")]
+    public async Task AMissingOrderRow_WhoseMoneyIsNotSettledYet_IsRefused(string escrowStatus)
+    {
+        _order = null;
+        _delivery = Delivery("pending");
+        _escrows[OrderEscrowId] = Escrow(OrderEscrowId, escrowStatus);
+
+        var response = await Cancel();
+
+        response.StatusCode.Should().Be(409);
+        ErrorCode(response).Should().Be("DELIVERY_ADMIN_CANCEL_MONEY_HELD");
+        _transactions.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("delivered")]
+    [InlineData("disputed")]
+    public async Task AMissingOrderRow_DoesNotOpenADeliveredOrDisputedDelivery(string status)
+    {
+        _order = null;
+        _delivery = Delivery(status);
 
         var response = await Cancel();
 

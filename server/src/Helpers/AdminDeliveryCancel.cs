@@ -11,6 +11,12 @@ namespace WeredaConnect.Server.Helpers;
 /// decided first through the paths that exist: a dispute verdict with a disposition (which closes the delivery
 /// itself) or a refund. Then the delivery is closed so that no handoff, check-in or drop-off code can act on it.
 /// </para>
+/// <para>
+/// FUP-352: a delivery whose order row is missing (left as it was by a <c>settle_as_is</c> verdict, escrow-protocol.md
+/// 2.21.0) is cancelled too, once an escrow behind it was found and every one is settled; such a delivery may also be
+/// <c>pending</c> (a <c>buyer_wins</c> refunded with the goods still at the farm), since no party and no refund of the
+/// missing order can close it.
+/// </para>
 /// </summary>
 public static class AdminDeliveryCancel
 {
@@ -71,13 +77,24 @@ public static class AdminDeliveryCancel
     public static bool IsReplay(IReadOnlyDictionary<string, object> delivery, int expectedVersion)
         => IsAdminCancelled(Str(delivery, "status"), Str(delivery, "cancelReason")) && Int(delivery, "version") == expectedVersion + 1;
 
-    /// <summary>Why this delivery cannot be cancelled by an admin (the 409's message), or null when it can.</summary>
-    public static string? DeliveryRefusalOf(IReadOnlyDictionary<string, object> delivery)
+    /// <summary>
+    /// FUP-352: whether the delivery names an order whose row is missing (read strongly consistent). A delivery without
+    /// an <c>orderId</c> (before 1.2.0) has no order, which is not the same.
+    /// </summary>
+    public static bool IsOrderMissing(string? orderId, IReadOnlyDictionary<string, object>? order)
+        => !string.IsNullOrEmpty(orderId) && order == null;
+
+    /// <summary>
+    /// Why this delivery cannot be cancelled by an admin (the 409's message), or null when it can. FUP-352: with its
+    /// order row missing (<paramref name="orderMissing"/>) a <c>pending</c> delivery can be cancelled too.
+    /// </summary>
+    public static string? DeliveryRefusalOf(IReadOnlyDictionary<string, object> delivery, bool orderMissing = false)
     {
         var status = Str(delivery, "status");
         return status switch
         {
             _ when CancellableStatuses.Contains(status) => null,
+            "pending" when orderMissing => null,
             "pending" => "The delivery was not picked up yet: any party can cancel it before pickup, and a refund of the order cancels it.",
             "delivered" or "disputed" =>
                 $"The buyer confirmed this handoff (the delivery is {status}): settle it through the dispute verdict, not a cancel.",
@@ -88,18 +105,14 @@ public static class AdminDeliveryCancel
 
     /// <summary>
     /// Why the delivery's order does not allow the cancel (the 409's message), or null when it does. A delivery
-    /// without an <c>orderId</c> (before 1.2.0) has no order to check; one whose order row is missing is refused.
+    /// without an <c>orderId</c> (before 1.2.0) has no order to check. FUP-352: one whose order row is missing has no
+    /// order to check either; its escrows decide (<see cref="OrphanMoneyRefusalOf"/>, then <see cref="FirstHeldEscrow"/>).
     /// </summary>
     public static string? OrderRefusalOf(string? orderId, IReadOnlyDictionary<string, object>? order)
     {
-        if (string.IsNullOrEmpty(orderId))
+        if (string.IsNullOrEmpty(orderId) || order == null)
         {
             return null;
-        }
-
-        if (order == null)
-        {
-            return "The delivery's order cannot be found, so its money cannot be checked: nothing was written.";
         }
 
         var status = Str(order, "status");
@@ -121,10 +134,24 @@ public static class AdminDeliveryCancel
     public static IReadOnlyDictionary<string, object>? FirstHeldEscrow(IEnumerable<IReadOnlyDictionary<string, object>> escrows)
         => escrows.FirstOrDefault(e => !SettledEscrowStatuses.Contains(Str(e, "status")));
 
+    /// <summary>
+    /// FUP-352: why a delivery whose order row is missing cannot be cancelled for its money (the 409's message), or
+    /// null when an escrow behind it was found. With no order and no escrow nothing shows that the money is settled.
+    /// <see cref="FirstHeldEscrow"/> then checks that every escrow found is settled.
+    /// </summary>
+    public static string? OrphanMoneyRefusalOf(IReadOnlyCollection<IReadOnlyDictionary<string, object>> escrows)
+        => escrows.Count > 0
+            ? null
+            : "The delivery's order cannot be found and no payment behind it was found, so nothing shows that its money is "
+              + "settled: nothing was written.";
+
     /// <summary>The 409's message for an escrow that still holds or governs money.</summary>
     public static string MoneyHeldMessage(IReadOnlyDictionary<string, object> escrow)
         => $"The payment is not decided yet (escrow {Str(escrow, "escrowId")} is {Str(escrow, "status")}). Decide the money first: "
            + "a dispute verdict with a disposition (which cancels the delivery itself) or the refund. Nothing was written.";
+
+    /// <summary><c>orderStatus</c> of the audit row for a delivery whose order row is missing (FUP-352).</summary>
+    public const string MissingOrderStatus = "missing";
 
     /// <summary>The audit row's metadata: what was checked, then the reason (last, as it may hold any character).</summary>
     public static string AuditMetadata(string? orderStatus, IEnumerable<IReadOnlyDictionary<string, object>> escrows, string reason)

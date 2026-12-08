@@ -371,6 +371,8 @@ The trucker's `arrived_dropoff` check-in (it needs GPS and the arrival photo, `C
 
 The buyer, farmer and trucker see `dropoffConfirmAt` (T9) on the order while it waits for T9.
 
+An admin may move T8 once, 1 to 48 hours later, after the trucker reported a breakdown (section 15.6). The parties see the new `dropoffDeadlineAt` on their next sync.
+
 ### 9.2 The judgement
 
 Each judgement runs at its deadline plus 1 minute and stamps `dropoffJudgement` and `dropoffJudgedAt`.
@@ -530,11 +532,13 @@ Reminders:
 | Farmer | T3 - 6 h | window from funding to T3 at least 12 h; row has a stored `farmerResponse` | `farmerReminderAt` | farmer: `request_reminder` |
 | Trucker | T4 - 6 h | window from asked to T4 at least 12 h | `truckerReminderAt` | trucker: `request_reminder` |
 | Buyer choice | T5 - 6 h | always (the window is always the full 48 h) | `buyerChoiceReminderAt` | buyer: `request_reminder` |
-| Pickup check-in | T7 - 6 h, never before the check-in window opens | pickup judgement pending, a check-in kind missing | `pickupReminderAt` | each party whose check-in is missing: `pickup_reminder` |
+| Pickup check-in | T7 - 6 h, never before the check-in window opens | pickup judgement pending, a check-in kind missing, the order's delivery not picked up yet | `pickupReminderAt` | each party whose check-in is missing: `pickup_reminder` |
 | Silent buyer | T9 - 6 h | after the check-in's receipt | `dropoffReminderAt` | buyer: `delivery_confirm_reminder` |
 | Rating | 48 to 51 h after the delivery was confirmed | buyer has not rated a ratee, no dispute anywhere | `ratingReminderAt` | buyer: `rating_reminder` |
 
 A marker stamped only after its deadline (the cron was down) tells nobody. Markers are written without changing the order `version`.
+
+Both check-in reminders read the order's delivery first, because an order can lag its delivery (a scan whose order follow was lost). Pickup check-in: when the delivery is already `pickedUp` or later, no reminder goes, the log says `lags its delivery`, and the order is looked at again an hour later until the pickup judgement finds the pickup and the order follows it. Silent buyer: section 9.2. When the delivery cannot be read, the reminder goes as before.
 
 Worked timeline (commitments on, trip order, times in UTC):
 
@@ -664,7 +668,7 @@ Tab "Missed deadlines" (`source=deadline`) reads the `DeadlineIndex`: first part
 
 ### 15.2 Admin actions on an order
 
-All three are `POST /admin/orders/{orderId}/{action}`, admin pool, `admin` group only (else 403). Any other action: `404 ADMIN_002`. A missing body or bad JSON: `400 ADMIN_005`. No such order: `404 ADMIN_012`. Tables not configured: `503 ADMIN_004`.
+All four are `POST /admin/orders/{orderId}/{action}`, admin pool, `admin` group only (else 403). Any other action: `404 ADMIN_002`. A missing body or bad JSON: `400 ADMIN_005`. No such order: `404 ADMIN_012`. Tables not configured: `503 ADMIN_004`.
 
 ### 15.3 Re-open a judged pickup (`reopen-pickup`)
 
@@ -717,6 +721,22 @@ Then the trucker's `NO_SHOW` is excused with the note "Excused: support re-opene
 ### 15.5 Change the commission of an unpaid order (`commission`)
 
 Body: `commissionRate` (0 to 0.20, at most 4 decimals), `reason` (10 to 500), `expectedVersion`. Only while the order is `created` or `pending_payment`, has no `paymentVerifiedAt` and no active payment hold. Recomputes `commissionAmount` and `orderTotal`; the farmer's and trucker's legs never change. The buyer is told (`order_commission_changed`). Errors: `COMMISSION_CHANGE_INVALID`, `COMMISSION_CHANGE_NOT_ALLOWED`, `COMMISSION_CHANGE_CHANGED`. Details are in chapter 06.
+
+### 15.6 Extend the drop-off deadline once (`extend-dropoff`)
+
+Console: transaction page, "Drop-off check-in" card, "Extend the drop-off deadline". Use it when the trucker reported a breakdown on the road (today they call support; there is no in-app report yet). The card shows the drop-off deadline as stored and, once made, the extension (hours, from, to, when).
+
+Request body: `reason` (10 to 500 characters after trimming: write what the trucker reported, it is kept in the audit trail), `expectedVersion` (the order version the page read), `hours` (1 to 48). The console offers 12, 24 or 48 hours. The bound of 48 hours is a server constant (`DropoffExtension.MaxHours`); the spec names none, so the owner may set another.
+
+Preconditions, in order (each refusal writes nothing):
+
+1. Same request again (the stored extension was made from `expectedVersion`): `200` with `alreadyApplied: true`.
+2. The order version equals `expectedVersion`, else `409 DROPOFF_EXTEND_CHANGED`.
+3. The order is `pickup_confirmed` or `in_transit`, stamped for the drop-off judgement, not extended before (once only), `dropoffJudgement: pending`, with `dropoffClassification` on, a `dropoffDeadlineAt`, no counted drop-off check-in (that order waits for T9, not T8), and T8 not passed. Else `409 DROPOFF_EXTEND_NOT_ALLOWED` with the reason.
+
+Effects, in one transaction: `dropoffDeadlineAt` moves to T8 plus `hours`, `version` + 1, the server-only stamp `dropoffExtension` (`at`, `hours`, `fromDeadlineAt`, `toDeadlineAt`, `fromVersion`), the next deadline re-derived from the written row (so the order is judged at the new T8 plus 1 minute), and the audit row `dropoff_deadline_extended` (metadata `from=..;to=..;hours=..;reason=..`; the timeline says "Drop-off deadline extended by an admin"). Log `DROPOFF_DEADLINE_EXTENDED`. No money, delivery, trip or reputation moves and nobody gets a push. Know this before you extend: the buyer can report the goods as not delivered only after the drop-off deadline (chapter 07), so the extension also makes the buyer wait up to the added hours longer, and the buyer's app only says "The goods are still on the way" with the new time. Tell the buyer by phone why. Answers: `400 DROPOFF_EXTEND_INVALID` (with `field`), `409 DROPOFF_EXTEND_NOT_ALLOWED`, `409 DROPOFF_EXTEND_CHANGED`.
+
+Sources: server/src/Functions/AdminFunction.DropoffExtension.cs (HandleDropoffExtensionAsync, ExtensionRequestProblem), server/src/Helpers/DropoffExtension.cs (RefusalOf, MaxHours, ExtendedDeadline, IsReplay, ViewOf), server/src/Helpers/DropoffJudgement.cs (EvidenceOf), admin/src/components/transactions/ExtendDropoff.tsx, admin/src/components/transactions/DropoffEvidenceCard.tsx, admin/src/i18n/en.json (dropoffExtend, errors.DROPOFF_EXTEND_*)
 
 Sources: admin/src/pages/StuckOrdersPage.tsx, admin/src/i18n/en.json (stuckOrders, pickup.reopen, pickup.noShowReopen), server/src/Functions/AdminFunction.Legs.cs (HandleListStuckOrdersAsync, OverdueDeadline, StuckOrderGrace, StuckOrderMaxPages), server/src/Data/AdminQueueFields.cs, server/src/Functions/AdminFunction.PickupReopen.cs (HandleOrderActionAsync, ReopenRequestProblem), server/src/Helpers/PickupReopen.cs (RefusalOf, HandoffRefusalOf, HoldsMoney, QueuePlanOf), server/src/Functions/AdminFunction.NoShowReopen.cs, server/src/Helpers/NoShowReopen.cs (RefusalOf, NoShowEvent, ExcuseNote, TripUnavailableCode), specs/contracts/order-lifecycle.md (Admin commission change)
 

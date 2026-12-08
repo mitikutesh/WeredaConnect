@@ -144,6 +144,8 @@ const TRANSACTION_AUDIT_ACTIONS = [
   "admin_pickup_reopened",
   // The negotiated commission: an admin agreed another rate for one unpaid order (entity order)
   "admin_commission_changed",
+  // FUP-339: an admin extended the drop-off deadline T8 once (entity order)
+  "dropoff_deadline_extended",
   // ESC-36: the drop-off judgement stamp, and the system's confirm of a silent buyer's delivery
   "dropoff_judged",
   "delivery_auto_confirmed",

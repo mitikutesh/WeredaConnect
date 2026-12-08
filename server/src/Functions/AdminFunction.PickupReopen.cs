@@ -23,8 +23,9 @@ public partial class AdminFunction
 
     /// <summary>
     /// POST /admin/orders/{orderId}/{action}: <c>reopen-pickup</c> with
-    /// <c>{exit, reason, expectedVersion, deadlineHours?}</c>, <c>reopen-no-show</c> (FUP-330, its own file) or
-    /// <c>commission</c> (order-lifecycle 2.26.0, its own file). Any other action is <c>404 ADMIN_002</c>.
+    /// <c>{exit, reason, expectedVersion, deadlineHours?}</c>, <c>reopen-no-show</c> (FUP-330, its own file),
+    /// <c>commission</c> (order-lifecycle 2.26.0, its own file) or <c>extend-dropoff</c> (FUP-339, its own file). Any
+    /// other action is <c>404 ADMIN_002</c>.
     /// <list type="bullet">
     /// <item><c>pending</c>: <c>pickupJudgement</c> back to <c>pending</c>, <c>pickupDeadlineAt</c> now plus
     /// <c>deadlineHours</c>, <c>pickupJudgedAt</c> and the overdue notice removed, the check-ins kept (a late
@@ -52,6 +53,12 @@ public partial class AdminFunction
         if (action == OrderCommissionChange.Action)
         {
             return await HandleCommissionChangeAsync(orderId, request, context);
+        }
+
+        // FUP-339: the one extension of the drop-off deadline T8 (AdminFunction.DropoffExtension.cs).
+        if (action == DropoffExtension.Action)
+        {
+            return await HandleDropoffExtensionAsync(orderId, request, context);
         }
 
         if (action != PickupReopen.Action)

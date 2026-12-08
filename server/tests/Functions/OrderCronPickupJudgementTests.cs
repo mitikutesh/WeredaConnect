@@ -381,6 +381,107 @@ public class OrderCronPickupJudgementTests
         await AssertNoTransition();
     }
 
+    // FUP-697: the order can lag its delivery (a scanned pickup whose order follow was lost); the reminder reads the
+    // delivery first, as the silent buyer's reminder does (FUP-400).
+    [Theory]
+    [InlineData("pickedUp")]
+    [InlineData("inTransit")]
+    [InlineData("delivered")]
+    [InlineData("disputed")]
+    public async Task FUP697_ADeliveryAlreadyPickedUp_GetsNoReminder_TheOrderIsLookedAtAgain(string status)
+    {
+        Serve(Order(minutesAgo: -180, selfPickup: false, Arrived()));
+        _deliveries.GetByIdAsync(DeliveryId, true).Returns(Delivery(status));
+
+        var actual = await RunAsync();
+
+        Assert.Contains("\"pickupReminders\":\"0\"", actual.Body);
+        Assert.Contains("\"pickupJudged\":\"0\"", actual.Body);
+        Assert.Contains("lags its delivery", Logs);
+        await _orders.DidNotReceive().TryStampAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>(),
+            Arg.Any<IReadOnlyDictionary<string, string>>());
+        // Looked at again an hour on (the sweep's retry), the reminder's kind kept, until the judgement finds the pickup.
+        await _orders.Received(1).TrySetDeadlineAsync(OrderId, Arg.Any<string>(), 7, Arg.Is<OrderDeadline?>(d =>
+            d != null && d.Value.Kind == OrderDeadlines.Kind.PickupReminder
+            && d.Value.At > _now.AddMinutes(55) && d.Value.At < _now.AddMinutes(65)));
+        await AssertNoTransition();
+    }
+
+    // FUP-697 review: the retry is never later than the judgement, which reads the delivery and follows the pickup.
+    [Fact]
+    public async Task FUP697_ALaggingOrder_WhoseJudgementComesWithinTheHour_IsLookedAtAgainAtTheJudgementTime()
+    {
+        Serve(Order(minutesAgo: -30, selfPickup: false, Arrived()));
+        _deliveries.GetByIdAsync(DeliveryId, true).Returns(Delivery("pickedUp"));
+
+        var actual = await RunAsync();
+
+        Assert.Contains("\"pickupReminders\":\"0\"", actual.Body);
+        var judgeAt = _now.AddMinutes(30) + PickupJudgement.SettleMargin;
+        await _orders.Received(1).TrySetDeadlineAsync(OrderId, Arg.Any<string>(), 7, Arg.Is<OrderDeadline?>(d =>
+            d != null && d.Value.Kind == OrderDeadlines.Kind.PickupJudgement
+            && Math.Abs((d.Value.At - judgeAt).TotalSeconds) < 1));
+        await AssertNoTransition();
+    }
+
+    [Fact]
+    public void FUP697_TheReminderRetry_IsAnHourOn_OrAtTheJudgementWhenThatComesFirst()
+    {
+        var now = new DateTime(2026, 12, 8, 6, 0, 0, DateTimeKind.Utc);
+
+        Assert.Equal(new OrderDeadline(now.AddHours(1), OrderDeadlines.Kind.PickupReminder),
+            OrderCronFunction.PickupReminderRetry(now, now.AddHours(3)));
+        Assert.Equal(new OrderDeadline(now.AddMinutes(40), OrderDeadlines.Kind.PickupJudgement),
+            OrderCronFunction.PickupReminderRetry(now, now.AddMinutes(40)));
+        Assert.Equal(new OrderDeadline(now.AddHours(1), OrderDeadlines.Kind.PickupJudgement),
+            OrderCronFunction.PickupReminderRetry(now, now.AddHours(1)));
+    }
+
+    [Theory]
+    [InlineData("pending")]
+    [InlineData("cancelled")]
+    public async Task FUP697_ADeliveryNotPickedUp_IsRemindedOfAsBefore(string status)
+    {
+        Serve(Order(minutesAgo: -180, selfPickup: false, Arrived()));
+        _deliveries.GetByIdAsync(DeliveryId, true).Returns(Delivery(status));
+
+        var actual = await RunAsync();
+
+        Assert.Contains("\"pickupReminders\":\"1\"", actual.Body);
+        await _orders.Received(1).TryStampAsync(OrderId,
+            Arg.Is<Dictionary<string, object>>(f => f.Count == 1 && f.ContainsKey(PickupJudgement.ReminderAtField)),
+            Arg.Any<IReadOnlyDictionary<string, string>>());
+    }
+
+    [Fact]
+    public async Task FUP697_ADeliveryThatCannotBeRead_IsRemindedOfAsBefore()
+    {
+        Serve(Order(minutesAgo: -180, selfPickup: false, Arrived()));
+        _deliveries.GetByIdAsync(DeliveryId, true).ThrowsAsync(new InvalidOperationException("throttled"));
+
+        var actual = await RunAsync();
+
+        Assert.Contains("\"pickupReminders\":\"1\"", actual.Body);
+        Assert.Contains("the reminder goes as before", Logs);
+        await _orders.Received(1).TryStampAsync(OrderId,
+            Arg.Is<Dictionary<string, object>>(f => f.Count == 1 && f.ContainsKey(PickupJudgement.ReminderAtField)),
+            Arg.Any<IReadOnlyDictionary<string, string>>());
+        await AssertNoTransition();
+    }
+
+    [Fact]
+    public async Task FUP697_AnOrderWithoutADelivery_IsRemindedOfAsBefore()
+    {
+        var order = Order(minutesAgo: -180, selfPickup: false, Arrived());
+        order.Remove("activeDeliveryId");
+        Serve(order);
+
+        var actual = await RunAsync();
+
+        Assert.Contains("\"pickupReminders\":\"1\"", actual.Body);
+        await _deliveries.DidNotReceive().GetByIdAsync(Arg.Any<string>(), Arg.Any<bool>());
+    }
+
     [Fact]
     public async Task FUP286_WithTheFlagOff_TheReminderIsNeverSent_TheStampAloneIsCleared()
     {

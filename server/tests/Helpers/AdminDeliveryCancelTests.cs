@@ -33,8 +33,32 @@ public class AdminDeliveryCancelTests
         => AdminDeliveryCancel.OrderRefusalOf(null, null).Should().BeNull();
 
     [Fact]
-    public void OrderRefusalOf_AMissingOrderRow_IsRefused()
-        => AdminDeliveryCancel.OrderRefusalOf("order-1", null).Should().Contain("cannot be found");
+    public void OrderRefusalOf_AMissingOrderRow_HasNoOrderToCheck_ItsEscrowsDecide()
+    {
+        // FUP-352: after settle_as_is the order row may be missing; the escrows behind the delivery decide.
+        AdminDeliveryCancel.OrderRefusalOf("order-1", null).Should().BeNull();
+        AdminDeliveryCancel.IsOrderMissing("order-1", null).Should().BeTrue();
+        AdminDeliveryCancel.IsOrderMissing(null, null).Should().BeFalse("a delivery from before orders names none");
+        AdminDeliveryCancel.IsOrderMissing("order-1", Row(("status", "cancelled"))).Should().BeFalse();
+    }
+
+    [Fact]
+    public void DeliveryRefusalOf_APendingDeliveryOfAMissingOrder_IsAllowed()
+    {
+        // FUP-352: a buyer_wins settled as is, the goods still at the farm: no party and no refund can close it.
+        AdminDeliveryCancel.DeliveryRefusalOf(Row(("status", "pending")), orderMissing: true).Should().BeNull();
+        AdminDeliveryCancel.DeliveryRefusalOf(Row(("status", "pickedUp")), orderMissing: true).Should().BeNull();
+        AdminDeliveryCancel.DeliveryRefusalOf(Row(("status", "delivered")), orderMissing: true).Should().Contain("dispute verdict");
+        AdminDeliveryCancel.DeliveryRefusalOf(Row(("status", "cancelled")), orderMissing: true).Should().Contain("already cancelled");
+    }
+
+    [Fact]
+    public void OrphanMoneyRefusalOf_NoEscrowFound_IsRefused_AnyEscrowFound_LeavesItToTheSettledCheck()
+    {
+        AdminDeliveryCancel.OrphanMoneyRefusalOf(Array.Empty<Dictionary<string, object>>())
+            .Should().Contain("no payment behind it was found").And.Contain("nothing was written");
+        AdminDeliveryCancel.OrphanMoneyRefusalOf(new[] { Row(("escrowId", "e1"), ("status", "refunded")) }).Should().BeNull();
+    }
 
     [Theory]
     [InlineData("pickup_confirmed")]
@@ -123,5 +147,10 @@ public class AdminDeliveryCancelTests
             "orderStatus=in_transit;escrows=escrow-order-o1:refunded;reason=Truck broke down; goods back with the farmer.");
         AdminDeliveryCancel.AuditMetadata(null, Array.Empty<Dictionary<string, object>>(), "No order and no escrow at all.")
             .Should().Be("orderStatus=none;escrows=none;reason=No order and no escrow at all.");
+        AdminDeliveryCancel.AuditMetadata(AdminDeliveryCancel.MissingOrderStatus, new[]
+            {
+                Row(("escrowId", "escrow-order-o1"), ("status", "refunded"))
+            }, "Order row lost; refunded as is.")
+            .Should().Be("orderStatus=missing;escrows=escrow-order-o1:refunded;reason=Order row lost; refunded as is.");
     }
 }

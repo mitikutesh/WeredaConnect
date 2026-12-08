@@ -1,7 +1,7 @@
 # Order Lifecycle Contract (Status Levels & Escrow Semantics)
 
 ## Version
-2.34.0
+2.35.0
 
 ## Parties
 - **Mobile / Web** (client) — displays the status timeline, requests buyer/farmer/logistics transitions via `POST /sync`
@@ -222,6 +222,7 @@ Client previews of an order total (place order, the listing detail price breakdo
 - **Server-only since 2.15.0** (ESC-34): `pickupJudgement`, `pickupJudgedAt`, `checkIns`, `pickupLatitude` and `pickupLongitude` are dropped from create and update payloads. `GET /orders`, `GET /orders/{id}` and the `/sync` order rows return `pickupJudgement`, `pickupJudgedAt` and `checkIns` (per kind `{receivedAt, capturedAt?, distanceChecked, late}`, no coordinates and no sender); the stamped `pickupLatitude` and `pickupLongitude` are never returned. See Pickup judgement.
 - **Server-only since 2.23.0** (FUP-286, FUP-338): the reminder markers `pickupReminderAt` and `dropoffReminderAt` are dropped from create and update payloads and are not in `GET /orders` or `GET /orders/{id}`; a sync result's raw `serverData` may echo them, and clients ignore them.
 - **Server-only since 2.28.0** (GCR-12): the rating reminder marker `ratingReminderAt`, the same way (dropped from create and update payloads, so a client can neither plant nor clear it; not in `GET /orders` or `GET /orders/{id}`).
+- **Server-only since 2.35.0** (FUP-339): an admin's extension stamp of T8, `dropoffExtension` (`at`, `hours`, `fromDeadlineAt`, `toDeadlineAt`, `fromVersion`), the same way (dropped from create and update payloads, not in `GET /orders` or `GET /orders/{id}`); the moved `dropoffDeadlineAt` is returned as before. See Drop-off judgement.
 - **Server-only since 2.2.0**: `pickupPlace` (the listing's `locationName`) and `dropoffPlace` (the buyer's registered woreda) are stamped at create from the listing and buyer profile reads the create already makes, dropped from client payloads, and returned by `GET /orders`, `GET /orders/{id}` and `/sync` rows. Either is absent when its source is empty or on an order from before 2.2.0.
 - **`cancelReason`** is the buyer's free text on every cancel except the transport-failure cancel, where the server writes the code `transport_failed_buyer_cancelled` and keeps the buyer's text in `cancelNote` (1.15.0). The sweeps write the code `escrow_refunded`. Server codes are reserved: a client `cancelReason` that spells one (`transport_failed_buyer_cancelled`, `escrow_refunded`, or a spec 4.6 code such as `buyer_withdrew`; case and surrounding spaces ignored) is stored as `cancelNote` instead, on create and on every update. Since 2.0.0 the server also writes `buyer_withdrew` (a buyer's cancel of an unpaid order that sends no reason), `transport_failed_buyer_cancelled` (the buyer's cancel in `awaiting_transport`), `farmer_cancelled`, `farmer_response_expired` and `transport_not_arranged`, each with `cancelledBy`, since 2.4.0 `listing_out_of_stock` (a funding that lost the listing's stock, `cancelledBy: system`), and since 2.15.0 `farmer_no_show` and `buyer_no_show` (the pickup judgement, `cancelledBy: system`); the reserved list covers them.
 - **Unknown keys** are rejected: `ORDER_VALIDATION: Unknown fields: a, b`.
@@ -719,7 +720,12 @@ is no longer `pickedUp` or `inTransit` gets no marker, and the order follows it 
 judgement would (a confirmed delivery takes the order to `delivered` with judgement `closed` and the
 escrow stamped as a confirm stamps it; a party's dispute or a cancel ends the judgement; every write
 conditioned on what was read). A delivery that cannot be read (no `activeDeliveryId`, a failed read, no row) is
-reminded of as before. The pickup reminder does not read the delivery (FUP-697).
+reminded of as before. Since 2.35.0 (FUP-697) the pickup reminder reads the order's delivery first too (its
+`activeDeliveryId`, strongly consistent): a delivery already picked up or later (any status but `pending` and
+`cancelled`) gets no reminder and no marker, and the order is looked at again an hour later (never after the
+pickup judgement's time, `pickupDeadlineAt` plus one minute), until its pickup judgement finds the pickup and the
+order follows it; a delivery that cannot be read (no `activeDeliveryId`, a
+failed read, no row) is reminded of as before.
 
 `pickup_waiting` is not a deadline anything acts on: the order waits for its pickup or its cancel
 after the overdue notice went out, and the entry lets the admin's Stuck Orders list it with a Query
@@ -1166,6 +1172,18 @@ only with `COMMITMENTS_ENABLED`; before it goes on, the client FUP-336 and the b
   drop-off deadline. With the flag on, the daily `deadline_repair` also walks `pickup_confirmed` and `in_transit`. With the
   flag turned off while orders wait, a pending order's stamp is cleared when it falls due (stored as a null
   attribute) and the order leaves the index. With the flag off nothing here applies.
+- **An admin's extension of T8 (2.35.0, FUP-339, spec E7).** After the trucker reported a breakdown, an admin may
+  move `dropoffDeadlineAt` once, 1 to 48 hours later (`POST /admin/orders/{orderId}/extend-dropoff`, the route `POST
+  /admin/orders/{orderId}/{action}`, admin group only; the full rules in `delivery-verification-api.md` 2.31.0 P.4).
+  Only a `pickup_confirmed` or `in_transit` order with `dropoffJudgement: pending`, no counted drop-off check-in,
+  T8 not passed and no extension yet, with the judgement on. One version-CAS write (version plus one) moves
+  `dropoffDeadlineAt`, stamps the server-only `dropoffExtension` and re-derives the next deadline from the written
+  row, so the index entry moves with it (`delivery_overdue` at the new T8 plus one minute); the audit row
+  `dropoff_deadline_extended` is in the same transaction. No status, money or notification moves; a second
+  extension is refused (`409 DROPOFF_EXTEND_NOT_ALLOWED`). The buyer's `not_delivered` dispute of goods on the road
+  opens at `dropoffDeadlineAt` (`escrow-protocol.md` 2.28.0), so it opens at the new T8 too: the buyer waits up to
+  the added hours longer and is not told why (FUP-732). The bound of 48 hours is a server constant the spec does
+  not name (an owner question).
 
 ## Admin commission change (2.26.0)
 
@@ -1230,6 +1248,7 @@ confirm step naming the old and the new total.
 
 ## Changelog
 
+- **2.35.0 (2026-12-08)**: Drop-off and pickup follow-ups (FUP-339, FUP-697). An admin extends T8 once (Drop-off judgement, "An admin's extension of T8"; `delivery-verification-api.md` 2.31.0): `POST /admin/orders/{orderId}/extend-dropoff` moves `dropoffDeadlineAt` 1 to 48 hours later (the bound a server constant, an owner question) on a `pickup_confirmed` or `in_transit` order whose drop-off judgement is pending with no counted check-in and T8 not passed, stamps the new server-only `dropoffExtension` (dropped from client payloads, never returned) and writes `dropoff_deadline_extended`; the deadline index moves with the write, and the buyer's `not_delivered` dispute opens at the new T8 too. The pickup check-in reminder reads the order's delivery first (Deadlines, FUP-697): a delivery already picked up or later gets no `pickupReminderAt` and the order is looked at again an hour later, or at its pickup judgement when that comes first; an unreadable delivery is reminded of as before. No new status or client-model change.
 - **2.34.0 (2026-12-08)**: Payment method hygiene (FUP-71, `sync-protocol.md` 1.85.0, `data-models.md` 1.31.0): `paymentMethod` is `telebirr`, `cbe_transfer`, or none (null or empty), on create and on update, in mock and live mode; any other value is refused by the field rules with `ORDER_VALIDATION: paymentMethod must be telebirr or cbe_transfer.` and nothing is written (before, any string was stored, and mock mode funded it). A create without a method stores none (null and empty are not stored); an update's null or empty method is dropped and the stored one stays. The mobile create no longer writes the `cbe_transfer` default (the web create never did); the checkout names the rail on `payment_submitted` as before. Apps released before 2.34.0 still send `cbe_transfer` at create and are accepted. The FUP-20 live gate is unchanged: a live `payment_submitted` with `cbe_transfer` is `ORDER_PAYMENT_METHOD_UNAVAILABLE`; an unknown rail is now refused before it.
 - **2.32.0 (2026-12-04)**: Drop-off follow-ups, behind `dropoffClassification` (FUP-400, FUP-394). The `queued` judgement's stamp tells the three parties that the delivery is under review (`notifications-api.md` 1.12.0, `dispute_opened` with `reason: queued`); the write itself is unchanged. The silent buyer's reminder reads the order's delivery first and stamps no `dropoffReminderAt` for a delivery known to have left the road, and the order follows that delivery at once, as at T9; an unreadable delivery is reminded of as before. FUP-394: after lowering `silent-buyer-hours` (or raising `reminder-lead-hours`), the order timings runbook starts new containers on the Lambdas that read the timings and then runs `deadline_repair` (Drop-off judgement, "T9 on the order"); no code change for it. No new status, field or client-model change.
 - **2.31.0 (2026-12-04)**: Payment reasons of a refused cancel (FUP-180, `sync-protocol.md` 1.81.0): the money check of the transport-failure cancel and of a funded order's close names its reason before the unchanged sentence, `ORDER_CANCEL_NOT_ALLOWED: payment_disputed|payment_settling|payment_held: The payment is being settled or reviewed.`; after a transaction an escrow refused, the escrows are read again for it. 2.30.0 was not used (the change it was kept for shipped as 2.32.0).

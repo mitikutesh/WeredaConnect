@@ -872,7 +872,8 @@ public static partial class NotificationRules
     /// status, so the order row tells nobody. LT-07: the <c>nearbyNotifiedAt</c> stamp, a check-in put the truck
     /// within 5 km of the drop-off, and the buyer hears <c>truck_nearby</c> with the distance and the minutes the
     /// stamp carries. Each is written once (conditionally), so each is told once; any other status change says
-    /// nothing here (the order's mirror tells the parties).
+    /// nothing here (the order's mirror tells the parties). FUP-352: an admin's cancel of a <c>pending</c> delivery whose
+    /// order row is missing tells nobody: the notice says "after pickup", and the goods never left the farm.
     /// </summary>
     private static IReadOnlyList<NotificationEvent> DeriveDeliveryMarkers(StreamImage old, StreamImage row)
     {
@@ -887,6 +888,11 @@ public static partial class NotificationRules
         if (AdminDeliveryCancel.IsAdminCancelled(row.String("status"), row.String("cancelReason"))
             && old.String("status") != "cancelled")
         {
+            if (old.String("status") == "pending")
+            {
+                return NoEvents;
+            }
+
             events.Add(row.String("buyerId"), NotificationTypes.DeliveryCancelled);
             events.Add(row.String("farmerId"), NotificationTypes.DeliveryCancelled);
             events.Add(row.String("truckerId"), NotificationTypes.DeliveryCancelled);

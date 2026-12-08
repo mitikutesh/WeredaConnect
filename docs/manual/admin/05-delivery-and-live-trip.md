@@ -101,6 +101,7 @@ Sources: server/src/Functions/DeliveryFunction.cs (HandleGetDeliveriesAsync, Han
 | `pickedUp` or `inTransit` | `delivered` | System (order cron, T9) | Only with `dropoffClassification` on (section 5.6). |
 | `pickedUp` or `inTransit` | `disputed` | System (order cron, T8 or T9) | Only with `dropoffClassification` on. |
 | `pickedUp` or `inTransit` | `cancelled` | Admin | Admin cancel after pickup (section 8.3), once the money is decided. |
+| `pending`, `pickedUp` or `inTransit`, order row missing | `cancelled` | Admin | Admin cancel of a delivery whose order is missing, after a `settle_as_is` verdict (section 8.3), once its money is settled. |
 | `delivered` | `disputed` | Any party | Within 48 hours of `confirmedAt`. At or above the step-up threshold (default 10,000 ETB) a fresh password is needed (`AUTH_040`). The escrow is frozen first. |
 
 No party can cancel after pickup. The refusal is `DELIVERY_CANCEL_NOT_ALLOWED: A delivery can be cancelled only before pickup (status: ...). After pickup, open a dispute or contact support.`
@@ -336,6 +337,8 @@ Run by the order cron's `commitment_deadlines` action, every 15 minutes, only wi
 | T9 passed, anything above missing | Frozen and `disputed` with reason `silent_buyer`; no reputation event |
 | Money can be neither frozen nor confirmed | Nothing moves; the order enters the admin queue and is stamped `queued`; the buyer, farmer and trucker are told once that the delivery is under review |
 | A party confirmed or disputed first | The judgement is closed (`closed`) |
+
+An admin may move T8 once, 1 to 48 hours later, when the trucker reported a breakdown (chapter 04, section 15.6). The order is then judged at the new T8 as any other, and the buyer can report the goods as not delivered only from the new T8.
 
 After the system's confirm or dispute of the trip's last delivery on the road, the trip becomes `delivered` as after a party's (section 2, trip completion). It runs right after the delivery write, so a lost order write does not keep the trip `inTransit`, and again on the next run that finishes such a lost order write.
 
@@ -595,12 +598,15 @@ Server preconditions, in order:
 | Delivery exists, not deleted | `404 ADMIN_018` |
 | Same request again (already admin-cancelled from this version) | `200` with `alreadyCancelled: true`, nothing written |
 | Version equals the page's version | `409 DELIVERY_ADMIN_CANCEL_CHANGED` |
-| Delivery is `pickedUp` or `inTransit` | `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (pending: any party can cancel; delivered or disputed: use the dispute verdict) |
-| Order exists and is `pickup_confirmed`, `in_transit`, `dispute_resolved`, `cancelled` or `rejected` | `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (an order still `accepted` must catch up with its delivery first) |
+| Delivery is `pickedUp` or `inTransit`, or `pending` when its order row is missing | `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (pending: any party can cancel; delivered or disputed: use the dispute verdict) |
+| Order is `pickup_confirmed`, `in_transit`, `dispute_resolved`, `cancelled` or `rejected`, or its row is missing | `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (an order still `accepted` must catch up with its delivery first) |
+| Order row missing: at least one escrow behind the delivery is found | `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` (nothing shows its money is settled) |
 | Every escrow of the order and of the delivery is `completed`, `cancelled` or `refunded` | `409 DELIVERY_ADMIN_CANCEL_MONEY_HELD` |
 | Nothing changed between the reads and the write | `409 DELIVERY_ADMIN_CANCEL_CHANGED` |
 
 Effects, in one transaction: the delivery becomes `cancelled` with `cancelReason: admin_cancelled`, `cancelledAt` and version plus one, and a transaction-audit row `admin_delivery_cancelled` with the admin, the order status, every escrow checked and the reason. Nothing else moves: no money, no order status, no trip booking, no listing stock. The order keeps the cancelled delivery in its slot, so it can never get a new delivery. After the cancel no handoff, check-in or drop-off code can act on the delivery. The buyer, the farmer and the trucker (no trucker on a self-pickup) are told `delivery_cancelled`, once (chapter 10).
+
+A delivery whose order is missing: a `settle_as_is` verdict (chapter 07, section 3.4) settles the money and leaves the delivery as it was, `pending` (a `buyer_wins` refunded with the goods still at the farm), `pickedUp` or `inTransit`. The dispute page shows "The order of this delivery cannot be found, so the delivery is still open" and a "Cancel delivery" button under the dispute's details, once the dispute's escrow is `completed`, `cancelled` or `refunded`. The same endpoint cancels it; there is no order to check, the audit row says `orderStatus=missing`, and the answer says "The delivery is cancelled. Its order is missing and its money was already settled." A `pending` one tells nobody (its goods never left the farm); a `pickedUp` or `inTransit` one tells its parties `delivery_cancelled` as above.
 
 Sources: server/src/Functions/AdminFunction.DeliveryCancel.cs, server/src/Helpers/AdminDeliveryCancel.cs, admin/src/components/transactions/CancelDelivery.tsx, admin/src/lib/deliveryCancel.ts, admin/src/i18n/en.json (cancelDelivery.*, errors.DELIVERY_ADMIN_CANCEL_*)
 
@@ -733,7 +739,7 @@ It is sent once per delivery, only at a check-in within 5 km of the planned drop
 No. Only before pickup. After pickup the way out is a dispute (after delivery) or the admin cancel (section 8.3), once the money is decided.
 
 **The admin "Cancel delivery" button is missing.**
-It shows only for `pickedUp` or `inTransit` deliveries, and only when the order's escrow is settled (`completed`, `cancelled` or `refunded`). Decide the money first through the dispute verdict or the refund. An order still `accepted` while its delivery is picked up is also refused: the order must catch up first.
+It shows only for `pickedUp` or `inTransit` deliveries, and only when the order's escrow is settled (`completed`, `cancelled` or `refunded`). Decide the money first through the dispute verdict or the refund. An order still `accepted` while its delivery is picked up is also refused: the order must catch up first. For a delivery whose order row is missing (after `settle_as_is`), look on the dispute page, not the transaction page: it offers the cancel there, a `pending` delivery too.
 
 **After an admin cancel, the order cannot get a new delivery.**
 By design. The goods left the farm under the cancelled delivery, so its order keeps the slot.

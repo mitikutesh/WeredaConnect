@@ -3099,7 +3099,8 @@ public partial class AdminFunction
             Delivery = delivery,
             Timeline = BuildTimeline(order, delivery, escrow, auditEntries, unifiedEvents),
             PickupEvidence = await PickupEvidenceAsync(orderRow, deliveryRow, escrowItem),
-            DropoffEvidence = DropoffJudgement.EvidenceOf(orderRow),
+            // FUP-339: with the stored T8 and whether it may be extended now.
+            DropoffEvidence = DropoffJudgement.EvidenceOf(orderRow, Clock(), DropoffJudgementOn),
             Conduct = await ConductAsync(order, context)
         };
 

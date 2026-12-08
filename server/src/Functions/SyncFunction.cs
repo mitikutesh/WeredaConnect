@@ -493,6 +493,8 @@ public partial class SyncFunction
         DropoffJudgement.OrderLatitudeField, DropoffJudgement.OrderLongitudeField,
         DropoffJudgement.TripLatitudeField, DropoffJudgement.TripLongitudeField,
         DropoffJudgement.AttemptField, DropoffJudgement.TripReadField,
+        // FUP-339: the stamp of an admin's one extension of T8 (written only by the admin Lambda).
+        DropoffExtension.Field,
         // FUP-286 and FUP-338: the order cron's check-in and silent buyer reminder markers.
         PickupJudgement.ReminderAtField, DropoffJudgement.ReminderAtField,
         // GCR-12: the order cron's rating reminder marker (a client may neither plant nor clear it).

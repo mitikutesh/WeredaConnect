@@ -14,9 +14,11 @@ import {
   TimelineTab,
 } from "@/components/disputes/EvidenceTabs";
 import { useDisputeVerdict } from "@/components/disputes/verdictFlow";
+import { CancelDelivery } from "@/components/transactions/CancelDelivery";
 import { TripTrailTab } from "@/components/trail/TripTrailTab";
 import { useLocale } from "@/hooks/useLocale";
 import { useDisputeEvidence, useEscrowDetail } from "@/hooks/useQuery";
+import { canAdminCancelDelivery, orphanDeliveryOf } from "@/lib/deliveryCancel";
 import { disputeReasonTitle } from "@/lib/disputes";
 import { photosOf } from "@/lib/evidence";
 import { formatDateTime, formatETB } from "@/lib/i18n";
@@ -101,6 +103,8 @@ export function DisputeDetailPage() {
   const statusText = t(`escrows.${status}`);
   // Page M board: the reason is the heading. A reason with no title (free text, a new code) keeps "Dispute".
   const reasonTitle = disputeReasonTitle(dispute?.reason, t);
+  // FUP-352: a delivery left behind by a settle_as_is verdict whose order row is missing; cancelled here once settled.
+  const orphanDelivery = orphanDeliveryOf(escrow, evidence.data);
   // Admin trip evidence board: the parties as chips, the frozen money with its split.
   const parties = [
     { label: t("transactions.party_buyer"), name: escrow.buyerName, id: escrow.buyerId, tone: "bg-buyer-tint text-buyer" },
@@ -236,6 +240,20 @@ export function DisputeDetailPage() {
           </div>
           <RecordedSplitRow escrow={escrow} />
         </dl>
+        {orphanDelivery && (
+          <div className="mt-3 space-y-1 border-t border-line pt-3">
+            {canAdminCancelDelivery(String(orphanDelivery.status || ""), true) && (
+              <p className="text-xs text-slate">{t("cancelDelivery.orphanNote")}</p>
+            )}
+            <CancelDelivery
+              deliveryId={String(orphanDelivery.deliveryId)}
+              status={String(orphanDelivery.status || "")}
+              version={Number(orphanDelivery.version) || 0}
+              escrowStatus={status || null}
+              orderMissing
+            />
+          </div>
+        )}
       </Card>
 
       {/* BUG-6: what the server held about the handoffs when the dispute was opened. */}
