@@ -70,8 +70,7 @@ public partial class OrderCronFunction
                 return DeadlineOutcome.Waiting;
             }
 
-            pickedUp = delivery != null && GetString(delivery, "status") is { Length: > 0 } status
-                       && status is not ("pending" or "cancelled");
+            pickedUp = IsPastPickup(delivery);
         }
 
         var outcome = PickupJudgement.Decide(order, pickedUp, deadline);
@@ -109,12 +108,23 @@ public partial class OrderCronFunction
     /// party has not checked in: the marker <see cref="PickupJudgement.ReminderAtField"/> is stamped once, while the
     /// order is still <c>accepted</c> and pending (no version bump); the order notifier tells each party who has not
     /// checked in when it appears. A stamp the cron makes only after the deadline (a cron that was down) tells nobody.
+    /// FUP-697: the order can lag its delivery (a pickup scanned whose order follow was lost), so the delivery is read
+    /// first, as the silent buyer's reminder does (FUP-400): one already picked up (or later) is not reminded of, and the
+    /// order is looked at again <see cref="DeadlineRetryAfter"/> later, until its judgement finds the pickup. A
+    /// delivery that cannot be read (or none) is reminded of as before.
     /// </summary>
     private async Task<DeadlineOutcome> RemindPickupCheckInAsync(Dictionary<string, object> order, string orderId, CommitmentRun run)
     {
         if (PickupJudgement.ReminderDueAt(order, OrderTimings.Current) is not { } remindAt || run.Now < remindAt)
         {
             return DeadlineOutcome.None;
+        }
+
+        if (await DeliveryPastPickupAsync(order, orderId, run) is { } pickedUp)
+        {
+            run.Context.Logger.LogInformation(
+                $"Pickup check-in reminder: order {MoneyAlarmLog.LogId(orderId)} lags its delivery ({MoneyAlarmLog.LogId(GetString(pickedUp, "status"))}); no reminder, looked at again later.");
+            return DeadlineOutcome.Waiting;
         }
 
         return await StampAsync(orderId,
@@ -124,6 +134,36 @@ public partial class OrderCronFunction
                 { "status", "accepted" }, { PickupJudgement.Field, PickupJudgement.Outcome.Pending }
             },
             "pickup check-in reminder", run, () => run.PickupReminders++);
+    }
+
+    /// <summary>Whether the delivery as read left <c>pending</c> by a pickup: any status but <c>pending</c> and <c>cancelled</c>.</summary>
+    private static bool IsPastPickup(Dictionary<string, object>? delivery)
+        => delivery != null && GetString(delivery, "status") is { Length: > 0 } status && status is not ("pending" or "cancelled");
+
+    /// <summary>
+    /// FUP-697: the order's active delivery (strongly consistent) when it is known to be picked up or later
+    /// (<see cref="IsPastPickup"/>), else null: also when it cannot be told (no delivery id or table, a failed read,
+    /// no row or no status).
+    /// </summary>
+    private async Task<Dictionary<string, object>?> DeliveryPastPickupAsync(Dictionary<string, object> order, string orderId, CommitmentRun run)
+    {
+        var deliveryId = GetString(order, "activeDeliveryId");
+        if (deliveryId.Length == 0 || _deliveryRepo == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var delivery = await _deliveryRepo.GetByIdAsync(deliveryId, consistentRead: true);
+            return IsPastPickup(delivery) ? delivery : null;
+        }
+        catch (Exception ex)
+        {
+            run.Context.Logger.LogWarning(
+                $"Pickup check-in reminder: delivery {MoneyAlarmLog.LogId(deliveryId)} of order {MoneyAlarmLog.LogId(orderId)} could not be read [{ex.GetType().Name}]; the reminder goes as before.");
+            return null;
+        }
     }
 
     /// <summary>The judgement fields every outcome writes; they also end the P1 marker's deadline.</summary>

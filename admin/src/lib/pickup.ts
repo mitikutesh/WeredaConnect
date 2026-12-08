@@ -31,6 +31,35 @@ export interface DropoffEvidence {
   checkIn?: CheckInEvidence;
   /** the first check-in more than 5 km from every drop-off point; never counted as a check-in */
   attempt?: CheckInEvidence;
+  /** FUP-339: T8 as stored now (the transaction view only). */
+  deadlineAt?: string;
+  /** FUP-339: true when an admin may extend T8 now; absent otherwise (and on the dispute view). */
+  extendable?: boolean;
+  /** FUP-339: with `extendable`, the most hours one extension adds (the server's bound). */
+  extensionMaxHours?: number;
+  /** FUP-339: the one extension of T8, once made. */
+  extension?: DropoffExtension;
+}
+
+/** FUP-339 (delivery-verification-api.md 2.31.0 P.4): the order's one extension of the drop-off deadline T8. */
+export interface DropoffExtension {
+  at?: string;
+  hours: number;
+  fromDeadlineAt?: string;
+  toDeadlineAt?: string;
+}
+
+/** FUP-339: the hours an extension of T8 offers, those within the server's bound (`extensionMaxHours`). */
+export function extensionHours(maxHours: number | undefined): number[] {
+  const max = maxHours ?? 0;
+  const offered = [12, 24, 48].filter((h) => h <= max);
+  return offered.length > 0 || max < 1 ? offered : [max];
+}
+
+/** FUP-339: the reason of an extension, 10 to 500 characters once trimmed (the server's rule). */
+export function isValidExtensionReason(value: string): boolean {
+  const length = value.trim().length;
+  return length >= 10 && length <= 500;
 }
 
 export interface PickupEvidence {

@@ -249,6 +249,7 @@ Rules:
 
 - `settle_now` needs the goods picked up: "settle_now needs the goods picked up; before pickup choose wait_for_delivery."
 - `settle_as_is` is refused (`422 ADMIN_016`) when another choice fits, when the verdict is a split, and for a farmer_wins whose goods never left the farm, came back to the farmer, or whose order already shows a payout, and for a double escrow. If even `settle_as_is` is refused on a recorded verdict, the order must be repaired by hand: escalate.
+- `settle_as_is` leaves a delivery whose order row is missing as it was (`pending`, `pickedUp` or `inTransit`). Once the escrow is `completed`, `cancelled` or `refunded`, the dispute page offers "Cancel delivery" for it under the dispute's details, with a reason (chapter 05, section 8.3). A `pending` one is cancelled without telling anyone.
 - Listing stock is never restored by a disposition. The console says the farmer relists what is still sellable.
 - A disposition is audited first (escrow-audit `dispute_resolved_goods_returned`, `dispute_resolved_delivered_anyway`, `dispute_resolved_settled_early`, `dispute_resolved_waiting_for_delivery` or `dispute_resolved_settled_as_is`, with metadata `disposition=..;reason=..;legs=..`, plus a transaction-audit row). If the audit write fails nothing moves: `503 ESCROW_012`, send the same verdict again.
 - If the order or delivery did not move: `503 ESCROW_012` "The verdict and its disposition are recorded, but the order or delivery did not move (...). Nothing was settled: send the same verdict again to finish."

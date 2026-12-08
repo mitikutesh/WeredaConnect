@@ -474,6 +474,33 @@ describe("commission change strings exist in every locale", () => {
   }
 });
 
+/* FUP-339: the extension of the drop-off deadline: every form text, the card rows, the error codes and the timeline
+ * label in every locale, with the placeholders the form and the card fill in. */
+describe("drop-off extension strings exist in every locale", () => {
+  const keys = [
+    ...Object.keys(en.dropoffExtend).map((k) => `dropoffExtend.${k}`),
+    "transactions.action_dropoff_deadline_extended",
+    "errors.DROPOFF_EXTEND_INVALID",
+    "errors.DROPOFF_EXTEND_NOT_ALLOWED",
+    "errors.DROPOFF_EXTEND_CHANGED",
+  ];
+  const placeholders: Record<string, string[]> = {
+    "dropoff.extensionValue": ["{hours}", "{from}", "{to}"],
+    "dropoffExtend.hoursOption": ["{hours}"],
+    "dropoffExtend.confirmQuestion": ["{hours}"],
+    "dropoffExtend.done": ["{deadline}"],
+  };
+
+  for (const locale of locales) {
+    it(`${locale} has every key and keeps the placeholders`, () => {
+      expect(keys.filter((key) => t(key, locale) === key)).toEqual([]);
+      for (const [key, names] of Object.entries(placeholders)) {
+        for (const name of names) expect(t(key, locale)).toContain(name);
+      }
+    });
+  }
+});
+
 /* The Manual page: its nav label, every page text and the unknown-chapter refusal in every locale.
  * The manual itself is English and comes from the admin API, never from these files. */
 describe("manual strings exist in every locale", () => {

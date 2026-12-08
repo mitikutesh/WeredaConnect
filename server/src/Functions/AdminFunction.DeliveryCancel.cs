@@ -20,7 +20,9 @@ public partial class AdminFunction
     /// (<c>cancelReason: admin_cancelled</c>, <c>cancelledAt</c>, version plus one) with its transaction-audit row
     /// (<c>admin_delivery_cancelled</c>, the admin and the reason), conditioned on the delivery's status and version, the
     /// order's status and every escrow's status as read. No order, money, trip, booking or stock is written. The same
-    /// request again answers <c>alreadyCancelled</c> and writes nothing.
+    /// request again answers <c>alreadyCancelled</c> and writes nothing. FUP-352: a delivery whose order row is missing
+    /// (after <c>settle_as_is</c>) goes from <c>pending</c>, <c>pickedUp</c> or <c>inTransit</c> once an escrow behind
+    /// it was found and every one is settled; its audit row says <c>orderStatus=missing</c>.
     /// </summary>
     private async Task<APIGatewayProxyResponse> HandleDeliveryActionAsync(
         string deliveryId, string action, APIGatewayProxyRequest request, ILambdaContext context)
@@ -96,16 +98,18 @@ public partial class AdminFunction
                 "The delivery changed since the page read it; nothing was written. Reload and check.");
         }
 
-        if (AdminDeliveryCancel.DeliveryRefusalOf(delivery) is { } deliveryRefusal)
+        // FUP-352: the order is read first, since a delivery whose order row is missing may be cancelled while pending.
+        var orderId = GetStringOrNull(delivery, "orderId");
+        var order = string.IsNullOrEmpty(orderId)
+            ? null
+            : await new OrderRepository(_dynamoDb, _ordersTable).GetByIdAsync(orderId, consistentRead: true);
+        var orderMissing = AdminDeliveryCancel.IsOrderMissing(orderId, order);
+        if (AdminDeliveryCancel.DeliveryRefusalOf(delivery, orderMissing) is { } deliveryRefusal)
         {
             LogDeliveryCancel(adminUserId, correlationId, deliveryId, "failure", AdminDeliveryCancel.NotAllowedCode);
             return LambdaResponse.Error(409, AdminDeliveryCancel.NotAllowedCode, deliveryRefusal);
         }
 
-        var orderId = GetStringOrNull(delivery, "orderId");
-        var order = string.IsNullOrEmpty(orderId)
-            ? null
-            : await new OrderRepository(_dynamoDb, _ordersTable).GetByIdAsync(orderId, consistentRead: true);
         if (AdminDeliveryCancel.OrderRefusalOf(orderId, order) is { } orderRefusal)
         {
             LogDeliveryCancel(adminUserId, correlationId, deliveryId, "failure", AdminDeliveryCancel.NotAllowedCode);
@@ -113,6 +117,12 @@ public partial class AdminFunction
         }
 
         var escrows = await DeliveryEscrowsAsync(orderId, deliveryId);
+        if (orderMissing && AdminDeliveryCancel.OrphanMoneyRefusalOf(escrows) is { } orphanRefusal)
+        {
+            LogDeliveryCancel(adminUserId, correlationId, deliveryId, "failure", AdminDeliveryCancel.NotAllowedCode);
+            return LambdaResponse.Error(409, AdminDeliveryCancel.NotAllowedCode, orphanRefusal);
+        }
+
         if (AdminDeliveryCancel.FirstHeldEscrow(escrows) is { } held)
         {
             LogDeliveryCancel(adminUserId, correlationId, deliveryId, "failure", AdminDeliveryCancel.MoneyHeldCode);
@@ -149,7 +159,9 @@ public partial class AdminFunction
             Now = now,
             AuditEntry = TransactionAuditWriter.BuildOnceEntry(
                 transactionId, "delivery", deliveryId, AdminDeliveryCancel.AuditAction, fromStatus, "cancelled", auditContext, now,
-                AdminDeliveryCancel.AuditMetadata(order != null ? GetString(order, "status") : null, escrows, reason)),
+                AdminDeliveryCancel.AuditMetadata(
+                    order != null ? GetString(order, "status") : orderMissing ? AdminDeliveryCancel.MissingOrderStatus : null,
+                    escrows, reason)),
             Checks = checks
         };
 
@@ -180,8 +192,9 @@ public partial class AdminFunction
             ["cancelledAt"] = now,
             ["version"] = expectedVersion + 1
         };
-        return DeliveryCancelOk(written, fromStatus, alreadyCancelled: false,
-            "The delivery is cancelled. The order and the money are as they were.");
+        return DeliveryCancelOk(written, fromStatus, alreadyCancelled: false, orderMissing
+            ? "The delivery is cancelled. Its order is missing and its money was already settled."
+            : "The delivery is cancelled. The order and the money are as they were.");
     }
 
     /// <summary>

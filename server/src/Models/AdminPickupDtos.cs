@@ -114,6 +114,74 @@ public sealed record AdminDropoffEvidenceDto
     /// it never counts as a check-in. Absent when none was kept.
     /// </summary>
     public AdminCheckInEvidenceDto? Attempt { get; init; }
+
+    /// <summary>
+    /// FUP-339: T8 as stored now (<c>dropoffDeadlineAt</c>), after an extension the new one. The transaction view only;
+    /// absent on the dispute view and when none is stored.
+    /// </summary>
+    public string? DeadlineAt { get; init; }
+
+    /// <summary>
+    /// FUP-339: <c>true</c> when an admin may extend T8 now (<c>POST /admin/orders/{orderId}/extend-dropoff</c>,
+    /// <see cref="Helpers.DropoffExtension.RefusalOf"/>); absent otherwise, and always on the dispute view.
+    /// </summary>
+    public bool? Extendable { get; init; }
+
+    /// <summary>
+    /// FUP-339: with <see cref="Extendable"/> only, the most hours one extension may add
+    /// (<see cref="Helpers.DropoffExtension.MaxHours"/>), for the form.
+    /// </summary>
+    public int? ExtensionMaxHours { get; init; }
+
+    /// <summary>FUP-339: the one extension of T8 (<c>dropoffExtension</c>), absent before it.</summary>
+    public AdminDropoffExtensionDto? Extension { get; init; }
+}
+
+/// <summary>FUP-339: the order's <c>dropoffExtension</c> stamp, as the admin reads it (the reason is in the audit trail only).</summary>
+public sealed record AdminDropoffExtensionDto
+{
+    public string? At { get; init; }
+
+    public int Hours { get; init; }
+
+    /// <summary>T8 before the extension.</summary>
+    public string? FromDeadlineAt { get; init; }
+
+    /// <summary>T8 after it.</summary>
+    public string? ToDeadlineAt { get; init; }
+}
+
+/// <summary>FUP-339: <c>POST /admin/orders/{orderId}/extend-dropoff</c>.</summary>
+public sealed record DropoffExtensionRequest
+{
+    /// <summary>Why, for the audit trail (what the trucker reported): 10 to 500 characters after trimming.</summary>
+    public string? Reason { get; init; }
+
+    /// <summary>The order's <c>version</c> as the admin's page read it.</summary>
+    public int? ExpectedVersion { get; init; }
+
+    /// <summary>How many hours T8 moves on: 1 to <see cref="Helpers.DropoffExtension.MaxHours"/>.</summary>
+    public int? Hours { get; init; }
+}
+
+/// <summary>FUP-339: the answer of an extension, or of its replay (<see cref="AlreadyApplied"/>).</summary>
+public sealed record DropoffExtensionResponse
+{
+    public required string OrderId { get; init; }
+
+    public string? Status { get; init; }
+
+    /// <summary>T8 now (<c>dropoffDeadlineAt</c>).</summary>
+    public string? DropoffDeadlineAt { get; init; }
+
+    public AdminDropoffExtensionDto? Extension { get; init; }
+
+    public int Version { get; init; }
+
+    /// <summary>The order already carried this extension (from the same version): nothing was written.</summary>
+    public bool AlreadyApplied { get; init; }
+
+    public required string Message { get; init; }
 }
 
 /// <summary>FUP-287: the order's <c>pickupReopen</c> stamp, as the admin reads it.</summary>

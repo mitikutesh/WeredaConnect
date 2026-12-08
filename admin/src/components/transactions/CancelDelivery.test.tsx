@@ -128,11 +128,58 @@ describe("CancelDelivery (FUP-19)", () => {
   it.each<Locale>(["en", "am", "om"])("has every string in %s", (locale) => {
     const keys = [
       "action", "title", "hint", "moneyFirst", "reason", "reasonHint", "review", "confirmQuestion", "confirm", "back",
-      "cancel", "done", "already",
+      "cancel", "done", "already", "orphanTitle", "orphanHint", "orphanNote",
     ].map((k) => `cancelDelivery.${k}`);
     const codes = ["INVALID", "NOT_ALLOWED", "MONEY_HELD", "CHANGED"].map((c) => `errors.DELIVERY_ADMIN_CANCEL_${c}`);
     for (const key of [...keys, ...codes, "transactions.action_admin_delivery_cancelled"]) {
       expect(translate(key, locale)).not.toBe(key);
     }
+  });
+});
+
+/* FUP-352: after a settle_as_is verdict a delivery whose order row is missing stays open; the dispute page offers its
+ * cancel (orderMissing) once the money is settled, a pending one too. */
+describe("CancelDelivery of a delivery whose order is missing (FUP-352)", () => {
+  beforeEach(() => {
+    mocks.mutate.mockReset();
+  });
+
+  function renderOrphan(status: string, escrowStatus: string | null = "refunded") {
+    render(<CancelDelivery deliveryId="del-352" status={status} version={4} escrowStatus={escrowStatus} orderMissing />);
+  }
+
+  it.each(["pending", "pickedUp", "inTransit"])("offers the cancel of a %s delivery and says the order is missing", async (status) => {
+    mocks.mutate.mockImplementation((_vars, opts) => opts?.onSuccess?.({ alreadyCancelled: false }));
+    const user = userEvent.setup();
+    renderOrphan(status);
+
+    await user.click(screen.getByRole("button", { name: "Cancel delivery" }));
+    expect(screen.getByText("Cancel this delivery whose order is missing")).toBeTruthy();
+    expect(screen.getByText(/The order of this delivery cannot be found \(a settle-as-is verdict\)/)).toBeTruthy();
+    await user.type(screen.getByLabelText("Why the delivery is cancelled"), REASON);
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Yes, cancel the delivery" }));
+
+    expect(mocks.mutate).toHaveBeenCalledWith({ deliveryId: "del-352", reason: REASON, expectedVersion: 4 }, expect.anything());
+    expect(screen.getByRole("status").textContent).toBe("Delivery cancelled.");
+  });
+
+  it.each(["dispute_resolved", "released", "escrowed"])("says to settle the money first while it is %s", (escrowStatus) => {
+    renderOrphan("pending", escrowStatus);
+
+    expect(screen.queryByRole("button", { name: "Cancel delivery" })).toBeNull();
+    expect(screen.getByText(/The payment is still held/)).toBeTruthy();
+  });
+
+  it.each(["delivered", "disputed", "cancelled"])("offers nothing on a %s delivery", (status) => {
+    renderOrphan(status);
+
+    expect(screen.queryByRole("button", { name: "Cancel delivery" })).toBeNull();
+  });
+
+  it("keeps a pending delivery closed when its order is there", () => {
+    renderIt("pending");
+
+    expect(screen.queryByRole("button", { name: "Cancel delivery" })).toBeNull();
   });
 });

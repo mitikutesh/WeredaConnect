@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
     fetchNextPage: vi.fn(),
   },
   ledgerCalls: [] as { escrowId: string; enabled: boolean }[],
+  extendMutate: vi.fn(),
 }));
 
 vi.mock("@/hooks/useQuery", () => ({
@@ -32,6 +34,7 @@ vi.mock("@/hooks/useQuery", () => ({
   useCancelDelivery: () => ({ mutate: vi.fn(), isPending: false }),
   useReopenPickup: () => ({ mutate: vi.fn(), isPending: false }),
   useChangeCommission: () => ({ mutate: vi.fn(), isPending: false }),
+  useExtendDropoff: () => ({ mutate: mocks.extendMutate, isPending: false }),
 }));
 
 vi.mock("@/hooks/useLocale", async () => {
@@ -634,6 +637,61 @@ describe("TransactionDetailPage pickup judgement (FUP-287)", () => {
     renderPage();
 
     expect(screen.getByRole("button", { name: action })).toBeTruthy();
+  });
+
+  /* FUP-339: an order on the road whose T8 can still be extended shows its deadline and offers the extension once. */
+  it("shows the drop-off deadline and offers the extension while the server says it is extendable", () => {
+    mocks.extendMutate.mockReset();
+    mocks.detail.data = {
+      ...detail(undefined, "in_transit"),
+      dropoffEvidence: { deadlineAt: "2026-12-09T04:00:00Z", extendable: true, extensionMaxHours: 48 },
+    };
+
+    renderPage();
+
+    expect(screen.getByText("Drop-off deadline")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Extend the drop-off deadline" })).toBeTruthy();
+  });
+
+  it("shows the one extension made, and offers no other", () => {
+    mocks.detail.data = {
+      ...detail(undefined, "in_transit"),
+      dropoffEvidence: {
+        deadlineAt: "2026-12-10T04:00:00Z",
+        extension: {
+          at: "2026-12-08T08:00:00Z",
+          hours: 24,
+          fromDeadlineAt: "2026-12-09T04:00:00Z",
+          toDeadlineAt: "2026-12-10T04:00:00Z",
+        },
+      },
+    };
+
+    renderPage();
+
+    expect(screen.getByText("Deadline extended")).toBeTruthy();
+    expect(screen.getByText(/by 24 hours, from/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Extend the drop-off deadline" })).toBeNull();
+  });
+
+  it("sends the extension with the order id and the version the page read", async () => {
+    mocks.extendMutate.mockReset();
+    mocks.detail.data = {
+      ...detail(undefined, "in_transit"),
+      dropoffEvidence: { deadlineAt: "2026-12-09T04:00:00Z", extendable: true, extensionMaxHours: 48 },
+    };
+    const user = userEvent.setup();
+
+    renderPage();
+    await user.click(screen.getByRole("button", { name: "Extend the drop-off deadline" }));
+    await user.type(screen.getByLabelText("What the trucker reported"), "Axle broke near Woliso, mechanic on the way.");
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Yes, extend" }));
+
+    expect(mocks.extendMutate).toHaveBeenCalledWith(
+      { orderId: "ord-9", reason: "Axle broke near Woliso, mechanic on the way.", expectedVersion: 7, hours: 24 },
+      expect.anything(),
+    );
   });
 });
 

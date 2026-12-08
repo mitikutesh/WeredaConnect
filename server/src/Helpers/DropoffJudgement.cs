@@ -208,15 +208,31 @@ public static class DropoffJudgement
     /// (<see cref="PickupReopen.CheckInEvidenceOf"/>: the fix, the sender, <c>mocked</c>). For an order stamped
     /// judgeable (<see cref="IsStamped"/>) it is always there, empty when nothing is stored, so the admin reads "No
     /// check-in" on a T8 <c>delivery_overdue</c> dispute; null for an order never stamped with nothing stored. Admin
-    /// routes only.
+    /// routes only. FUP-339: the one extension of T8 when there is one (<see cref="DropoffExtension.ViewOf"/>), and, on
+    /// the transaction view (<paramref name="nowUtc"/> given), the stored T8 and whether an admin may extend it now
+    /// (<paramref name="judgementOn"/>: this Lambda's <c>dropoffClassification</c> with <c>COMMITMENTS_ENABLED</c>).
     /// </summary>
-    public static AdminDropoffEvidenceDto? EvidenceOf(IReadOnlyDictionary<string, object> order)
+    public static AdminDropoffEvidenceDto? EvidenceOf(
+        IReadOnlyDictionary<string, object> order, DateTime? nowUtc = null, bool judgementOn = false)
     {
         var checkIn = PickupReopen.CheckInEvidenceOf(CheckInOf(order));
         var attempt = PickupReopen.CheckInEvidenceOf(AttemptOf(order));
-        return checkIn == null && attempt == null && !IsStamped(order)
-            ? null
-            : new AdminDropoffEvidenceDto { CheckIn = checkIn, Attempt = attempt };
+        var extension = DropoffExtension.ViewOf(order);
+        if (checkIn == null && attempt == null && extension == null && !IsStamped(order))
+        {
+            return null;
+        }
+
+        var extendable = nowUtc is { } now && DropoffExtension.RefusalOf(order, now, judgementOn) == null;
+        return new AdminDropoffEvidenceDto
+        {
+            CheckIn = checkIn,
+            Attempt = attempt,
+            Extension = extension,
+            DeadlineAt = nowUtc != null && Str(order, DeadlineField) is { Length: > 0 } deadline ? deadline : null,
+            Extendable = extendable ? true : null,
+            ExtensionMaxHours = extendable ? DropoffExtension.MaxHours : null
+        };
     }
 
     /// <summary>The stored out-of-range attempt (<see cref="AttemptField"/>), or null.</summary>
@@ -564,10 +580,14 @@ public static class DropoffJudgement
         => !string.IsNullOrEmpty(callerId)
            && (callerId == Str(order, "buyerId") || callerId == Str(order, "farmerId") || callerId == Str(order, "truckerId"));
 
-    /// <summary>The server-only fields a client never reads back raw (the view replaces the check-in).</summary>
+    /// <summary>
+    /// The server-only fields a client never reads back raw (the view replaces the check-in). FUP-339: an admin's
+    /// extension stamp too; the parties read the new <see cref="DeadlineField"/>.
+    /// </summary>
     public static readonly string[] HiddenFields =
     {
-        CheckInField, AttemptField, TripReadField, OrderLatitudeField, OrderLongitudeField, TripLatitudeField, TripLongitudeField
+        CheckInField, AttemptField, TripReadField, OrderLatitudeField, OrderLongitudeField, TripLatitudeField, TripLongitudeField,
+        DropoffExtension.Field
     };
 
     // ── reading ─────────────────────────────────────────────────────────────

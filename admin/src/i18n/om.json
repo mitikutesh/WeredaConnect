@@ -387,7 +387,10 @@
     "back": "Deebi'i",
     "cancel": "Haa turu",
     "done": "Geejjibni haqameera.",
-    "already": "Geejjibni kun duraanuu haqameera."
+    "already": "Geejjibni kun duraanuu haqameera.",
+    "orphanTitle": "Geejjiba ajajni isaa hin argamne kana haqi",
+    "orphanHint": "Ajajni geejjiba kanaa hin argamu (murtii settle-as-is), kanaaf geejjibni banaa ta'ee hafa. Erga kaffaltiin xumuramee booda asitti haqi: geejjibni qofti haqama, maallaqni tokkollee hin socho'u.",
+    "orphanNote": "Ajajni geejjiba kanaa hin argamu, kanaaf geejjibni ammallee banaa dha. Erga kaffaltiin xumuramee booda asitti haqamuu danda'a."
   },
   "pickup": {
     "title": "Murtii fudhannaa",
@@ -468,7 +471,28 @@
     "kind_checkIn": "Bakka buufannaa ga'uu (konkolaachisaa)",
     "kind_attempt": "Yaalii bakka buufannaa hunda irraa km 5 ol fagaatee (konkolaachisaa)",
     "distance": "Fageenya bakka buufannaa dhihoo irraa",
-    "outOfRange": "Bakka buufannaa hunda irraa km 5 ol fagaata: akka ragaatti kuufame, akka mirkaneessa argamuutti hin lakkaa'amu"
+    "outOfRange": "Bakka buufannaa hunda irraa km 5 ol fagaata: akka ragaatti kuufame, akka mirkaneessa argamuutti hin lakkaa'amu",
+    "deadline": "Yeroo xumuraa buufannaa",
+    "extension": "Yeroon xumuraa dheereffameera",
+    "extensionValue": "sa'aatii {hours}n, {from} irraa gara {to}tti"
+  },
+  "dropoffExtend": {
+    "action": "Yeroo xumuraa buufannaa dheereessi",
+    "title": "Yeroo xumuraa buufannaa al tokko dheereessi",
+    "hint": "Kana kan fayyadamtu yoo konkolaachisaan karaa irratti konkolaataan akka isa irratti badde (bilbilaan deeggarsaaf) gabaase qofa. Yoo konkolaachisaan hanga yeroo xumuraa haaraatti bakka buufannaatti argamuu isaa hin mirkaneessine, ajajni yeroo sanatti murtaa'a. Al tokko qofa dheereeffama; maallaqni tokkollee hin socho'u.",
+    "hours": "Sa'aatii dabalaman",
+    "hoursOption": "Sa'aatii {hours} dabalataa",
+    "reason": "Wanta konkolaachisaan gabaase",
+    "reasonHint": "Qubee 10 hanga 500. Galmee odiitii keessatti kuufama.",
+    "review": "Ilaali",
+    "confirmQuestion": "Yeroo xumuraa buufannaa sa'aatii {hours}n dheereessuu?",
+    "once": "Kun ajaja kanaaf al tokko qofa raawwatamuu danda'a.",
+    "confirm": "Eeyyee, dheereessi",
+    "back": "Deebi'i",
+    "cancel": "Haqi",
+    "done": "Yeroon xumuraa buufannaa amma {deadline} dha.",
+    "doneShort": "Yeroon xumuraa buufannaa dheereffameera.",
+    "already": "Dheereffamni kun duraan raawwatameera."
   },
   "conduct": {
     "title": "Amala walharkaan qaqqabsiisuu",
@@ -986,7 +1010,8 @@
     "action_double_escrow_refund": "Deebiin kaffaltii lammaffaa murteeffame (bulchaa)",
     "action_admin_delivery_cancelled": "Geejjibni haqame (bulchaa)",
     "action_admin_pickup_reopened": "Fudhannaan bulchaan irra deebiin banameera",
-    "action_admin_commission_changed": "Komishiniin bulchaan jijjiirameera"
+    "action_admin_commission_changed": "Komishiniin bulchaan jijjiirameera",
+    "action_dropoff_deadline_extended": "Yeroon xumuraa buufannaa bulchaan dheereffame"
   },
   "analytics": {
     "title": "Hanga Daldala",
@@ -1121,9 +1146,12 @@
     "ESCROW_021": "Kana kan gochuu danda'u bulchaa garee bulchaa keessa jiru qofa.",
     "ESCROW_049": "Eskiroon kun kaffaltii lammaffaa miti, ykn erga fuulli fe'amee jijjiirameera. Fuula irra deebi'ii fe'ii eskiroo ajajichaa mataa isaa mirkaneessi.",
     "DELIVERY_ADMIN_CANCEL_INVALID": "Haquu kanaaf sababa qubee 10 hanga 500 qabu kenni.",
-    "DELIVERY_ADMIN_CANCEL_NOT_ALLOWED": "Geejjibni kun asitti haqamuu hin danda'u: karaa irra hin jiru, ykn ajajni isaa oomishni akka ga'e agarsiisa. Fuula irra deebi'ii fe'i.",
+    "DELIVERY_ADMIN_CANCEL_NOT_ALLOWED": "Geejjibni kun asitti haqamuu hin danda'u: karaa irra hin jiru, ajajni isaa oomishni akka ga'e agarsiisa, ykn (ajajni isaa yoo hin argamne) kaffaltiin akka xumurame wanti agarsiisu hin jiru. Fuula irra deebi'ii fe'i.",
     "DELIVERY_ADMIN_CANCEL_MONEY_HELD": "Kaffaltiin ammallee qabameera. Jalqaba waa'ee maallaqaa murteessi (murtii falmii ykn maallaqa deebisuu), sana booda haqi.",
     "DELIVERY_ADMIN_CANCEL_CHANGED": "Erga fuulli fe'amee geejjibni, ajajni isaa ykn kaffaltiin jijjiirameera. Irra deebitee yaaluu kee dura fuula irra deebi'ii fe'ii mirkaneessi.",
+    "DROPOFF_EXTEND_INVALID": "Unka mirkaneessi: sababni qubee 10 hanga 500, sa'aatiin immoo daangaa hayyamame keessa ta'uu qaba.",
+    "DROPOFF_EXTEND_NOT_ALLOWED": "Yeroon xumuraa buufannaa kun dheereffamuu hin danda'u: duraan al tokko dheereffameera, darbeera, konkolaachisaan argamuu isaa mirkaneesseera, ykn ajajni karaa irra hin jiru. Fuula irra deebi'ii fe'i.",
+    "DROPOFF_EXTEND_CHANGED": "Erga fuulli fe'amee booda ajajni jijjiirameera. Osoo irra deebitee hin yaaliin dura fuula irra deebi'ii fe'ii mirkaneessi.",
     "PICKUP_REOPEN_INVALID": "Unka mirkaneessi: sababni qubee 10 hanga 500 ta'uu qaba.",
     "PICKUP_REOPEN_NOT_ALLOWED": "Murtiin kun kana booda irra deebiin banamuu hin danda'u. Ajaja akka amma jirutti ilaaluuf fuula irra deebi'ii fe'i.",
     "PICKUP_REOPEN_CHANGED": "Erga fuulli fe'amee booda ajajni, geejjibni ykn kaffaltiin jijjiirameera. Osoo irra deebitee hin yaaliin dura fuula irra deebi'ii fe'ii mirkaneessi.",

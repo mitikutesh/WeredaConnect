@@ -8,7 +8,10 @@ import { fill } from "@/lib/trail";
 /* FUP-19 (spec E9, delivery-verification-api.md 2.9.0): cancel a delivery that was picked up and will not reach the
  * buyer, once the money behind it is decided. Three steps: the action, a form with the reason, then a confirm before
  * anything is sent. Only the delivery is cancelled: no money moves and the order keeps its status. While the payment
- * is still held the page says to decide it first and offers no action (the server refuses it too). */
+ * is still held the page says to decide it first and offers no action (the server refuses it too).
+ * FUP-352 (2.31.0): with `orderMissing` (the dispute page, after a `settle_as_is` verdict left a delivery whose order
+ * row is gone) a `pending` delivery is offered too, the texts say the order is missing, and the money must be settled
+ * (the dispute's escrow is the one the page shows; the server checks every escrow of the order). */
 
 type Step = "closed" | "form" | "confirm";
 
@@ -17,6 +20,7 @@ export function CancelDelivery({
   status,
   version,
   escrowStatus,
+  orderMissing = false,
 }: {
   deliveryId: string;
   /** The delivery status the page read. */
@@ -25,6 +29,8 @@ export function CancelDelivery({
   version: number;
   /** The order's escrow status on the page, or null when the order has none. */
   escrowStatus: string | null;
+  /** FUP-352: the delivery's order row is missing. */
+  orderMissing?: boolean;
 }) {
   const { t } = useLocale();
   const cancel = useCancelDelivery();
@@ -33,8 +39,10 @@ export function CancelDelivery({
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const title = t(orderMissing ? "cancelDelivery.orphanTitle" : "cancelDelivery.title");
+  const hint = t(orderMissing ? "cancelDelivery.orphanHint" : "cancelDelivery.hint");
 
-  if (!canAdminCancelDelivery(status)) {
+  if (!canAdminCancelDelivery(status, orderMissing)) {
     return notice ? (
       <p role="status" className="text-xs text-success">
         {notice}
@@ -113,7 +121,7 @@ export function CancelDelivery({
         <p className="text-slate">
           {t("cancelDelivery.reason")}: {reason.trim()}
         </p>
-        <p className="text-slate">{t("cancelDelivery.hint")}</p>
+        <p className="text-slate">{hint}</p>
         <div className="flex gap-2">
           <button
             type="button"
@@ -138,8 +146,8 @@ export function CancelDelivery({
 
   return (
     <div className="max-w-sm space-y-2 rounded-[10px] border border-line p-2 text-left text-xs">
-      <p className="font-medium">{t("cancelDelivery.title")}</p>
-      <p className="text-slate">{t("cancelDelivery.hint")}</p>
+      <p className="font-medium">{title}</p>
+      <p className="text-slate">{hint}</p>
       {error && (
         <p role="alert" className="text-danger">
           {error}

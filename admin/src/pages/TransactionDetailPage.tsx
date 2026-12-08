@@ -305,7 +305,13 @@ export function TransactionDetailPage() {
           <PickupEvidenceCard orderId={s(order.orderId)} version={Number(order.version) || 0} evidence={pickupEvidence} />
         )}
 
-        {dropoffEvidence && <DropoffEvidenceCard evidence={dropoffEvidence} />}
+        {dropoffEvidence && (
+          <DropoffEvidenceCard
+            evidence={dropoffEvidence}
+            orderId={s(order.orderId)}
+            version={Number(order.version) || 0}
+          />
+        )}
 
         {conduct && <ConductCard conduct={conduct} />}
 

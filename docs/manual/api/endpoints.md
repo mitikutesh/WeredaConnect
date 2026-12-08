@@ -191,7 +191,7 @@ Admin console: stuck orders and order actions.
 | Method | Path | Sign-in | Who may call | What it does | Handler |
 |---|---|---|---|---|---|
 | GET | `/admin/orders/queue` | Admin token | admin | Stuck orders, from the admin queue or from passed deadlines | `server/src/Functions/AdminFunction.Legs.cs` |
-| POST | `/admin/orders/{orderId}/{action}` | Admin token | admin | Re-open a judged pickup or no-show, or change an unpaid order's commission | `server/src/Functions/AdminFunction.PickupReopen.cs` |
+| POST | `/admin/orders/{orderId}/{action}` | Admin token | admin | Re-open a judged pickup or no-show, change an unpaid order's commission, or extend the drop-off deadline once | `server/src/Functions/AdminFunction.PickupReopen.cs` |
 
 ## Admin Deliveries
 

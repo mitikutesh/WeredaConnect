@@ -1,14 +1,14 @@
 # Delivery Verification API Contract
 
 ## Version
-2.29.0
+2.31.0
 
 ## Parties
 - **Mobile** (client) -- farmers, truckers, and buyers verifying delivery handoffs
 - **Web** (client) -- the same handoffs in the browser; uploads handoff photos as they are taken (1.25.0)
 - **Backend** (server) -- validating delivery state transitions, GPS proximity, and storing evidence
 - **Infrastructure** -- the uploads bucket and its CORS, the Lambdas' photo grants (1.25.0)
-- **Admin** -- the handoff photos on the transaction detail, dispute evidence (1.25.0); the cancel after pickup (2.9.0); the re-open of a trucker no-show (2.11.0); a check-in's `mocked` flag and the drop-off check-in and attempt as evidence (2.27.0); a check-in's `coarse` flag (2.29.0)
+- **Admin** -- the handoff photos on the transaction detail, dispute evidence (1.25.0); the cancel after pickup (2.9.0); the re-open of a trucker no-show (2.11.0); a check-in's `mocked` flag and the drop-off check-in and attempt as evidence (2.27.0); a check-in's `coarse` flag (2.29.0); the one extension of the drop-off deadline T8 and the cancel of a delivery whose order is missing (2.31.0)
 
 ---
 
@@ -288,8 +288,9 @@ nothing:
 | the delivery is missing or soft-deleted (read strongly consistent) | `404 ADMIN_018` |
 | this cancel already applied: `cancelled` with `cancelReason: admin_cancelled` at version `expectedVersion + 1` | `200` with `alreadyCancelled: true`, nothing written |
 | the delivery's version is not `expectedVersion` | `409 DELIVERY_ADMIN_CANCEL_CHANGED` |
-| the status is not `pickedUp` or `inTransit` (`pending`: a party's cancel or the order's refund closes it; `delivered`, `disputed`: the dispute verdict; `cancelled`) | `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` |
-| the delivery's order (strongly consistent) is missing, or is not `pickup_confirmed`, `in_transit`, `dispute_resolved`, `cancelled` or `rejected` (an order still `accepted` lags its picked-up delivery and must catch up first, or readers of an accepted order would treat the cancelled delivery as never picked up); a delivery without `orderId` (before 1.2.0) has no order to check | `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` |
+| the status is not `pickedUp` or `inTransit` (`pending`: a party's cancel or the order's refund closes it; `delivered`, `disputed`: the dispute verdict; `cancelled`); since 2.31.0 (FUP-352) a `pending` delivery whose order row is missing is taken too (below) | `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` |
+| the delivery's order (strongly consistent) is not `pickup_confirmed`, `in_transit`, `dispute_resolved`, `cancelled` or `rejected` (an order still `accepted` lags its picked-up delivery and must catch up first, or readers of an accepted order would treat the cancelled delivery as never picked up); a delivery without `orderId` (before 1.2.0) has no order to check; a missing order row was refused here before 2.31.0 and is now left to the escrows (next rows, FUP-352) | `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` |
+| the order row is missing (2.31.0) and no escrow behind the delivery is found at all: nothing shows its money is settled | `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED` |
 | an escrow behind it is not `completed`, `cancelled` or `refunded`: the order's own `escrow-order-{orderId}`, the ones the escrows' `OrderIndex` names and the one the `DeliveryIndex` names, each read again strongly consistent | `409 DELIVERY_ADMIN_CANCEL_MONEY_HELD`, the message names the escrow and its status |
 
 Then one `TransactWriteItems`, all of it or none of it:
@@ -300,9 +301,11 @@ Then one `TransactWriteItems`, all of it or none of it:
 - its transaction-audit row `admin_delivery_cancelled` (entity `delivery`, from the status read to
   `cancelled`, the admin as actor with role `admin`, under the order id, or the delivery id without an order)
   at the deterministic key of a once-only row (`attribute_not_exists`), `metadata`
-  `orderStatus=<status or none>;escrows=<escrowId:status,... or none>;reason=<the reason>`. The reason is kept
+  `orderStatus=<status, missing (2.31.0) or none>;escrows=<escrowId:status,... or none>;reason=<the reason>`. The reason is kept
   there only, never on the delivery;
-- a `ConditionCheck` that the order's status and each escrow's status are still the ones read.
+- a `ConditionCheck` that the order's status and each escrow's status are still the ones read. A delivery whose
+  order row is missing (2.31.0) has no order check (the order's key needs its `createdAt`, which only the row has);
+  its escrows are checked as always.
 
 A failed condition answers `409 DELIVERY_ADMIN_CANCEL_CHANGED` (a replay that landed in between answers
 `200 alreadyCancelled`). The `200` body is `{deliveryId, orderId, fromStatus, status: "cancelled",
@@ -332,6 +335,21 @@ mark an `inTransit` trip delivered when this was its last open delivery (the tri
 only), the trucker does (FUP-341). Since 2.23.0 (FUP-342) the parties are told: the cancel's `MODIFY` of the
 delivery (`cancelled`, `cancelReason: admin_cancelled`) tells its buyer, farmer and trucker `delivery_cancelled`,
 once (`notifications-api.md` 1.10.0); a tap opens the order.
+
+**A delivery whose order is missing (2.31.0, FUP-352).** A `settle_as_is` verdict (`escrow-protocol.md` 2.21.0)
+settles the money of a dispute whose order or delivery no longer fits and leaves the delivery as it was: `pending`
+(a `buyer_wins` refunded with the goods still at the farm), `pickedUp` or `inTransit`. Before 2.31.0 this cancel
+refused a delivery whose order row is missing, so such a delivery needed a hand repair. Now the same route takes it,
+from `pending`, `pickedUp` or `inTransit`, once at least one escrow behind the delivery is found (the order's own
+`escrow-order-{orderId}`, the ones the `OrderIndex` names and the one the `DeliveryIndex` names) and every one found
+is `completed`, `cancelled` or `refunded`. With none found it is `409 DELIVERY_ADMIN_CANCEL_NOT_ALLOWED`: nothing
+shows that the money is settled (the smallest reading; the owner may decide otherwise). One not settled is `409
+DELIVERY_ADMIN_CANCEL_MONEY_HELD`, as for any delivery. The write is the transaction above without the order check;
+the audit row says `orderStatus=missing`, and the `200` message says the order is missing and its money was already
+settled. A `pending` delivery cancelled this way tells nobody: `delivery_cancelled` says "after pickup", and its goods
+never left the farm (`notifications-api.md` 1.13.0); a `pickedUp` or `inTransit` one tells its parties as above.
+The admin console offers it on the dispute page, under the dispute's delivery, when the dispute evidence carries the
+delivery and no order (en, am, om).
 
 **Request Body (Confirm Pickup)**:
 ```json
@@ -2120,6 +2138,45 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
   mocked or coarse check-in never lets T9 confirm, so a `silent_buyer` dispute resting on one shows why. The `order` of the same answers stays the
   parties' view. The admin console shows a "Drop-off check-in" card on the transaction page and on the
   dispute's Timeline tab (en, am, om). Read only: nothing is written.
+- **An admin's extension of T8 (2.31.0, FUP-339, spec E7).** The trucker reports a breakdown on the road (today to
+  support, by phone; an in-app report is FUP-731) and an admin may move T8 once: `POST
+  /admin/orders/{orderId}/extend-dropoff` (the route `POST /admin/orders/{orderId}/{action}`, admin pool, admin group
+  only, `403 ADMIN_001`; no infra change). Body `{"reason": "...", "expectedVersion": n, "hours": h}`: a reason of 10
+  to 500 characters after trimming (what the trucker reported; kept in the audit row only), the order version the
+  page read, and 1 to 48 hours added to the stored T8. **The bound:** the spec names none, so the server takes a
+  conservative constant of 48 hours (two days on top of the 72 hour window, `DropoffExtension.MaxHours`); the owner
+  may set another. Checked in this order, each refusal writing nothing:
+
+  | Check | Answer |
+  |---|---|
+  | the orders or the transaction-audit table not configured | `503 ADMIN_004` |
+  | no body, or not JSON | `400 ADMIN_005` |
+  | `reason`, `expectedVersion` or `hours` missing or out of range | `400 DROPOFF_EXTEND_INVALID` (`field` names it) |
+  | the order is missing (read strongly consistent) | `404 ADMIN_012` |
+  | this extension already applied: the stored `dropoffExtension.fromVersion` is `expectedVersion` | `200` with `alreadyApplied: true`, nothing written |
+  | the order's version is not `expectedVersion` | `409 DROPOFF_EXTEND_CHANGED` |
+  | the order is not `pickup_confirmed` or `in_transit`; it is not stamped for the drop-off judgement; it was extended already (once only); its `dropoffJudgement` is not `pending`; the judgement is off in this environment (`dropoffClassification`); it has no `dropoffDeadlineAt`; a counted drop-off check-in is stored (the order waits for T9, not T8); or T8 has passed on the server's clock | `409 DROPOFF_EXTEND_NOT_ALLOWED`, the message says which |
+
+  Then one `TransactWriteItems`, all of it or none of it: the order (`version` CAS, version plus one) with
+  `dropoffDeadlineAt` moved to the stored T8 plus `hours` and the server-only stamp `dropoffExtension` `{at, hours,
+  fromDeadlineAt, toDeadlineAt, fromVersion}`, conditioned on the status, `dropoffJudgement: pending` and
+  `dropoffDeadlineAt` as read and on no `dropoffExtension` and no `dropoffCheckIn`; the same write re-derives the
+  order's next deadline from the written row, so the deadline index entry moves with it (kind `delivery_overdue` at
+  the new T8 plus one minute); and the transaction-audit row `dropoff_deadline_extended` (entity `order`, from the
+  status to the same status, the admin as actor with role `admin`) at the deterministic key of a once-only row
+  (`attribute_not_exists`), `metadata` `from=<old T8>;to=<new T8>;hours=<h>;reason=<the reason>`. A failed condition
+  answers `409 DROPOFF_EXTEND_CHANGED` (a replay that landed in between answers `200 alreadyApplied`). The `200` body
+  is `{orderId, status, dropoffDeadlineAt, extension: {at, hours, fromDeadlineAt, toDeadlineAt}, version,
+  alreadyApplied, message}`; the log line `DROPOFF_DEADLINE_EXTENDED` (not alarmed). Nothing else moves: no money,
+  delivery, trip, reputation event, fraud signal or notification (the parties are not told by push, FUP-732). The
+  parties read the new `dropoffDeadlineAt` on their next pull (`GET /orders`, the `/sync` order rows); the stamp is
+  server-only (dropped from client payloads, never returned to a party). The admin's transaction view of
+  `dropoffEvidence` adds `deadlineAt` (T8 as stored), `extendable: true` with `extensionMaxHours` (the bound) while
+  the checks above would pass (both absent otherwise), and `extension` (`{at, hours, fromDeadlineAt, toDeadlineAt}`)
+  once made; the dispute evidence adds `extension` only (`escrow-protocol.md` 2.41.0). An order extended and then
+  judged at its new T8 is judged as any other. The admin console shows the deadline and the extension on the
+  "Drop-off check-in" card of the transaction page and offers "Extend the drop-off deadline" (the hours, what the
+  trucker reported, a confirm) while `extendable` (en, am, om).
 - **T8** runs in the order cron's `commitment_deadlines` at `dropoffDeadlineAt` plus one minute (deadline
   kind `delivery_overdue`, `order-lifecycle.md` 2.18.0), when no counted drop-off check-in is stored. The
   escrow is frozen first (as a delivery dispute, `disputedBy: system`), then the delivery goes to `disputed`
@@ -2228,6 +2285,7 @@ the local pickup (the ticket adds the rule to `sync-protocol.md`).
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.31.0 | 2026-12-08 | Server and admin; no app change. An admin's extension of the drop-off deadline T8, once (FUP-339, spec E7; P.4 "An admin's extension of T8"): `POST /admin/orders/{orderId}/extend-dropoff` with a reason (what the trucker reported), the order version read and 1 to 48 hours (the bound is a server constant the spec does not name: an owner question) moves `dropoffDeadlineAt` of a `pickup_confirmed` or `in_transit` order with `dropoffJudgement: pending`, no counted drop-off check-in and T8 not passed, stamps the server-only `dropoffExtension` and writes the audit row `dropoff_deadline_extended` in the same transaction; the deadline index entry moves with the write; a second extension is `409 DROPOFF_EXTEND_NOT_ALLOWED`; also `DROPOFF_EXTEND_INVALID` and `DROPOFF_EXTEND_CHANGED`; a replay answers `alreadyApplied`. `dropoffEvidence` adds `deadlineAt`, `extendable` and `extensionMaxHours` (transaction view) and `extension` (both views, `escrow-protocol.md` 2.41.0). No push (FUP-732); the trucker reports by phone, the in-app report is FUP-731. The admin cancel after pickup takes a delivery whose order row is missing (FUP-352, after the Cancel paragraph): from `pending`, `pickedUp` or `inTransit`, once an escrow behind it is found and every one is settled; no order check, audit `orderStatus=missing`; a `pending` one tells nobody (`notifications-api.md` 1.13.0). Admin: the extension on the transaction page, the orphan cancel on the dispute page (en, am, om). `order-lifecycle.md` 2.33.0, `data-models.md` 1.30.0. 2.30.0 belongs to a change in flight |
 | 2.29.0 | 2026-12-04 | Server and admin; no app change. A new farmer's nonce starts its own freshness (FUP-323, QR Expiration, QR Secret Storage "Freshness of a new nonce"): `PutNonceAsync` stores a different nonce with a new `issuedAt` (before, `if_not_exists` kept the first QR's, so after 14 days `DELIVERY_NONCE_EXPIRED: ... Ask the farmer to show a fresh code.` could not be helped); the same nonce again keeps its time; a scan queued against the old nonce is `DELIVERY_NONCE_MISMATCH` as before. No text changes. A coarse check-in fix (FUP-445, P.2 "A coarse fix", P.4): a `handoff_check_in` whose `accuracyM` is over 1,000 m is taken as before (the 5 km rule unchanged) but stored unmeasured (`distanceChecked: false`, `coarse: true`), so a farmer no-show resting on such an arrival goes to the admin queue (`unchecked_check_in`, T7) and T9 never confirms on such a drop-off check-in (`silent_buyer`); a fix without `accuracyM` (older apps) is judged as before; no fraud signal; the audit row adds `;coarse=true`. The admin's check-in evidence (`pickupEvidence`, `dropoffEvidence`, on the transaction and dispute views, `escrow-protocol.md` 2.40.0) adds `coarse`, and the console says why such a check-in was not measured (en, am, om). Both judgements stay behind `pickupClassification` and `dropoffClassification`. `data-models.md` 1.29.0. 2.28.0 belongs to a change in flight |
 | 2.27.0 | 2026-12-03 | The admin's check-in evidence (FUP-604; P.2 "The admin side", P.4 "The admin's evidence"): each check-in of `pickupEvidence` on `GET /admin/transactions/{orderId}` adds `mocked` (FUP-289's flag on the stored entry), and that route and `GET /admin/disputes/{escrowId}/evidence` (`escrow-protocol.md` 2.37.0) add `dropoffEvidence` (`checkIn`, `attempt`: the stored drop-off check-in and out-of-range attempt with the fix, the sender, the distance and `mocked`), `{}` for a stamped order with neither stored ("No check-in" on a T8 `delivery_overdue` order), absent for an order neither stamped nor storing one. Admin only: the parties' `checkIns` view is unchanged. The admin console says a mocked fix was not measured and shows the drop-off card on the transaction page and the dispute's Timeline tab (en, am, om). `data-models.md` 1.28.0. 2.24.0 to 2.26.0 belong to changes in flight |
 | 2.26.0 | 2026-12-03 | An upload that expired before its attach (FUP-406, `sync-protocol.md` 1.78.0), mobile only: a `delivery_photo` answered `DELIVERY_PHOTO_MISSING` while the phone still keeps the file goes back to the file alone, without using a retry, and the next sync uploads it under a new key and attaches that; once only, and a file that is gone is given up as before (4b, Lifecycle). Also a delivery create refused with `DELIVERY_PROFILE_INCOMPLETE` (2.20.0) now says that someone on the order has no name on their profile, naming no one: on web at once (`deliveryErrorPartyNameMissing`), on the phone once its retries are spent (FUP-570). No server change |
