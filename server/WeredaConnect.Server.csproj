@@ -35,13 +35,13 @@
     <!-- AWS Lambda -->
     <PackageReference Include="Amazon.Lambda.Core" Version="3.4.0" />
     <PackageReference Include="Amazon.Lambda.APIGatewayEvents" Version="3.0.1" />
-    <PackageReference Include="Amazon.Lambda.RuntimeSupport" Version="2.3.1" />
+    <PackageReference Include="Amazon.Lambda.RuntimeSupport" Version="2.3.2" />
     <PackageReference Include="Amazon.Lambda.Serialization.SystemTextJson" Version="3.0.1" />
     <PackageReference Include="Amazon.Lambda.DynamoDBEvents" Version="4.0.0" />
 
     <!-- AWS SDK (AOT-Compatible) -->
     <PackageReference Include="AWSSDK.DynamoDBv2" Version="4.1.0.4" />
-    <PackageReference Include="AWSSDK.S3" Version="4.1.3.1" />
+    <PackageReference Include="AWSSDK.S3" Version="4.1.4" />
     <PackageReference Include="AWSSDK.SecretsManager" Version="4.1.1.3" />
     <PackageReference Include="AWSSDK.SimpleSystemsManagement" Version="4.1.2.1" />
     <PackageReference Include="AWSSDK.SimpleNotificationService" Version="4.1.0.3" />
