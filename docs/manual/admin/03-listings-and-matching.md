@@ -25,12 +25,12 @@ The rule is enforced in the server, not only in the app. A farmer or trucker who
 | `GET /crops` | Forced to own listings (`farmerId` replaced by the caller's id) | 403 `CROP_FORBIDDEN` | All listings | All listings | `CROP_FORBIDDEN` "Only buyers and administrators can browse crop listings." |
 | `GET /crops?farmerId=` another farmer | 403 `CROP_FORBIDDEN` plus a `ROLE_FORBIDDEN` fraud signal | 403 | Allowed (that farmer's listings) | Allowed | "Farmers can only view their own crop listings." |
 | `GET /crops/{id}` | Own listing only, else 403 `CROP_FORBIDDEN` | 403 `CROP_FORBIDDEN` | Any | Any | |
-| `POST /crops/{id}/photos` | Own listing (or a listing not created yet) | 403 | 403 | 403 | `CROP_FORBIDDEN` "Only farmers can upload crop photos." |
+| `POST /crops/{id}/photos` | Own listing (or a listing not created yet); another farmer's listing is 403 `CROP_FORBIDDEN` plus a `ROLE_FORBIDDEN` fraud signal | 403 | 403 | 403 | `CROP_FORBIDDEN` "Only farmers can upload crop photos." (no signal) |
 | `GET /trips` | 403 `TRIP_FORBIDDEN` | Forced to own trips (`truckerId` replaced) | All trips | All trips | `TRIP_FORBIDDEN` "Only buyers and administrators can browse trip listings." |
 | `GET /trips?truckerId=` another trucker | 403 | 403 `TRIP_FORBIDDEN` plus a `ROLE_FORBIDDEN` fraud signal | Allowed | Allowed | "Truckers can only view their own trip listings." |
 | `GET /trips/{id}` | 403 `TRIP_FORBIDDEN` | Own trip only, else 403 | Any | Any | |
 | `GET /match` | 403 `MATCH_FORBIDDEN` plus a `ROLE_FORBIDDEN` signal | 403 plus signal | Allowed | Allowed | "Only buyers and administrators can match crop listings." |
-| `GET /intents` | 403 `INTENT_FORBIDDEN` | 403 `INTENT_FORBIDDEN` | Own intents only (keyed by the caller's id) | 403 (role is not buyer) | "Only buyers have buying requests." |
+| `GET /intents` | 403 `INTENT_FORBIDDEN` | 403 `INTENT_FORBIDDEN` | Own intents only (keyed by the caller's id) | 403 (role is not buyer) | "Only buyers have buying requests." (no signal) |
 | `/sync` `crop_listing` create | Allowed | `CROP_UNAUTHORIZED` | `CROP_UNAUTHORIZED` | | "Only farmers can create crop listings." |
 | `/sync` `trip` create | `TRIP_UNAUTHORIZED` | Allowed | `TRIP_UNAUTHORIZED` | | "Only truckers can create trip listings." |
 | `/sync` `buyer_intent` | `INTENT_UNAUTHORIZED` | `INTENT_UNAUTHORIZED` | Allowed | | "Only buyers can create purchase intents." |

@@ -1053,11 +1053,15 @@ public sealed class FraudDetectionService : IFraudDetectionService
     /// <see cref="TransportCancelRepeatCount"/>th such order among those created in the last 30 days, counted from
     /// the orders (not the signal rows), a cancel writes one, at most one per hour. Weight 0, review only: it keeps
     /// the account in the Fraud Review queue with the count and the orders even when an admin approved the earlier
-    /// cancels, and never changes the risk score.
+    /// cancels, and never changes the risk score. FUP-607: the same row on the farmer, counted from the farmer's
+    /// orders that their buyers cancelled that way.
     /// </summary>
     internal const string TransportCancelRepeatSignal = "TRANSPORT_CANCEL_REPEAT";
 
-    /// <summary>FUP-48: the number of a buyer's transport-failure cancels after contact in 30 days that is a repeat.</summary>
+    /// <summary>
+    /// FUP-48: the number of a buyer's transport-failure cancels after contact in 30 days that is a repeat; FUP-607: also
+    /// of a farmer's orders cancelled that way.
+    /// </summary>
     internal const int TransportCancelRepeatCount = 3;
 
     // Weights per fraud-detection-architecture.md §2 Rule 5 and section 15.

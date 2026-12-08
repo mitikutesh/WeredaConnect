@@ -368,7 +368,7 @@ The farmer takes no photo. Every party of the delivery, and the admin, can see a
 
 ### 6.3 Upload and attach
 
-1. The phone asks `POST /deliveries/{id}/photos` with the type, the size and the content type. Only the photo's taker may ask (`403 DELIVERY_UNAUTHORIZED`). A cancelled delivery answers `409 DELIVERY_PHOTO_REFUSED`. An arrival photo outside `pickedUp`/`inTransit` (and not late evidence) answers `409 DELIVERY_PHOTO_REFUSED`. A size out of range is `400 DELIVERY_PHOTO_TOO_LARGE`.
+1. The phone asks `POST /deliveries/{id}/photos` with the type, the size and the content type. Only the photo's taker may ask (`403 DELIVERY_UNAUTHORIZED`). Someone who is no party to the delivery also writes a `ROLE_FORBIDDEN` fraud signal; a party asking for another party's photo does not. A cancelled delivery answers `409 DELIVERY_PHOTO_REFUSED`. An arrival photo outside `pickedUp`/`inTransit` (and not late evidence) answers `409 DELIVERY_PHOTO_REFUSED`. A size out of range is `400 DELIVERY_PHOTO_TOO_LARGE`.
 2. The server answers a signed upload link to the key `uploads/photos/{deliveryId}/{type}-{ms}.{webp|jpg}`. The phone uploads straight to storage.
 3. The phone then sends the sync operation `delivery_photo` (id `{deliveryId}#{type}`, data `{"photoRef": key}`).
 4. The server checks the taker, that the object exists (`DELIVERY_PHOTO_MISSING`), its size and type, and that the handoff it belongs to is on the row. If the handoff has not reached the server yet, the photo waits (`deferred`).

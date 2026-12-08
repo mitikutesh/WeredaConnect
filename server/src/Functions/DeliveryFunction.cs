@@ -44,7 +44,7 @@ public class DeliveryFunction
     private readonly IOrderRepository? _orderRepo;
 
     // FUP-111: a party filter naming another user, or GET /deliveries/{id} by a non-party, writes
-    // ROLE_FORBIDDEN. Null without FRAUD_SIGNALS_TABLE.
+    // ROLE_FORBIDDEN; FUP-610: so does POST /deliveries/{id}/photos by a non-party. Null without FRAUD_SIGNALS_TABLE.
     private readonly IFraudDetectionService? _fraudService;
 
     /// <summary>Pages of the trip's deliveries the track reads for the other stops (a trip carries a handful).</summary>
@@ -634,6 +634,11 @@ public class DeliveryFunction
             var userId = GetAuthenticatedUserId(request);
             if (!IsParticipant(delivery, userId))
             {
+                // FUP-610: the apps ask only at a handoff of the caller's own delivery (the phone's queue sends
+                // only the signed-in user's operations), and a delivery's parties never change, so this is a
+                // probe (the delivery is the entity), as on GET /deliveries/{id} and at the delivery_photo attach.
+                await ReadRefusalSignal.RecordAsync(_fraudService, request, deliveryId, "delivery",
+                    "DELIVERY_UNAUTHORIZED: POST /deliveries/{id}/photos for a delivery the caller is no party to.", context);
                 return LambdaResponse.Error(403, "DELIVERY_UNAUTHORIZED", "You are not a participant in this delivery.");
             }
 
@@ -646,7 +651,8 @@ public class DeliveryFunction
                 return LambdaResponse.Error(409, "DELIVERY_PHOTO_REFUSED", "The delivery was cancelled.");
             }
 
-            // FRD-12: only the party who confirms this handoff takes its photo.
+            // FRD-12: only the party who confirms this handoff takes its photo. FUP-610: a party asking for another
+            // party's photo writes no signal, as at the delivery_photo attach (delivery-verification-api 4b).
             var authorId = DeliveryPhotoKeys.AuthorId(
                 photoType, GetStringOrNull(delivery, "truckerId"), GetStringOrNull(delivery, "buyerId"));
             if (authorId == null || authorId != userId)

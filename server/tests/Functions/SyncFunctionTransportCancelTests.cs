@@ -489,6 +489,140 @@ public partial class SyncFunctionTransportCancelTests
         await NoRepeatRow();
     }
 
+    // ===== FUP-607: the same repetition on the farmer's side =====
+
+    private void FarmerOrders(params Dictionary<string, object>[] orders)
+        => _orders.QueryOrdersAsync(null, FarmerId, null, null, null, Arg.Any<int>(), Arg.Any<Dictionary<string, AttributeValue>?>())
+            .Returns((orders.ToList(), (Dictionary<string, AttributeValue>?)null));
+
+    private Task NoFarmerRepeatRow() => _fraud.DidNotReceive().RecordFraudSignalAsync(
+        FarmerId, "TRANSPORT_CANCEL_REPEAT", Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string?>());
+
+    [Fact]
+    public async Task FUP607_TheFarmersThirdOrderCancelledAfterContact_WritesTheRepeatRowOnTheFarmer()
+    {
+        // Two other buyers cancelled the same way before: the buyer of this order has no repeat, the farmer has.
+        BuyerOrders();
+        FarmerOrders(
+            EarlierCancel("ord-f1", o => o["buyerId"] = "buyer-002"),
+            EarlierCancel("ord-f2", o => o["buyerId"] = "buyer-003"));
+
+        var result = await CancelAsync(BuyerId, function: MakeFunctionWithPatterns());
+
+        result.GetProperty("status").GetString().Should().Be("success");
+        await _fraud.Received(1).RecordFraudSignalAsync(
+            FarmerId, "TRANSPORT_CANCEL_REPEAT", OrderId, "order",
+            Arg.Is<string?>(d => d != null && d.Contains("cancelled 3 of this farmer's orders") && d.Contains("ord-f1")
+                                 && d.Contains("ord-f2") && d.Contains(OrderId) && !d.Contains("+251")));
+        await _fraud.DidNotReceive().RecordFraudSignalAsync(
+            BuyerId, "TRANSPORT_CANCEL_REPEAT", Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<string?>());
+    }
+
+    [Fact]
+    public async Task FUP607_EachFurtherOrder_WritesItsOwnRowOnTheFarmer()
+    {
+        FarmerOrders(EarlierCancel("ord-f1"), EarlierCancel("ord-f2"));
+        var function = MakeFunctionWithPatterns();
+
+        await function.RecordFarmerTransportCancelRepeatAsync(FarmerId, "ord-f3", _context);
+        await function.RecordFarmerTransportCancelRepeatAsync(FarmerId, "ord-f4", _context);
+
+        await _fraud.Received(1).RecordFraudSignalAsync(
+            FarmerId, "TRANSPORT_CANCEL_REPEAT", "ord-f3", "order", Arg.Is<string?>(d => d != null && d.Contains("cancelled 3 of")));
+        await _fraud.Received(1).RecordFraudSignalAsync(
+            FarmerId, "TRANSPORT_CANCEL_REPEAT", "ord-f4", "order", Arg.Is<string?>(d => d != null && d.Contains("cancelled 4 of")));
+    }
+
+    [Fact]
+    public async Task FUP607_TheFarmersSecondOrder_IsNoRepeat()
+    {
+        BuyerOrders();
+        FarmerOrders(EarlierCancel("ord-f1", o => o["buyerId"] = "buyer-002"));
+
+        await CancelAsync(BuyerId, function: MakeFunctionWithPatterns());
+
+        await NoFarmerRepeatRow();
+    }
+
+    [Theory]
+    [InlineData("cancelledBy", "farmer")]
+    [InlineData("cancelReason", "buyer_cancelled")]
+    [InlineData("farmerResponse", "declined")]
+    [InlineData("status", "settled")]
+    [InlineData("disputeOverrideAt", "2026-11-10T10:00:00Z")]
+    public async Task FUP607_AFarmersOrderThatWasNoBuyersCancelAfterContact_IsNotCounted(string field, string value)
+    {
+        BuyerOrders();
+        FarmerOrders(EarlierCancel("ord-f1"), EarlierCancel("ord-f2", o => o[field] = value));
+
+        await CancelAsync(BuyerId, function: MakeFunctionWithPatterns());
+
+        await NoFarmerRepeatRow();
+    }
+
+    [Fact]
+    public async Task FUP607_AFarmersOrderCreatedMoreThan30DaysAgo_IsNotCounted()
+    {
+        BuyerOrders();
+        FarmerOrders(EarlierCancel("ord-f1"),
+            EarlierCancel("ord-f-old", o => o["createdAt"] = DateTime.UtcNow.AddDays(-31).ToString("o")));
+
+        await CancelAsync(BuyerId, function: MakeFunctionWithPatterns());
+
+        await NoFarmerRepeatRow();
+    }
+
+    [Fact]
+    public async Task FUP607_ARetriedCancel_WritesNoSecondRowOnTheFarmer()
+    {
+        BuyerOrders();
+        FarmerOrders(EarlierCancel("ord-f1"), EarlierCancel("ord-f2"));
+        _fraud.HasSignalAsync(FarmerId, "TRANSPORT_CANCEL_REPEAT", OrderId).Returns(true);
+
+        await CancelAsync(BuyerId, function: MakeFunctionWithPatterns());
+
+        await NoFarmerRepeatRow();
+    }
+
+    [Fact]
+    public async Task FUP607_AFailedFarmerOrderRead_NeverFailsTheCancel_NorTheBuyersRow()
+    {
+        BuyerOrders(EarlierCancel("ord-early-1"), EarlierCancel("ord-early-2"));
+        _orders.QueryOrdersAsync(null, FarmerId, null, null, null, Arg.Any<int>(), Arg.Any<Dictionary<string, AttributeValue>?>())
+            .ThrowsAsync(new AmazonDynamoDBException("throttled"));
+
+        var result = await CancelAsync(BuyerId, function: MakeFunctionWithPatterns());
+
+        result.GetProperty("status").GetString().Should().Be("success");
+        _written!["status"].Should().Be("cancelled");
+        await _fraud.Received(1).RecordFraudSignalAsync(
+            BuyerId, "TRANSPORT_CANCEL_REPEAT", OrderId, "order", Arg.Any<string?>());
+        await NoFarmerRepeatRow();
+    }
+
+    [Fact]
+    public async Task FUP607_TheBatchCountsTheFarmersOwnCancels_ApartFromTheBuyers()
+    {
+        // The index lags the writes of the same batch. The buyer's batch cancels are not the farmer's count:
+        // each party is counted from its own orders.
+        BuyerOrders();
+        FarmerOrders();
+        var function = MakeFunctionWithPatterns();
+
+        await function.RecordTransportCancelRepeatAsync(BuyerId, "ord-batch-1", _context);
+        await function.RecordTransportCancelRepeatAsync(BuyerId, "ord-batch-2", _context);
+        await function.RecordFarmerTransportCancelRepeatAsync(FarmerId, "ord-batch-3", _context);
+        await NoFarmerRepeatRow();
+
+        await function.RecordFarmerTransportCancelRepeatAsync(FarmerId, "ord-batch-4", _context);
+        await function.RecordFarmerTransportCancelRepeatAsync(FarmerId, "ord-batch-5", _context);
+
+        await _fraud.Received(1).RecordFraudSignalAsync(
+            FarmerId, "TRANSPORT_CANCEL_REPEAT", "ord-batch-5", "order",
+            Arg.Is<string?>(d => d != null && d.Contains("cancelled 3 of") && d.Contains("ord-batch-3")
+                                 && d.Contains("ord-batch-4") && !d.Contains("ord-batch-1")));
+    }
+
     [Fact]
     public async Task Cancel_BeforeTheDeadline_IsRefused_AndNothingIsWritten()
     {

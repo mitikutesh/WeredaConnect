@@ -42,6 +42,9 @@ public partial class MatchFunction
 
         if (!string.Equals(AuthHelper.GetClaim(request, "custom:role"), "buyer", StringComparison.OrdinalIgnoreCase))
         {
+            // FUP-610: no fraud signal. The buyer screens read this on every load, so after an admin change_role a
+            // build before FUP-608 (old role kept) asks with the new role's token, and so does any build's request
+            // retried after the token refresh that brought the new role.
             return LambdaResponse.Error(403, "INTENT_FORBIDDEN", "Only buyers have buying requests.");
         }
 

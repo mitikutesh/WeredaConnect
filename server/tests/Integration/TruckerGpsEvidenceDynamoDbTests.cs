@@ -22,7 +22,8 @@ namespace WeredaConnect.Server.Tests.Integration;
 /// and a buyer's confirm through <see cref="SyncFunction"/> with the real trips, deliveries, trip-locations and
 /// fraud-signals tables: a buyer who sends a fabricated drop-off gets their own row and the trucker none, and the
 /// trucker's own check-in at the farm writes the trucker's row through the attribution guard (the guard's Query,
-/// its slot rows and the put with <c>sourceUserId</c>).
+/// its slot rows and the put with <c>sourceUserId</c>). FUP-448: a delivery stored without <c>gpsPickup</c> is
+/// judged from its listing's point, read from the real crops table.
 /// </summary>
 [Collection(LocalDynamoDbCollection.Name)]
 [Trait("Category", "Integration")]
@@ -84,8 +85,11 @@ public sealed class TruckerGpsEvidenceDynamoDbTests
     /// An inter-woreda trip to <paramref name="destination"/> and its delivery, picked up four hours ago at <paramref name="pickup"/>.
     /// FUP-245: with <paramref name="withOrder"/>, the delivery's order too, stamped at pickup as ESC-36 stamps it
     /// (the order's advance to <c>in_transit</c>, the destination as the trip's point), with no drop-off check-in yet.
+    /// FUP-448: with <paramref name="pickup"/> null the pickup scan had no fix (no <c>gpsPickup</c> stored), and
+    /// <paramref name="listingId"/> names the delivery's own listing.
     /// </summary>
-    private async Task<Trade> SeedTradeAsync(TrackPoint pickup, TrackPoint destination, bool withOrder = false)
+    private async Task<Trade> SeedTradeAsync(
+        TrackPoint? pickup, TrackPoint destination, bool withOrder = false, string? listingId = null)
     {
         var trade = new Trade(Id($"trip-{Guid.NewGuid():N}"), Id($"delivery-{Guid.NewGuid():N}"),
             Id($"buyer-{Guid.NewGuid():N}"), Id($"trucker-{Guid.NewGuid():N}"), withOrder ? Id($"order-{Guid.NewGuid():N}") : null);
@@ -115,7 +119,7 @@ public sealed class TruckerGpsEvidenceDynamoDbTests
         {
             ["deliveryId"] = S(trade.DeliveryId),
             ["tripId"] = S(trade.TripId),
-            ["listingId"] = S(Id("listing")),
+            ["listingId"] = S(listingId ?? Id("listing")),
             ["buyerId"] = S(trade.BuyerId),
             ["farmerId"] = S(Id("farmer")),
             ["truckerId"] = S(trade.TruckerId),
@@ -126,14 +130,18 @@ public sealed class TruckerGpsEvidenceDynamoDbTests
             ["dropoffPhotoVersionId"] = S("photo-version-dropoff-1"),
             ["status"] = S("pickedUp"),
             ["pickedUpAt"] = S(Iso(pickedUpAt)),
-            ["gpsPickup"] = new AttributeValue
-            {
-                M = new Dictionary<string, AttributeValue> { ["latitude"] = N(pickup.Latitude), ["longitude"] = N(pickup.Longitude) }
-            },
             ["createdAt"] = S(CreatedAt),
             ["updatedAt"] = S(CreatedAt),
             ["version"] = new AttributeValue { N = "1" }
         };
+        if (pickup is { } fix)
+        {
+            delivery["gpsPickup"] = new AttributeValue
+            {
+                M = new Dictionary<string, AttributeValue> { ["latitude"] = N(fix.Latitude), ["longitude"] = N(fix.Longitude) }
+            };
+        }
+
         if (trade.OrderId != null)
         {
             delivery["orderId"] = S(trade.OrderId);
@@ -391,5 +399,94 @@ public sealed class TruckerGpsEvidenceDynamoDbTests
 
         result.GetProperty("status").GetString().Should().Be("success", result.ToString());
         (await PartitionOf(trade.TruckerId)).Should().ContainSingle(r => r["recordType"].S == "signal");
+    }
+
+    // ── FUP-448: a pickup scan without a fix, judged from the listing's point ──────
+
+    /// <summary>
+    /// The delivery's listing as the sync stores it on the real crops table (key <c>cropId</c> and
+    /// <c>createdAt</c>), with the farm's point as <c>latitude</c> and <c>longitude</c>, or none.
+    /// </summary>
+    private async Task<string> SeedListingAsync(TrackPoint? farm)
+    {
+        var listingId = Id($"listing-{Guid.NewGuid():N}");
+        var item = new Dictionary<string, AttributeValue>
+        {
+            ["cropId"] = S(listingId),
+            ["createdAt"] = S(CreatedAt),
+            ["farmerId"] = S(Id("farmer")),
+            ["cropType"] = S("teff"),
+            ["status"] = S("reserved"),
+            ["version"] = new AttributeValue { N = "1" }
+        };
+        if (farm is { } point)
+        {
+            item["latitude"] = N(point.Latitude);
+            item["longitude"] = N(point.Longitude);
+        }
+
+        await Ddb.PutItemAsync(new PutItemRequest { TableName = _db.Crops, Item = item });
+        return listingId;
+    }
+
+    [LocalDynamoDbFact]
+    public async Task Confirm_FUP448_APickupWithoutAFix_IsJudgedFromTheListingsPoint_AndWritesTheTruckersRow()
+    {
+        // No gpsPickup on the delivery: the listing's point (the farm near Jimma) stands in for it, read from the
+        // real crops table. The trucker's own check-ins stay at the farm, 259 km from the buyer in Addis Ababa.
+        var listingId = await SeedListingAsync(Jimma);
+        var trade = await SeedTradeAsync(pickup: null, Addis, listingId: listingId);
+        await EveryRoadCheckInAtTheFarmAsync(trade);
+
+        var result = await ConfirmAsync(trade, gpsDropoff: Addis);
+
+        result.GetProperty("status").GetString().Should().Be("success", result.ToString());
+        var stored = await Ddb.QueryAsync(new QueryRequest
+        {
+            TableName = _db.Deliveries,
+            KeyConditionExpression = "deliveryId = :d",
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue> { [":d"] = S(trade.DeliveryId) },
+            ConsistentRead = true
+        });
+        stored.Items.Should().ContainSingle().Which.Should().NotContainKey("gpsPickup", "the row is judged without a pickup fix");
+        var truckerRows = await PartitionOf(trade.TruckerId);
+        var signal = truckerRows.Should().ContainSingle(r => r["recordType"].S == "signal").Subject;
+        signal["signalType"].S.Should().Be("GPS_ANOMALY");
+        signal["entityId"].S.Should().Be(trade.DeliveryId);
+        signal[FraudDetectionService.SourceUserIdAttribute].S.Should().Be(trade.BuyerId);
+        // Measured from the listing's point: the check-in 0.06 km from it.
+        signal["description"].S.Should().StartWith("Trucker check-in 10 min before the confirmation: 0.06 km from the pickup point");
+        signal["weight"].N.Should().Be("25");
+    }
+
+    [LocalDynamoDbFact]
+    public async Task Confirm_FUP448_APickupWithoutAFix_WhoseTruckLeftTheListingsPoint_WritesNoRow()
+    {
+        // The stand-in clears a truck that left: its last check-in is at the destination, 259 km from the farm.
+        var listingId = await SeedListingAsync(Jimma);
+        var trade = await SeedTradeAsync(pickup: null, Addis, listingId: listingId);
+        await CheckInAsync(trade.TripId, trade.TruckerId, TimeSpan.FromMinutes(200), new TrackPoint(7.6702, 36.8301));
+        await CheckInAsync(trade.TripId, trade.TruckerId, TimeSpan.FromMinutes(10), Addis, "arrived");
+
+        var result = await ConfirmAsync(trade, gpsDropoff: Addis);
+
+        result.GetProperty("status").GetString().Should().Be("success", result.ToString());
+        (await PartitionOf(trade.TruckerId)).Should().BeEmpty();
+    }
+
+    [LocalDynamoDbTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Confirm_FUP448_APickupWithoutAFix_AndNoListingPoint_WritesNoRow(bool listingExists)
+    {
+        // Nothing to measure from: a listing without a point, or no listing row at all.
+        var listingId = listingExists ? await SeedListingAsync(farm: null) : Id($"listing-gone-{Guid.NewGuid():N}");
+        var trade = await SeedTradeAsync(pickup: null, Addis, listingId: listingId);
+        await EveryRoadCheckInAtTheFarmAsync(trade);
+
+        var result = await ConfirmAsync(trade, gpsDropoff: Addis);
+
+        result.GetProperty("status").GetString().Should().Be("success", result.ToString());
+        (await PartitionOf(trade.TruckerId)).Should().BeEmpty();
     }
 }

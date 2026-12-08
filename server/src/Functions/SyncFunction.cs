@@ -65,6 +65,7 @@ public partial class SyncFunction
 
     // FUP-48: the orders each buyer cancelled after a transport failure in this batch, since the signal
     // writer keeps one CONTACT_THEN_TRANSPORT_CANCEL row per hour and the repeat count must see them all.
+    // FUP-607: keyed by party and user ("buyer:{id}", "farmer:{id}"), so the farmer's count sees them too.
     private readonly Dictionary<string, HashSet<string>> _batchTransportCancels = new(StringComparer.Ordinal);
 
     /// <summary>FRD-08: update and delete version conflicts in one batch that make a <c>STALE_VERSION_BURST</c>.</summary>
@@ -335,41 +336,63 @@ public partial class SyncFunction
     /// order first, so a retried cancel writes no second row. Best effort: a failure logs and never changes the
     /// cancel.
     /// </summary>
-    internal async Task RecordTransportCancelRepeatAsync(string buyerId, string orderId, ILambdaContext context)
+    internal Task RecordTransportCancelRepeatAsync(string buyerId, string orderId, ILambdaContext context)
+        => RecordTransportCancelRepeatForAsync(OrderCommitment.Party.Buyer, buyerId, orderId, context);
+
+    /// <summary>
+    /// FUP-607: the farmer side of <see cref="RecordTransportCancelRepeatAsync"/>, after the same cancel. The farmer's
+    /// orders created in 30 days that their buyers cancelled the same way, counted from the farmer's orders index
+    /// (<see cref="TransactionPatternService.FarmerTransportCancelsAfterContactAsync"/>) plus this batch's own, so a
+    /// pair repeating weekly and one farmer with several buyers both show. From the
+    /// <see cref="FraudDetectionService.TransportCancelRepeatCount"/>th on, the cancel writes a
+    /// <c>TRANSPORT_CANCEL_REPEAT</c> row (weight 0, review only) on the farmer, the order as the entity, with the
+    /// same hour limit, retry check and best effort as the buyer's.
+    /// </summary>
+    internal Task RecordFarmerTransportCancelRepeatAsync(string farmerId, string orderId, ILambdaContext context)
+        => RecordTransportCancelRepeatForAsync(OrderCommitment.Party.Farmer, farmerId, orderId, context);
+
+    private async Task RecordTransportCancelRepeatForAsync(string party, string userId, string orderId, ILambdaContext context)
     {
-        if (_fraudService == null || PatternRules == null || string.IsNullOrEmpty(buyerId) || string.IsNullOrEmpty(orderId))
+        if (_fraudService == null || PatternRules == null || string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(orderId))
         {
             return;
         }
 
-        if (!_batchTransportCancels.TryGetValue(buyerId, out var inBatch))
+        var batchKey = $"{party}:{userId}";
+        if (!_batchTransportCancels.TryGetValue(batchKey, out var inBatch))
         {
-            _batchTransportCancels[buyerId] = inBatch = new HashSet<string>(StringComparer.Ordinal);
+            _batchTransportCancels[batchKey] = inBatch = new HashSet<string>(StringComparer.Ordinal);
         }
 
         inBatch.Add(orderId);
+        var farmer = party == OrderCommitment.Party.Farmer;
         try
         {
             var orders = new SortedSet<string>(
-                await PatternRules.BuyerTransportCancelsAfterContactAsync(
-                    buyerId, orderId, DateTime.UtcNow, FraudDetectionService.SignalTtlDays),
+                farmer
+                    ? await PatternRules.FarmerTransportCancelsAfterContactAsync(
+                        userId, orderId, DateTime.UtcNow, FraudDetectionService.SignalTtlDays)
+                    : await PatternRules.BuyerTransportCancelsAfterContactAsync(
+                        userId, orderId, DateTime.UtcNow, FraudDetectionService.SignalTtlDays),
                 StringComparer.Ordinal);
             orders.UnionWith(inBatch);
             if (orders.Count < FraudDetectionService.TransportCancelRepeatCount
-                || await _fraudService.HasSignalAsync(buyerId, FraudDetectionService.TransportCancelRepeatSignal, orderId))
+                || await _fraudService.HasSignalAsync(userId, FraudDetectionService.TransportCancelRepeatSignal, orderId))
             {
                 return;
             }
 
             var listed = string.Join(", ", orders.Take(MaxListedRepeatOrders)) + (orders.Count > MaxListedRepeatOrders ? ", ..." : "");
             await _fraudService.RecordFraudSignalAsync(
-                buyerId, FraudDetectionService.TransportCancelRepeatSignal, orderId, "order",
-                $"Buyer cancelled {orders.Count} orders after a transport failure while contact was open, in 30 days: {listed}.");
+                userId, FraudDetectionService.TransportCancelRepeatSignal, orderId, "order",
+                farmer
+                    ? $"Buyers cancelled {orders.Count} of this farmer's orders after a transport failure while contact was open, in 30 days: {listed}."
+                    : $"Buyer cancelled {orders.Count} orders after a transport failure while contact was open, in 30 days: {listed}.");
         }
         catch (Exception ex)
         {
             context.Logger.LogWarning(
-                $"Failed to record fraud signal {FraudDetectionService.TransportCancelRepeatSignal} for user {buyerId}: [{ex.GetType().Name}]");
+                $"Failed to record fraud signal {FraudDetectionService.TransportCancelRepeatSignal} for user {userId}: [{ex.GetType().Name}]");
         }
     }
 
@@ -8892,6 +8915,9 @@ public partial class SyncFunction
                 $"Buyer cancelled after a transport failure while contact with farmer {ItemString(order, "farmerId")} was open.",
                 context);
             await RecordTransportCancelRepeatAsync(ItemString(order, "buyerId"), orderId, context);
+            // FUP-607: the same repetition seen from the farmer, review only (a refused handoff or a deal off the
+            // platform shows on the farmer's side too, also with a different buyer each time).
+            await RecordFarmerTransportCancelRepeatAsync(ItemString(order, "farmerId"), orderId, context);
         }
 
         // FRD-09: the farmer backed out of a funded order they had accepted (at fault). The other committed
