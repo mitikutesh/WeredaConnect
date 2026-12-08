@@ -25,6 +25,8 @@ class Order {
   double? commissionRate;
   double? commissionAmount;
   double? orderTotal;
+
+  /// `telebirr` or `cbe_transfer`; null until the buyer pays (FUP-71).
   String? paymentMethod;
   String? cbeTransactionId;
   DateTime? paymentVerifiedAt;

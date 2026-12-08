@@ -220,7 +220,7 @@ public partial class OrderCronFunction
         }
 
         await ReleaseJudgedDeliverySlotAsync(orderId, deliveryId, run);
-        await ReleaseTripCapacityAsync(order, orderId, run, trips);
+        await TripBookingRelease.ReleaseAsync(trips, order, run.Context);
         return DeadlineOutcome.Applied;
     }
 
@@ -260,10 +260,10 @@ public partial class OrderCronFunction
         }
 
         await ReleaseJudgedDeliverySlotAsync(orderId, deliveryId, run);
-        await RestoreStockAsync(order, orderId, run, crops);
+        await OrderSideEffects.RestoreListingStockAsync(crops, order, run.Context);
         if (OrderCommitment.HasTrip(order))
         {
-            await ReleaseTripCapacityAsync(order, orderId, run, trips);
+            await TripBookingRelease.ReleaseAsync(trips, order, run.Context);
         }
 
         return DeadlineOutcome.Applied;

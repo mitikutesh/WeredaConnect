@@ -7989,17 +7989,18 @@ public partial class SyncFunctionTests
     }
 
     [Fact]
-    public async Task PaymentSubmitted_LiveUnknownMethod_IsRefusedTheSameWay()
+    public async Task PaymentSubmitted_LiveUnknownMethod_IsRefusedByTheFieldRules()
     {
-        // Only telebirr has a live funding path; any other value is refused, naming it.
+        // FUP-71: a rail the server does not know is refused by the field rules (ORDER_VALIDATION),
+        // before the live gate is reached; nothing is written either way.
         var function = PaymentFunction(2_000m, PaymentParty("buyer-001"), PaymentParty("farmer-001"));
 
         var response = await function.FunctionHandler(
             MakeAuthenticatedRequest(MakeSyncRequest(PaymentOpWith("mpesa")), "buyer-001", "buyer",
                 authTime: DateTimeOffset.UtcNow.ToUnixTimeSeconds()), _context);
 
-        Assert.Contains("ORDER_PAYMENT_METHOD_UNAVAILABLE: Payment method", response.Body);
-        Assert.Contains("mpesa", response.Body);
+        Assert.Contains($"ORDER_VALIDATION: {OrderPaymentMethod.UnknownMessage}", response.Body);
+        Assert.DoesNotContain("ORDER_PAYMENT_METHOD_UNAVAILABLE", response.Body);
         Assert.DoesNotContain("\"status\":\"success\"", response.Body);
         await AssertNoPaymentWrites();
     }
@@ -8061,6 +8062,139 @@ public partial class SyncFunctionTests
         {
             Environment.SetEnvironmentVariable("TELEBIRR_MOCK", null);
         }
+    }
+
+    // ===== FUP-71: only known payment rails, and no default on create =====
+
+    [Theory]
+    [InlineData("mpesa")]
+    [InlineData("Telebirr")]
+    [InlineData("cash")]
+    public async Task PaymentSubmitted_MockUnknownMethod_IsRefusedAndNotFunded(string method)
+    {
+        // Mock mode funded any string before FUP-71; an unknown rail is now refused there too.
+        Environment.SetEnvironmentVariable("TELEBIRR_MOCK", "true");
+        try
+        {
+            var function = PaymentFunction(2_000m, PaymentParty("buyer-001"), PaymentParty("farmer-001"));
+
+            var response = await function.FunctionHandler(
+                MakeAuthenticatedRequest(MakeSyncRequest(PaymentOpWith(method)), "buyer-001", "buyer",
+                    authTime: DateTimeOffset.UtcNow.ToUnixTimeSeconds()), _context);
+
+            Assert.Contains($"ORDER_VALIDATION: {OrderPaymentMethod.UnknownMessage}", response.Body);
+            Assert.DoesNotContain("\"status\":\"success\"", response.Body);
+            await AssertNoPaymentWrites();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("TELEBIRR_MOCK", null);
+        }
+    }
+
+    [Fact]
+    public async Task PaymentSubmitted_MethodThatIsNotText_IsRefused()
+    {
+        var function = PaymentFunction(2_000m, PaymentParty("buyer-001"), PaymentParty("farmer-001"));
+        var op = PaymentOpWith(null);
+        op.Data![OrderPaymentMethod.Field] = 7;
+
+        var response = await function.FunctionHandler(
+            MakeAuthenticatedRequest(MakeSyncRequest(op), "buyer-001", "buyer",
+                authTime: DateTimeOffset.UtcNow.ToUnixTimeSeconds()), _context);
+
+        Assert.Contains($"ORDER_VALIDATION: {OrderPaymentMethod.UnknownMessage}", response.Body);
+        await AssertNoPaymentWrites();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PaymentSubmitted_NullMethod_NamesNone_AndKeepsTheStoredOne(bool sendEmptyText)
+    {
+        // A null or empty method is no method: left to the checkout, and the write does not touch
+        // the stored paymentMethod (it used to write a NULL over it).
+        var function = PaymentFunction(2_000m, PaymentParty("buyer-001"), PaymentParty("farmer-001"));
+        var op = PaymentOpWith(null);
+        op.Data![OrderPaymentMethod.Field] = sendEmptyText ? string.Empty : null!;
+
+        var response = await function.FunctionHandler(
+            MakeAuthenticatedRequest(MakeSyncRequest(op), "buyer-001", "buyer",
+                authTime: DateTimeOffset.UtcNow.ToUnixTimeSeconds()), _context);
+
+        Assert.Contains("\"status\":\"success\"", response.Body);
+        Assert.DoesNotContain("ORDER_PAYMENT_METHOD_UNAVAILABLE", response.Body);
+        await _paymentOrderRepo!.Received(1).UpdateAsync("order-pay",
+            Arg.Is<Dictionary<string, object>>(d =>
+                d["status"].ToString() == "payment_submitted" && !d.ContainsKey(OrderPaymentMethod.Field)), 1);
+    }
+
+    [Fact]
+    public async Task OrderCreate_WithoutPaymentMethod_StoresNone()
+    {
+        // The current apps send no method at create; nothing is defaulted on the server either.
+        SetupListing();
+        SetupOrderCreateSucceeds();
+
+        var body = await CreateOrderAsBuyer(MakeOrderCreateOp());
+
+        Assert.Contains("success", body);
+        Assert.False(_createdOrder!.ContainsKey(OrderPaymentMethod.Field));
+    }
+
+    [Theory]
+    [InlineData("cbe_transfer")]
+    [InlineData("telebirr")]
+    public async Task OrderCreate_KnownPaymentMethod_IsStoredAsSent(string method)
+    {
+        // Apps released before FUP-71 send cbe_transfer on every create, queued ones included; a
+        // refusal would strand the buyer's order, so both known rails are kept as sent.
+        SetupListing();
+        SetupOrderCreateSucceeds();
+
+        var body = await CreateOrderAsBuyer(MakeOrderCreateOp(dataOverrides: new Dictionary<string, object>
+        {
+            { OrderPaymentMethod.Field, method }
+        }));
+
+        Assert.Contains("success", body);
+        Assert.Equal(method, _createdOrder![OrderPaymentMethod.Field].ToString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OrderCreate_NullOrEmptyPaymentMethod_StoresNone(bool sendEmptyText)
+    {
+        SetupListing();
+        SetupOrderCreateSucceeds();
+
+        var body = await CreateOrderAsBuyer(MakeOrderCreateOp(dataOverrides: new Dictionary<string, object>
+        {
+            { OrderPaymentMethod.Field, sendEmptyText ? string.Empty : null! }
+        }));
+
+        Assert.Contains("success", body);
+        Assert.False(_createdOrder!.ContainsKey(OrderPaymentMethod.Field));
+    }
+
+    [Theory]
+    [InlineData("mpesa")]
+    [InlineData("CBE_TRANSFER")]
+    [InlineData(" telebirr")]
+    public async Task OrderCreate_UnknownPaymentMethod_IsRefusedBeforeAnyRead(string method)
+    {
+        SetupListing();
+        SetupOrderCreateSucceeds();
+
+        var body = await CreateOrderAsBuyer(MakeOrderCreateOp(dataOverrides: new Dictionary<string, object>
+        {
+            { OrderPaymentMethod.Field, method }
+        }));
+
+        Assert.Contains($"ORDER_VALIDATION: {OrderPaymentMethod.UnknownMessage}", body);
+        await _mockCropRepo.DidNotReceive().GetByIdAsync(Arg.Any<string>());
+        await _mockOrderRepo.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
     }
 
     [Fact]
