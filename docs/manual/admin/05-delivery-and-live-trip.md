@@ -338,7 +338,7 @@ Run by the order cron's `commitment_deadlines` action, every 15 minutes, only wi
 | Money can be neither frozen nor confirmed | Nothing moves; the order enters the admin queue and is stamped `queued`; the buyer, farmer and trucker are told once that the delivery is under review |
 | A party confirmed or disputed first | The judgement is closed (`closed`) |
 
-An admin may move T8 once, 1 to 48 hours later, when the trucker reported a breakdown (chapter 04, section 15.6). The order is then judged at the new T8 as any other.
+An admin may move T8 once, 1 to 48 hours later, when the trucker reported a breakdown (chapter 04, section 15.6). The order is then judged at the new T8 as any other, and the buyer can report the goods as not delivered only from the new T8.
 
 After the system's confirm or dispute of the trip's last delivery on the road, the trip becomes `delivered` as after a party's (section 2, trip completion). It runs right after the delivery write, so a lost order write does not keep the trip `inTransit`, and again on the next run that finishes such a lost order write.
 

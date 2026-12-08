@@ -43,7 +43,7 @@ public partial class OrderCronFunction
         if (run.Now <= judgeAt)
         {
             // FUP-286: before the judgement, the check-in reminder when it falls due.
-            return await RemindPickupCheckInAsync(order, orderId, run);
+            return await RemindPickupCheckInAsync(order, orderId, judgeAt, run);
         }
 
         // The order can lag its delivery: a delivery that left pending was picked up (the scan).
@@ -110,10 +110,12 @@ public partial class OrderCronFunction
     /// checked in when it appears. A stamp the cron makes only after the deadline (a cron that was down) tells nobody.
     /// FUP-697: the order can lag its delivery (a pickup scanned whose order follow was lost), so the delivery is read
     /// first, as the silent buyer's reminder does (FUP-400): one already picked up (or later) is not reminded of, and the
-    /// order is looked at again <see cref="DeadlineRetryAfter"/> later, until its judgement finds the pickup. A
-    /// delivery that cannot be read (or none) is reminded of as before.
+    /// order is looked at again <see cref="DeadlineRetryAfter"/> later, never after its judgement time
+    /// (<see cref="PickupReminderRetry"/>), so the judgement finds the pickup on time. A delivery that cannot be read
+    /// (or none) is reminded of as before.
     /// </summary>
-    private async Task<DeadlineOutcome> RemindPickupCheckInAsync(Dictionary<string, object> order, string orderId, CommitmentRun run)
+    private async Task<DeadlineOutcome> RemindPickupCheckInAsync(
+        Dictionary<string, object> order, string orderId, DateTime judgeAt, CommitmentRun run)
     {
         if (PickupJudgement.ReminderDueAt(order, OrderTimings.Current) is not { } remindAt || run.Now < remindAt)
         {
@@ -124,7 +126,9 @@ public partial class OrderCronFunction
         {
             run.Context.Logger.LogInformation(
                 $"Pickup check-in reminder: order {MoneyAlarmLog.LogId(orderId)} lags its delivery ({MoneyAlarmLog.LogId(GetString(pickedUp, "status"))}); no reminder, looked at again later.");
-            return DeadlineOutcome.Waiting;
+            // Not the sweep's plain retry (an hour on, whatever comes first): the judgement follows the pickup at its time.
+            await SetDeadlineAsync(order, orderId, PickupReminderRetry(run.Now, judgeAt), run, retry: true);
+            return DeadlineOutcome.Applied;
         }
 
         return await StampAsync(orderId,
@@ -135,6 +139,15 @@ public partial class OrderCronFunction
             },
             "pickup check-in reminder", run, () => run.PickupReminders++);
     }
+
+    /// <summary>
+    /// FUP-697: when a reminder that found the delivery picked up looks at the order again: <see cref="DeadlineRetryAfter"/>
+    /// on, the reminder's kind kept, or at the judgement time when that comes first, so a lagging order is judged on time.
+    /// </summary>
+    internal static OrderDeadline PickupReminderRetry(DateTime now, DateTime judgeAt)
+        => now + DeadlineRetryAfter < judgeAt
+            ? new OrderDeadline(now + DeadlineRetryAfter, OrderDeadlines.Kind.PickupReminder)
+            : new OrderDeadline(judgeAt, OrderDeadlines.Kind.PickupJudgement);
 
     /// <summary>Whether the delivery as read left <c>pending</c> by a pickup: any status but <c>pending</c> and <c>cancelled</c>.</summary>
     private static bool IsPastPickup(Dictionary<string, object>? delivery)

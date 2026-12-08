@@ -101,6 +101,8 @@ export function ExtendDropoff({
           {t("dropoffExtend.reason")}: {reason.trim()}
         </p>
         <p className="text-slate">{t("dropoffExtend.once")}</p>
+        {/* The buyer's not-delivered report opens at T8, so it moves with the extension (escrow-protocol 2.41.0). */}
+        <p className="text-slate">{t("dropoffExtend.buyerWaits")}</p>
         <div className="flex gap-2">
           <button
             type="button"

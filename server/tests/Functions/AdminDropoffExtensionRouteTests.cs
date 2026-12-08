@@ -295,6 +295,20 @@ public class AdminDropoffExtensionRouteTests
     }
 
     [Fact]
+    public async Task AnotherAdminsExtension_FromTheSamePage_WithOtherHours_IsNoReplay()
+    {
+        // The stamp says 24 hours from version 9; this admin asked for 48 from the same page: not applied, so no 200.
+        _order[DropoffExtension.Field] = Extended(fromVersion: 9);
+        _order["version"] = N("10");
+
+        var response = await Function().FunctionHandler(Post(Body(hours: 48)), _context);
+
+        response.StatusCode.Should().Be(409);
+        ErrorCode(response).Should().Be(DropoffExtension.ChangedCode);
+        _transactions.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task AStalePage_Is409Changed()
     {
         var response = await Function().FunctionHandler(Post(Body(expectedVersion: 8)), _context);

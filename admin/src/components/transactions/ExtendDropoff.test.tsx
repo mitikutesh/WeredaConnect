@@ -68,6 +68,7 @@ describe("ExtendDropoff (FUP-339)", () => {
     expect(screen.getByText("Move the drop-off deadline 48 hours later?")).toBeTruthy();
     expect(screen.getByText(`What the trucker reported: ${REASON}`)).toBeTruthy();
     expect(screen.getByText("This can be done only once for this order.")).toBeTruthy();
+    expect(screen.getByText(/The buyer can report the goods as not delivered only after the new deadline/)).toBeTruthy();
     expect(mocks.mutate).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "Yes, extend" }));
@@ -140,7 +141,7 @@ describe("ExtendDropoff (FUP-339)", () => {
   it.each<Locale>(["en", "am", "om"])("has every string in %s", (locale) => {
     const keys = [
       "action", "title", "hint", "hours", "hoursOption", "reason", "reasonHint", "review", "confirmQuestion", "once",
-      "confirm", "back", "cancel", "done", "doneShort", "already",
+      "buyerWaits", "confirm", "back", "cancel", "done", "doneShort", "already",
     ].map((k) => `dropoffExtend.${k}`);
     const codes = ["INVALID", "NOT_ALLOWED", "CHANGED"].map((c) => `errors.DROPOFF_EXTEND_${c}`);
     const card = ["dropoff.deadline", "dropoff.extension", "dropoff.extensionValue"];

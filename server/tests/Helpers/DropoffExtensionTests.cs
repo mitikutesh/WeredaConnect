@@ -64,7 +64,8 @@ public class DropoffExtensionTests
         };
 
         DropoffExtension.RefusalOf(Order((DropoffJudgement.CheckInField, checkIn)), Now, judgementOn: true)
-            .Should().Contain("already checked in");
+            .Should().Contain("already checked in")
+            .And.Contain($"judged {OrderTimings.HoursText(OrderTimings.Current.SilentBuyerWindow)} hours after the check-in");
     }
 
     [Theory]
@@ -98,11 +99,13 @@ public class DropoffExtensionTests
             .Should().Be(new DateTime(2026, 12, 11, 4, 0, 0, DateTimeKind.Utc));
 
     [Fact]
-    public void IsReplay_OnlyFromTheVersionRead()
+    public void IsReplay_OnlyFromTheVersionRead_WithTheSameHours()
     {
-        DropoffExtension.IsReplay(Order((DropoffExtension.Field, Stamp(fromVersion: 9))), 9).Should().BeTrue();
-        DropoffExtension.IsReplay(Order((DropoffExtension.Field, Stamp(fromVersion: 8))), 9).Should().BeFalse();
-        DropoffExtension.IsReplay(Order(), 9).Should().BeFalse();
+        DropoffExtension.IsReplay(Order((DropoffExtension.Field, Stamp(fromVersion: 9))), 9, 24).Should().BeTrue();
+        DropoffExtension.IsReplay(Order((DropoffExtension.Field, Stamp(fromVersion: 8))), 9, 24).Should().BeFalse();
+        // Another admin on the same page asked for other hours: theirs was not applied, so it is no replay.
+        DropoffExtension.IsReplay(Order((DropoffExtension.Field, Stamp(fromVersion: 9))), 9, 48).Should().BeFalse();
+        DropoffExtension.IsReplay(Order(), 9, 24).Should().BeFalse();
     }
 
     [Fact]

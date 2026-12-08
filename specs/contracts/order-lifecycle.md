@@ -716,8 +716,9 @@ escrow stamped as a confirm stamps it; a party's dispute or a cancel ends the ju
 conditioned on what was read). A delivery that cannot be read (no `activeDeliveryId`, a failed read, no row) is
 reminded of as before. Since 2.33.0 (FUP-697) the pickup reminder reads the order's delivery first too (its
 `activeDeliveryId`, strongly consistent): a delivery already picked up or later (any status but `pending` and
-`cancelled`) gets no reminder and no marker, and the order is looked at again an hour later, until its pickup
-judgement finds the pickup and the order follows it; a delivery that cannot be read (no `activeDeliveryId`, a
+`cancelled`) gets no reminder and no marker, and the order is looked at again an hour later (never after the
+pickup judgement's time, `pickupDeadlineAt` plus one minute), until its pickup judgement finds the pickup and the
+order follows it; a delivery that cannot be read (no `activeDeliveryId`, a
 failed read, no row) is reminded of as before.
 
 `pickup_waiting` is not a deadline anything acts on: the order waits for its pickup or its cancel
@@ -1173,7 +1174,9 @@ only with `COMMITMENTS_ENABLED`; before it goes on, the client FUP-336 and the b
   `dropoffDeadlineAt`, stamps the server-only `dropoffExtension` and re-derives the next deadline from the written
   row, so the index entry moves with it (`delivery_overdue` at the new T8 plus one minute); the audit row
   `dropoff_deadline_extended` is in the same transaction. No status, money or notification moves; a second
-  extension is refused (`409 DROPOFF_EXTEND_NOT_ALLOWED`). The bound of 48 hours is a server constant the spec does
+  extension is refused (`409 DROPOFF_EXTEND_NOT_ALLOWED`). The buyer's `not_delivered` dispute of goods on the road
+  opens at `dropoffDeadlineAt` (`escrow-protocol.md` 2.28.0), so it opens at the new T8 too: the buyer waits up to
+  the added hours longer and is not told why (FUP-732). The bound of 48 hours is a server constant the spec does
   not name (an owner question).
 
 ## Admin commission change (2.26.0)
@@ -1239,7 +1242,7 @@ confirm step naming the old and the new total.
 
 ## Changelog
 
-- **2.33.0 (2026-12-08)**: Drop-off and pickup follow-ups (FUP-339, FUP-697). An admin extends T8 once (Drop-off judgement, "An admin's extension of T8"; `delivery-verification-api.md` 2.31.0): `POST /admin/orders/{orderId}/extend-dropoff` moves `dropoffDeadlineAt` 1 to 48 hours later (the bound a server constant, an owner question) on a `pickup_confirmed` or `in_transit` order whose drop-off judgement is pending with no counted check-in and T8 not passed, stamps the new server-only `dropoffExtension` (dropped from client payloads, never returned) and writes `dropoff_deadline_extended`; the deadline index moves with the write. The pickup check-in reminder reads the order's delivery first (Deadlines, FUP-697): a delivery already picked up or later gets no `pickupReminderAt` and the order is looked at again an hour later; an unreadable delivery is reminded of as before. No new status or client-model change.
+- **2.33.0 (2026-12-08)**: Drop-off and pickup follow-ups (FUP-339, FUP-697). An admin extends T8 once (Drop-off judgement, "An admin's extension of T8"; `delivery-verification-api.md` 2.31.0): `POST /admin/orders/{orderId}/extend-dropoff` moves `dropoffDeadlineAt` 1 to 48 hours later (the bound a server constant, an owner question) on a `pickup_confirmed` or `in_transit` order whose drop-off judgement is pending with no counted check-in and T8 not passed, stamps the new server-only `dropoffExtension` (dropped from client payloads, never returned) and writes `dropoff_deadline_extended`; the deadline index moves with the write, and the buyer's `not_delivered` dispute opens at the new T8 too. The pickup check-in reminder reads the order's delivery first (Deadlines, FUP-697): a delivery already picked up or later gets no `pickupReminderAt` and the order is looked at again an hour later, or at its pickup judgement when that comes first; an unreadable delivery is reminded of as before. No new status or client-model change.
 - **2.32.0 (2026-12-04)**: Drop-off follow-ups, behind `dropoffClassification` (FUP-400, FUP-394). The `queued` judgement's stamp tells the three parties that the delivery is under review (`notifications-api.md` 1.12.0, `dispute_opened` with `reason: queued`); the write itself is unchanged. The silent buyer's reminder reads the order's delivery first and stamps no `dropoffReminderAt` for a delivery known to have left the road, and the order follows that delivery at once, as at T9; an unreadable delivery is reminded of as before. FUP-394: after lowering `silent-buyer-hours` (or raising `reminder-lead-hours`), the order timings runbook starts new containers on the Lambdas that read the timings and then runs `deadline_repair` (Drop-off judgement, "T9 on the order"); no code change for it. No new status, field or client-model change.
 - **2.31.0 (2026-12-04)**: Payment reasons of a refused cancel (FUP-180, `sync-protocol.md` 1.81.0): the money check of the transport-failure cancel and of a funded order's close names its reason before the unchanged sentence, `ORDER_CANCEL_NOT_ALLOWED: payment_disputed|payment_settling|payment_held: The payment is being settled or reviewed.`; after a transaction an escrow refused, the escrows are read again for it. 2.30.0 was not used (the change it was kept for shipped as 2.32.0).
 - **2.29.0 (2026-12-03)**: Notices of an admin's re-open (FUP-332, FUP-361, `notifications-api.md` 1.10.0): a `pending` exit of `reopen-pickup` or `reopen-no-show` tells the trucker (on a self-pickup the buyer collecting) and the farmer `pickup_reopened` with the new `pickupDeadlineAt`, and the buyer of a trip order `pickup_reopened_info` without one, once per re-open (read from the `pickupReopen` stamp); the no-show re-open's `awaiting_transport → accepted` no longer emits `order_confirmed`. No change to the endpoints, the writes or the stored fields.

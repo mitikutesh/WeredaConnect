@@ -487,6 +487,7 @@
     "review": "Review",
     "confirmQuestion": "Move the drop-off deadline {hours} hours later?",
     "once": "This can be done only once for this order.",
+    "buyerWaits": "The buyer can report the goods as not delivered only after the new deadline, and is not told why. Tell the buyer by phone.",
     "confirm": "Yes, extend",
     "back": "Back",
     "cancel": "Cancel",

@@ -313,6 +313,8 @@ After the pickup, the delivery shows **Picked Up**.
 
 The buyer may have set a drop-off place and a landmark for the order, for example a market or a mosque nearby. You see them on the order and on the stop in Trip mode. The buyer cannot change them after the pickup.
 
+If the truck breaks down on the road, phone WeredaConnect support straight away and say what happened: an administrator can give the delivery more time once, before its deadline passes.
+
 ## Delivering to the buyer
 
 The delivery is confirmed when the buyer scans your drop-off QR code. Your phone makes this code by itself right after the pickup and keeps it, so it works without network.

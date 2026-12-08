@@ -109,7 +109,8 @@ public static class DropoffExtension
 
         if (DropoffJudgement.CountedCheckIn(order) != null)
         {
-            return "The trucker already checked in at the drop-off, so the deadline no longer applies: the delivery is judged 48 hours after the check-in.";
+            return "The trucker already checked in at the drop-off, so the deadline no longer applies: the delivery is judged "
+                   + $"{OrderTimings.HoursText(OrderTimings.Current.SilentBuyerWindow)} hours after the check-in.";
         }
 
         return nowUtc >= deadline
@@ -130,11 +131,16 @@ public static class DropoffExtension
         { StampFromVersion, fromVersion }
     };
 
-    /// <summary>Whether the order already carries the extension made from the version the admin read (a replay).</summary>
-    public static bool IsReplay(IReadOnlyDictionary<string, object> order, int expectedVersion)
+    /// <summary>
+    /// Whether the order already carries this extension: made from the version the admin read, with the same hours (a
+    /// replay). Another admin's extension from the same page, with other hours, is not one: it was not applied.
+    /// </summary>
+    public static bool IsReplay(IReadOnlyDictionary<string, object> order, int expectedVersion, int hours)
         => StampOf(order) is { } stamp
            && int.TryParse(Str(stamp, StampFromVersion), NumberStyles.Integer, CultureInfo.InvariantCulture, out var from)
-           && from == expectedVersion;
+           && from == expectedVersion
+           && int.TryParse(Str(stamp, StampHours), NumberStyles.Integer, CultureInfo.InvariantCulture, out var stamped)
+           && stamped == hours;
 
     /// <summary>The order's extension as the admin reads it, or null before one.</summary>
     public static AdminDropoffExtensionDto? ViewOf(IReadOnlyDictionary<string, object> order)

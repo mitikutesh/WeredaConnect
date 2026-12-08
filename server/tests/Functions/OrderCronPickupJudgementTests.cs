@@ -407,6 +407,36 @@ public class OrderCronPickupJudgementTests
         await AssertNoTransition();
     }
 
+    // FUP-697 review: the retry is never later than the judgement, which reads the delivery and follows the pickup.
+    [Fact]
+    public async Task FUP697_ALaggingOrder_WhoseJudgementComesWithinTheHour_IsLookedAtAgainAtTheJudgementTime()
+    {
+        Serve(Order(minutesAgo: -30, selfPickup: false, Arrived()));
+        _deliveries.GetByIdAsync(DeliveryId, true).Returns(Delivery("pickedUp"));
+
+        var actual = await RunAsync();
+
+        Assert.Contains("\"pickupReminders\":\"0\"", actual.Body);
+        var judgeAt = _now.AddMinutes(30) + PickupJudgement.SettleMargin;
+        await _orders.Received(1).TrySetDeadlineAsync(OrderId, Arg.Any<string>(), 7, Arg.Is<OrderDeadline?>(d =>
+            d != null && d.Value.Kind == OrderDeadlines.Kind.PickupJudgement
+            && Math.Abs((d.Value.At - judgeAt).TotalSeconds) < 1));
+        await AssertNoTransition();
+    }
+
+    [Fact]
+    public void FUP697_TheReminderRetry_IsAnHourOn_OrAtTheJudgementWhenThatComesFirst()
+    {
+        var now = new DateTime(2026, 12, 8, 6, 0, 0, DateTimeKind.Utc);
+
+        Assert.Equal(new OrderDeadline(now.AddHours(1), OrderDeadlines.Kind.PickupReminder),
+            OrderCronFunction.PickupReminderRetry(now, now.AddHours(3)));
+        Assert.Equal(new OrderDeadline(now.AddMinutes(40), OrderDeadlines.Kind.PickupJudgement),
+            OrderCronFunction.PickupReminderRetry(now, now.AddMinutes(40)));
+        Assert.Equal(new OrderDeadline(now.AddHours(1), OrderDeadlines.Kind.PickupJudgement),
+            OrderCronFunction.PickupReminderRetry(now, now.AddHours(1)));
+    }
+
     [Theory]
     [InlineData("pending")]
     [InlineData("cancelled")]

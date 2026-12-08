@@ -72,7 +72,7 @@ public partial class AdminFunction
             return LambdaResponse.Error(404, "ADMIN_012", "Transaction not found.");
         }
 
-        if (DropoffExtension.IsReplay(order, expectedVersion))
+        if (DropoffExtension.IsReplay(order, expectedVersion, hours))
         {
             LogExtension(adminUserId, correlationId, orderId, "replay", null);
             return ExtensionOk(orderId, order, alreadyApplied: true, "This extension was already applied.");
@@ -140,7 +140,7 @@ public partial class AdminFunction
             default:
                 // A replay that landed in between answers as one; anything else changed under the write.
                 var fresh = await orders.GetByIdAsync(orderId, consistentRead: true);
-                if (fresh != null && DropoffExtension.IsReplay(fresh, expectedVersion))
+                if (fresh != null && DropoffExtension.IsReplay(fresh, expectedVersion, hours))
                 {
                     LogExtension(adminUserId, correlationId, orderId, "replay", null);
                     return ExtensionOk(orderId, fresh, alreadyApplied: true, "This extension was already applied.");
