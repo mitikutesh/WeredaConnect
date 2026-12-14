@@ -369,6 +369,27 @@ describe('ApiStack', () => {
     template = Template.fromStack(apiStack);
   });
 
+  test('dev keeps no log group longer than a week (maxLogRetentionDays)', () => {
+    // The cap is one aspect on the stack, so it covers the Lambda logs, the API access log
+    // (asks for a year) and the escrow Lambdas (ask for a year) alike.
+    expect(devConfig.maxLogRetentionDays).toBe(7);
+    const groups = Object.values(template.findResources('AWS::Logs::LogGroup')) as {
+      Properties: { RetentionInDays?: number };
+    }[];
+    expect(groups.length).toBeGreaterThan(30);
+    for (const group of groups) {
+      expect(group.Properties.RetentionInDays).toBeLessThanOrEqual(7);
+    }
+    template.hasResourceProperties('AWS::Logs::LogGroup', {
+      LogGroupName: '/aws/lambda/wereda-connect-dev-escrow',
+      RetentionInDays: 7,
+    });
+    template.hasResourceProperties('AWS::Logs::LogGroup', {
+      LogGroupName: '/aws/apigateway/wereda-connect-dev-http-api/access',
+      RetentionInDays: 7,
+    });
+  });
+
   test('creates HTTP API Gateway', () => {
     template.hasResourceProperties('AWS::ApiGatewayV2::Api', {
       ProtocolType: 'HTTP',
@@ -2287,6 +2308,23 @@ describe('ApiStack (prod security)', () => {
       uploadsBucket: dbStack.uploadsBucket,
     });
     template = Template.fromStack(apiStack);
+  });
+
+  test('staging and prod have no log retention cap: the payment logs keep their year', () => {
+    expect(environments['staging'].maxLogRetentionDays).toBeUndefined();
+    expect(prodConfig.maxLogRetentionDays).toBeUndefined();
+    template.hasResourceProperties('AWS::Logs::LogGroup', {
+      LogGroupName: '/aws/lambda/wereda-connect-prod-escrow',
+      RetentionInDays: 365,
+    });
+    template.hasResourceProperties('AWS::Logs::LogGroup', {
+      LogGroupName: '/aws/apigateway/wereda-connect-prod-http-api/access',
+      RetentionInDays: 365,
+    });
+    template.hasResourceProperties('AWS::Logs::LogGroup', {
+      LogGroupName: '/aws/lambda/wereda-connect-prod-health',
+      RetentionInDays: 90,
+    });
   });
 
   test('prod admin pool requires MFA', () => {

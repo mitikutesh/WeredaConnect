@@ -94,10 +94,10 @@ describe('FRD-19 AI advisory reviewer (ApiStack)', () => {
     });
   });
 
-  test('the reviewer keeps its logs a month', () => {
+  test('the reviewer asks for a month of logs; dev caps it at a week (maxLogRetentionDays)', () => {
     template.hasResourceProperties('AWS::Logs::LogGroup', {
       LogGroupName: `/aws/lambda/${REVIEWER}`,
-      RetentionInDays: 30,
+      RetentionInDays: 7,
     });
   });
 
