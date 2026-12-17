@@ -4,6 +4,7 @@
 > **Date**: 2026-03-02
 > **Status**: Design & Documentation (Validated)
 > **Companion spec**: `verifayda-integration.md` (v0.2.0) — technical implementation plan
+> **Newer findings (2026-12-17)**: hosting, pricing, onboarding documents and open decisions are in `fayda-go-live.md`, which replaces sections 4.2, 4.4 and 4.5 here where they differ
 
 ---
 

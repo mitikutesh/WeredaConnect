@@ -51,7 +51,11 @@ public class FaydaSandboxLiveTests
         var identity = result.Value!;
         // eSignet's pairwise subject (36 characters for this deployment), never a FIN.
         Assert.True(identity.FaydaId.Length >= 20, "sub too short");
-        Assert.DoesNotContain(identity.FaydaId, new[] { "3126894653473958", "6230247319356120" });
+        Assert.DoesNotContain(identity.FaydaId, new[]
+        {
+            "3126894653473958", "6230247319356120", "3078213602903794",
+            "6250724964867341", "8514258298164720", "5362816947854680"
+        });
         Assert.False(string.IsNullOrWhiteSpace(identity.FullName) || identity.FullName == "Unknown", "name not released");
         // The sandbox personas carry a local-format phone (09XXXXXXXX).
         Assert.NotNull(identity.PhoneNumber);

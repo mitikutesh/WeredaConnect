@@ -75,14 +75,31 @@ public class FaydaOidcDiscoveryTests
         Assert.Contains("client_id=client-1", url);
         Assert.Contains("redirect_uri=weredaconnect%3A%2F%2Ffayda-callback", url);
         Assert.Contains("response_type=code", url);
-        Assert.Contains("scope=openid%20profile%20phone", url);
+        Assert.Equal("openid", QueryValue(url, "scope"));
         Assert.Contains("state=state-1", url);
         Assert.Contains("nonce=nonce-1", url);
         Assert.Contains("code_challenge=challenge-1", url);
         Assert.Contains("code_challenge_method=S256", url);
         // eSignet releases name and phone only when the claims parameter asks for them.
-        var claims = Uri.UnescapeDataString(url[(url.IndexOf("claims=", StringComparison.Ordinal) + 7)..].Split('&')[0]);
-        Assert.Equal("{\"userinfo\":{\"name\":{\"essential\":true},\"phone_number\":{\"essential\":true}},\"id_token\":{}}", claims);
+        Assert.Equal("{\"userinfo\":{\"name\":{\"essential\":true},\"phone_number\":{\"essential\":true}},\"id_token\":{}}",
+            QueryValue(url, "claims"));
+    }
+
+    private static string QueryValue(string url, string name) => Uri.UnescapeDataString(
+        new Uri(url).Query.TrimStart('?').Split('&').Single(p => p.StartsWith(name + "=", StringComparison.Ordinal))[(name.Length + 1)..]);
+
+    [Fact]
+    public async Task BuildAuthorizationUrl_AsksForTheLeastData_NoProfileScopeAndNoBiometrics()
+    {
+        var service = Service(ProviderWithDiscovery());
+
+        var result = await service.BuildAuthorizationUrlAsync(
+            "weredaconnect://fayda-callback", "s", "n", "c");
+
+        // FAY-01: the profile scope makes Fayda offer the photo, birthdate, address, gender, nationality
+        // and email too, and a biometric login is reported to cost twice an eKYC check.
+        Assert.Equal("openid", QueryValue(result.Value!, "scope"));
+        Assert.Equal("mosip:idp:acr:generated-code", QueryValue(result.Value!, "acr_values"));
     }
 
     [Fact]

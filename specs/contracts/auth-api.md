@@ -1,7 +1,7 @@
 # Authentication API Contract
 
 ## Version
-2.17.0
+2.17.1
 
 ## Parties
 - **Mobile** (client) -- registers users, authenticates online/offline, manages cached tokens
@@ -606,7 +606,9 @@ After a successful online login or registration, the mobile client stores the fo
 | Verification token validity | 30 minutes |
 | Verification token signing | HMAC-SHA256 with server-managed secret |
 | Redirect URI | `weredaconnect://fayda-callback` (web app, mock only: `https://<webapp>/fayda-callback.html`) |
-| Required scopes | `openid`, `profile` |
+| Scope | `openid` only (2.17.1) |
+| Requested claims | `name`, `phone_number` (userinfo, essential) |
+| Login method | one-time code only, `mosip:idp:acr:generated-code` (2.17.1) |
 | Dev bypass code | `test-code-123` (when `DEV_FAYDA_BYPASS=true`) |
 
 ### Transport Security
@@ -892,7 +894,8 @@ come from:
 
 The server mints `state`, `nonce` and the PKCE verifier, keeps them for 10 minutes (single
 use) and builds the authorize URL from the provider's discovery document with scope
-`openid profile phone`. The exchange sends `code_verifier` and checks the ID token's
+`openid`, a `claims` parameter naming only `name` and `phone_number`, and the one-time code
+as the only login method (2.17.1). The exchange sends `code_verifier` and checks the ID token's
 `nonce`. `FAYDA_002` covers an unknown, expired, reused or foreign `state`, a redirect
 mismatch, a nonce mismatch, and a state row missing its nonce, PKCE verifier or redirect
 (fail closed). The ID token must be signed with RS256, PS256 or ES256 (no `none`, no HMAC)
@@ -1115,6 +1118,7 @@ No endpoint or field changes.
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.17.1 | 2026-12-17 | Smaller Fayda request (FAY-01, server only, no endpoint, field or client change): scope `openid` instead of `openid profile phone`, and the one-time code as the only login method. With the `profile` scope Fayda also offered the photo, birthdate, address, gender, nationality and email, which the server never used. Name and phone still come from the `claims` parameter. A user who could sign in to Fayda only by fingerprint or face can no longer do so here. |
 | 2.17.0 | 2026-12-03 | Client rule (FUP-608, no endpoint or field change): new section "Additions in 2.17.0". After a successful refresh the app takes the new ID token's `custom:role` when it names another known role for the same account, caches it, and reloads the role's shell (phone: pushed screens closed, first tab, tabs mounted afresh; web: pushed screens and dialogs closed, the role guard redirects, pages mount afresh). A restore, an offline login and an online login take the ID token's role over the cached profile's or the response's; a step-up takes its token's role (the case that needs no Cognito failure) and its dialog never closes the page under it; an undecodable token keeps the cached role; My Crops and My Trips show only the user's own even from a stale app-wide list. `custom:role` added to the ID token claims table |
 | 2.16.0 | 2026-11-12 | Profile read and edit (SIM-56, `user-entity.md` 2.2.0 section 14): `GET /user/profile` (JWT) answers `404 AUTH_013` without a users row, `410 ACCOUNT_004` for a deleting or deleted account and `403 AUTH_025` for a suspended one; a profile edit through the `/sync` `user` entity refuses a phone number in `displayName`, `woreda` or `companyName` with the registration's `AUTH_027` code and text. No change to the auth routes |
 | 2.15.0 | 2026-11-11 | Suspension blocks marketplace writes (ESC-29, `reputation-api.md` 1.2.0 section 8.4, closes the FRD-08 gap): a suspended caller's ID token no longer works on `POST /sync` (whole request `403 AUTH_025`, nothing applied), `POST /escrow/initiate`, `/escrow/order-checkout`, `/escrow/dispute`, `POST /user/fayda-start`, `POST /user/fayda-link`, `POST /device-tokens` and the two reputation POSTs, each from the caller row it already read for the deletion guard. Reads, `/escrow/release` and `/escrow/refund` are unchanged (the token dies with the Cognito sign-out). Clients: a `403 AUTH_025` from a route outside `/auth/` ends the session like a rejected refresh and keeps the sync queue; on `/auth/` routes it is still the sign-in answer. No new code |
@@ -1140,5 +1144,5 @@ No endpoint or field changes.
 
 ---
 
-**Last Updated**: 2026-12-03
-**Version**: 2.17.0
+**Last Updated**: 2026-12-17
+**Version**: 2.17.1
