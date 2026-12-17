@@ -187,13 +187,20 @@ void main() {
         };
       });
 
-      await repo.cancelOrder('ord-7', 'buyer-1', reason: 'late');
+      await repo.cancelOrder(
+        'ord-7',
+        'buyer-1',
+        reason: 'late',
+        acceptedFee: 1.25,
+      );
 
       final op =
           (sentBody!['operations'] as List).first as Map<String, dynamic>;
       final data = op['data'] as Map<String, dynamic>;
       expect(data['status'], 'cancelled');
       expect(data['version'], 4);
+      // Order-lifecycle 2.36.0: the cancel fee the buyer agreed to.
+      expect(data['cancelFeeAccepted'], 1.25);
     });
 
     test('parses a snake_case payment_submitted status from the server',

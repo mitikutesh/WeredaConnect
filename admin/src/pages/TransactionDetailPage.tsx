@@ -169,6 +169,16 @@ export function TransactionDetailPage() {
             {order.cancelledBy ? (
               <Field label={t("transactions.cancelledBy")}>{partyLabel(s(order.cancelledBy), t)}</Field>
             ) : null}
+            {/* Order-lifecycle 2.36.0: what the cancel cost the buyer, and who gets which part. */}
+            {order.cancelFeeTotal != null ? (
+              <Field label={t("transactions.cancelFee")}>
+                {t("transactions.cancelFeeSplit")
+                  .replace("{total}", formatETB(Number(order.cancelFeeTotal) || 0, locale))
+                  .replace("{farmer}", formatETB(Number(order.cancelFeeFarmer) || 0, locale))
+                  .replace("{trucker}", formatETB(Number(order.cancelFeeTrucker) || 0, locale))
+                  .replace("{platform}", formatETB(Number(order.cancelFeePlatform) || 0, locale))}
+              </Field>
+            ) : null}
           </dl>
         </Card>
 

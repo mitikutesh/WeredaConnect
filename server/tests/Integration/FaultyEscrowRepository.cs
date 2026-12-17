@@ -1,5 +1,6 @@
 using Amazon.DynamoDBv2.Model;
 using WeredaConnect.Server.Data;
+using WeredaConnect.Server.Services;
 
 namespace WeredaConnect.Server.Tests.Integration;
 
@@ -40,10 +41,12 @@ internal sealed class FaultyEscrowRepository : IEscrowRepository
     /// <summary>FUP-53: called with the escrowId when a refund arm is built, right before the transaction that carries it.</summary>
     public Action<string>? OnBuildRefundArm { get; init; }
 
-    public TransactWriteItem BuildRefundArm(string escrowId, string createdAt, string reason, string scheduledAt, bool allowConfirmedDelivery = false)
+    public TransactWriteItem BuildRefundArm(
+        string escrowId, string createdAt, string reason, string scheduledAt, bool allowConfirmedDelivery = false,
+        CancelFeeShares? cancelFee = null)
     {
         OnBuildRefundArm?.Invoke(escrowId);
-        return _inner.BuildRefundArm(escrowId, createdAt, reason, scheduledAt, allowConfirmedDelivery);
+        return _inner.BuildRefundArm(escrowId, createdAt, reason, scheduledAt, allowConfirmedDelivery, cancelFee);
     }
 
     /// <summary>Called with the escrowId before each trucker leg record write; may throw.</summary>

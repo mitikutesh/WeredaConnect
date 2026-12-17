@@ -742,6 +742,24 @@ describe("TransactionDetailPage commission change", () => {
     expect(screen.queryByRole("button", { name: "Change commission" })).toBeNull();
   });
 
+  // Order-lifecycle 2.36.0: the buyer's cancel fee and who gets which part of it.
+  it("shows the cancel fee and its parts, only on an order that has one", () => {
+    const data = detail("cancelled");
+    mocks.detail.data = {
+      ...data,
+      order: { ...data.order, cancelFeeTotal: 1, cancelFeeFarmer: 0.85, cancelFeeTrucker: 0.1, cancelFeePlatform: 0.05 },
+    };
+    const { unmount } = renderPage();
+    expect(screen.getByText("Cancel fee").nextElementSibling?.textContent).toBe(
+      "1.00 Birr (farmer 0.85 Birr, trucker 0.10 Birr, WeredaConnect 0.05 Birr)",
+    );
+    unmount();
+
+    mocks.detail.data = data;
+    renderPage();
+    expect(screen.queryByText("Cancel fee")).toBeNull();
+  });
+
   it("offers no change when the order has an escrow", () => {
     mocks.detail.data = detail("pending_payment", { escrowId: "escrow-order-ord-7", status: "initiated", amount: 1225 });
 

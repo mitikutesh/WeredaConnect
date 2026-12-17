@@ -301,10 +301,10 @@ Rounding is away from zero. Example: 250 kg of teff at 85 ETB/kg on a trip at 12
 | `payment_submitted` | `funded`, `payment_failed` | server only | Mock: the sync handler funds at once. Live: the Telebirr webhook. |
 | `payment_failed` | `pending_payment`, `payment_submitted`, `cancelled` | buyer | |
 | `funded` | `accepted`, `rejected` | farmer | Commitments on: rewritten to the farmer's accept or decline command. |
-| `funded` | `cancelled` | buyer | Commitments off only; with commitments on both buyer and farmer get `ORDER_CANCEL_NOT_ALLOWED`. |
+| `funded` | `cancelled` | buyer | Commitments off, or an order with `cancelFeeRate` (see Cancel with a fee); otherwise both buyer and farmer get `ORDER_CANCEL_NOT_ALLOWED`. |
 | `funded`, `accepted` | `awaiting_transport` | server only | Trip full or cancelled, trucker declined or dropped out, or an expiry. |
 | `accepted` | `pickup_confirmed` | any party | The active delivery must be `pickedUp`, `inTransit` or `delivered`. |
-| `accepted` | `cancelled` | buyer (after the pickup deadline); farmer (commitments on, recent sign-in) | Transport-failure cancel. |
+| `accepted` | `cancelled` | buyer (after the pickup deadline, or an order with `cancelFeeRate`: see Cancel with a fee); farmer (commitments on, recent sign-in) | Transport-failure cancel. |
 | `awaiting_transport` | `cancelled` | buyer or farmer | Transport-failure cancel. |
 | `pickup_confirmed` | `in_transit` | any party | Active delivery `inTransit` or `delivered`. |
 | `in_transit` | `delivered` | any party | When there is an active delivery it must be `delivered`. |
@@ -394,6 +394,8 @@ With reputation penalties on, an accept from a restricted user gives `REPUTATION
 | `accepted` | Transport-failure cancel after the pickup deadline | Commitments on: needs a sign-in within 300 seconds (`AUTH_040: Please sign in again to cancel an order you accepted.`), then cancel with fault on the farmer |
 | `awaiting_transport` | Transport-failure cancel | Transport-failure cancel |
 | `pickup_confirmed` or later | Not an edge | Not an edge |
+
+**Cancel with a fee.** An order created while `BUYER_CANCEL_FEE_RATE` is set (dev only) carries `cancelFeeRate`. Its buyer may cancel on `funded` (free until the farmer accepted) and on `accepted` before pickup, and sends `cancelFeeAccepted`: the total fee in ETB, left out when it is free. Refusals: `ORDER_CANCEL_NOT_ALLOWED: cancel_fee_changed: The cancel fee is X ETB.` (missing or another amount), `...: trip_leaves_soon: ...` (a trip order from `buyerCancelUntil`, 24 hours before the trip, until the pickup deadline; after it the transport-failure cancel below applies) and `...: pickup_started: ...` (a self-pickup order with a delivery). Written: `cancelReason: buyer_cancelled`, `cancelledBy` and `faultParty` `buyer`, `cancelFeeTotal`, `cancelFeeFarmer`, `cancelFeeTrucker`, `cancelFeePlatform`. Then the same path as below, with the refund less the fee.
 
 Transport-failure cancel, in order: version must match exactly (else `conflict`); before the pickup deadline `ORDER_CANCEL_NOT_ALLOWED: The crops can still be collected until {time}.`; a pickup already judged from check-ins `ORDER_CANCEL_NOT_ALLOWED: The pickup is judged from the arrival check-ins; you will be told the outcome.`; picked-up crops `ORDER_CANCEL_NOT_ALLOWED: The crops were already picked up.`; busy escrow `ORDER_CANCEL_NOT_ALLOWED: <reason>: The payment is being settled or reviewed.` (`payment_disputed`, `payment_settling` or `payment_held`; no reason when an escrow that changed after the check cannot be read again). Then pending deliveries are cancelled and the order is cancelled with the refund armed in one transaction. Written fields: `cancelReason` (`transport_failed_buyer_cancelled` or `farmer_cancelled`), `cancelledBy`, `faultParty`, and the client's text as `cancelNote`. Side effects: audit `order_cancelled`, slot released, stock restored, booking released; a buyer cancel while contact was open writes `CONTACT_THEN_TRANSPORT_CANCEL`, and from the 3rd such cancel in 30 days `TRANSPORT_CANCEL_REPEAT`.
 

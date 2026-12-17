@@ -163,6 +163,25 @@ class Order {
   /// ESC-15: who ended the order: `buyer`, `farmer`, `trucker` or `system`.
   String? cancelledBy;
 
+  /// Order-lifecycle 2.36.0: the share of each part of the payment the buyer
+  /// loses by cancelling once the farmer accepted (0.01 is 1 %), fixed when
+  /// the order was created. Null on an order without the fee. Server-written,
+  /// as the five fields below.
+  double? cancelFeeRate;
+
+  /// Until when the buyer may cancel an accepted truck order (UTC).
+  DateTime? buyerCancelUntil;
+
+  /// How many paid orders the buyer cancelled in the 90 days before this one
+  /// was paid; null when the server could not count them.
+  int? buyerCancels90d;
+
+  /// What a cancel cost the buyer, and the farmer's and the trucker's share
+  /// of it (ETB). Null unless the order ended with the fee.
+  double? cancelFeeTotal;
+  double? cancelFeeFarmer;
+  double? cancelFeeTrucker;
+
   /// The listing's place name at create (order-lifecycle 2.2.0): where the
   /// goods are collected. Server-written; null on an older order or when the
   /// listing had none (the trip's route stands in).

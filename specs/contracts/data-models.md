@@ -1,7 +1,7 @@
 # Data Models Contract
 
-**Version**: 1.32.0
-**Last Updated**: 2026-12-08
+**Version**: 1.33.0
+**Last Updated**: 2026-12-17
 **Status**: IMPLEMENTED
 **Owner**: @Mobile
 
@@ -355,10 +355,14 @@ the mobile queue and `web` from the web queue, is named by the queue when it sen
 | `status` | String | Yes | snake_case wire status (`order-lifecycle.md`) | per the actor rules |
 | `createdAt`, `updatedAt` | String | Yes | | server |
 | `version` | int | Yes | Optimistic concurrency; clients send the pre-increment value | server |
+| `cancelFeeRate` | double? | No | The buyer's cancel fee the order was created under, a fraction (0.01 is 1 %); absent on an order without it (order-lifecycle 2.36.0) | server, at create |
+| `buyerCancelUntil` | String? | No | Until when the buyer may cancel an accepted trip order (2.36.0) | server, at funding |
+| `buyerCancels90d` | int? | No | Paid orders the buyer cancelled or did not collect in the 90 days before (2.36.0) | server, at funding |
+| `cancelFeeTotal`, `cancelFeeFarmer`, `cancelFeeTrucker`, `cancelFeePlatform` | double? | No | What the cancel cost the buyer and who gets which part, ETB (2.36.0) | server |
 | `respondedAt` | String? | No | The farmer's answer | server |
 | `rejectionReason` | String? | No | The farmer's text on a reject | farmer |
 | `cancelledAt` | String? | No | | server |
-| `cancelReason` | String? | No | The buyer's text, or a server code (`buyer_withdrew`, `transport_failed_buyer_cancelled`, `farmer_cancelled`, `farmer_response_expired`, `transport_not_arranged`, `escrow_refunded`, `account_deleted`, `listing_out_of_stock`, and since 1.14.0 `farmer_no_show`, `buyer_no_show`) | buyer or server |
+| `cancelReason` | String? | No | The buyer's text, or a server code (`buyer_withdrew`, since 1.33.0 `buyer_cancelled`, `transport_failed_buyer_cancelled`, `farmer_cancelled`, `farmer_response_expired`, `transport_not_arranged`, `escrow_refunded`, `account_deleted`, `listing_out_of_stock`, and since 1.14.0 `farmer_no_show`, `buyer_no_show`) | buyer or server |
 | `pickupDeadlineAt` | String? | No | When an accepted order nobody picked up counts as a transport failure (order-lifecycle 1.15.0; on a trip order stamped at the trucker's accept since 2.0.0) | server |
 | `adminQueueReason`, `adminQueuedAt` | String? | No | The admin stuck-order queue (`hold_cap`) | server |
 | `contactOpen` | bool | Yes | Whether the parties may reach each other on this order (computed on every read) | server |
@@ -533,6 +537,7 @@ See `specs/contracts/sync-protocol.md` for detailed API specification.
 | 1.29.0 | 2026-12-04 | A stored check-in entry (`checkIns.{kind}`, `dropoffCheckIn`, `dropoffAttempt`) may carry `coarse: true` (FUP-445, `delivery-verification-api.md` 2.29.0, `escrow-protocol.md` 2.40.0): its fix was coarser than 1,000 m, so it is stored with `distanceChecked: false`; written only when true, read by the admin's transaction and dispute views only. No party read, sync result or client schema changes | @Server @Admin |
 | 1.31.0 | 2026-12-08 | Order `paymentMethod` is `telebirr`, `cbe_transfer` or absent (FUP-71, `order-lifecycle.md` 2.34.0, `sync-protocol.md` 1.85.0): any other value is refused on create and update with `ORDER_VALIDATION`; a null or empty value is never stored; the mobile create no longer writes the `cbe_transfer` default (the Isar schema and the web model keep the nullable field, no shape change). Rows written before keep their value | @Server @Mobile |
 | 1.32.0 | 2026-12-08 | Order gains the stored-only `dropoffExtension` map (FUP-339, order-lifecycle 2.35.0, `delivery-verification-api.md` 2.31.0): an admin's one extension of the drop-off deadline T8 (`at`, `hours`, `fromDeadlineAt`, `toDeadlineAt`, `fromVersion`), dropped from client payloads and never returned to a party; the admin views read it as `dropoffEvidence.extension`. `dropoffDeadlineAt` keeps its meaning (T8 as stored, the extended one once moved). No client schema change | @Server @Admin |
+| 1.33.0 | 2026-12-17 | Order gains the server-only `cancelFeeRate`, `buyerCancelUntil`, `buyerCancels90d`, `cancelFeeTotal`, `cancelFeeFarmer`, `cancelFeeTrucker` and `cancelFeePlatform` (the buyer's cancel fee, order-lifecycle 2.36.0, behind `BUYER_CANCEL_FEE_RATE`); Isar schema and web mirror (all but the platform's part). `cancelReason` lists `buyer_cancelled` | @Server @Mobile |
 
 ---
 

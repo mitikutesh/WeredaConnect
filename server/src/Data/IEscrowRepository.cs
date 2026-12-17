@@ -1,4 +1,5 @@
 using Amazon.DynamoDBv2.Model;
+using WeredaConnect.Server.Services;
 
 namespace WeredaConnect.Server.Data;
 
@@ -53,8 +54,12 @@ public interface IEscrowRepository
     /// lock, no open manual payout, no confirmed delivery. Adds 1 to <c>version</c> (SIM-29). No I/O.
     /// FUP-53: <paramref name="allowConfirmedDelivery"/> drops the confirmed delivery condition, for the
     /// admin refund, which refunds a confirmed escrow as its separate arm always did.
+    /// <paramref name="cancelFee"/> stores the shares of a buyer's cancel fee with the arm
+    /// (<see cref="LedgerEscrowFields.CancelFee"/>) and requires a ledger escrow.
     /// </summary>
-    TransactWriteItem BuildRefundArm(string escrowId, string createdAt, string reason, string scheduledAt, bool allowConfirmedDelivery = false);
+    TransactWriteItem BuildRefundArm(
+        string escrowId, string createdAt, string reason, string scheduledAt, bool allowConfirmedDelivery = false,
+        CancelFeeShares? cancelFee = null);
 
     /// <summary>
     /// FUP-53: <see cref="UpdateStatusAsync"/> (the same write and the same conditions) in one DynamoDB

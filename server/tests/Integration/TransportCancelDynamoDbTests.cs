@@ -10,6 +10,7 @@ using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Functions;
 using WeredaConnect.Server.Models;
 using WeredaConnect.Server.Services;
+using WeredaConnect.Server.Tests.Services.Ledger;
 using Xunit;
 
 namespace WeredaConnect.Server.Tests.Integration;
@@ -136,7 +137,7 @@ public sealed class TransportCancelDynamoDbTests
         return (orderId, deliveryId, listingId);
     }
 
-    private async Task<JsonElement> CancelAsync(string orderId, int version)
+    private async Task<JsonElement> CancelAsync(string orderId, int version, double? acceptedFee = null)
     {
         var request = new APIGatewayProxyRequest
         {
@@ -153,7 +154,9 @@ public sealed class TransportCancelDynamoDbTests
                         EntityType = "order",
                         EntityId = orderId,
                         Action = "update",
-                        Data = new Dictionary<string, object> { { "status", "cancelled" }, { "version", version } }
+                        Data = acceptedFee is { } fee
+                            ? new Dictionary<string, object> { { "status", "cancelled" }, { "version", version }, { "cancelFeeAccepted", fee } }
+                            : new Dictionary<string, object> { { "status", "cancelled" }, { "version", version } }
                     }
                 }
             }, SerializerOptions),
@@ -194,6 +197,88 @@ public sealed class TransportCancelDynamoDbTests
         escrow!["refundReason"].Should().Be("order_transport_failed");
         var listing = await CropRepo.GetByIdAsync(listingId);
         Convert.ToDouble(listing!["quantity"], System.Globalization.CultureInfo.InvariantCulture).Should().Be(3.0);
+    }
+
+    /// <summary>Order-lifecycle 2.36.0, from the buyer's cancel to the money: 8000 = 7000 crops, 600 transport, 400 commission.</summary>
+    [LocalDynamoDbFact]
+    public async Task BuyerCancelWithAFee_ClosesTheOrder_ArmsTheShares_AndTheRefundPaysEachPartyOnce()
+    {
+        var (orderId, deliveryId, _) = await SeedAcceptedOrderAsync();
+        var escrowId = $"escrow-order-{orderId}";
+        await Ddb.UpdateItemAsync(new UpdateItemRequest
+        {
+            TableName = _db.Orders,
+            Key = new Dictionary<string, AttributeValue> { ["orderId"] = S(orderId), ["createdAt"] = S(CreatedAt) },
+            UpdateExpression = "SET cropCost = :crop, transportCost = :transport, commissionAmount = :commission, "
+                               + "cancelFeeRate = :rate, buyerCancelUntil = :until, pickupDeadlineAt = :deadline, "
+                               + "farmerResponse = :yes, truckerResponse = :yes",
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+            {
+                [":crop"] = N("7000"),
+                [":transport"] = N("600"),
+                [":commission"] = N("400"),
+                [":rate"] = N("0.01"),
+                [":until"] = S(DateTime.UtcNow.AddDays(2).ToString("o")),
+                [":deadline"] = S(DateTime.UtcNow.AddDays(5).ToString("o")),
+                [":yes"] = S("accepted")
+            }
+        });
+        var escrow = (await EscrowRepo.GetByIdAsync(escrowId, consistentRead: true))!;
+        // The read gives numbers back as text; the escrow is written again with real numbers.
+        escrow["version"] = 1;
+        escrow["amount"] = 8000m;
+        escrow["truckerId"] = "trucker-esc06";
+        escrow["farmerPayout"] = 7000m;
+        escrow["truckerPayout"] = 600m;
+        escrow["commission"] = 400m;
+        escrow["telebirrHoldRef"] = "HOLD-FEE";
+        escrow[LedgerEscrowFields.SettlementModel] = LedgerEscrowFields.ModelLedger;
+        escrow[LedgerEscrowFields.LegStatus] = EscrowLedgerBook.BirthLegs(7000m, 600m, 400m);
+        escrow[LedgerEscrowFields.RefundedTotal] = 0m;
+        escrow[LedgerEscrowFields.ReleasedTotal] = 0m;
+        await Ddb.DeleteItemAsync(_db.Escrows, new Dictionary<string, AttributeValue> { ["escrowId"] = S(escrowId), ["createdAt"] = S(CreatedAt) });
+        await EscrowRepo.CreateAsync(escrow);
+
+        // Without the amount, or with another one, nothing is written.
+        (await CancelAsync(orderId, version: 4)).GetProperty("message").GetString()
+            .Should().Be("ORDER_CANCEL_NOT_ALLOWED: cancel_fee_changed: The cancel fee is 80.00 ETB.");
+        (await DeliveryRepo.GetByIdAsync(deliveryId, consistentRead: true))!["status"].Should().Be("pending");
+
+        var result = await CancelAsync(orderId, version: 4, acceptedFee: 80);
+
+        result.GetProperty("status").GetString().Should().Be("success", result.ToString());
+        var order = (await OrderRepo.GetByIdAsync(orderId, consistentRead: true))!;
+        order["status"].Should().Be("cancelled");
+        order["cancelReason"].Should().Be("buyer_cancelled");
+        BuyerCancelFee.ReadDecimal(order, "cancelFeeTotal").Should().Be(80m);
+        var armed = (await EscrowRepo.GetByIdAsync(escrowId, consistentRead: true))!;
+        armed["refundReason"].Should().Be("order_buyer_cancelled");
+        CancelFeeShares.From(armed).Should().Be(new CancelFeeShares(70m, 6m, 4m));
+
+        var gateway = new ScriptedGateway();
+        var ledger = new EscrowLedgerRepository(Ddb, _db.EscrowLedger, _db.Escrows, _db.EscrowAudit);
+        var service = new EscrowService(EscrowRepo, new EscrowAuditRepository(Ddb, _db.EscrowAudit),
+            new EscrowIdempotencyRepository(Ddb, _db.Idempotency), gateway)
+        {
+            AlarmLog = _ => { },
+            LedgerRepo = ledger
+        };
+        var request = new RefundEscrowRequest { EscrowId = escrowId, Reason = "order_buyer_cancelled", Trigger = "delivery_timeout", IdempotencyKey = $"system:{escrowId}:refund:1" };
+        (await service.RefundAsync(request, "system")).IsSuccess.Should().BeTrue();
+        await service.RefundAsync(request, "system");
+
+        (await ledger.GetRowsAsync(escrowId)).Select(r => (r.Ref, r.Status, r.Amount)).Should().BeEquivalentTo(new[]
+        {
+            ("refund#all", "done", 7920m), ("cancelfee#farmer", "done", 70m), ("cancelfee#trucker", "done", 6m)
+        });
+        gateway.Calls.Select(c => (c.Kind, c.Amount)).Should().BeEquivalentTo(new[]
+        {
+            ("refund", 7920m), ("release", 70m), ("release", 6m)
+        });
+        var settled = (await EscrowRepo.GetByIdAsync(escrowId, consistentRead: true))!;
+        settled["status"].Should().Be("refunded");
+        settled.Should().ContainKeys("cancelFeeFarmerRef", "cancelFeeTruckerRef");
+        settled.Should().NotContainKey("telebirrReleaseRef");
     }
 
     [LocalDynamoDbFact]

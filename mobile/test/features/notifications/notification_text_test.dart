@@ -657,6 +657,25 @@ void main() {
       });
     }
 
+    // Order-lifecycle 2.36.0: the farmer's or the trucker's own share.
+    test('a cancel by the buyer names the share of the cancel fee', () {
+      for (final locale in AppLocalizations.supportedLocales) {
+        final l10n = lookupAppLocalizations(locale);
+        final text = notificationText(
+          l10n,
+          _entry(
+            'order_cancelled',
+            {'reason': 'buyer_cancelled', 'amountEtb': '0.85'},
+          ),
+        );
+        expect(
+          text.body,
+          '${l10n.notifBuyerCancelledBody} '
+          '${l10n.cancelFeeTakenPayee(l10n.etbCurrency('0.85'))}',
+        );
+      }
+    });
+
     test('every judged reason has its words', () {
       final en = lookupAppLocalizations(const Locale('en'));
       String body(String type, String reason) =>
@@ -681,6 +700,10 @@ void main() {
       expect(
         body('order_cancelled', 'buyer_no_show'),
         en.notifBuyerNoShowBody,
+      );
+      expect(
+        body('order_cancelled', 'buyer_cancelled'),
+        en.notifBuyerCancelledBody,
       );
       for (final reason in ['both_present_no_scan', 'unchecked_check_in']) {
         expect(body('pickup_overdue', reason), en.notifPickupReviewBody);

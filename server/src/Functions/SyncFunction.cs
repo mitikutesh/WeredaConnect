@@ -126,6 +126,12 @@ public partial class SyncFunction
     public bool CommitmentsEnabled { get; init; } = OrderCommitment.IsEnabled;
 
     /// <summary>
+    /// Order-lifecycle 2.36.0: the cancel fee rate new orders are created under, or null for none
+    /// (<see cref="BuyerCancelFee.ConfiguredRate"/>). Needs the commitments and the escrow ledger. Tests set it.
+    /// </summary>
+    public decimal? BuyerCancelFeeRate { get; init; } = BuyerCancelFee.ConfiguredRate;
+
+    /// <summary>
     /// ESC-25: the minimum app build for order operations (<c>MIN_ORDER_APP_BUILD</c>, 0 = off), read
     /// on its own: the gate does not depend on <see cref="CommitmentsEnabled"/>. Tests set it.
     /// </summary>
@@ -386,8 +392,8 @@ public partial class SyncFunction
             await _fraudService.RecordFraudSignalAsync(
                 userId, FraudDetectionService.TransportCancelRepeatSignal, orderId, "order",
                 farmer
-                    ? $"Buyers cancelled {orders.Count} of this farmer's orders after a transport failure while contact was open, in 30 days: {listed}."
-                    : $"Buyer cancelled {orders.Count} orders after a transport failure while contact was open, in 30 days: {listed}.");
+                    ? $"Buyers cancelled {orders.Count} of this farmer's orders while contact was open, in 30 days: {listed}."
+                    : $"Buyer cancelled {orders.Count} orders while contact was open, in 30 days: {listed}.");
         }
         catch (Exception ex)
         {
@@ -485,6 +491,9 @@ public partial class SyncFunction
         PickupReopen.Field,
         // Order-lifecycle 2.26.0: the stamp of an admin's commission change (written only by the admin Lambda).
         OrderCommissionChange.Field,
+        // Order-lifecycle 2.36.0: the buyer's cancel fee (its rate and limit, the buyer's count, the shares of a cancel).
+        BuyerCancelFee.RateField, BuyerCancelFee.CancelUntilField, BuyerCancelFee.RecentCancelsField,
+        BuyerCancelFee.TotalField, BuyerCancelFee.FarmerField, BuyerCancelFee.TruckerField, BuyerCancelFee.PlatformField,
         // ESC-36: the drop-off judgement, its deadline, the drop-off check-in (written only by
         // handoff_check_in) and the drop-off points stamped at pickup. The order's disputeReason (written
         // only by the order cron's T8 and T9; rule R12 reads it) is not in AllowedOrderFields, so a client
@@ -7400,6 +7409,12 @@ public partial class SyncFunction
         operation.Data["commissionAmount"] = (double)commissionAmount;
         operation.Data["orderTotal"] = (double)orderTotal;
 
+        // Order-lifecycle 2.36.0: the fee terms of this order, fixed before the buyer pays.
+        if (BuyerCancelFeeRate is { } cancelFeeRate && CommitmentsEnabled && _orderEscrowService?.LedgerBirthEnabled == true)
+        {
+            operation.Data[BuyerCancelFee.RateField] = cancelFeeRate;
+        }
+
         // Force initial status
         operation.Data["status"] = "created";
 
@@ -7612,6 +7627,10 @@ public partial class SyncFunction
             operation.Data.Remove(field);
         }
 
+        // Order-lifecycle 2.36.0: the fee the buyer agreed to is part of the cancel command, never an order field.
+        var acceptedCancelFee = BuyerCancelFee.ReadDecimal(operation.Data, BuyerCancelFee.AcceptedField);
+        operation.Data.Remove(BuyerCancelFee.AcceptedField);
+
         // SIM-06: an update may only carry status and its companions. The echoed orderId
         // must be this order; updatedAt is server-stamped; unknown keys are rejected; every
         // identity or pricing field is immutable (an unchanged echo is dropped, a changed
@@ -7698,7 +7717,8 @@ public partial class SyncFunction
             if (newStatus == "cancelled")
             {
                 var committedCancel = await RouteCommittedCancelAsync(
-                    operation, existingOrder, currentStatus, authenticatedUserId, orderBuyerId, orderFarmerId, context);
+                    operation, existingOrder, currentStatus, authenticatedUserId, orderBuyerId, orderFarmerId,
+                    acceptedCancelFee, context);
                 if (committedCancel != null)
                 {
                     return committedCancel;
@@ -8654,7 +8674,8 @@ public partial class SyncFunction
     /// released and the listing stock restored.
     /// </summary>
     private async Task<SyncOperationResult> ProcessTransportFailureCancelAsync(
-        SyncOperationRequest operation, ILambdaContext context, CommittedCancelSpec? spec = null)
+        SyncOperationRequest operation, ILambdaContext context, CommittedCancelSpec? spec = null,
+        decimal? acceptedFee = null)
     {
         // ESC-15: the same transactional path serves the buyer's or farmer's cancel in
         // awaiting_transport and the farmer's cancel of a committed order; only the expected
@@ -8683,12 +8704,12 @@ public partial class SyncFunction
             return TransientOrderError(operation, "Order not found.");
         }
 
+        var nowUtc = DateTime.UtcNow;
         if (OrderVersionOf(order) != clientVersion || ItemString(order, "status") != spec.ExpectedStatus)
         {
-            return OrderConflict(operation, order, clientVersion);
+            return StaleCancel(operation, order, clientVersion, spec, acceptedFee, nowUtc);
         }
 
-        var nowUtc = DateTime.UtcNow;
         if (spec.CheckPickupDeadline)
         {
             DateTime? deadline = PickupDeadline.TryParse(ItemString(order, PickupDeadline.Field), out var stamped)
@@ -8721,6 +8742,18 @@ public partial class SyncFunction
             }
         }
 
+        // Order-lifecycle 2.36.0: what the buyer loses, from the row just read. Null for every other cancel, and for a
+        // buyer's own cancel before the farmer accepted.
+        CancelFeeShares? fee = null;
+        if (spec.IsBuyerOwnCancel)
+        {
+            fee = BuyerCancelFee.SharesOf(order);
+            if (BuyerCancelRefusal(operation, order, fee, acceptedFee, nowUtc) is { } feeRefusal)
+            {
+                return feeRefusal;
+            }
+        }
+
         // The order's deliveries decide whether anything was picked up (the order can lag them).
         var activeDeliveryId = ItemString(order, "activeDeliveryId");
         List<string> pendingDeliveryIds;
@@ -8730,6 +8763,14 @@ public partial class SyncFunction
             if (deliveries.PickedUp)
             {
                 return CancelNotAllowed(operation, "The crops were already picked up.");
+            }
+
+            // Order-lifecycle 2.36.0: a self-pickup buyer makes the handoff scan on their own phone, which may wait there
+            // without network. Once a pickup was started the buyer could have the crops, so before the pickup deadline
+            // only support can end the order.
+            if (spec.IsBuyerOwnCancel && !OrderCommitment.HasTrip(order) && deliveries.Any && !PickupDeadlinePassed(order, nowUtc))
+            {
+                return PickupStartedRefusal(operation);
             }
 
             pendingDeliveryIds = deliveries.Pending;
@@ -8761,6 +8802,12 @@ public partial class SyncFunction
             case OrderEscrowCancelReadiness.Unavailable:
                 return TransientOrderError(operation,
                     "The payment could not be prepared for a refund. Please try again later.");
+        }
+
+        if (fee != null && !EscrowService.CanTakeCancelFee(plan.Held, orderId, fee))
+        {
+            // A payment from before the escrow ledger, or amounts that no longer match the order.
+            return CancelNotAllowed(operation, "This order cannot be cancelled in the app. Contact support.");
         }
 
         // The pending deliveries first: once one is cancelled no pickup can land on it.
@@ -8821,6 +8868,11 @@ public partial class SyncFunction
             cancelFields["cancelNote"] = note;
         }
 
+        foreach (var (key, value) in fee == null ? new Dictionary<string, object>() : BuyerCancelFee.OrderFields(fee))
+        {
+            cancelFields[key] = value;
+        }
+
         var version = clientVersion;
         Dictionary<string, object>? cancelled;
         for (var attempt = 1; ; attempt++)
@@ -8831,7 +8883,7 @@ public partial class SyncFunction
                 // FUP-32: the order cancel and the refund arm are one transaction, so a dispute that
                 // froze the money after the check above can never leave a cancelled order over it.
                 var write = await _orderEscrowService.CancelOrderWithRefundAsync(
-                    orderId, cancelFields, version, spec.ExpectedStatus, plan.Held, spec.RefundReason, "system", _batchAudit);
+                    orderId, cancelFields, version, spec.ExpectedStatus, plan.Held, spec.RefundReason, "system", _batchAudit, fee);
                 if (write.Outcome == OrderLinkedWriteOutcome.Written)
                 {
                     cancelled = write.Order;
@@ -8867,9 +8919,11 @@ public partial class SyncFunction
                 return TransientOrderError(operation, "Order not found.");
             }
 
-            if (ItemString(latest, "status") != spec.ExpectedStatus)
+            // A farmer's accept keeps a truck order funded but gives the cancel a fee: the buyer must see it first.
+            if (ItemString(latest, "status") != spec.ExpectedStatus
+                || (spec.IsBuyerOwnCancel && BuyerCancelFee.SharesOf(latest) != fee))
             {
-                return OrderConflict(operation, latest, clientVersion);
+                return StaleCancel(operation, latest, clientVersion, spec, acceptedFee, nowUtc);
             }
 
             // A delivery that took the slot meanwhile must not have been picked up; a pending one is
@@ -8892,6 +8946,11 @@ public partial class SyncFunction
                     return CancelNotAllowed(operation, "The crops were already picked up.");
                 }
 
+                if (spec.IsBuyerOwnCancel && !OrderCommitment.HasTrip(latest) && !PickupDeadlinePassed(latest, nowUtc))
+                {
+                    return PickupStartedRefusal(operation);
+                }
+
                 activeDeliveryId = latestHolder;
             }
 
@@ -8899,10 +8958,11 @@ public partial class SyncFunction
         }
 
         await EmitTxAuditAsync(context, orderId, "order", orderId, "order_cancelled", spec.ExpectedStatus, "cancelled",
-            metadata: $"cancelReason={spec.CancelReason};cancelledBy={spec.CancelledBy}");
+            metadata: $"cancelReason={spec.CancelReason};cancelledBy={spec.CancelledBy}"
+                + (fee == null ? "" : $";cancelFee={fee.Total.ToString("0.00", CultureInfo.InvariantCulture)}"));
         context.Logger.LogInformation(
             $"Order escrow refund scheduled: orderId={MoneyAlarmLog.LogId(orderId)} reason={spec.RefundReason}");
-        await ReleaseTransportCancelSlotAsync(orderId, cancelledDeliveryId, context);
+        await ReleaseTransportCancelSlotAsync(orderId, cancelledDeliveryId, spec.CancelReason, context);
         await TryRestoreListingStockAsync(order, context);
         await TryReleaseBookingAsync(order, context);
 
@@ -8914,7 +8974,8 @@ public partial class SyncFunction
         {
             await TryRecordFraudSignalAsync(
                 ItemString(order, "buyerId"), ContactReveal.TransportCancelSignal, orderId, "order",
-                $"Buyer cancelled after a transport failure while contact with farmer {ItemString(order, "farmerId")} was open.",
+                $"Buyer cancelled {(spec.IsBuyerOwnCancel ? "against the cancel fee" : "after a transport failure")} "
+                + $"while contact with farmer {ItemString(order, "farmerId")} was open.",
                 context);
             await RecordTransportCancelRepeatAsync(ItemString(order, "buyerId"), orderId, context);
             // FUP-607: the same repetition seen from the farmer, review only (a refused handoff or a deal off the
@@ -8949,7 +9010,8 @@ public partial class SyncFunction
     /// cancelled order and is logged with the alarmed <c>ORDER_TRANSPORT_CANCEL_LATE_DELIVERY</c>
     /// token. Never throws: the order is cancelled either way.
     /// </summary>
-    private async Task ReleaseTransportCancelSlotAsync(string orderId, string? cancelledDeliveryId, ILambdaContext context)
+    private async Task ReleaseTransportCancelSlotAsync(
+        string orderId, string? cancelledDeliveryId, string cancelReason, ILambdaContext context)
     {
         string? holderId = null;
         try
@@ -8969,7 +9031,7 @@ public partial class SyncFunction
             if (await _deliveryRepo.TryCancelPendingAsync(holderId))
             {
                 await EmitTxAuditAsync(context, orderId, "delivery", holderId,
-                    "delivery_cancelled", "pending", "cancelled", metadata: $"reason={PickupDeadline.CancelReason}");
+                    "delivery_cancelled", "pending", "cancelled", metadata: $"reason={cancelReason}");
                 await _orderRepo.ReleaseDeliverySlotAsync(orderId, holderId);
                 context.Logger.LogWarning(
                     $"Transport cancel of order {MoneyAlarmLog.LogId(orderId)} also cancelled pending delivery "
@@ -9028,7 +9090,7 @@ public partial class SyncFunction
         try
         {
             var order = await _orderRepo.GetByIdAsync(orderId);
-            if (order == null || ItemString(order, "cancelReason") != PickupDeadline.CancelReason)
+            if (order == null || ItemString(order, "cancelReason") is not (PickupDeadline.CancelReason or BuyerCancelFee.CancelReason))
             {
                 return;
             }
@@ -9089,7 +9151,7 @@ public partial class SyncFunction
     /// the order. <c>PickedUp</c> when any of them left <c>pending</c> for a pickup status; otherwise the
     /// pending ones to cancel. Throws when a read fails (the caller answers a transient error).
     /// </summary>
-    private async Task<(bool PickedUp, List<string> Pending)> ReadOrderDeliveriesAsync(
+    private async Task<(bool PickedUp, List<string> Pending, bool Any)> ReadOrderDeliveriesAsync(
         Dictionary<string, object> order, string activeDeliveryId)
     {
         var ids = activeDeliveryId.Length > 0
@@ -9103,7 +9165,7 @@ public partial class SyncFunction
             var status = delivery == null ? null : DeliveryStatusOf(delivery);
             if (!IsBeforePickup(status))
             {
-                return (true, pending);
+                return (true, pending, true);
             }
 
             if (status == "pending")
@@ -9112,7 +9174,7 @@ public partial class SyncFunction
             }
         }
 
-        return (false, pending);
+        return (false, pending, ids.Count > 0);
     }
 
     /// <summary>ESC-06: pages of the listing's deliveries read for an order without a slot claim.</summary>

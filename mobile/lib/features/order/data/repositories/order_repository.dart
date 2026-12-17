@@ -476,6 +476,7 @@ class OrderRepository extends BaseOrderRepository {
     String orderId,
     String userId, {
     String? reason,
+    double? acceptedFee,
   }) async {
     final order = await _findOrder(orderId);
     if (order.buyerId != userId && order.farmerId != userId) {
@@ -510,6 +511,7 @@ class OrderRepository extends BaseOrderRepository {
           'status': orderStatusToWire(OrderStatus.cancelled.name),
           'cancelledAt': now.toIso8601String(),
           if (reason != null) 'cancelReason': reason,
+          if (acceptedFee != null) 'cancelFeeAccepted': acceptedFee,
           'updatedAt': now.toIso8601String(),
           'version': baseVersion,
         }),

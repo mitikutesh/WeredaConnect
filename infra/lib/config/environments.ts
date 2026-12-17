@@ -199,6 +199,14 @@ export interface EnvironmentConfig {
    */
   readonly escrowLedgerEnabled?: boolean;
   /**
+   * BUYER_CANCEL_FEE_RATE on the sync Lambda (order-lifecycle.md 2.36.0): the share of each escrow leg a buyer loses by
+   * cancelling a paid order the farmer accepted, e.g. 0.01 for 1 %. Orders created while it is set carry it; unset, new
+   * orders have no fee and the buyer cannot cancel between the payment and the pickup deadline, as before. Needs
+   * `commitmentsEnabled` and `escrowLedgerEnabled`. Dev only: the terms of service must state the fee first (ESC-43).
+   * Deploy the escrow, cron and admin Lambdas of this version before setting it: older code refunds the whole payment.
+   */
+  readonly buyerCancelFeeRate?: number;
+  /**
    * FRD-19 kill switch: FRAUD_AI_REVIEW_ENABLED on the fraud-advisory cron and AI_REVIEW_ENABLED on the
    * fraud-ai-reviewer Lambda (fraud-detection-architecture.md section 21). On, an hourly run sends the redacted
    * audit timeline of each user the rules have just put at HIGH or CRITICAL to a Claude model on the Claude API
@@ -256,6 +264,8 @@ export const environments: Record<string, EnvironmentConfig> = {
     deliveryPhotoUploadExpiry: false,
     // ESC-20: new order escrows settle through the escrow ledger; staging and prod stay off.
     escrowLedgerEnabled: true,
+    // Order-lifecycle 2.36.0: a buyer who cancels after the farmer accepted loses 1 %; staging and prod stay off.
+    buyerCancelFeeRate: 0.01,
     // FRD-19: the AI advisory reviewer is on in dev only (owner's decision, 2026-11-11), on Haiku 5.5 through the
     // Claude API (owner's decision, 2026-12-03; Bedrock was not usable): the redacted timelines are processed
     // by Anthropic, inference_geo global. Staging and prod stay off.

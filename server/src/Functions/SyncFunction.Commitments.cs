@@ -317,7 +317,7 @@ public partial class SyncFunction
 
         if (cancelledDeliveryId != null)
         {
-            await ReleaseTransportCancelSlotAsync(orderId, cancelledDeliveryId, context);
+            await ReleaseTransportCancelSlotAsync(orderId, cancelledDeliveryId, PickupDeadline.CancelReason, context);
         }
 
         // FRD-09: the trucker dropped out of a funded order they had accepted (a decline of a request is an
@@ -541,6 +541,7 @@ public partial class SyncFunction
         string? authenticatedUserId,
         string? buyerId,
         string? farmerId,
+        decimal? acceptedCancelFee,
         ILambdaContext context)
     {
         var isBuyer = authenticatedUserId == buyerId;
@@ -559,6 +560,13 @@ public partial class SyncFunction
             }
 
             return null;
+        }
+
+        // Order-lifecycle 2.36.0: the buyer of an order created under the cancel fee may cancel until pickup, whatever
+        // the flags say now: the terms are the order's own.
+        if (isBuyer && BuyerOwnCancelSpecOf(existingOrder, currentStatus) is { } buyerSpec)
+        {
+            return await ProcessTransportFailureCancelAsync(operation, context, buyerSpec, acceptedCancelFee);
         }
 
         if (!CommitmentsEnabled)
@@ -588,6 +596,77 @@ public partial class SyncFunction
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The buyer's own cancel of a paid order created under the cancel fee; null when the earlier rules apply: no fee on
+    /// the order, or a truck order nobody picked up by its deadline (the transport failed, so the cancel is free). A
+    /// self-pickup order past its deadline is the buyer's own to collect, so its cancel keeps the fee; one the pickup
+    /// judgement decides is left to it.
+    /// </summary>
+    private CommittedCancelSpec? BuyerOwnCancelSpecOf(Dictionary<string, object> order, string currentStatus)
+    {
+        if (!BuyerCancelFee.AppliesTo(order))
+        {
+            return null;
+        }
+
+        if (currentStatus == "funded")
+        {
+            return CommittedCancelSpec.BuyerFunded;
+        }
+
+        if (currentStatus != "accepted")
+        {
+            return null;
+        }
+
+        return PickupDeadlinePassed(order, DateTime.UtcNow)
+               && (OrderCommitment.HasTrip(order) || (PickupJudgementOn && PickupJudgement.IsStamped(order)))
+            ? null
+            : CommittedCancelSpec.BuyerAccepted;
+    }
+
+    private static bool PickupDeadlinePassed(Dictionary<string, object> order, DateTime nowUtc)
+        => PickupDeadline.TryParse(ItemString(order, PickupDeadline.Field), out var deadline) && nowUtc >= deadline;
+
+    /// <summary>
+    /// The answer to a cancel made on an older copy of the order. The buyer whose own cancel now costs another fee, or
+    /// comes too late, is told that (order-lifecycle 2.36.0): the farmer may have accepted while the phone was offline.
+    /// Everyone else gets the conflict with the server's row.
+    /// </summary>
+    private static SyncOperationResult StaleCancel(
+        SyncOperationRequest operation, Dictionary<string, object> order, int clientVersion, CommittedCancelSpec spec,
+        decimal? acceptedFee, DateTime nowUtc)
+        => spec.IsBuyerOwnCancel && ItemString(order, "status") is "funded" or "accepted"
+           && BuyerCancelRefusal(operation, order, BuyerCancelFee.SharesOf(order), acceptedFee, nowUtc) is { } refusal
+            ? refusal
+            : OrderConflict(operation, order, clientVersion);
+
+    private static SyncOperationResult PickupStartedRefusal(SyncOperationRequest operation)
+        => CancelNotAllowed(operation,
+            $"{BuyerCancelFee.PickupStartedReason}: The pickup was already started. Contact support.");
+
+    /// <summary>
+    /// Order-lifecycle 2.36.0: why a buyer's own cancel is refused, or null. A truck order cannot be cancelled this way
+    /// once the trip is close (<see cref="BuyerCancelFee.CancelUntilField"/>): the crops may already be on the truck with
+    /// the pickup scan still waiting on a phone without network. The fee must be the one the buyer saw.
+    /// </summary>
+    private static SyncOperationResult? BuyerCancelRefusal(
+        SyncOperationRequest operation, Dictionary<string, object> order, CancelFeeShares? fee, decimal? acceptedFee, DateTime nowUtc)
+    {
+        if (ItemString(order, "status") == "accepted" && OrderCommitment.HasTrip(order)
+            && !(OrderCommitment.TryParseUtc(ItemString(order, BuyerCancelFee.CancelUntilField), out var until) && nowUtc < until))
+        {
+            return CancelNotAllowed(operation,
+                $"{BuyerCancelFee.TripCloseReason}: The trip leaves soon, so the order can no longer be cancelled. Contact support.");
+        }
+
+        var total = fee?.Total ?? 0m;
+        return (acceptedFee ?? 0m) == total
+            ? null
+            : CancelNotAllowed(operation,
+                $"{BuyerCancelFee.FeeChangedReason}: The cancel fee is {total.ToString("0.00", CultureInfo.InvariantCulture)} ETB.");
     }
 
     /// <summary>The caller's token proves a password entry within the step-up window (AUTH_040).</summary>
@@ -973,6 +1052,19 @@ internal sealed record CommittedCancelSpec(
     string? FaultParty,
     bool CheckPickupDeadline)
 {
+    /// <summary>Order-lifecycle 2.36.0: the buyer's own decision, which may cost the cancel fee.</summary>
+    public bool IsBuyerOwnCancel => CancelReason == BuyerCancelFee.CancelReason;
+
+    /// <summary>The buyer cancels while the farmer or the trucker decides: free until the farmer accepted.</summary>
+    public static CommittedCancelSpec BuyerFunded { get; } = new(
+        "funded", BuyerCancelFee.CancelReason, BuyerCancelFee.RefundReason,
+        OrderCommitment.Party.Buyer, OrderCommitment.Party.Buyer, CheckPickupDeadline: false);
+
+    /// <summary>The buyer cancels an accepted order before pickup, against the fee.</summary>
+    public static CommittedCancelSpec BuyerAccepted { get; } = new(
+        "accepted", BuyerCancelFee.CancelReason, BuyerCancelFee.RefundReason,
+        OrderCommitment.Party.Buyer, OrderCommitment.Party.Buyer, CheckPickupDeadline: false);
+
     /// <summary>ESC-06: the buyer cancels an accepted order nobody picked up by its deadline.</summary>
     public static CommittedCancelSpec BuyerAfterPickupDeadline { get; } = new(
         "accepted", PickupDeadline.CancelReason, "order_transport_failed",

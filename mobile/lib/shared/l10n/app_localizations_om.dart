@@ -3624,6 +3624,11 @@ class AppLocalizationsOm extends AppLocalizations {
       'Maallaqni keessan nageenyaan qabameera. Jalqaba qonnaan bulaan, achi booda konkolaataan fe\'aa gaafatama. Yeroo isaan murteessan ajaja kaffalame haquun hin danda\'amu.';
 
   @override
+  String commitmentBuyerWaitingFeeNote(String percent) {
+    return 'Maallaqni keessan nageenyaan qabameera. Jalqaba qonnaan bulaan, achi booda konkolaataan fe\'aa gaafatama. Hanga qonnaan bulaan fudhatutti kaffaltii malee haquu dandeessu. Sana booda kan kaffaltan keessaa $percent isin baasisa.';
+  }
+
+  @override
   String get commitmentTruckerNotAskedNote =>
       'Qonnaan bulaan ammallee hin fudhanne. Yeroo inni fudhatu isin gaafatamtu.';
 
@@ -3688,6 +3693,83 @@ class AppLocalizationsOm extends AppLocalizations {
   @override
   String get cancelOrderAwaitingTransportBody =>
       'Maallaqni ajaja kanaaf qabame guutummaatti isiniif deebi\'a.';
+
+  @override
+  String cancelFeeWarning(String fee, String paid, String refund) {
+    return 'Amma yoo haqxan $fee dhabdu. Kan kaffaltan $paid keessaa $refund isiniif deebi\'a.';
+  }
+
+  @override
+  String get cancelFeeToFarmer => 'Qonnaan bulaaf';
+
+  @override
+  String get cancelFeeToTrucker => 'Konkolaachisaaf';
+
+  @override
+  String get cancelFeeToPlatform => 'WeredaConnect-iif';
+
+  @override
+  String get cancelFeeYouGetBack => 'Isiniif kan deebi\'u';
+
+  @override
+  String get cancelFeeProblemHint =>
+      'Qonnaan bulaan yookaan konkolaachisaan hojii isaanii hin hojjenne? Yoos hin haqinaa. Dura deeggarsa qunnamaa.';
+
+  @override
+  String cancelFeeConfirm(String fee) {
+    return 'Haqi, $fee hir\'isi';
+  }
+
+  @override
+  String get cancelFreeBeforeAcceptBody =>
+      'Qonnaan bulaan ammallee hin fudhanne. Kan kaffaltan hundi isiniif deebi\'a.';
+
+  @override
+  String cancelFeeTerms(String percent) {
+    return 'Erga qonnaan bulaan fudhatee booda yoo haqxan kan kaffaltan keessaa $percent dhabdu. Innis qonnaan bulaaf, konkolaachisaa fudhateef fi WeredaConnect-iif kaffalama.';
+  }
+
+  @override
+  String get cancelFeeTruckLimit =>
+      'Erga konkolaachisaan fudhatee booda, sa\'aatii 24 dhumaa konkolaataan osoo hin ka\'in dura keessatti haquu hin dandeessan.';
+
+  @override
+  String get cancelClosedHint =>
+      'Imalli dhiyootti waan jalqabuuf ajaja kana kana booda haquu hin dandeessan. Rakkoon yoo jiraate deeggarsa qunnamaa.';
+
+  @override
+  String cancelFeeTakenBuyer(String fee, String refund) {
+    return 'Kaffaltiin haqiinsaa $fee ture, $refund isiniif deebi\'a.';
+  }
+
+  @override
+  String cancelFeeTakenPayee(String amount) {
+    return 'Kaffaltii haqiinsaa bitaa irraa $amount isiniif kaffalama.';
+  }
+
+  @override
+  String get notifBuyerCancelledBody => 'Bitataan ajaja kana haqeera.';
+
+  @override
+  String get errorOrderCancelFeeChanged =>
+      'Kaffaltiin haqiinsaa ajaja kanaa jijjiirameera. Hanga haaraa ilaalaatii irra deebi\'aa haqaa.';
+
+  @override
+  String get errorOrderCancelPickupStarted =>
+      'Fudhachuun ajaja kanaa jalqabameera, kanaaf asitti haquu hin dandeessan. Deeggarsa qunnamaa.';
+
+  @override
+  String buyerRecentCancels(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Bitataan kun guyyoota 90 darban keessatti ajajawwan kaffalaman $count haqeera yookaan hin fudhanne.',
+      one:
+          'Bitataan kun guyyoota 90 darban keessatti ajaja kaffalame 1 haqeera yookaan hin fudhanne.',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get errorResponseNotPending =>
@@ -6504,7 +6586,7 @@ class AppLocalizationsOm extends AppLocalizations {
 
   @override
   String get notifBuyerNoShowBody =>
-      'Ajajni hanga yeroo dhumaatti waan hin fudhatamneef haqameera. Maallaqni bitataaf deebi\'a.';
+      'Ajajni hanga yeroo dhumaatti waan hin fudhatamneef haqameera. Maallaqni bitataaf deebi\'a; kaffaltiin haqiinsaa yoo jiraate hir\'ifama.';
 
   @override
   String get notifPickupReviewTitle => 'Fudhannaan sakatta\'amaa jira';

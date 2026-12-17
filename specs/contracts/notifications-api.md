@@ -1,7 +1,7 @@
 # Notifications API Contract
 
 ## Version
-1.13.0
+1.14.0
 
 ## Parties
 - **Mobile** (client): pulls the inbox, renders the entries and the Action-needed cards, receives the Android push, opens the order on tap
@@ -144,7 +144,7 @@ Rules:
   (section 4) names a judged pickup or drop-off, `title` and `body` are that outcome's, in all three
   languages (`PushText.ReasonKeys`, parity-tested; am and om machine drafted, native review owed):
   `transport_failed`, `transport_failed_keep_crops` and `pickup_missed` with `trucker_no_show`;
-  `order_cancelled` with `farmer_no_show` or `buyer_no_show`; `pickup_overdue` and `pickup_missed`
+  `order_cancelled` with `farmer_no_show`, `buyer_no_show` or (1.14.0) `buyer_cancelled`; `pickup_overdue` and `pickup_missed`
   with `both_present_no_scan` or `unchecked_check_in`; `delivered` and `delivered_payout_pending`
   with `auto_confirmed`; `dispute_opened` with `delivery_overdue`, `silent_buyer` or
   `dropoff_out_of_range`, and (1.12.0, FUP-400) with `queued`, whose words say nothing of the money
@@ -217,7 +217,7 @@ card; the set is `NotificationTypes.ActionRequired`.
 | `accepted` (every party committed) | `order_confirmed` | `order_confirmed`, unless the farmer's accept completed it (self-pickup, or the farmer-only accept with `COMMITMENTS_ENABLED` off) | `order_confirmed` (trip orders), unless the trucker's accept completed it | none; carries `pickupDate` |
 | `rejected` | `order_rejected` | - | - | none |
 | `awaiting_transport` | `transport_failed` (`reason` = `transportFailure`; `trucker_no_show` has its own words, 1.6.0) | `transport_failed_keep_crops` if the farmer had accepted (same `reason`); `request_on_hold` if the farmer had not answered yet (the trip was full or gone right after funding, which closes the farmer's `order_request`) | `request_expired`, only when the trucker let the request expire; `pickup_missed` (`reason: trucker_no_show`) when the pickup judgement found no arrival (the pickup judged row below) | buyer, 48h (`buyerChoiceDeadlineAt`) |
-| `cancelled` | `order_expired_unpaid` for an unpaid order the cron cancelled; otherwise `order_cancelled`, unless the buyer cancelled (`reason` = a server `cancelReason`; `farmer_no_show` and `buyer_no_show` have their own words, 1.6.0) | `request_expired` when the farmer let the request expire; otherwise `order_cancelled` unless the farmer cancelled; paid orders only | `order_cancelled` when the trucker had been asked or had accepted and did not cancel | none |
+| `cancelled` | `order_expired_unpaid` for an unpaid order the cron cancelled; otherwise `order_cancelled`, unless the buyer cancelled (`reason` = a server `cancelReason`; `farmer_no_show` and `buyer_no_show` have their own words, 1.6.0, and `buyer_cancelled`, 1.14.0) | `request_expired` when the farmer let the request expire; otherwise `order_cancelled` unless the farmer cancelled; paid orders only | `order_cancelled` when the trucker had been asked or had accepted and did not cancel | none |
 | `payment_failed` | `payment_failed` | - | - | buyer |
 | `commissionRate` changed while the status stays `created` or `pending_payment` (an admin agreed another commission, `order-lifecycle.md` 2.26.0; 1.7.0) | `order_commission_changed` (`commissionRate`, `orderTotal`, `orderTotalBefore`) | - (the crop leg does not move) | - (the transport leg does not move) | none |
 | `pickup_confirmed` | `picked_up` | `handoff_recorded` | - | none |
@@ -350,7 +350,7 @@ and those goods never left the farm.
 
 | Change | Buyer | Farmer | Trucker | Action required |
 |---|---|---|---|---|
-| `refunded` | `refund_sent` (`amountEtb`) | - | - | none |
+| `refunded` | `refund_sent` (`amountEtb`; after a cancel fee what came back, the escrow's `refundedTotal`, 1.14.0) | - | - | none |
 | `released` | - | `payout_sent` (`amountEtb`) | `payout_blocked` when the trucker leg waits on identity or phone checks (`truckerPayoutPending`; `reason`) | trucker, when blocked |
 | `completed` | - | - | `payout_sent` (`amountEtb`, the transport leg) | none |
 | settlement blocked by the farmer's identity check (the sweep stamps the block on the escrow row; the `release_blocked_kyc` audit row alone is not streamed) | - | `payout_blocked` (`reason`) | - | farmer |
@@ -410,7 +410,7 @@ a type carries only the keys its text needs, and a missing key renders as nothin
 | `truckerName` | The trucker's display name (trip orders) |
 | `cropType` | The order's crop type code (`teff`, `wheat`, ...); clients localize it |
 | `quantityKg` | The order quantity in kilograms, digits only |
-| `amountEtb` | The amount moved or held, in ETB with two decimals, digits and a point only; clients format it. It is the recipient's own money (1.4.0): the buyer reads the order total (`orderTotal`, the escrow's `amount`), the farmer the crop leg (`cropCost`, the escrow's `farmerPayout`), the trucker the transport leg (`transportCost`, the escrow's `truckerPayout`); a leg the row does not carry is no amount, never the buyer's total |
+| `amountEtb` | The amount moved or held, in ETB with two decimals, digits and a point only; clients format it. It is the recipient's own money (1.4.0): the buyer reads the order total (`orderTotal`, the escrow's `amount`), the farmer the crop leg (`cropCost`, the escrow's `farmerPayout`), the trucker the transport leg (`transportCost`, the escrow's `truckerPayout`); a leg the row does not carry is no amount, never the buyer's total. On `order_cancelled` with `buyer_cancelled` or `buyer_no_show` the farmer and the trucker read their share of the buyer's cancel fee, or no amount without one (1.14.0) |
 | `deadlineAt` | ISO 8601 UTC; when the request closes or the window ends; clients show it in Ethiopia time (the clock per language: section 2). On `pickup_reminder` it is `pickupDeadlineAt`; on `delivery_arrived` and `delivery_confirm_reminder` (1.6.0) T9, when the delivery may be confirmed for a silent buyer |
 | `pickupDate` | ISO 8601 UTC; the agreed pickup date (the trip's departure on a trip order) |
 | `reason` | A code, never free text: a `transportFailure`, `declineReason`, `cancelReason` or payout-block reason; clients localize it. Since 1.6.0 also the judgement behind a judged pickup or drop-off: `trucker_no_show` on `pickup_missed`, `both_present_no_scan` or `unchecked_check_in` on `pickup_overdue` and `pickup_missed`, `auto_confirmed` on `delivered` and `delivered_payout_pending`, `delivery_overdue`, `silent_buyer` or `dropoff_out_of_range` on `dispute_opened`, and since 1.12.0 `queued` on `dispute_opened` (the drop-off judgement waits for an admin); such a reason has its own words (section 2) |
@@ -566,6 +566,7 @@ is the server's rendering of the same `type` + `params` at send time and is not 
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.14.0 | 2026-12-17 | The buyer's cancel fee (`order-lifecycle.md` 2.36.0): `order_cancelled` with `reason: buyer_cancelled` (the farmer, and the trucker once asked) has its own push and inbox words in en, am and om; its `amountEtb`, and that of `buyer_no_show` to the farmer, is the recipient's share of the fee, absent without one (before: the whole leg, which they do not get). `refund_sent` after a fee carries the amount that came back |
 | 1.13.0 | 2026-12-08 | `delivery_cancelled` is not sent for an admin's cancel from `pending` (FUP-352, `delivery-verification-api.md` 2.31.0): the admin cancel now takes a `pending` delivery whose order row is missing (left by a `settle_as_is` verdict), whose goods never left the farm, so the "after pickup" notice would be wrong; the rule reads the old `status` it already has. A cancel from `pickedUp` or `inTransit` tells the three parties as before. No new type, text or infra |
 | 1.12.0 | 2026-12-04 | A queued drop-off judgement speaks (FUP-400, `order-lifecycle.md` 2.32.0): the order cron's write that stamps `dropoffJudgement: queued` (the money could be neither frozen nor confirmed: no escrow, a refund armed, the manual payout queue or a settlement in flight; the order waits in the admin queue and nothing moves) tells the buyer, the farmer and the trucker `dispute_opened` with the new `reason: queued`, once, not action-required, with its own words ("Delivery under review": our team is checking the delivery and will decide what happens next; nothing of the money). Behind `dropoffClassification` (the stamp exists only with it on); no new type, param key or infra (the orders filter passes every `MODIFY`). Push text in en, am and om, inbox text on both clients (am and om machine drafted, native review owed, FUP-698). Also the silent buyer's reminder: the cron reads the order's delivery before it stamps `dropoffReminderAt`, so a delivery known to have left the road (a lost order follow, an admin's cancel after pickup) gets no `delivery_confirm_reminder`. The freeze-window races of the system's dispute stay open (section 3, FUP-696). |
 | 1.11.0 | 2026-12-04 | `data.recipientId` (FUP-609, section 2): every push names its recipient's `userId`, and the phone drops an order or reputation push for another account than the one signed in now (`PushNotificationService.isOrderPushFor`), foreground and tapped, so a shared phone no longer reads `GET /orders/{orderId}` of the previous account's order under the new one (`403 ORDER_FORBIDDEN`). A push without the field, from an older server, is handled as before, so the server and the app may ship in either order. Additive; no new type, no inbox change, web unchanged (no push). `GET /orders/{id}` by a non-party stays out of the fraud signals for now (`fraud-detection-architecture.md` 3.56.0, section 15) |

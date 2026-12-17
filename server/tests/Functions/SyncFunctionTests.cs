@@ -3676,6 +3676,42 @@ public partial class SyncFunctionTests
             }));
     }
 
+    /// <summary>
+    /// Order-lifecycle 2.36.0: an order carries the cancel fee it was created under, never the client's, and only where
+    /// the commitments and the escrow ledger can keep those terms.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public async Task OrderCreate_StampsTheCancelFeeRate_OnlyWithCommitmentsAndTheLedger(bool commitments, bool ledger, bool stamped)
+    {
+        SetupListing();
+        SetupOrderCreateSucceeds();
+        var escrow = new EscrowService(Substitute.For<IEscrowRepository>(), Substitute.For<IEscrowAuditRepository>(),
+            idempotencyRepo: null, telebirrGateway: null, orderRepo: _mockOrderRepo)
+        {
+            LedgerBirthEnabled = ledger
+        };
+        var function = new SyncFunction(_mockSyncMeta, _mockCropRepo, _mockDynamoDb, "test-trips-table", "test-deliveries-table",
+            userRepo: _mockUserRepo, orderRepo: _mockOrderRepo, orderEscrowService: escrow)
+        {
+            CommitmentsEnabled = commitments,
+            BuyerCancelFeeRate = 0.01m
+        };
+        var op = MakeOrderCreateOp(dataOverrides: new Dictionary<string, object>
+        {
+            { "cancelFeeRate", 0.00001 }, { "buyerCancels90d", 0 }, { "buyerCancelUntil", "2099-01-01T00:00:00Z" }
+        });
+
+        var response = await function.FunctionHandler(MakeAuthenticatedRequest(MakeSyncRequest(op), "buyer-001", "buyer"), _context);
+
+        Assert.Contains("success", response.Body);
+        Assert.Equal(stamped ? 0.01m : null, _createdOrder!.GetValueOrDefault("cancelFeeRate"));
+        Assert.DoesNotContain("buyerCancels90d", _createdOrder.Keys);
+        Assert.DoesNotContain("buyerCancelUntil", _createdOrder.Keys);
+    }
+
     private async Task<string> CreateOrderAsBuyer(SyncOperationRequest op)
     {
         var request = MakeAuthenticatedRequest(MakeSyncRequest(op), "buyer-001", "buyer");

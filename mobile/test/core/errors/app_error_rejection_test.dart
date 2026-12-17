@@ -216,6 +216,27 @@ void main() {
         });
       }
 
+      // Order-lifecycle 2.36.0: the cancel of the buyer's own paid order.
+      for (final (reason, code) in [
+        ('cancel_fee_changed', AppErrorCode.orderCancelFeeChanged),
+        ('trip_leaves_soon', AppErrorCode.orderCancelTripClose),
+        ('pickup_started', AppErrorCode.orderCancelPickupStarted),
+      ]) {
+        test('$reason has its own text on the phone and on web', () {
+          final message = 'ORDER_CANCEL_NOT_ALLOWED: $reason: Any sentence.';
+          expect(
+            syncRejectionErrorCode(
+              entityType: 'order',
+              action: 'update',
+              message: message,
+            ),
+            code,
+          );
+          expect(mapErrorToCode(SyncRejectedException(message)), code);
+          expect(isRevertableRejectionMessage(message), isTrue);
+        });
+      }
+
       test('the token decides, not the sentence', () {
         // A later server may reword the sentence; the token still says it.
         const held = 'ORDER_CANCEL_NOT_ALLOWED: payment_held: Under review.';

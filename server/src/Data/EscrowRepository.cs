@@ -275,9 +275,21 @@ public sealed class EscrowRepository : IEscrowRepository
 
     /// <inheritdoc />
     public TransactWriteItem BuildRefundArm(
-        string escrowId, string createdAt, string reason, string scheduledAt, bool allowConfirmedDelivery = false)
+        string escrowId, string createdAt, string reason, string scheduledAt, bool allowConfirmedDelivery = false,
+        CancelFeeShares? cancelFee = null)
     {
         var item = BuildPlainHoldRefundArm(escrowId, createdAt, reason, scheduledAt);
+        if (cancelFee != null)
+        {
+            // Only a ledger escrow can pay the shares out: on any other the whole cancel is refused.
+            item.Update.UpdateExpression = item.Update.UpdateExpression.Replace(" ADD ", ", #cancelFee = :cancelFee ADD ", StringComparison.Ordinal);
+            item.Update.ConditionExpression += " AND #settlementModel = :ledgerModel";
+            item.Update.ExpressionAttributeNames["#cancelFee"] = LedgerEscrowFields.CancelFee;
+            item.Update.ExpressionAttributeNames["#settlementModel"] = LedgerEscrowFields.SettlementModel;
+            item.Update.ExpressionAttributeValues[":cancelFee"] = DynamoDbHelper.ToAttributeValue(cancelFee.ToMap());
+            item.Update.ExpressionAttributeValues[":ledgerModel"] = new AttributeValue { S = LedgerEscrowFields.ModelLedger };
+        }
+
         if (allowConfirmedDelivery)
         {
             // FUP-53: the admin refund's arm. DynamoDB refuses names and values the expression does not use.

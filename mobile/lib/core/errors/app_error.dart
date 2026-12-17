@@ -136,6 +136,13 @@ enum AppErrorCode {
   /// (`payment_held`, FUP-180). Nothing changed.
   orderCancelPaymentHeld,
 
+  /// A cancel of the buyer's own paid order refused (order-lifecycle.md
+  /// 2.36.0): the fee is not the one the buyer agreed to, the trip leaves
+  /// soon, or the self-pickup was started. Nothing changed.
+  orderCancelFeeChanged,
+  orderCancelTripClose,
+  orderCancelPickupStarted,
+
   /// ESC-48: a message went into a thread whose contact is not open
   /// (`MESSAGE_CONTACT_LOCKED`); it was not sent.
   contactLocked,
@@ -325,7 +332,12 @@ class OrderActionNotAllowedException implements Exception {
 /// ESC-06: the local guard refused to cancel an accepted order whose pickup
 /// deadline has not passed. Surfaced as [AppErrorCode.orderCancelNotAllowed].
 class OrderCancelNotAllowedException extends OrderActionNotAllowedException {
-  const OrderCancelNotAllowedException(super.message);
+  const OrderCancelNotAllowedException(
+    super.message, {
+    this.code = AppErrorCode.orderCancelNotAllowed,
+  });
+
+  final AppErrorCode code;
 }
 
 /// FUP-285: the local guard refused an arrival check-in before anything was
@@ -345,6 +357,16 @@ class AlreadyRatedException implements Exception {
   @override
   String toString() => 'AlreadyRatedException';
 }
+
+/// The code of a refused order cancel that is not about its payment, by the
+/// reason token; one without a token this build knows keeps the general text.
+AppErrorCode _orderCancelRefusalCode(String? message) =>
+    switch (orderCancelRefusalReason(message)) {
+      orderCancelFeeChangedReason => AppErrorCode.orderCancelFeeChanged,
+      orderCancelTripCloseReason => AppErrorCode.orderCancelTripClose,
+      orderCancelPickupStartedReason => AppErrorCode.orderCancelPickupStarted,
+      _ => AppErrorCode.orderCancelNotAllowed,
+    };
 
 /// Classify a caught error into a stable [AppErrorCode].
 ///
@@ -429,7 +451,7 @@ AppErrorCode mapErrorToCode(Object error) {
       AppErrorCode.orderCancelPaymentBusy,
     SyncRejectedException(:final message)
         when isOrderCancelNotAllowedMessage(message) =>
-      AppErrorCode.orderCancelNotAllowed,
+      _orderCancelRefusalCode(message),
     // LT-12: the drop-off note codes are ORDER_* too, with their own text.
     SyncRejectedException(:final message)
         when isDropoffNoteLockedMessage(message) =>
@@ -462,7 +484,7 @@ AppErrorCode mapErrorToCode(Object error) {
     SyncRejectedException(:final message)
         when isContactLockedMessage(message) =>
       AppErrorCode.contactLocked,
-    OrderCancelNotAllowedException() => AppErrorCode.orderCancelNotAllowed,
+    OrderCancelNotAllowedException(:final code) => code,
     CheckInNotAllowedException(:final code) => code,
     OrderActionNotAllowedException() => AppErrorCode.orderRefused,
     AlreadyRatedException() => AppErrorCode.alreadyRated,
@@ -565,6 +587,9 @@ String localizeErrorCode(
     AppErrorCode.orderCancelNotAllowed => l10n.errorOrderCancelNotAllowed,
     AppErrorCode.orderCancelPaymentBusy => l10n.errorOrderCancelPaymentBusy,
     AppErrorCode.orderCancelPaymentHeld => l10n.errorOrderCancelPaymentHeld,
+    AppErrorCode.orderCancelFeeChanged => l10n.errorOrderCancelFeeChanged,
+    AppErrorCode.orderCancelTripClose => l10n.cancelClosedHint,
+    AppErrorCode.orderCancelPickupStarted => l10n.errorOrderCancelPickupStarted,
     AppErrorCode.contactLocked => l10n.contactClosedNote,
     AppErrorCode.deadlinePassed => l10n.errorDeadlinePassed,
     AppErrorCode.responseNotPending => l10n.errorResponseNotPending,
@@ -698,7 +723,7 @@ AppErrorCode syncRejectionErrorCode({
       return AppErrorCode.orderCancelPaymentBusy;
     }
     if (isOrderCancelNotAllowedMessage(message)) {
-      return AppErrorCode.orderCancelNotAllowed;
+      return _orderCancelRefusalCode(message);
     }
     if (isPaymentMethodUnavailableMessage(message)) {
       return AppErrorCode.paymentMethodUnavailable;

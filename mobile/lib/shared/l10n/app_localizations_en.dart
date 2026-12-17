@@ -3587,6 +3587,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your money is held safely. The farmer is asked first, then the trucker. A paid order can\'t be cancelled while they decide.';
 
   @override
+  String commitmentBuyerWaitingFeeNote(String percent) {
+    return 'Your money is held safely. The farmer is asked first, then the trucker. You can cancel for free until the farmer accepts. After that it costs $percent of what you paid.';
+  }
+
+  @override
   String get commitmentTruckerNotAskedNote =>
       'The farmer has not accepted yet. You will be asked once they do.';
 
@@ -3651,6 +3656,83 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get cancelOrderAwaitingTransportBody =>
       'The money held for this order comes back to you in full.';
+
+  @override
+  String cancelFeeWarning(String fee, String paid, String refund) {
+    return 'If you cancel now you lose $fee. You paid $paid and you get back $refund.';
+  }
+
+  @override
+  String get cancelFeeToFarmer => 'To the farmer';
+
+  @override
+  String get cancelFeeToTrucker => 'To the trucker';
+
+  @override
+  String get cancelFeeToPlatform => 'To WeredaConnect';
+
+  @override
+  String get cancelFeeYouGetBack => 'You get back';
+
+  @override
+  String get cancelFeeProblemHint =>
+      'Did the farmer or the trucker not do their part? Then do not cancel. Contact support first.';
+
+  @override
+  String cancelFeeConfirm(String fee) {
+    return 'Cancel and lose $fee';
+  }
+
+  @override
+  String get cancelFreeBeforeAcceptBody =>
+      'The farmer has not accepted yet. You get back everything you paid.';
+
+  @override
+  String cancelFeeTerms(String percent) {
+    return 'If you cancel after the farmer accepts, you lose $percent of what you paid. It goes to the farmer, to the trucker if one accepted, and to WeredaConnect.';
+  }
+
+  @override
+  String get cancelFeeTruckLimit =>
+      'After the trucker accepts, you can\'t cancel in the last 24 hours before the truck leaves.';
+
+  @override
+  String get cancelClosedHint =>
+      'The trip leaves soon, so you can no longer cancel this order. If something is wrong, contact support.';
+
+  @override
+  String cancelFeeTakenBuyer(String fee, String refund) {
+    return 'The cancel fee was $fee, and $refund goes back to you.';
+  }
+
+  @override
+  String cancelFeeTakenPayee(String amount) {
+    return 'You are paid $amount from the buyer\'s cancel fee.';
+  }
+
+  @override
+  String get notifBuyerCancelledBody => 'The buyer cancelled this order.';
+
+  @override
+  String get errorOrderCancelFeeChanged =>
+      'The cancel fee of this order has changed. Check the new amount, then cancel again.';
+
+  @override
+  String get errorOrderCancelPickupStarted =>
+      'The pickup of this order was already started, so you can\'t cancel it here. Contact support.';
+
+  @override
+  String buyerRecentCancels(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'This buyer cancelled or did not collect $count paid orders in the last 90 days.',
+      one:
+          'This buyer cancelled or did not collect 1 paid order in the last 90 days.',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get errorResponseNotPending =>
@@ -6436,7 +6518,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get notifBuyerNoShowBody =>
-      'The order was cancelled because it was not collected by the deadline. The money goes back to the buyer.';
+      'The order was cancelled because it was not collected by the deadline. The money goes back to the buyer, less any cancel fee.';
 
   @override
   String get notifPickupReviewTitle => 'Pickup under review';

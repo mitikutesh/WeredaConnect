@@ -398,6 +398,15 @@ public class OrderFunction
             DeclineReason = GetStringOrNull(item, OrderCommitment.DeclineReasonField),
             CancelledBy = GetStringOrNull(item, OrderCommitment.CancelledByField),
             FaultParty = GetStringOrNull(item, OrderCommitment.FaultPartyField),
+            CancelFeeRate = GetDoubleOrNull(item, BuyerCancelFee.RateField),
+            BuyerCancelUntil = GetStringOrNull(item, BuyerCancelFee.CancelUntilField),
+            BuyerCancels90d = item.ContainsKey(BuyerCancelFee.RecentCancelsField)
+                ? GetInt(item, BuyerCancelFee.RecentCancelsField)
+                : null,
+            CancelFeeTotal = GetDoubleOrNull(item, BuyerCancelFee.TotalField),
+            CancelFeeFarmer = GetDoubleOrNull(item, BuyerCancelFee.FarmerField),
+            CancelFeeTrucker = GetDoubleOrNull(item, BuyerCancelFee.TruckerField),
+            CancelFeePlatform = GetDoubleOrNull(item, BuyerCancelFee.PlatformField),
             PickupJudgement = GetStringOrNull(item, PickupJudgement.Field),
             PickupJudgedAt = GetStringOrNull(item, PickupJudgement.JudgedAtField),
             CheckIns = PickupJudgement.ViewOf(item),

@@ -256,6 +256,8 @@ export function ManualPayoutsPage() {
         <div className="space-y-1">
           <Badge>{label(`payouts.role_${row.leg.payeeRole}`, row.leg.payeeRole)}</Badge>
           <p>{partyName(row.leg.payeeName, row.leg.payeeId, locale)}</p>
+          {/* Escrow-protocol 2.42.0: a small amount on a refunded escrow is the payee's part of the cancel fee. */}
+          {row.leg.ref.startsWith("cancelfee#") && <p className="text-xs text-slate">{t("payouts.cancelFeeHint")}</p>}
         </div>
       ),
     },

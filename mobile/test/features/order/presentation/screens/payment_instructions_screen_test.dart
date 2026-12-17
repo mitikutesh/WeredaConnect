@@ -5,10 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:provider/provider.dart';
 
 import 'package:wereda_connect/core/security/security_events.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/order.dart';
+import 'package:wereda_connect/core/sync/sync_executor.dart';
 import 'package:wereda_connect/features/escrow_payment/data/repositories/escrow_result.dart';
 import 'package:wereda_connect/features/escrow_payment/domain/repositories/base_escrow_repository.dart';
 import 'package:wereda_connect/features/escrow_payment/presentation/bloc/escrow_bloc.dart';
@@ -22,6 +24,8 @@ import 'package:wereda_connect/features/order/presentation/screens/payment_instr
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 
 class MockOrderBloc extends Mock implements OrderBloc {}
+
+class MockSyncExecutor extends Mock implements SyncExecutor {}
 
 class FakeOrderEvent extends Fake implements OrderEvent {}
 
@@ -73,26 +77,30 @@ void main() {
     bool verifies = true,
     String orderId = defaultOrderId,
     String? cbeAccount,
+    SyncExecutor? executor,
   }) async {
-    await tester.pumpWidget(
-      BlocProvider<OrderBloc>.value(
-        value: bloc,
-        child: MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: const Locale('en'),
-          home: PaymentInstructionsScreen(
-            order: order(id: orderId),
-            cbeAccount: cbeAccount,
-            kycVerificationScreen: (context) => Scaffold(
-              body: TextButton(
-                onPressed: () => Navigator.of(context).pop(verifies),
-                child: const Text('fayda screen'),
-              ),
+    final page = BlocProvider<OrderBloc>.value(
+      value: bloc,
+      child: MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        home: PaymentInstructionsScreen(
+          order: order(id: orderId),
+          cbeAccount: cbeAccount,
+          kycVerificationScreen: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(context).pop(verifies),
+              child: const Text('fayda screen'),
             ),
           ),
         ),
       ),
+    );
+    await tester.pumpWidget(
+      executor == null
+          ? page
+          : Provider<SyncExecutor>.value(value: executor, child: page),
     );
     await tester.pumpAndSettle();
   }
@@ -109,6 +117,61 @@ void main() {
     states.add(OrderError(message: message, code: code));
     await tester.pumpAndSettle();
   }
+
+  // Order-lifecycle 2.36.0: the buyer reads what a cancel costs before
+  // paying. A new order's terms are the server's, so they are read once.
+  group('cancel fee terms', () {
+    final en = lookupAppLocalizations(const Locale('en'));
+
+    testWidgets('read from the server for an order just placed',
+        (tester) async {
+      when(() => bloc.serverCopyOf(defaultOrderId))
+          .thenAnswer((_) async => order()..cancelFeeRate = 0.01);
+      await open(tester);
+      expect(find.text(en.cancelFeeTerms('1%')), findsOneWidget);
+    });
+
+    testWidgets('on a phone: read again once the new order was sent',
+        (tester) async {
+      // The queue sends the order a few seconds after the screen opens.
+      final syncs = StreamController<SyncBatchResult>.broadcast();
+      addTearDown(syncs.close);
+      final executor = MockSyncExecutor();
+      when(() => executor.onSyncResult).thenAnswer((_) => syncs.stream);
+      Order? onServer;
+      when(() => bloc.serverCopyOf(defaultOrderId))
+          .thenAnswer((_) async => onServer);
+      await open(tester, executor: executor);
+      expect(find.byKey(const Key('cancel_fee_terms')), findsNothing);
+
+      onServer = order()..cancelFeeRate = 0.01;
+      syncs.add(
+        const SyncBatchResult(
+          total: 1,
+          succeeded: 1,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(en.cancelFeeTerms('1%')), findsOneWidget);
+      expect(syncs.hasListener, isFalse);
+    });
+
+    testWidgets('an order without the fee says nothing', (tester) async {
+      when(() => bloc.serverCopyOf(defaultOrderId))
+          .thenAnswer((_) async => order());
+      await open(tester);
+      expect(find.byKey(const Key('cancel_fee_terms')), findsNothing);
+    });
+
+    testWidgets('offline the payment still opens', (tester) async {
+      when(() => bloc.serverCopyOf(defaultOrderId))
+          .thenAnswer((_) async => throw Exception('offline'));
+      await open(tester);
+      expect(find.byKey(const Key('cancel_fee_terms')), findsNothing);
+      expect(find.text('Submit Payment'), findsOneWidget);
+    });
+  });
 
   // PaymentOfflineM (BUG-19): a payment that could not be sent for lack of
   // a network takes the page and offers the same payment again.

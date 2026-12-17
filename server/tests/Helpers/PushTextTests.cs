@@ -502,7 +502,7 @@ public class PushTextTests
     {
         PushText.ReasonKeys.Should().BeEquivalentTo(
             "transport_failed#trucker_no_show", "transport_failed_keep_crops#trucker_no_show", "pickup_missed#trucker_no_show",
-            "order_cancelled#farmer_no_show", "order_cancelled#buyer_no_show",
+            "order_cancelled#farmer_no_show", "order_cancelled#buyer_no_show", "order_cancelled#buyer_cancelled",
             "pickup_overdue#both_present_no_scan", "pickup_overdue#unchecked_check_in",
             "pickup_missed#both_present_no_scan", "pickup_missed#unchecked_check_in",
             "delivered#auto_confirmed", "delivered_payout_pending#auto_confirmed",

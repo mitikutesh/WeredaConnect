@@ -258,6 +258,42 @@ public class NotificationRulesCheckInTests
         events.Should().OnlyContain(e => e.Params[P.Reason] == PickupJudgement.BuyerNoShowReason);
     }
 
+    /// <summary>Order-lifecycle 2.36.0: the farmer reads their share of the cancel fee, not the crop money.</summary>
+    [Theory]
+    [InlineData(0.85, "0.85")]
+    [InlineData(null, null)]
+    public void BuyerNoShow_TheFarmerReadsTheirShareOfTheFee(double? share, string? amount)
+    {
+        var old = Judgeable(selfPickup: true);
+        var row = With(old, Judged(PickupJudgement.Outcome.BuyerNoShow).Concat(new (string, object?)[]
+        {
+            ("status", "cancelled"), ("cancelReason", PickupJudgement.BuyerNoShowReason),
+            (OrderCommitment.CancelledByField, OrderCommitment.Party.System), (BuyerCancelFee.FarmerField, share)
+        }).ToArray());
+
+        For(OrderChange(old, row), Farmer).Params.GetValueOrDefault(P.AmountEtb).Should().Be(amount);
+    }
+
+    /// <summary>Order-lifecycle 2.36.0: the buyer cancelled an accepted order; the farmer and the trucker each read their own share.</summary>
+    [Fact]
+    public void BuyerCancelled_TellsTheFarmerAndTheTrucker_EachTheirShare()
+    {
+        var old = Judgeable(false);
+        var row = With(old, new (string, object?)[]
+        {
+            ("status", "cancelled"), ("cancelReason", BuyerCancelFee.CancelReason),
+            (OrderCommitment.CancelledByField, OrderCommitment.Party.Buyer),
+            (BuyerCancelFee.FarmerField, 0.85), (BuyerCancelFee.TruckerField, 0.1), (BuyerCancelFee.TotalField, 1)
+        });
+
+        var events = OrderChange(old, row);
+
+        Tells(events, (Farmer, T.OrderCancelled), (Trucker, T.OrderCancelled));
+        For(events, Farmer).Params[P.AmountEtb].Should().Be("0.85");
+        For(events, Trucker).Params[P.AmountEtb].Should().Be("0.10");
+        events.Should().OnlyContain(e => e.Params[P.Reason] == BuyerCancelFee.CancelReason);
+    }
+
     [Fact]
     public void APickupJudgedScanned_TellsNobody_TheCropsLeftTheFarm()
     {

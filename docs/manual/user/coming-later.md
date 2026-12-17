@@ -118,6 +118,25 @@ Goes into: 05 "Refunds"; 06 "The possible decisions".
 - A second payment for the same order is refunded automatically.
 - A farmer whose identity check is missing no longer delays the trucker's payment.
 
+## BUYER_CANCEL_FEE_RATE (chapters 02, 03, 04, 05, 08; needs COMMITMENTS_ENABLED and ESCROW_LEDGER_ENABLED)
+
+Goes into: 02 and 03 "If an order is cancelled"; 04 "Cancel an order"; 05 "When you get a refund"; 08 orders section. Replaces, for the buyer, the COMMITMENTS_ENABLED rule that a paid order cannot be cancelled while the farmer and the trucker decide. It applies to orders placed after the switch. The terms of service must state the fee first.
+
+Buyer:
+
+- A buyer can cancel a paid order for free until the farmer accepts.
+- After the farmer accepts, a cancel costs a part of the payment (1% today). The farmer gets 1% of the crop price, the trucker gets 1% of the transport price if the trucker accepted, and WeredaConnect gets 1% of its commission. The rest goes back to the buyer. Example: for 100 ETB (85 for the crops, 10 for the truck, 5 commission) the buyer loses 1 ETB: 0.85 to the farmer, 0.10 to the trucker and 0.05 to WeredaConnect. 99 ETB comes back.
+- The app says this before the payment, and the cancel window shows the exact amounts: **If you cancel now you lose (amount). You paid (amount) and you get back (amount).** The button says **Cancel and lose (amount)**.
+- If the farmer or the trucker did not do their part, the buyer should not cancel. **Contact support first.** Once the buyer has cancelled, the fee is not given back in the app.
+- An order with a truck can be cancelled until 24 hours before the trip leaves. After that: **The trip leaves soon, so you can no longer cancel this order.** If the crops are not collected by the **Collect by** time, the buyer can cancel for free, because the transport failed.
+- An order the buyer collects can be cancelled until the pickup is started. Not collecting in time does not make the cancel free.
+- When the farmer or the trucker rejects, cancels, does not answer or does not come, the buyer gets everything back.
+
+Farmer and trucker:
+
+- When the buyer cancels after you accepted, you are paid your part of the fee. The order shows **You are paid (amount) from the buyer's cancel fee.** A buyer's cancel does not lower your rating.
+- Before you answer, the order tells you how often this buyer cancelled: **This buyer cancelled or did not collect (number) paid orders in the last 90 days.**
+
 ## FRAUD_HOLD_ENABLED (chapters 05, 06)
 
 Goes into: 05 "What each payment status means"; 06 "Payouts and refunds on an account under review".

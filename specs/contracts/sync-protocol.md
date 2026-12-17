@@ -1,7 +1,7 @@
 # Sync Protocol Contract
 
 ## Version
-1.85.0
+1.86.0
 
 ## Parties
 - **Mobile** (client) — enqueues operations offline, syncs when connected
@@ -1605,6 +1605,36 @@ that is not a plain hold (`escrow-protocol.md` 1.25.0 and 2.11.0).
 
 ---
 
+## Buyer cancel with a fee (1.86.0)
+
+The buyer's `status: cancelled` on a `funded` or `accepted` order that carries `cancelFeeRate`
+(`order-lifecycle.md` 2.36.0, Buyer cancel fee). The payload adds:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `cancelFeeAccepted` | number, ETB | The total the buyer saw and confirmed. Left out when the cancel is free. Never stored |
+
+The server works the fee out from its own row and refuses any other amount. Three refusals, as tokens
+after the code the way 1.81.0 does:
+
+| Message | When | Mobile and web text (en, am, om) |
+|---|---|---|
+| `ORDER_CANCEL_NOT_ALLOWED: cancel_fee_changed: The cancel fee is <amount> ETB.` | `cancelFeeAccepted` is missing or is not the fee, such as when the farmer accepted in between | `errorOrderCancelFeeChanged`; the order is read again and shows the new amount |
+| `ORDER_CANCEL_NOT_ALLOWED: trip_leaves_soon: The trip leaves soon, so the order can no longer be cancelled. Contact support.` | a trip order from `buyerCancelUntil` on, or without one | `cancelClosedHint` |
+| `ORDER_CANCEL_NOT_ALLOWED: pickup_started: The pickup was already started. Contact support.` | a self-pickup order with a delivery row, before its pickup deadline | `errorOrderCancelPickupStarted` |
+
+- All three are permanent: the client undoes its local cancel. Nothing is written.
+- The same answers go to a cancel made on an older copy of the order (a lower `version`) when the fee it
+  agreed to is no longer the fee, or the trip is now too close. With the same fee it is a `conflict`, as
+  for every other stale update.
+- An app from before 1.86.0 never sends `cancelFeeAccepted`, so it cannot cancel against a fee; it shows
+  `errorOrderCancelNotAllowed`. Its buyer keeps the order or contacts support.
+- The payment reasons of 1.81.0 apply to this cancel too.
+- `cancelFeeRate`, `buyerCancelUntil`, `buyerCancels90d` and the four `cancelFee...` amounts are
+  server-only: dropped from every client payload and returned on `/sync` results and `GET /orders`.
+
+---
+
 ## Codes older apps do not know (1.52.0, FUP-241)
 
 Server only; no client change. The five codes of Permanent trip and crop rejections (1.17.0) are
@@ -2236,6 +2266,7 @@ Older clients keep the old behaviour: a refused create looks posted, and a refus
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.86.0 | 2026-12-17 | Buyer cancel with a fee (`order-lifecycle.md` 2.36.0): `cancelFeeAccepted` on the buyer's cancel of an order that carries `cancelFeeRate`, and the refusal tokens `cancel_fee_changed`, `trip_leaves_soon` and `pickup_started` after `ORDER_CANCEL_NOT_ALLOWED`. Other orders: no change |
 | 1.85.0 | 2026-12-08 | Payment method field rule (FUP-71, `order-lifecycle.md` 2.34.0, `data-models.md` 1.31.0): an order create or update whose `paymentMethod` is not `telebirr`, `cbe_transfer`, null or empty is `ORDER_VALIDATION: paymentMethod must be telebirr or cbe_transfer.` in mock and live mode, before any read or write; a null or empty method is not stored on create and dropped on update. The mobile create no longer sends the `cbe_transfer` default; older apps still do and are accepted. The live `ORDER_PAYMENT_METHOD_UNAVAILABLE` gate (1.16.0) is unchanged for `cbe_transfer`. No client change for the code: `ORDER_VALIDATION` is already permanent everywhere. |
 | 1.82.0 | 2026-12-04 | Refused creates kept on the phone, and a refused pickup's failed read, mobile (FUP-693, FUP-672, no wire change). A `crop_listing` or `trip` create rejected for good and not reverted (`CROP_VALIDATION`, `TRIP_VALIDATION` and the other unreverted refusals) is kept and marked **Not accepted** on My Crops, My Trips and the detail, with a note to delete or cancel it and post it again; that delete or cancel removes it on the phone without sending anything and takes its operations out of the "Sync failed" count. Was: it looked posted, and its cancel or delete was retried without end. A pickup refused by its code, QR nonce or GPS, or a status change answered `DELIVERY_INVALID_TRANSITION` from `pending`, whose revert read fails also goes back to `pending` on the phone, so Home offers "I have arrived" at once. Was: the version only, the status stayed `pickedUp` until the next pull. Web unchanged. See "Refused creates kept on the phone, and a refused pickup's failed read" |
 | 1.81.0 | 2026-12-04 | Payment reasons of a refused cancel (FUP-180, `escrow-protocol.md` 2.39.0, `order-lifecycle.md` 2.31.0): a cancel or close refused for the order's money is `ORDER_CANCEL_NOT_ALLOWED: <reason>: The payment is being settled or reviewed.` with `payment_disputed`, `payment_settling` or `payment_held`; after the 1.25.0 race the escrows are read again for the reason, and an answer whose reason cannot be read goes out as before. The code, the 1.49.0 phrase and the revert are unchanged, so older apps show what they showed. Mobile and web key on the token, fall back to the phrase, and show a new text for `payment_held` (en, am, om). A token, not a field: every client layer passes the message only. |
@@ -2324,5 +2355,5 @@ Older clients keep the old behaviour: a refused create looks posted, and a refus
 
 ---
 
-**Last Updated**: 2026-12-08
-**Version**: 1.85.0
+**Last Updated**: 2026-12-17
+**Version**: 1.86.0

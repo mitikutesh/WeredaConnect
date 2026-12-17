@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import 'package:wereda_connect/core/models/buyer_cancel_fee.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_commitment.dart';
 import 'package:wereda_connect/core/utils/date_locale.dart';
 import 'package:wereda_connect/core/utils/ethiopian_clock.dart';
 import 'package:wereda_connect/core/utils/party_name.dart';
+import 'package:wereda_connect/features/order/presentation/widgets/cancel_fee.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/clock_text.dart';
@@ -23,7 +25,7 @@ const Set<OrderStatus> commitmentSectionStatuses = {
 /// order) with a round icon, the name in bold and the answer as a pill on
 /// the right. The buyer reads it on the raised paper card, with under a
 /// rule who the order waits for ("You do not need to do anything") and why
-/// it cannot be cancelled yet. The farmer and the trucker read it on a flat
+/// it cannot be cancelled yet, or what a cancel costs. The farmer and the trucker read it on a flat
 /// sand tile under the section label; the farmer whose answer is due reads
 /// "It is your turn" under their own row.
 class OrderCommitmentSection extends StatelessWidget {
@@ -422,7 +424,15 @@ class OrderCommitmentSection extends StatelessWidget {
       );
     }
     if (userId == order.buyerId) {
-      return ClockLabel.text(l10n.commitmentBuyerWaitingNote);
+      if (!orderHasCancelFee(order)) {
+        return ClockLabel.text(l10n.commitmentBuyerWaitingNote);
+      }
+      final terms = l10n.commitmentBuyerWaitingFeeNote(
+        cancelFeePercent(order.cancelFeeRate!),
+      );
+      return ClockLabel.text(
+        orderHasTrip(order) ? '$terms ${l10n.cancelFeeTruckLimit}' : terms,
+      );
     }
     if (userId.isNotEmpty &&
         userId == order.truckerId &&

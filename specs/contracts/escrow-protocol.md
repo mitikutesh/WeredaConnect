@@ -1,7 +1,7 @@
 # Escrow Protocol Contract (Telebirr Integration)
 
 ## Version
-2.41.0
+2.42.0
 
 ## Parties
 - **Mobile** (client) -- initiates payment intents, displays escrow status, submits disputes
@@ -6427,6 +6427,7 @@ never reaches the gateway.
 | `release#farmer` | crop leg to the farmer | `farmerPayout` | crop `released`, commission `kept`; `releasedTotal` + amount |
 | `release#trucker#{truckerId}` | transport leg to that trucker | `truckerPayout` | transport `released`; `releasedTotal` + amount |
 | `refund#all` | everything still held, to the buyer: any full cancel or rejection (spec 4.6, D16) and a `buyer_wins` verdict | the held legs together | every `held` leg `refunded` and set to 0; `refundedTotal` + amount |
+| `cancelfee#farmer`, `cancelfee#trucker` (2.42.0) | a share of the buyer's cancel fee | the share stored on the escrow | Additions in 2.42.0 |
 | `verdict#farmer`, `verdict#trucker`, `verdict#buyer` | an admin partial verdict (P.8) | as entered by the admin | P.8 |
 | `refund#transport-delta#{n}` | a cheaper replacement truck (ESC-19) | old transport cost minus new | P.10 |
 | `refund#transport` | the switch to self-pickup (ESC-19) | the whole transport leg | P.10 |
@@ -6494,7 +6495,8 @@ of `amount` is open.
 Checked by the writer before every transaction and by tests on every path:
 
 - **I1** `farmerPayout + truckerPayout + commission + refundedTotal = amount`, to the santim.
-- **I2** `releasedTotal` = the amounts of the legs that are `released`.
+- **I2** `releasedTotal` = the amounts of the legs that are `released`, plus (2.42.0) the cancel fee shares a
+  `refunded` crop or transport leg carries. A `refunded` leg without a share carries 0.
 - **I3** the rows of `amount` (every row except `refund#duplicate#...` and `shift#...`) add up to
   `releasedTotal + refundedTotal`.
 - **I4** a leg leaves `held` once. While held, only the transport and commission amounts may change,
@@ -7087,12 +7089,46 @@ clients told them apart by the message (2.8.0, 2.28.0). The error object now nam
 - Who meets them: the scheduled refund the buyer and the farmer (both may dispute); the goods on the way
   only the buyer. The trucker cannot dispute through this endpoint (`403 ESCROW_019`).
 
+## Additions in 2.42.0 (the buyer's cancel fee)
+
+`order-lifecycle.md` 2.36.0 says who pays it and when. This is how the money moves. Ledger escrows only.
+
+- **The arm.** The transaction that cancels the order writes `cancelFee` (a map of `farmer`, `trucker`
+  and `platform`, ETB) on the escrow with the refund arm of 1.25.0 (`refundReason:
+  order_buyer_cancelled`; the pickup judgement keeps its own). The arm's condition adds
+  `settlementModel = ledger`.
+- **The movement.** The refund (the hourly sweep, or an admin) reads the fee with the escrow, in the same
+  read it decides on, and writes in one transaction:
+
+| Row | Amount | Leg |
+|---|---|---|
+| `refund#all` | everything held minus the three shares, to the buyer, first | |
+| `cancelfee#farmer` (kind `cancelfee`) | the farmer's share, when above 0 | crop `refunded`, `farmerPayout` = the share |
+| `cancelfee#trucker` (kind `cancelfee`) | the trucker's share, when above 0 | transport `refunded`, `truckerPayout` = the share |
+| no row | the platform's share stays | commission `kept` when above 0, `commission` = the share |
+
+- `refundedTotal` and `releasedTotal` count the rows, so I1 to I3 hold. The escrow ends `refunded` as soon
+  as the buyer's row is done: a share that waits (the payee's identity checks, the manual queue) does not
+  hold back the buyer's refund and is paid on its own by the ledger sweep or an admin.
+- A share is not a farmer payout: the sale did not happen. Its reference is `cancelFeeFarmerRef` or
+  `cancelFeeTruckerRef`, never `telebirrReleaseRef` or `truckerTelebirrRef`.
+- A stored fee that cannot be read or is more than its leg moves nothing: `ESCROW_LEDGER_INVARIANT
+  ref=cancelfee check=AMOUNTS`, `503 ESCROW_012`, and an admin decides. It is never read as no fee.
+- The manual payout queue lists the shares like any leg, with `ref` `cancelfee#farmer` or
+  `cancelfee#trucker`. Until Telebirr has a payout API every share is paid there by hand, and Telebirr
+  may refuse very small amounts (the trucker's share of a small order is cents).
+- An admin refund of an escrow that carries `cancelFee` pays the buyer the same reduced amount. There is
+  no waive.
+- A farmer or trucker whose share is not paid yet cannot delete their account (`account-deletion.md`,
+  the escrow blocker).
+
 ---
 
 ## Changelog
 
 | Version | Date | Change |
 |---------|------|--------|
+| 2.42.0 | 2026-12-17 | The buyer's cancel fee (`order-lifecycle.md` 2.36.0, behind `BUYER_CANCEL_FEE_RATE`, on in dev only): escrow map `cancelFee`, ledger rows `cancelfee#farmer` and `cancelfee#trucker` (kind `cancelfee`), references `cancelFeeFarmerRef` and `cancelFeeTruckerRef`, refund reason `order_buyer_cancelled`, I2 counts the shares. Escrows without `cancelFee`: no change. Deploy the escrow, escrow cron and admin Lambdas before the sync Lambda's rate is set |
 | 2.41.0 | 2026-12-08 | The buyer's `not_delivered` dispute of goods on the road opens at the order's `dropoffDeadlineAt`, which an admin may now extend once (FUP-339): the refusal holds until the new T8 (§Not delivered while on the road); no code or text change. Admin only otherwise. The dispute evidence's `dropoffEvidence` adds `extension` (FUP-339, `delivery-verification-api.md` 2.31.0): an admin's one extension of the drop-off deadline T8 (`at`, `hours`, `fromDeadlineAt`, `toDeadlineAt`), absent until made. The known limit of `settle_as_is` on a delivery whose order row is missing is resolved (FUP-352): the admin delivery cancel takes it (`pending`, `pickedUp` or `inTransit`) once an escrow behind it is found and every one is `completed`, `cancelled` or `refunded`, and the dispute page offers it. No money rule changes |
 | 2.40.0 | 2026-12-04 | A coarse check-in on the dispute evidence read (FUP-445, `delivery-verification-api.md` 2.29.0): each entry of `dropoffEvidence` on `GET /admin/disputes/{escrowId}/evidence` adds `coarse`, true when the stored check-in's fix was coarser than 1,000 m (stored unmeasured since 2.29.0, so T9 opened the `silent_buyer` dispute instead of confirming), `false` for an entry stored before. Admin only; nothing else changes. 2.39.0 belongs to a change in flight |
 | 2.39.0 | 2026-12-04 | Dispute refusal reasons (FUP-180, "Additions in 2.39.0"): the error object gains the optional `reason`, sent as `refund_scheduled` on the `409 ESCROW_INVALID_TRANSITION` of a scheduled refund and `goods_on_the_way` on the `422` of a `not_delivered` dispute on the road; code and message unchanged, so older apps keep reading the phrase. Mobile and web key on `reason` and fall back to the phrases for an older server. The funded close's cancel refusal names its reason as a token (`sync-protocol.md` 1.81.0) |

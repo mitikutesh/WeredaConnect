@@ -372,6 +372,7 @@ class WebOrderRepository extends BaseOrderRepository {
     String orderId,
     String userId, {
     String? reason,
+    double? acceptedFee,
   }) async {
     final order = await _currentOrder(orderId);
     if (order.status == OrderStatus.cancelled) return;
@@ -396,6 +397,7 @@ class WebOrderRepository extends BaseOrderRepository {
             'data': {
               'status': orderStatusToWire(OrderStatus.cancelled.name),
               if (reason != null) 'cancelReason': reason,
+              if (acceptedFee != null) 'cancelFeeAccepted': acceptedFee,
               'version': version,
             },
           },

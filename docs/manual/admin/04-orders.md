@@ -30,6 +30,7 @@ Most of the behaviour in this chapter depends on flags set per environment in `i
 | `commitmentsEnabled` / `COMMITMENTS_ENABLED` | on | off | off | Sequential farmer then trucker commitments, the `awaiting_transport` status, trip bookings (capacity reservation), the deadlines T3, T4, T5, the 15 minute deadline sweep, the daily deadline repair, the order-create lead before departure, per-party contact. Off: the farmer's accept alone makes the order `accepted`, no trucker is asked, the buyer may cancel a `funded` order. Set on the sync, order-cron and Telebirr webhook Lambdas; escrow and escrow-cron read it to release trip bookings of orders they cancel, and the trips browse reads it to report the order lead time. |
 | `pickupClassification` / `PICKUP_CLASSIFICATION_ENABLED` | off | off | off | The pickup judgement by arrival check-ins (section 8). Works only together with `COMMITMENTS_ENABLED`. Sync and order-cron Lambdas. |
 | `dropoffClassification` / `DROPOFF_CLASSIFICATION_ENABLED` | off | off | off | The drop-off judgement at T8 and T9 (section 9). Works only together with `COMMITMENTS_ENABLED`. Sync, deliveries, order-cron, admin and orders Lambdas. |
+| `buyerCancelFeeRate` / `BUYER_CANCEL_FEE_RATE` | 0.01 | off | off | The buyer's cancel fee (section 10.1): a fraction above 0 and at most 0.1. Orders created while it is set, with commitments and the escrow ledger on, carry `cancelFeeRate` and keep it. Sync Lambda only. Production needs the fee in the terms of service first. |
 | `minOrderAppBuild` / `MIN_ORDER_APP_BUILD` | 3 | 3 | 3 | Every order operation from an app whose `X-App-Build` header is below 3 is refused: `APP_UPDATE_REQUIRED: This version of the app is too old for orders. Update WeredaConnect to continue.` With no header at all: the same text under `ORDER_VALIDATION`. 0 turns the gate off. Sync Lambda only. |
 | `reputationPenalties` / `REPUTATION_PENALTIES_ENABLED` | off | off | off | Records reputation events from order changes and turns on the restriction gates (a restricted farmer or trucker cannot accept, a buyer cannot order from a restricted farmer or trucker). Chapter 08. |
 | `timeoutPenalties` / `REPUTATION_TIMEOUT_PENALTIES_ENABLED` | off | off | off | Whether a missed response window (`RESPONSE_EXPIRED`) carries points. Chapter 08. |
@@ -404,7 +405,8 @@ Sources: server/src/Helpers/DropoffJudgement.cs (PickupStamp, LateStampGrace, Co
 | `created` (24 h after `createdAt`), `pending_payment` (24 h after `pendingPaymentAt`) | Order cron T1 | hourly | "Auto-cancelled: no payment within 24 hours."; no `cancelledBy` | nothing paid | none taken | none | none |
 | `payment_submitted` | anyone | not allowed | `ORDER_VALIDATION: Invalid status transition ...` | waits for funding or T2 | | | |
 | `funded`, commitments off | Buyer | `status: cancelled` | the buyer's text | full refund (`order_cancelled`) in the same transaction | restored | none exists | none |
-| `funded`, commitments on | Buyer or farmer | refused | `ORDER_CANCEL_NOT_ALLOWED: The farmer and the trucker are deciding; you will be told as soon as they answer.` | | | | |
+| `funded`, commitments on | Buyer (order without `cancelFeeRate`) or farmer | refused | `ORDER_CANCEL_NOT_ALLOWED: The farmer and the trucker are deciding; you will be told as soon as they answer.` | | | | |
+| `funded`, or `accepted` before pickup, order with `cancelFeeRate` | Buyer | `status: cancelled` with `cancelFeeAccepted` (section 10.1) | `buyer_cancelled` / `buyer` / `buyer`; the buyer's text in `cancelNote` | refund less the cancel fee (`order_buyer_cancelled`); no fee until the farmer accepted | restored | released | none; a fraud signal `CONTACT_THEN_TRANSPORT_CANCEL` on the buyer when contact was open |
 | `funded` | Farmer | decline | status `rejected`; `cancelledBy: farmer`, `faultParty: farmer` | full refund (`order_rejected`) | restored | released | `DECLINED_REQUEST` (R1) |
 | `funded` | Order cron T3 | farmer did not answer | `farmer_response_expired` / `system` / `farmer`; `farmerResponse: expired` | full refund (`order_cancelled`) | restored | released | `RESPONSE_EXPIRED` (R2); 0 points unless timeout penalties are on |
 | `funded` | System at funding | lost the stock race | `listing_out_of_stock` / `system` / `none` | full refund (`listing_out_of_stock`) | nothing to restore | released | none |
@@ -430,6 +432,28 @@ Common rules of every paid cancel:
 Sources: server/src/Functions/SyncFunction.cs (ProcessOrderUpdateAsync, ProcessTransportFailureCancelAsync, TryCloseOrderWithRefundAsync, ReleaseTransportCancelSlotAsync), server/src/Functions/SyncFunction.Commitments.cs (RouteCommittedCancelAsync, CommittedCancelSpec), server/src/Functions/OrderCronFunction.cs (CancelExpiredByStatusAsync, ExpireFarmerAsync, ExpireBuyerChoiceAsync, CancelWithRefundAsync), server/src/Services/OrderFundingService.cs (EndOutOfStockAsync), server/src/Helpers/ReputationDerivation.cs, server/src/Helpers/ReputationPolicy.cs, specs/contracts/order-lifecycle.md (Side Effects, escrow rows)
 
 ---
+
+### 10.1 The buyer's cancel fee (`BUYER_CANCEL_FEE_RATE`, on in dev only at 1%)
+
+A buyer who cancels a paid order the farmer accepted loses the rate on each part of the payment. Example, 1% of 100 ETB (85 crops, 10 transport, 5 commission): the farmer gets 0.85, the trucker 0.10 (only a trucker who accepted), WeredaConnect keeps 0.05, the buyer gets 99.00 back.
+
+| Order | The buyer's cancel |
+|---|---|
+| `funded`, the farmer has not accepted | Free |
+| `funded`, the farmer accepted, the trucker is being asked | Farmer and platform parts |
+| `accepted`, trip order, until 24 hours before the trip leaves (`buyerCancelUntil`) | All three parts |
+| `accepted`, trip order, from then to the pickup deadline | Refused: `ORDER_CANCEL_NOT_ALLOWED: trip_leaves_soon: ...`. Also when the trip could not be read at funding |
+| `accepted`, trip order, after the pickup deadline | Free: the transport failed (the row above, `transport_failed_buyer_cancelled`) |
+| `accepted`, self-pickup | Farmer and platform parts, also after the pickup deadline. Refused before the deadline once a delivery exists: `ORDER_CANCEL_NOT_ALLOWED: pickup_started: ...` |
+| Self-pickup buyer no-show found by the pickup judgement | Farmer and platform parts, when the farmer sent "Crops are ready" by the deadline and the buyer sent no late check-in; otherwise, or when the escrow cannot pay the parts, a full refund |
+
+- The buyer confirms the exact amount in the app. The server refuses any other amount (`ORDER_CANCEL_NOT_ALLOWED: cancel_fee_changed: The cancel fee is X ETB.`), for example when the farmer accepted in between. The app then shows the new amount. An app too old to send the amount cannot cancel against a fee.
+- **There is no way to give the fee back.** A refund from the admin console after such a cancel pays the buyer the same reduced amount. If the farmer or the trucker did not do their part, the buyer must contact support before cancelling: refund the order from the Escrows page while it is still `accepted`, which is a full refund.
+- The farmer and the trucker lose no reputation. The order tells them, before they answer, how many paid orders this buyer cancelled or did not collect in the 90 days before the payment (`buyerCancels90d`, free cancels too).
+- The order stores `cancelFeeTotal`, `cancelFeeFarmer`, `cancelFeeTrucker` and `cancelFeePlatform`. The transaction page shows them as "Cancel fee". The payouts are the ledger rows `cancelfee#farmer` and `cancelfee#trucker` (chapter 07, section 7.1).
+- The fee is smaller than the commission, so it does not stop a pair from finishing the sale outside WeredaConnect. The contact signals above are what shows that.
+
+Sources: server/src/Services/BuyerCancelFee.cs, server/src/Functions/SyncFunction.Commitments.cs (BuyerOwnCancelSpecOf, BuyerCancelRefusal), server/src/Services/OrderFundingService.cs, server/src/Functions/OrderCronFunction.PickupJudgement.cs, specs/contracts/order-lifecycle.md (Buyer cancel fee).
 
 ## 11. Every transition
 
@@ -794,7 +818,7 @@ Sources: server/src/Functions/OrderNotifyStreamFunction.cs, server/src/Services/
 | `ORDER_PROFILE_UNAVAILABLE`, `ORDER_PROFILE_INCOMPLETE` | Buyer profile unreadable or without a name. |
 | `ORDER_RESPONSE_NOT_PENDING` | The farmer or trucker request is not open (not asked yet or already answered). |
 | `ORDER_DEADLINE_PASSED` | The answer window closed; also a pickup scan on a judged order. |
-| `ORDER_CANCEL_NOT_ALLOWED` | A cancel not allowed now (parties deciding, before the pickup deadline, already picked up, money busy, pickup judged). Money busy names its reason after the code: `payment_disputed`, `payment_settling` or `payment_held`. |
+| `ORDER_CANCEL_NOT_ALLOWED` | A cancel not allowed now (parties deciding, before the pickup deadline, already picked up, money busy, pickup judged). A cancel with a fee (section 10.1) names `cancel_fee_changed`, `trip_leaves_soon` or `pickup_started` after the code. Money busy names its reason after the code: `payment_disputed`, `payment_settling` or `payment_held`. |
 | `AUTH_040` | A fresh sign-in is needed (drop-out, farmer's committed cancel, payment step-up). |
 | `APP_UPDATE_REQUIRED` | App build below `MIN_ORDER_APP_BUILD`. |
 | `FRAUD_ACCOUNT_HELD` | Buyer risk tier CRITICAL: no new order or payment. |

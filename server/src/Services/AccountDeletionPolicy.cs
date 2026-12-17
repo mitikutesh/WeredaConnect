@@ -1,4 +1,5 @@
 using System.Globalization;
+using WeredaConnect.Server.Data;
 
 namespace WeredaConnect.Server.Services;
 
@@ -107,6 +108,14 @@ public static class AccountDeletionPolicy
     {
         // The trucker leg is still owed and pays out to the trucker's phone, whatever the status.
         if (role == "trucker" && IsTrue(escrow, "truckerPayoutPending"))
+        {
+            return BlockerEscrow;
+        }
+
+        // Order-lifecycle 2.36.0: so is an unpaid share of a buyer's cancel fee, after the buyer's refund closed the escrow.
+        if (CancelFeeShares.From(escrow) is { } fee
+            && ((role == "farmer" && fee.Farmer > 0 && Text(escrow, LedgerEscrowFields.CancelFeeFarmerRef).Length == 0)
+                || (role == "trucker" && fee.Trucker > 0 && Text(escrow, LedgerEscrowFields.CancelFeeTruckerRef).Length == 0)))
         {
             return BlockerEscrow;
         }

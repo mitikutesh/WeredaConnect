@@ -395,7 +395,7 @@ public partial class SyncFunctionTransportCancelTests
 
     [Theory]
     [InlineData("cancelledBy", "farmer")]
-    [InlineData("cancelReason", "buyer_cancelled")]
+    [InlineData("cancelReason", "buyer_withdrew")]
     [InlineData("farmerResponse", "declined")]
     [InlineData("status", "settled")]
     [InlineData("refundOverrideAt", "2026-11-10T10:00:00Z")]
@@ -546,7 +546,7 @@ public partial class SyncFunctionTransportCancelTests
 
     [Theory]
     [InlineData("cancelledBy", "farmer")]
-    [InlineData("cancelReason", "buyer_cancelled")]
+    [InlineData("cancelReason", "buyer_withdrew")]
     [InlineData("farmerResponse", "declined")]
     [InlineData("status", "settled")]
     [InlineData("disputeOverrideAt", "2026-11-10T10:00:00Z")]

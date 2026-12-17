@@ -3118,6 +3118,13 @@ components:
         rejectionReason: {type: string}
         cancelledAt: {type: string}
         cancelReason: {type: string}
+        cancelFeeRate: {type: number}
+        buyerCancelUntil: {type: string}
+        buyerCancels90d: {type: integer}
+        cancelFeeTotal: {type: number}
+        cancelFeeFarmer: {type: number}
+        cancelFeeTrucker: {type: number}
+        cancelFeePlatform: {type: number}
         pickupDeadlineAt: {type: string}
         adminQueueReason: {type: string}
         adminQueuedAt: {type: string}

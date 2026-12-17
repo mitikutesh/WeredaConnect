@@ -1,4 +1,5 @@
 import 'package:wereda_connect/core/errors/app_error.dart';
+import 'package:wereda_connect/core/models/buyer_cancel_fee.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_check_in.dart';
 import 'package:wereda_connect/core/models/order_status_sets.dart';
@@ -161,8 +162,9 @@ const Set<OrderStatus> buyerCancellableOrderStatuses = {
 /// Whether [userId] may cancel [order] now (the client's mirror of the
 /// server's cancel rules, order-lifecycle.md 2.0.0):
 /// - the buyer: [buyerCancellableOrderStatuses], an accepted order after its
-///   pickup deadline (ESC-06), and a funded order only on a server without
-///   commitments ([orderUsesCommitments]);
+///   pickup deadline (ESC-06), an order created under the cancel fee until
+///   its pickup is near ([isBuyerOwnCancelOpen]), and any other funded order
+///   only on a server without commitments ([orderUsesCommitments]);
 /// - the farmer: after the transport fell through (no penalty), or an
 ///   accepted order before pickup on a server with commitments (counts
 ///   against the farmer; the server asks for a fresh sign-in).
@@ -171,6 +173,7 @@ bool canCancelOrder(Order order, String userId, DateTime nowUtc) {
   if (userId == order.buyerId) {
     return buyerCancellableOrderStatuses.contains(order.status) ||
         (order.status == OrderStatus.funded && !orderUsesCommitments(order)) ||
+        isBuyerOwnCancelOpen(order, nowUtc) ||
         isTransportFailureCancelOpen(order, nowUtc);
   }
   if (userId == order.farmerId) {
@@ -183,6 +186,12 @@ bool canCancelOrder(Order order, String userId, DateTime nowUtc) {
 /// Throws [OrderCancelNotAllowedException] unless [canCancelOrder].
 void checkOrderCancelAllowed(Order order, String userId, DateTime nowUtc) {
   if (canCancelOrder(order, userId, nowUtc)) return;
+  if (userId == order.buyerId && isBuyerOwnCancelClosed(order, nowUtc)) {
+    throw const OrderCancelNotAllowedException(
+      'The trip leaves soon; the order can no longer be cancelled.',
+      code: AppErrorCode.orderCancelTripClose,
+    );
+  }
   throw OrderCancelNotAllowedException(
     order.status == OrderStatus.funded
         ? 'The farmer and the trucker are deciding; the order cannot be '
@@ -191,7 +200,7 @@ void checkOrderCancelAllowed(Order order, String userId, DateTime nowUtc) {
   );
 }
 
-/// Reads the commitment fields, the order's own places (order-lifecycle
+/// Reads the commitment fields, the buyer's cancel fee (2.36.0), the order's own places (order-lifecycle
 /// 2.2.0), the buyer's drop-off note (2.5.0, LT-12), the order's own
 /// drop-off point (2.8.0, LT-14) and the pickup judgement with its check-ins
 /// (2.15.0, ESC-34, [applyOrderCheckInFields]) of a server order map
@@ -212,6 +221,12 @@ void applyOrderCommitmentFields(Order order, Map<String, dynamic> m) {
     ..transportFailure = _string(m['transportFailure'])
     ..declineReason = _string(m['declineReason'])
     ..cancelledBy = _string(m['cancelledBy'])
+    ..cancelFeeRate = _double(m['cancelFeeRate'])
+    ..buyerCancelUntil = _utc(m['buyerCancelUntil'])
+    ..buyerCancels90d = _double(m['buyerCancels90d'])?.toInt()
+    ..cancelFeeTotal = _double(m['cancelFeeTotal'])
+    ..cancelFeeFarmer = _double(m['cancelFeeFarmer'])
+    ..cancelFeeTrucker = _double(m['cancelFeeTrucker'])
     ..pickupPlace = _string(m['pickupPlace'])
     ..dropoffPlace = _string(m['dropoffPlace'])
     ..dropoffNote = _string(m['dropoffNote'])

@@ -525,7 +525,8 @@ Legs on the escrow (`legStatus`): `crop`, `transport`, `commission`. Each starts
 |---|---|---|
 | `release#farmer` | release | farmer, crop leg; its completion moves the escrow to `released` |
 | `release#trucker#{truckerId}` | release | trucker, transport leg |
-| `refund#all` | refund | buyer, all held legs (chapter 07) |
+| `refund#all` | refund | buyer, all held legs (chapter 07), less the cancel fee when the buyer cancelled with one |
+| `cancelfee#farmer`, `cancelfee#trucker` | cancelfee | farmer, trucker: their part of the buyer's cancel fee (chapter 04, section 10.1) |
 | `verdict#farmer`, `verdict#trucker`, `verdict#buyer` | verdict | split verdict (chapter 07) |
 | `refund#duplicate#...` | refund | buyer, a duplicate payment (chapter 07) |
 
@@ -786,6 +787,7 @@ Sources: server/src/Functions/EscrowFunction.cs, server/src/Services/EscrowServi
 | `telebirrNatEipAllocationId` | (NAT Elastic IP) | not set | not set | not set | Fixed outbound IP for Telebirr (live only) |
 | `escrowLedgerEnabled` | `ESCROW_LEDGER_ENABLED` | true | false | false | New order escrows born on the ledger (section 7) |
 | `fraudHoldEnabled` | `FRAUD_HOLD_ENABLED` | true | false | false | Risk gate holds (`held`) instead of skipping (chapter 09) |
+| `buyerCancelFeeRate` | `BUYER_CANCEL_FEE_RATE` | 0.01 | not set | not set | The buyer's cancel fee on new orders (chapter 04, section 10.1) |
 | `commitmentsEnabled` | `COMMITMENTS_ENABLED` | true | false | false | Farmer then trucker must accept a paid order; trip capacity reserved at funding |
 | `reputationPenalties` | `REPUTATION_PENALTIES_ENABLED` | false | false | false | Reputation tier lengthens payout delays |
 | `conductRewards` | `CONDUCT_REWARDS_ENABLED` | false | false | false | Banked conduct credit (no money effect) |

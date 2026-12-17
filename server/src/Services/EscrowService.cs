@@ -1520,7 +1520,8 @@ public sealed partial class EscrowService
     /// </summary>
     public async Task<OrderLinkedWriteResult> CancelOrderWithRefundAsync(
         string orderId, Dictionary<string, object> cancelFields, int expectedVersion, string expectedStatus,
-        IReadOnlyList<Dictionary<string, object>> held, string reason, string actor, AuditContext? auditContext = null)
+        IReadOnlyList<Dictionary<string, object>> held, string reason, string actor, AuditContext? auditContext = null,
+        CancelFeeShares? cancelFee = null)
     {
         _auditContext = auditContext;
 
@@ -1532,8 +1533,7 @@ public sealed partial class EscrowService
 
         var scheduledAt = DateTime.UtcNow.ToString("o");
         var arms = held
-            .Select(escrow => _escrowRepo.BuildRefundArm(
-                GetString(escrow, "escrowId"), GetString(escrow, "createdAt"), reason, scheduledAt))
+            .Select(escrow => BuildCloseArm(escrow, orderId, reason, scheduledAt, cancelFee))
             .ToList();
         var write = await _orderRepo.TryUpdateWithAsync(orderId, cancelFields, expectedVersion, expectedStatus, arms);
         if (write.Outcome != OrderLinkedWriteOutcome.Written)
@@ -1544,6 +1544,28 @@ public sealed partial class EscrowService
         await AuditRefundArmsAsync(orderId, held, reason, actor);
         return write;
     }
+
+    /// <summary>
+    /// The refund arm of one escrow of a closed order. A buyer's cancel fee goes on the order's own escrow only; a
+    /// second escrow of the order (a double payment) is refunded in full.
+    /// </summary>
+    private TransactWriteItem BuildCloseArm(
+        Dictionary<string, object> escrow, string orderId, string reason, string scheduledAt, CancelFeeShares? cancelFee)
+        => cancelFee != null && GetString(escrow, "escrowId") == $"escrow-order-{orderId}"
+            ? _escrowRepo.BuildRefundArm(
+                GetString(escrow, "escrowId"), GetString(escrow, "createdAt"), reason, scheduledAt, cancelFee: cancelFee)
+            : _escrowRepo.BuildRefundArm(
+                GetString(escrow, "escrowId"), GetString(escrow, "createdAt"), reason, scheduledAt);
+
+    /// <summary>
+    /// Whether the order's own escrow among <paramref name="held"/> can pay <paramref name="fee"/> out: it is on the
+    /// escrow ledger, every leg is held and no share is above its leg.
+    /// </summary>
+    internal static bool CanTakeCancelFee(
+        IReadOnlyList<Dictionary<string, object>> held, string orderId, CancelFeeShares fee)
+        => held.FirstOrDefault(escrow => GetString(escrow, "escrowId") == $"escrow-order-{orderId}") is { } own
+           && IsLedgerEscrow(own)
+           && EscrowLedgerBook.PlanCancelFee(LedgerEscrow.From(own), fee, BuyerCancelFee.RefundReason) != null;
 
     /// <summary>
     /// One <c>refund_scheduled</c> audit row per escrow a transaction armed. Best-effort: the refund is
@@ -1662,7 +1684,8 @@ public sealed partial class EscrowService
     /// </summary>
     public async Task<OrderLinkedWriteResult> CloseOrderWithRefundAsync(
         string orderId, Dictionary<string, object> closeFields, int expectedVersion, string expectedStatus,
-        OrderRefundPlan plan, string reason, string actor, AuditContext? auditContext = null)
+        OrderRefundPlan plan, string reason, string actor, AuditContext? auditContext = null,
+        CancelFeeShares? cancelFee = null)
     {
         _auditContext = auditContext;
 
@@ -1674,8 +1697,7 @@ public sealed partial class EscrowService
 
         var scheduledAt = DateTime.UtcNow.ToString("o");
         var linked = plan.Held
-            .Select(escrow => _escrowRepo.BuildRefundArm(
-                GetString(escrow, "escrowId"), GetString(escrow, "createdAt"), reason, scheduledAt))
+            .Select(escrow => BuildCloseArm(escrow, orderId, reason, scheduledAt, cancelFee))
             .Concat(plan.UnderReview.Select(escrow => _escrowRepo.BuildStatusCheck(
                 GetString(escrow, "escrowId"), GetString(escrow, "createdAt"), EscrowHoldFields.Status)))
             .ToList();
@@ -5890,7 +5912,7 @@ public sealed partial class EscrowService
     /// <summary>A cancelled order whose own cancel promised the stock back gets it back before the refund (fail closed).</summary>
     private async Task<SettlementBlock?> EnsureRefundRestockAsync(Dictionary<string, object> order, string escrowId)
     {
-        if (GetStringOrNull(order, "cancelReason") is not ("escrow_refunded" or PickupDeadline.CancelReason))
+        if (GetStringOrNull(order, "cancelReason") is not ("escrow_refunded" or PickupDeadline.CancelReason or BuyerCancelFee.CancelReason))
         {
             return null;
         }
@@ -7326,7 +7348,9 @@ public sealed partial class EscrowService
         {
             EscrowId = GetString(escrow, "escrowId"),
             Status = GetString(escrow, "status"),
-            RefundAmount = GetDecimal(escrow, "amount"),
+            // A buyer's cancel fee stayed with the farmer, the trucker and the platform.
+            RefundAmount = GetDecimal(escrow,
+                escrow.ContainsKey(LedgerEscrowFields.CancelFee) ? LedgerEscrowFields.RefundedTotal : "amount"),
             TelebirrRef = GetStringOrNull(escrow, "telebirrRefundRef"),
             RefundedAt = GetStringOrNull(escrow, "refundedAt") ?? GetString(escrow, "updatedAt"),
             Message = "Duplicate request. Returning cached result."

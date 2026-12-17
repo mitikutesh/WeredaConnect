@@ -570,6 +570,8 @@ export class ApiStack extends cdk.Stack {
         // ESC-15: on, the farmer's accept asks the trucker next and a failed transport parks the
         // order in awaiting_transport; off, the accept lands the order as before.
         COMMITMENTS_ENABLED: commitmentsEnabled,
+        // Order-lifecycle 2.36.0: the fee terms stamped on new orders (absent: no fee).
+        ...(envConfig.buyerCancelFeeRate ? { BUYER_CANCEL_FEE_RATE: String(envConfig.buyerCancelFeeRate) } : {}),
         // ESC-25: order operations from an app below this build are refused (0: off).
         MIN_ORDER_APP_BUILD: minOrderAppBuild,
         // ESC-34: on, an order accepted under it takes handoff_check_in and is judged at its pickup deadline.
