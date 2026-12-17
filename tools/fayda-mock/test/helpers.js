@@ -30,7 +30,7 @@ function authorizeQuery(overrides = {}) {
     client_id: CLIENT_ID,
     redirect_uri: REDIRECT,
     response_type: 'code',
-    scope: 'openid profile phone',
+    scope: 'openid',
     claims: JSON.stringify({ userinfo: { name: { essential: true }, phone_number: { essential: true } }, id_token: {} }),
     state: 'st-1',
     nonce: 'n-1',

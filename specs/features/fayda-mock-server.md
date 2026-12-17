@@ -127,11 +127,11 @@ token, userinfo):
 | Fact | Value |
 |------|-------|
 | Reachable from outside Ethiopia | Yes. Discovery, JWKS, authorize, token and userinfo all answer from `196.190.251.9`; no IP allow-list or geo block (only `/actuator/health` times out, which is irrelevant). The host is slow at times (2 to 5 s, occasional connect timeouts), so the server's token retries matter |
-| Test personas | FIN `3126894653473958` and `6230247319356120`, OTP `111111`, OTP channel **email only** (`otpChannels: ["phone"]` answers `invalid_otp_channel`; the UI shows a masked `@id.et` address) |
-| Test client 1 | `client_id aQ7xN2kLm9_Vp4RzT8cY-hW3sJ6FdE0uXbKqP1`, redirect `http://localhost:3000/callback` (registered, exact match), OTP and biometric auth factors, claims `name`, `phone_number`, `birthdate`, `address`, `gender`, `nationality`, `email`, `picture` (no `individual_id`). Our scope `openid profile phone`, acr `generated-code biometrics` and essential `name` + `phone_number` are accepted as they are |
+| Test personas | FIN `3126894653473958` and `6230247319356120`, plus four more from partner.fayda.et/docs, all six checked on 2026-12-17: `3078213602903794`, `6250724964867341`, `8514258298164720`, `5362816947854680`. OTP `111111`, OTP channel **email only** (`otpChannels: ["phone"]` answers `invalid_otp_channel`; the UI shows a masked `@id.et` address) |
+| Test client 1 | `client_id aQ7xN2kLm9_Vp4RzT8cY-hW3sJ6FdE0uXbKqP1`, redirect `http://localhost:3000/callback` (registered, exact match), OTP and biometric auth factors, claims `name`, `phone_number`, `birthdate`, `address`, `gender`, `nationality`, `email`, `picture` (no `individual_id`). Our request (scope `openid`, acr `generated-code`, essential `name` + `phone_number`) is accepted as it is. Until 2026-12-17 we sent `openid profile phone`, which made Fayda offer all the claims above (FAY-01) |
 | Tokens | id_token **PS256**, `iss https://esignet.ida.fayda.et/v1/esignet` while discovery names the bare host, `sub` a 36-character pairwise id, 3600 s. userinfo is a signed JWT (RS256, `application/jwt`) whose key is in `/v1/esignet/oauth/.well-known/jwks.json` (the advertised `/.well-known/jwks.json` answers too since October). The persona's `phone_number` is local format `09XXXXXXXX`; `picture` is a 180 KB data URI |
 | Client assertion | `invalid_client` when the JWT header carries a `kid`; accepted with `alg` and `typ` only, `aud` = the token endpoint, a `jti`, `exp` within 5 minutes. The published key of test client 1 signs valid assertions, but its JWK `qi` (CRT coefficient) matches neither `q^-1 mod p` nor `p^-1 mod q`: OpenSSL (Node, the Linux Lambdas) signs correctly regardless, Apple's framework (macOS test runs) refuses to import it, so the server recomputes `dp`, `dq`, `qi` from `d`, `p`, `q` on import and logs a WARN |
-| Other test clients | Only test client 1 is in the material we have, and Fayda's wiki names no others; the "Port 3000" label suggests more exist. Ask on the Fayda developers Telegram (`t.me/faydadevs`) for one with another redirect. Every shared client is bound to a `localhost` redirect anyway, so the relay below is needed in any case |
+| Other test clients | partner.fayda.et/docs publishes six (seen 2026-12-17). Five return to `http://localhost:3000/callback` and one to `http://localhost:3001/callback`, so the relay below is needed with any of them |
 
 Two server fixes came out of this, and both apply to live Fayda as well (same eSignet
 deployment): the ID token and userinfo `iss` may carry the `/v1/esignet` servlet path, and
@@ -213,7 +213,7 @@ script or a `FAYDA_003` means retry, not a bug.
 
 ### Limits
 
-- Two personas and `FAYDA_004` (one Fayda identity per account) mean two Fayda-verified
+- Six personas and `FAYDA_004` (one Fayda identity per account) mean six Fayda-verified
   accounts per environment. To test again, remove `faydaId` from those user rows (or
   delete the test accounts) first.
 - The personas carry real-looking phone numbers that are not WeredaConnect test numbers.
@@ -227,7 +227,10 @@ script or a `FAYDA_003` means retry, not a bug.
 
 ## Switching to live Fayda
 
-Only configuration changes. The server, mobile app and API contract stay the same.
+**Not ready as of 2026-12-17.** Fayda asks for hosting in Ethiopia, INSA clearance, HTTPS
+return addresses and possibly encrypted replies. Read `specs/features/fayda-go-live.md` and
+finish EPIC FAY first. The steps below cover only the configuration, and the custom-scheme
+redirects and "signed, not encrypted" request in step 1 may be refused.
 
 **1. Register the client at [partner.fayda.et](https://partner.fayda.et)** (id.gov.et/api
 redirects there). Submit:
@@ -236,8 +239,7 @@ redirects there). Submit:
 - Client authentication `private_key_jwt`, with the public key from step 2.
 - Claims: `name`, `phone_number` (userinfo). Ask for userinfo to be **signed, not
   encrypted**: the server refuses encrypted (JWE) userinfo and logs why.
-- Auth factors (acr): the server asks for `mosip:idp:acr:generated-code` (OTP) and
-  `mosip:idp:acr:biometrics`.
+- Auth factor (acr): `mosip:idp:acr:generated-code` (OTP) only.
 
 You get a `client_id`. Pricing and the approval time are given during onboarding.
 For development before that, Fayda's public sandbox and its shared test client work
