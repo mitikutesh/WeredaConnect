@@ -40,8 +40,11 @@ jobs:
         working-directory: infra
         run: npm run lint
 
+      # stack.test.ts alone needs more than the 2 GB heap Node picks on a small runner.
       - name: Run unit tests
         working-directory: infra
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm test -- --coverage --testPathPatterns=unit
 
       - name: Upload coverage to Codecov
