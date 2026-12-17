@@ -41,8 +41,12 @@ public sealed class FaydaOidcService : IFaydaOidcService
     private const int JwksCacheMinutes = 60;
     private const int DiscoveryCacheMinutes = 60;
     private const int RejectedDiscoveryCacheMinutes = 5;
-    private const string DefaultScope = "openid profile phone";
-    private const string DefaultAcrValues = "mosip:idp:acr:generated-code mosip:idp:acr:biometrics";
+    // FAY-01: "openid" only. The "profile" scope makes eSignet offer the photo, birthdate, address,
+    // gender, nationality and email as well; RequestedClaims alone gets the name and the phone.
+    private const string DefaultScope = "openid";
+    // One-time code only: it works on any phone that gets an SMS, and a biometric check is reported
+    // to cost twice an eKYC check (specs/features/fayda-go-live.md section 5).
+    private const string DefaultAcrValues = "mosip:idp:acr:generated-code";
     // eSignet releases user data only for claims requested here, and only via userinfo.
     private const string RequestedClaims =
         "{\"userinfo\":{\"name\":{\"essential\":true},\"phone_number\":{\"essential\":true}},\"id_token\":{}}";

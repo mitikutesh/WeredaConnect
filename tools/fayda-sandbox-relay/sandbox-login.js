@@ -23,8 +23,8 @@ const DEFAULTS = {
   redirect: 'http://localhost:3000/callback',
   fin: '3126894653473958',
   otp: '111111',
-  scope: 'openid profile phone',
-  acr: 'mosip:idp:acr:generated-code mosip:idp:acr:biometrics',
+  scope: 'openid',
+  acr: 'mosip:idp:acr:generated-code',
 };
 
 function parseArgs(argv) {

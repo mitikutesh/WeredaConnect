@@ -591,7 +591,7 @@ All four share one per-IP cap: 30 requests per 5 minutes (`429 AUTH_006`).
 ### 7.2 How the login works
 
 1. Start: the server makes a random `state`, `nonce` and PKCE verifier and keeps them for 10 minutes. The app opens the returned Fayda page. Only these return addresses are allowed: `weredaconnect://fayda-callback`, `weredaconnect://fayda-link-callback`, and in mock or sandbox mode the web app's `fayda-callback.html` pages (`400 AUTH_007` otherwise).
-2. The user logs in at Fayda (VeriFayda eSignet; one-time code or biometrics).
+2. The user logs in at Fayda (VeriFayda eSignet) with a one-time code. We ask Fayda for the name and phone number only.
 3. Verify or link: the state is used up exactly once. Unknown, expired, reused, started for another purpose or user, or a different return address: `400 FAYDA_002`. The server swaps the code for tokens (PKCE, signed client assertion), checks the ID token (issuer, audience, lifetime, signature, nonce), reads name and phone from Fayda's signed user info.
 4. Fayda unreachable: `503 FAYDA_003`. Code rejected: `400 FAYDA_001`.
 

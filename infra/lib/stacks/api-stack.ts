@@ -153,6 +153,22 @@ export class ApiStack extends cdk.Stack {
     const { envConfig } = props;
     const prefix = `wereda-connect-${envConfig.name}`;
 
+    // envConfig.maxLogRetentionDays (dev): no log group of this stack keeps logs longer, whatever
+    // retention its construct asks for. One aspect, so a log group added later is capped too.
+    const maxLogRetentionDays = envConfig.maxLogRetentionDays;
+    if (maxLogRetentionDays !== undefined) {
+      cdk.Aspects.of(this).add({
+        visit(node) {
+          if (
+            node instanceof logs.CfnLogGroup &&
+            (node.retentionInDays ?? Infinity) > maxLogRetentionDays
+          ) {
+            node.retentionInDays = maxLogRetentionDays;
+          }
+        },
+      });
+    }
+
     // CORS origins: prod uses exact subdomains, dev allows localhost + wildcard.
     // Shared by the HTTP API and the crop photo buckets (the web app PUTs
     // originals and fetches renditions straight from S3), and with the

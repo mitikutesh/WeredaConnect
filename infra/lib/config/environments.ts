@@ -31,6 +31,15 @@ export interface EnvironmentConfig {
    */
   readonly monitoringEnabled?: boolean;
   /**
+   * The longest any CloudWatch log group of the API stack keeps its logs, in days: Lambda logs, the API
+   * access log, the fraud AI reviewer, the Fayda mock. A group that asks for more (or for no expiry) gets
+   * this instead; a group that asks for less keeps its own. Must be a retention CloudWatch accepts (1, 3,
+   * 5, 7, 14, 30, ...). Unset: every group keeps what its code asks for. Dev is 7 to save log storage
+   * cost; staging and prod must stay unset (the payment logs are an audit trail; a test pins it). Logs
+   * older than the cap are deleted by CloudWatch after the deploy and cannot be brought back.
+   */
+  readonly maxLogRetentionDays?: number;
+  /**
    * FUP-06: email addresses the Monitoring stack subscribes to the alarm topic (`<prefix>-alarms`), one
    * `AWS::SNS::Subscription` each; every address gets an AWS confirmation mail and receives nothing until it is
    * confirmed. Default empty: no subscription is made in code and a subscriber added by hand (console or CLI) is
@@ -237,6 +246,9 @@ export const environments: Record<string, EnvironmentConfig> = {
     // No dashboard or alarms in dev, to save the CloudWatch cost (owner's decision, 2026-11-11).
     // `-c monitoringEnabled=true` brings them back for one deploy, e.g. for the synthetic alarm scripts.
     monitoringEnabled: false,
+    // Dev logs are for debugging the last few days, so no log group keeps more than a week
+    // (owner's decision, 2026-12-14, CloudWatch cost).
+    maxLogRetentionDays: 7,
     // Dev signs in against the mock Fayda eSignet provider (tools/fayda-mock).
     // To use real Fayda: faydaMode 'live' + faydaClientId, then seed the client
     // private key (specs/features/fayda-mock-server.md, "Switching to live Fayda").
