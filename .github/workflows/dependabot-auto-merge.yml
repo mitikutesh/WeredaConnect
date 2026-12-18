@@ -34,8 +34,10 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  # merge-green reads each PR's statusCheckRollup; since 2026-12-17 that GraphQL
-  # field answers "Resource not accessible by integration" without these two.
+  # merge-green reads each PR's statusCheckRollup, including each check's
+  # workflow name (checkSuite.workflowRun). Since 2026-12-17 GitHub answers
+  # "Resource not accessible by integration" without these three.
+  actions: read
   checks: read
   statuses: read
 
