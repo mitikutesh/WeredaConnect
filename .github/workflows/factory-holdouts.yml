@@ -4,20 +4,23 @@
 # read with the read-only deploy key in the secret HOLDOUTS_DEPLOY_KEY. Design,
 # ownership and limits: .ai/factory/holdouts.md.
 #
-# When: automatically for factory/* branches (the factory's own PRs), and for
-# any PR by hand: Actions > Factory Holdouts > Run workflow, with its number.
-# Each run builds the server and starts LocalStack (about 6 to 10 minutes).
+# When: automatically for factory/* branches into main (the factory's own PRs),
+# and for any PR into main by hand: Actions > Factory Holdouts > Run workflow,
+# with its number. Each run builds the server and starts LocalStack (about 6 to
+# 10 minutes).
 #
 # Why pull_request_target: the verdict must come from this workflow and the
 # verifier script as they are on main, so a PR cannot change what judges it.
-# The PR's code does run here (the holdouts test it), so:
-#   - the PR head is checked out with no credentials, only after the holdouts
-#     checkout, and the deploy key never reaches a step that runs its code;
-#   - the job that runs it has a read-only token and prints only scenario ids
-#     and results (scripts/factory/verify-holdouts.sh hides the test output,
-#     which would give the scenarios away, and strips CI tokens and file
-#     command paths from the tests' environment);
-#   - a separate job validates the results and posts the status.
+# That holds only for PRs into main (pull_request_target takes the workflow
+# from the PR's base branch), so other PRs are refused. The PR's code does run
+# here (the holdouts test it), so:
+#   - fetch, which holds the deploy key, runs no PR code; it hands the
+#     scenarios to run as a short-lived artifact that status deletes;
+#   - run checks the PR head out with no credentials and has a read-only
+#     token; it prints only scenario ids and results (verify-holdouts.sh hides
+#     the test output, which would give the scenarios away, and strips CI
+#     tokens and the runner's paths from the tests' environment);
+#   - status validates the results and posts the status.
 # Fork PRs are skipped. A deliberately malicious PR is out of scope: the
 # owner's review is the gate for that.
 #
@@ -51,7 +54,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch'
       || (startsWith(github.event.pull_request.head.ref, 'factory/')
-          && github.event.pull_request.head.repo.full_name == github.repository)
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.base.ref == github.event.repository.default_branch)
     permissions:
       pull-requests: read
       statuses: write
@@ -64,27 +68,62 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number || inputs.pr }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if ! printf '%s' "$PR" | grep -qE '^[0-9]{1,7}$'; then
+          # Canonical numbers only, so one PR always maps to one concurrency group.
+          if ! printf '%s' "$PR" | grep -qE '^[1-9][0-9]{0,6}$'; then
             echo "::error::pr must be a PR number"; exit 1
           fi
-          read -r sha head_repo state < <(gh api "repos/$GH_REPO/pulls/$PR" \
-            --jq '"\(.head.sha) \(.head.repo.full_name // "none") \(.state)"')
+          read -r sha head_repo state base < <(gh api "repos/$GH_REPO/pulls/$PR" \
+            --jq '"\(.head.sha) \(.head.repo.full_name // "none") \(.state) \(.base.ref)"')
           if [ "$head_repo" != "$GH_REPO" ]; then
             echo "::error::PR #$PR comes from $head_repo; holdouts never run fork code"; exit 1
+          fi
+          if [ "$state" != "open" ]; then
+            echo "::error::PR #$PR is $state"; exit 1
+          fi
+          if [ "$base" != "$DEFAULT_BRANCH" ]; then
+            echo "::error::PR #$PR goes into $base; holdouts judge PRs into $DEFAULT_BRANCH only"; exit 1
           fi
           if ! printf '%s' "$sha" | grep -qE '^[0-9a-f]{40}$'; then
             echo "::error::could not read the head of PR #$PR"; exit 1
           fi
-          echo "PR #$PR ($state) head $sha"
+          echo "PR #$PR head $sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           gh api "repos/$GH_REPO/statuses/$sha" -f state=pending -f context=factory/holdouts \
             -f description="Running the holdout scenarios" -f target_url="$RUN_URL" > /dev/null
 
+  # The only job that holds the deploy key. It runs no PR code.
+  fetch:
+    name: fetch holdouts
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the holdouts
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository_owner }}/WeredaConnect-holdouts
+          ssh-key: ${{ secrets.HOLDOUTS_DEPLOY_KEY }}
+          path: holdouts
+          persist-credentials: false
+
+      - name: Pack them
+        run: tar -czf holdouts.tgz --exclude=.git -C holdouts .
+
+      - name: Hand them to the run job
+        uses: actions/upload-artifact@v7
+        with:
+          name: holdouts-src
+          path: holdouts.tgz
+          retention-days: 1
+
   run:
     name: run holdouts
-    needs: resolve
+    needs: [resolve, fetch]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -110,14 +149,14 @@ jobs:
           path: main
           persist-credentials: false
 
-      # Before the PR's code exists on the runner, so the key never meets it.
-      - name: Check out the holdouts
-        uses: actions/checkout@v7
+      - name: Download the holdouts
+        uses: actions/download-artifact@v8
         with:
-          repository: ${{ github.repository_owner }}/WeredaConnect-holdouts
-          ssh-key: ${{ secrets.HOLDOUTS_DEPLOY_KEY }}
-          path: holdouts
-          persist-credentials: false
+          name: holdouts-src
+          path: ${{ runner.temp }}/holdouts-src
+
+      - name: Unpack the holdouts
+        run: mkdir holdouts && tar -xzf "$RUNNER_TEMP/holdouts-src/holdouts.tgz" -C holdouts && rm -rf "$RUNNER_TEMP/holdouts-src"
 
       - name: Check out the PR head (no credentials)
         uses: actions/checkout@v7
@@ -160,12 +199,13 @@ jobs:
 
   status:
     name: post holdouts status
-    needs: [resolve, run]
+    needs: [resolve, fetch, run]
     if: always() && needs.resolve.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     permissions:
       statuses: write
+      actions: write
     steps:
       - name: Download the results
         continue-on-error: true
@@ -178,15 +218,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ needs.resolve.outputs.sha }}
+          FETCH_RESULT: ${{ needs.fetch.result }}
           RUN_RESULT: ${{ needs.run.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           # results.json is written next to the PR's code, so it is checked
           # strictly: known verdicts and results, ids of the form HO-AREA-n,
-          # and a pass only when every listed scenario passed.
+          # and a pass only when every listed scenario passed. Text from it is
+          # cut down to letters, digits and a few marks: no newlines or colons,
+          # so it can never form a workflow command.
+          clean() { tr -cd '[:alnum:] .,()_/-'; }
           state=error
           desc="The verifier did not finish ($RUN_RESULT); see the run"
-          if [ -f results.json ] && jq -e '
+          if [ "$FETCH_RESULT" != "success" ]; then
+            desc="Could not fetch the holdouts ($FETCH_RESULT); is HOLDOUTS_DEPLOY_KEY set?"
+          elif [ -f results.json ] && jq -e '
               (.verdict | IN("pass", "fail", "error"))
               and (.scenarios | type == "array")
               and all(.scenarios[]; (.id | type == "string" and test("^HO-[A-Z]+-[0-9]+$"))
@@ -199,9 +245,9 @@ jobs:
                 desc="$(jq -r '"\(.scenarios | length)/\(.scenarios | length) holdout scenarios passed"' results.json)" ;;
               fail)
                 state=failure
-                desc="$(jq -r '"Not passed: " + ([.scenarios[] | select(.result != "passed") | "\(.id) \(.result)"] | join(", "))' results.json)" ;;
+                desc="$(jq -r '"Not passed " + ([.scenarios[] | select(.result != "passed") | "\(.id) \(.result)"] | join(", "))' results.json)" ;;
               *)
-                desc="Verifier error: $(jq -r '.reason // "" | tostring' results.json | tr -cd '[:alnum:][:space:].,:()_/-')" ;;
+                desc="Verifier error $(jq -r '.reason // "" | tostring' results.json | clean)" ;;
             esac
             {
               echo "## Holdouts: $state"
@@ -213,7 +259,24 @@ jobs:
           elif [ -f results.json ]; then
             desc="The results file failed validation; see the run"
           fi
-          desc="${desc:0:139}"
+          desc="$(printf '%s' "$desc" | clean | cut -c1-139)"
           echo "factory/holdouts: $state: $desc"
-          gh api "repos/$GH_REPO/statuses/$SHA" -f state="$state" -f context=factory/holdouts \
-            -f description="$desc" -f target_url="$RUN_URL" > /dev/null
+          posted=0
+          for attempt in 1 2 3; do
+            if gh api "repos/$GH_REPO/statuses/$SHA" -f state="$state" -f context=factory/holdouts \
+                 -f description="$desc" -f target_url="$RUN_URL" > /dev/null; then
+              posted=1; break
+            fi
+            sleep $((attempt * 5))
+          done
+          if [ "$posted" != 1 ]; then echo "::error::could not post factory/holdouts"; exit 1; fi
+
+      # The scenarios leave the run with it: nothing keeps a copy.
+      - name: Delete the fetched holdouts
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          id="$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts?name=holdouts-src" --jq '.artifacts[0].id // empty')"
+          if [ -n "$id" ]; then gh api -X DELETE "repos/$GH_REPO/actions/artifacts/$id" && echo "deleted the holdouts artifact"; fi

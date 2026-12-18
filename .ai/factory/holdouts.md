@@ -11,20 +11,22 @@ visibility rules and the core marketplace flow.
 In the private repo `mitikutesh/WeredaConnect-holdouts`, never in this repo.
 
 ```
-holdouts.yml                            the scenario list: id, area, title
+holdouts.yml                            namespace, and the scenarios: id, area, cases, title
 server/WeredaConnect.Holdouts.csproj    xUnit tests against LocalStack DynamoDB
-server/*.cs
+server/*.cs                             the tests, their fixture and their test attributes
 ```
 
 - A scenario id looks like `HO-RV-01` (area code `RV` role visibility, `CF`
-  core flow). A test belongs to it through its method name: `HO_RV_01_<Name>`.
-  One scenario may have several tests.
+  core flow). A test method belongs to it through its name: `HO_RV_01_<Name>`.
+  `cases` is how many results the scenario must have (one per fact, one per
+  theory case).
 - The tests call the Lambda handlers, the same surface the apps use, with
   external services (Telebirr, push, Fayda, S3) stubbed. They test the change's
-  own code: the project references `$(WcRoot)/server/WeredaConnect.Server.csproj`
-  and links `$(WcRoot)/server/tests/Integration/LocalDynamoDb.cs`, so the tables
-  follow the change's schema.
-- Scenario titles stay in that repo. This repo only ever sees ids and results.
+  own server: the project references `$(WcRoot)/server/WeredaConnect.Server.csproj`.
+  Nothing else from the change is compiled into the holdout assembly: the
+  LocalStack fixture and the test attributes are the holdouts repo's own.
+- What each scenario checks stays in that repo. This repo only ever sees ids,
+  areas and results.
 
 The owner owns the scenarios, like the specs. Changes go through PRs in the
 holdouts repo, and the owner merges them. No agent writes them as part of a
@@ -32,15 +34,13 @@ factory run.
 
 ## What they cover
 
-| Ids | Area | Guards |
-|-----|------|--------|
-| HO-RV-01 to HO-RV-07 | role visibility | the CLAUDE.md role table, checked as invariants on what comes back (no foreign row under any filter, by id or in a list), plus who may create which listing |
-| HO-CF-01 to HO-CF-07 | core flow | listing, trip, order, payment into escrow, accept, QR pickup, buyer confirmation, payout, and no payout before confirmation; each runs with order commitments off (staging, prod) and on (dev) |
+| Area | Guards |
+|------|--------|
+| role visibility (`HO-RV-*`) | the CLAUDE.md role table, as invariants on what each role gets back and may create |
+| core flow (`HO-CF-*`) | the CLAUDE.md core marketplace flow, from listing to payout, with order commitments off (staging, prod) and on (dev) |
 
-Proof that they bite: a one-line change that routes a farmer's
-`status=available` crop browse through the status index (every farmer's
-listings) passes all 10,922 visible server tests, LocalStack integration
-included, and fails HO-RV-01.
+Each scenario was checked against a deliberate break of the behavior it guards
+that the visible tests miss. The details are in the holdouts repo's README.
 
 Server only for now. Mobile and web holdouts (Playwright on the web build,
 Maestro, `e2e/persona-sim`) need a served app and an API or an emulator in CI,
@@ -54,42 +54,62 @@ per scenario: `HO-RV-01 passed|failed|missing|unlisted`.
 
 | Verdict | When |
 |---------|------|
-| pass | every id in `holdouts.yml` ran and all of its tests passed |
-| fail | a test failed or was skipped, an id did not run, or a test names an id that `holdouts.yml` does not list |
-| error | the build or the test host failed, or `holdouts.yml` is bad. Never a pass. |
+| pass | every scenario has exactly its `cases`, all passed, nothing is unlisted, and the run completed (dotnet exit 0, TRX outcome Completed) |
+| fail | a case failed or was skipped (`failed`), a case did not run (`missing`), or a result names a holdout id it does not own (`unlisted`) |
+| error | the build or the test host failed, the run did not complete with nothing failed, or the holdouts repo is bad. Never a pass. |
+
+A result counts for a scenario only when its test is
+`<namespace>.<Class>.<Method>` and the method is declared in the holdouts repo.
+A test the change ships under a holdout id never counts.
 
 In CI, `.github/workflows/factory-holdouts.yml` runs it and posts the commit
 status `factory/holdouts`:
 
-- automatically on `factory/*` PRs (the factory's own);
-- on any PR by hand: Actions > Factory Holdouts > Run workflow, with the PR
-  number.
+- automatically on `factory/*` PRs into main (the factory's own);
+- on any PR into main by hand: Actions > Factory Holdouts > Run workflow, with
+  the PR number.
 
 It costs about 6 to 10 Actions minutes a run (server build plus LocalStack).
-The workflow runs from main (`pull_request_target`), checks out the PR head
-without credentials, never prints test output, and posts the status from a
-separate job that validates the results first. Fork PRs are skipped.
+The workflow runs from main (`pull_request_target`, PRs into main only). One
+job fetches the holdouts with the deploy key, another runs them against the PR
+head checked out without credentials and never prints test output, and a third
+validates the results, posts the status and deletes the fetched copy. Fork PRs
+are skipped.
 
 With `--run-id <id>` the verifier also writes `.ai/runs/<id>/holdouts.json` and
-a `holdouts_verified` event to that run's `events.jsonl`, for the orchestrator.
+appends to that run's `events.jsonl` one `AGENT_COMPLETED` event (agent
+`Verifier`) and one `HOLDOUT_RESULT` event per scenario. The factory's gate
+records the CI results the same way (`.ai/factory.md`).
 
 ## Hidden from the implementer
 
 | Where | How |
 |-------|-----|
-| CI | The implementer's `GITHUB_TOKEN` cannot read another private repo and cannot change workflow files, so it cannot reach the deploy key either. Only `factory-holdouts.yml` checks the holdouts out. |
-| Local agents | The canonical clone is `~/.wc-holdouts`. `.claude/settings.json` denies Read and Edit there for every session in this repo. Under `AI_ORCH_GUARD` the PreToolUse hook refuses any Bash command that mentions "holdout" (the repo, the clone, the secret, the verifier). |
+| CI | The implementer's `GITHUB_TOKEN` cannot read another private repo, cannot read Actions artifacts and cannot change workflow files. Only `factory-holdouts.yml` fetches the holdouts, in a job that runs no PR code, and the copy it hands to the run job is deleted when the run ends. |
+| Local agents | No clone is kept on disk: local runs clone into a temporary dir that the verifier deletes on exit (`--holdouts-url`). `.claude/settings.json` denies Read and Edit of `~/.wc-holdouts` in case a clone is made there. Under `AI_ORCH_GUARD` the PreToolUse hook refuses any Bash command that mentions "holdout" (the repo, the secret, the verifier). |
 | Logs | The verifier prints ids and results only. The `--verbose` test output is for the owner's local runs. |
 
 Limits:
 
-- Agents that run with the owner's GitHub login can still read the repo
-  through means the hook does not catch. This closes when agents get their own
-  GitHub identity (WC-276).
-- The PR's code runs in the same job as the holdouts. A PR written to read or
-  fake them on purpose is out of scope; the owner's review is the gate for
-  that. The verifier strips CI tokens and file command paths from the tests'
-  environment, and the status job validates the results strictly.
+- The local guards are tripwires, not a boundary. An agent that runs as the
+  owner's OS user with the owner's GitHub login can still reach the repo by
+  means the hook does not catch (a split word, a wildcard, the API). This
+  closes when agents get their own GitHub identity and OS user.
+- The PR's code runs in the same job as the holdouts it is judged by. A PR
+  written to read or fake them on purpose is out of scope; the owner's review
+  is the gate for that. The verifier strips CI tokens and the runner's file,
+  workspace and temp paths from the tests' environment, and the status job
+  validates the results strictly, but that is a speed bump: code that sets out
+  to forge a result can still find the runner's files. MSBuild files in the
+  change (`Directory.Build.*`, the server csproj) are also part of the build.
+- A status is only as trustworthy as the workflow that posted it: any workflow
+  with `statuses: write` can post `factory/holdouts`. The factory's gate checks
+  that the run behind a status is the factory's own (`.ai/factory.md`).
+- The scenarios call the server's handlers and repositories and know some of
+  its table indexes and status names. A refactor of those can turn a scenario
+  into an `error` or a `fail` that only the owner can diagnose; the owner then
+  updates the holdouts. The fixture copies the deployed table schema, so a
+  change to a table's keys or indexes needs the same update.
 
 ## One-time setup (owner)
 
@@ -97,7 +117,6 @@ Limits:
    deploy key.
 2. The private half of that key in this repo's Actions secret
    `HOLDOUTS_DEPLOY_KEY`. Without it every run posts `error`.
-3. For local runs, a clone at `~/.wc-holdouts`.
 
 ## Running them locally (owner)
 
@@ -105,20 +124,24 @@ Limits:
 docker compose -f server/docker-compose.localstack.yml up -d
 AWS_ENDPOINT_URL=http://localhost:4566 AWS_ACCESS_KEY_ID=test \
 AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 \
-  bash scripts/factory/verify-holdouts.sh --holdouts ~/.wc-holdouts \
+  bash scripts/factory/verify-holdouts.sh \
+    --holdouts-url git@github.com:mitikutesh/WeredaConnect-holdouts.git \
     --repo . --out /tmp/holdouts.json --verbose
 ```
 
-`--verbose` prints the test output: use it to see why a scenario failed. Run it
-in a terminal of your own, not through an agent.
+The verifier clones the holdouts into a temporary dir and deletes it when it
+exits. `--verbose` prints the test output: use it to see why a scenario failed.
+Run it in a terminal of your own, not through an agent. To edit the scenarios,
+clone the repo somewhere outside this one, and delete the clone when done.
 
 ## Adding a scenario
 
-1. In the holdouts repo, add the id to `holdouts.yml` and a test named
-   `HO_<AREA>_<n>_<Name>`.
+1. In the holdouts repo, add the id and its `cases` to `holdouts.yml` and a
+   test method named `HO_<AREA>_<n>_<Name>` with `[HoldoutFact]` or
+   `[HoldoutTheory]`.
 2. Run it locally against main: it must pass. Then break the behavior it
    guards on purpose and check that it fails.
 3. Open a PR there and merge it.
 
-A test whose id is not in `holdouts.yml` fails the verdict as `unlisted`, and a
-listed id with no test fails it as `missing`.
+The verifier refuses a holdouts repo where a listed id has no test method or a
+test method's id is not listed (`error`).
