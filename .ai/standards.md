@@ -286,7 +286,9 @@ Closes #45
 
 **Forbidden:** `fix bug`, `update code`, `WIP`, `misc`, past/future tense
 
+**Jira key:** when the ticket has a key in the Jira `WC` project, end the subject with it in parentheses, after any `TASK.md` ID: `fix(auth): sandbox default on dev (FUP-119, WC-12)`. The PR title carries the same key. On a `<scope>/WC-<n>-<description>` branch the `commit-msg` hook adds it for you. Full rules: `.ai/workflows.md`, "Jira key".
+
 ---
 
-**Last Updated**: 2026-02-16
-**Version**: 1.1.0
+**Last Updated**: 2026-12-18
+**Version**: 1.2.0

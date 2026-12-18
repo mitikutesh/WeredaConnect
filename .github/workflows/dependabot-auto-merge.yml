@@ -12,6 +12,12 @@
 # Note: merges made with GITHUB_TOKEN do not trigger push workflows, so a
 # Dependabot merge does not run the deploy-* workflows. The next human merge
 # to main deploys it.
+#
+# Jira: merge-green also keeps one ticket per Dependabot PR in the SEC space
+# (scripts/dependabot_jira_sync.py): In Progress while the PR is open, Done
+# once it is merged or closed. It needs the Actions secrets JIRA_EMAIL
+# and JIRA_API_TOKEN (scoped token, read:jira-work + write:jira-work); without
+# them the sync steps warn and do nothing. The sync never blocks a merge.
 
 name: Dependabot Auto-Merge
 
@@ -81,7 +87,29 @@ jobs:
     concurrency:
       group: dependabot-merge-green
       cancel-in-progress: false
+    env:
+      # A scoped API token only works through the api.atlassian.com gateway.
+      JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL || 'https://api.atlassian.com/ex/jira/93043811-d571-4317-9ab8-7ac215267e20' }}
+      JIRA_SITE_URL: https://mitikutesh.atlassian.net
+      JIRA_PROJECT: SEC
     steps:
+      - name: Check out the Jira sync script
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/dependabot_jira_sync.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      # Before the merges, so every PR that merges below already has its ticket.
+      - name: Ticket Dependabot PRs in Jira
+        continue-on-error: true
+        env:
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -I scripts/dependabot_jira_sync.py
+
       - name: Approve and merge green PRs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -126,3 +154,15 @@ jobs:
             fi
             gh pr merge "$pr" --squash --delete-branch || echo "PR #$pr: merge failed, retrying next run"
           done
+
+      # Close the tickets of the PRs merged above. Close-only: a second create
+      # pass this soon could miss a ticket Jira's search has not indexed yet.
+      - name: Close Jira tickets of merged Dependabot PRs
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -I scripts/dependabot_jira_sync.py --close-only
