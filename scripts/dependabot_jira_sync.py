@@ -259,6 +259,10 @@ class Jira:
     def add_label(self, key, label):
         self._request("PUT", f"/rest/api/3/issue/{key}", {"update": {"labels": [{"add": label}]}})
 
+    def status(self, key):
+        """The ticket's status category read from the issue itself: unlike search, never behind."""
+        return status_category(self._request("GET", f"/rest/api/3/issue/{key}?fields=status"))
+
     def _move(self, key, category, name):
         """Run the first transition whose target status is in `category` (Jira's new, indeterminate or done)."""
         transitions = self._request("GET", f"/rest/api/3/issue/{key}/transitions").get("transitions") or []
@@ -362,6 +366,8 @@ def sync(gh, jira, project, site_url, closed_since, dry_run=False, close_only=Fa
                 errors.append(f"PR #{number}: {err}")
 
     # Second pass: every ticket not Done follows its PR. Open PR: In Progress. Merged or closed: Done.
+    # The search can lag a minute behind a move (the --close-only run right after a full run sees the
+    # old status), so before moving a ticket read its live status and skip it if it already moved.
     query = f'project = {project} AND labels = "{LABEL}" AND statusCategory != Done'
     for issue in jira.search(query, ["labels", "status"]):
         key = issue["key"]
@@ -371,7 +377,7 @@ def sync(gh, jira, project, site_url, closed_since, dry_run=False, close_only=Fa
         try:
             pr = listed.get(number) or gh.pr_state(number)
             if pr["state"] == "OPEN":
-                if status_category(issue) != "new":
+                if status_category(issue) != "new" or jira.status(key) != "new":
                     continue
                 if dry_run:
                     log(f"would start {key}: PR #{number} is open")
@@ -379,6 +385,8 @@ def sync(gh, jira, project, site_url, closed_since, dry_run=False, close_only=Fa
                 jira.start(key)
                 started.append((number, key))
                 log(f"started {key}: PR #{number} is open")
+                continue
+            if jira.status(key) == "done":
                 continue
             if dry_run:
                 log(f"would close {key}: PR #{number} is {pr['state']}")
