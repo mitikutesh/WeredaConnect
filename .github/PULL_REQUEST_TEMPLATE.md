@@ -3,6 +3,13 @@
 ## Description
 <!-- Provide a brief description of the changes in this PR -->
 
+<!-- Risk tier (.ai/risk-tiers.md): T0 docs/deps, T1 tests/l10n/small UI,
+     T2 features, T3 money/auth/role visibility/sync/infra/guardrails.
+     Write T0 to T3 after the colon to have the factory/risk-tier check
+     compare it with the computed tier: the check fails when it is lower.
+     Left empty, the PR is only labeled. -->
+Declared-Tier:
+
 ## Type of Change
 <!-- Mark the relevant option with an 'x' -->
 
@@ -18,9 +25,9 @@
 ## Changes Made
 <!-- List the main changes in this PR -->
 
-- 
-- 
-- 
+-
+-
+-
 
 ## Related Issues
 <!-- Link to related issues using #issue_number -->
@@ -79,4 +86,3 @@ Closes #
 3. Ensure offline-first functionality is maintained
 4. Validate localization for all three languages
 5. Test on low-end device emulator if UI changes
-
