@@ -105,7 +105,11 @@ def dependencies(title, body):
     for pattern in (BODY_UPDATES, BODY_UPDATED):
         for m in pattern.finditer(body or ""):
             found.append((m.group("dep"), m.group("old"), m.group("new")))
-    for m in BODY_TABLE_ROW.finditer(body or ""):
+    # Dependabot writes its version table before the first <details> block. What follows is upstream
+    # release notes, changelogs and commits (sometimes cut off with the block left open), and a table
+    # in there is not a bump. Only the table parse needs this: the "Updates `x`" lines sit between blocks.
+    head = re.split(r"<details\b", body or "", maxsplit=1, flags=re.I)[0]
+    for m in BODY_TABLE_ROW.finditer(head):
         dep = m.group("dep").strip()
         if dep.lower() in ("package", "dependency name") or set(dep) <= set("-: "):
             continue
@@ -237,7 +241,8 @@ class Jira:
             page = self._request("POST", "/rest/api/3/search/jql", body)
             issues.extend(page.get("issues") or [])
             token = page.get("nextPageToken")
-            if not token or page.get("isLast", True):
+            # A page that gives a token but leaves out isLast has more after it.
+            if not token or page.get("isLast") is True:
                 return issues
 
     def create(self, fields):
@@ -386,7 +391,10 @@ def sync(gh, jira, project, site_url, closed_since, dry_run=False, close_only=Fa
                 started.append((number, key))
                 log(f"started {key}: PR #{number} is open")
                 continue
-            if jira.status(key) == "done":
+            live = jira.status(key)
+            if live is None:  # unknown: closing could repeat the comment and label, so report and leave it
+                raise RuntimeError("could not read the ticket's live status, so it was not closed")
+            if live == "done":
                 continue
             if dry_run:
                 log(f"would close {key}: PR #{number} is {pr['state']}")

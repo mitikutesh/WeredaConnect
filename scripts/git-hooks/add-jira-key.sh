@@ -21,8 +21,8 @@ key="$(printf '%s' "$branch" | grep -oiE '(^|[^A-Za-z])WC-[0-9]+' | head -n1 | g
 [ -n "$key" ] || exit 0
 key="$(printf '%s' "$key" | tr '[:lower:]' '[:upper:]')"
 
-# Already mentioned (as a whole key, so WC-1 does not match WC-12).
-if grep -v '^#' "$msg_file" | grep -qE "(^|[^A-Za-z0-9-])${key}([^0-9]|$)"; then
+# Already mentioned, in any case (wc-12 counts), and as a whole key, so WC-1 does not match WC-12.
+if grep -v '^#' "$msg_file" | grep -qiE "(^|[^A-Za-z0-9-])${key}([^0-9]|$)"; then
   exit 0
 fi
 
