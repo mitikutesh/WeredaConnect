@@ -1,7 +1,7 @@
 # Factory risk tier: labels each PR tier:T0..T3, posts the commit status
 # factory/risk-tier, and fails when the PR declares a lower tier than the one
 # computed from its changed paths. It also lints the factory specs a PR
-# changes and records the owner's spec approvals. Tiers and rules:
+# changes and checks the owner's spec approvals. Tiers and rules:
 # .ai/risk-tiers.md. Approvals: specs/README.md.
 #
 # Why pull_request_target: the job must judge a PR with the rules, the
@@ -10,8 +10,16 @@
 # patches and spec files are read through the API as data, by
 # scripts/factory/pr-tier.sh from a checkout of the default branch.
 #
-# Dependabot PRs are skipped: merge-green (dependabot-auto-merge.yml) is their
-# gate, and it counts a failed or cancelled check as a failure.
+# Dependabot's own events are skipped: merge-green (dependabot-auto-merge.yml)
+# is the gate for its PRs, and it counts a failed or cancelled check as a
+# failure. When anyone else pushes to or edits a Dependabot PR, the job runs:
+# a Dependabot PR with commits by others is judged like any other PR and fails,
+# so merge-green never merges it (pr-tier.sh).
+#
+# Approvals are computed from GitHub's own records on every run (the owner's
+# label event and the push time of the head), so a run that GitHub cancels
+# while it waits in the concurrency queue loses nothing: the next run sees the
+# same records.
 #
 # A PR that changes this workflow or the rules is still judged by main's copy;
 # the new version applies once merged.
@@ -34,9 +42,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Label events matter only for spec-approved (spec approval PRs). Other
-    # labels, including the tier labels this job sets, skip the job.
+    # labels, including the tier labels this job sets, skip the job. On a
+    # Dependabot PR only Dependabot's own events skip it.
     if: >-
-      github.event.pull_request.user.login != 'dependabot[bot]'
+      (github.event.pull_request.user.login != 'dependabot[bot]'
+       || github.event.sender.login != 'dependabot[bot]')
       && ((github.event.action != 'labeled' && github.event.action != 'unlabeled')
           || github.event.label.name == 'spec-approved')
     concurrency:
@@ -58,9 +68,4 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           OWNER: ${{ github.repository_owner }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          # The label event, for the owner's spec approval of one head commit
-          EVENT_ACTION: ${{ github.event.action }}
-          EVENT_LABEL: ${{ github.event.label.name }}
-          EVENT_SENDER: ${{ github.event.sender.login }}
-          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/factory/pr-tier.sh --pr "$PR"

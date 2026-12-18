@@ -13,25 +13,38 @@
 #   and specs are read from the GitHub API as data. NEVER check out or run the
 #   PR head here.
 #
-# Verdict (exit 1 when any of these fails; Dependabot PRs always exit 0):
+# Verdict (exit 1 when any of these fails; Dependabot-only PRs always exit 0):
 #   - declared tier >= computed tier. Declared: a factory/<spec-id> branch
 #     takes risk_tier from that spec on main; other PRs a "Declared-Tier: Tn"
 #     body line; no declaration means label only
-#   - a factory/<spec-id> branch names a spec on main that the owner approved
+#   - a factory/<spec-id> branch names a spec on main that the owner approved,
+#     and changes no file under specs/features/ (no edit, delete or rename)
+#   - no changed path holds a control character (newline, tab): such a name
+#     cannot be classified, so the PR fails closed at T3
 #   - every changed factory spec passes scripts/factory/check-spec.sh
 #   - a PR that approves or edits an approved spec changes only specs/features/
-#     files, carries the spec-approved label last added by the owner, and the
-#     owner added it while the PR's current head commit was its head
+#     files, comes from a branch of this repository, and carries the
+#     spec-approved label, last added by the owner after the push that made
+#     the current head commit
 #   - a PR that changes the rules file keeps every rule matching a file
+#   - a Dependabot PR that also has commits by others fails (see Dependabot)
 #
-# Approval record: when the owner adds spec-approved, the run for that label
-#   event posts the status factory/spec-approval on the head commit the event
-#   names. A later push makes a new head without that status, so the owner
-#   removes and re-adds the label to approve the new commit.
+# Approval: the owner's last "labeled spec-approved" event (issue events API)
+#   must be later than the newest push of the head commit to the PR's branch
+#   (repository activity API). The same second, a missing push record or a
+#   fork fail closed. After a new push the owner removes and re-adds the label.
+#   The label approves the head as it is when the owner adds it: check the
+#   head commit first.
 #
-# Inputs (env): GH_REPO PR OWNER, optional RUN_URL, GITHUB_STEP_SUMMARY and the
-#   label event (EVENT_ACTION EVENT_LABEL EVENT_SENDER EVENT_HEAD_SHA). The PR
-#   itself (head, branch, author, body) is read from the API. Self-tests set
+# Dependabot: a PR opened by Dependabot whose commits are all authored by
+#   dependabot[bot] and verified (signed by GitHub) is reported only, never
+#   failed: merge-green (dependabot-auto-merge.yml) is its gate. A Dependabot
+#   PR with any other commit is classified like a human PR and fails, so
+#   merge-green, which counts any status that is not success as a failure,
+#   never merges it. The owner reviews and merges it by hand.
+#
+# Inputs (env): GH_REPO PR OWNER, optional RUN_URL and GITHUB_STEP_SUMMARY. The
+#   PR itself (head, branch, author, body) is read from the API. Self-tests set
 #   HEAD_SHA HEAD_REF HEAD_REPO AUTHOR PR_BODY directly.
 #
 # Usage:
@@ -40,9 +53,9 @@
 #   (the workflow runs it with no flags)
 #
 #   --dry-run          compute and print, but write no label and no status
-#   --fixtures <dir>   read files.json, events.json, labels.json, statuses.json
-#                      and blobs/<sha> from <dir> instead of the API (implies
-#                      --dry-run)
+#   --fixtures <dir>   read files.json, events.json, labels.json, activity.json,
+#                      commits.json and blobs/<sha> from <dir> instead of the
+#                      API (implies --dry-run)
 
 set -euo pipefail
 
@@ -54,13 +67,15 @@ FIXTURES=""
 SELF_TEST=0
 PR="${PR:-}"
 
+usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
+
 while [ $# -gt 0 ]; do
   case "$1" in
     --pr)        PR="${2:?--pr needs a number}"; shift 2 ;;
     --dry-run)   DRY_RUN=1; shift ;;
     --fixtures)  FIXTURES="${2:?--fixtures needs a dir}"; DRY_RUN=1; shift 2 ;;
     --self-test) SELF_TEST=1; shift ;;
-    -h|--help)   sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)   usage; exit 0 ;;
     *) echo "pr-tier: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -80,9 +95,18 @@ api_labels() {
   if [ -n "$FIXTURES" ]; then cat "$FIXTURES/labels.json" 2>/dev/null || echo '[]'
   else gh api "repos/$GH_REPO/issues/$PR/labels?per_page=100" --jq '[.[].name]'; fi
 }
-api_statuses() {
-  if [ -n "$FIXTURES" ]; then cat "$FIXTURES/statuses.json" 2>/dev/null || echo '[]'
-  else gh api --paginate "repos/$GH_REPO/commits/$HEAD_SHA/statuses?per_page=100" | jq -s 'add // []'; fi
+# Pushes to the PR's branch, newest first: activity_type, ref, after, timestamp.
+api_activity() {
+  local ref
+  if [ -n "$FIXTURES" ]; then cat "$FIXTURES/activity.json" 2>/dev/null || echo '[]'
+  else
+    ref="$(jq -rn --arg r "refs/heads/$HEAD_REF" '$r | @uri')"
+    gh api --paginate "repos/$GH_REPO/activity?ref=$ref&per_page=100" | jq -s 'add // []'
+  fi
+}
+api_commits() {
+  if [ -n "$FIXTURES" ]; then cat "$FIXTURES/commits.json" 2>/dev/null || echo '[]'
+  else gh api --paginate "repos/$GH_REPO/pulls/$PR/commits?per_page=100" | jq -s 'add // []'; fi
 }
 # api_blob <blob sha> <dest>: a head file by its blob sha (from the files list),
 # never by a path in a URL, so a crafted file name cannot point elsewhere.
@@ -94,8 +118,9 @@ api_blob() {
 
 run() {
   local work files_json n paths patch computed explain declared="" declared_from=""
-  local spec_id spec_file f status sha lint_out lint_rc flips labels last approved_sha="" errors=()
-  local spec_status spec_by
+  local spec_id spec_file f status sha lint_out lint_rc flips labels last errors=()
+  local spec_status spec_by last_event last_by label_at pushed_at
+  local dependabot_only=0 actor ctrl=0
   work="$(mktemp -d)"
   # shellcheck disable=SC2064
   trap "rm -rf '$work'" EXIT
@@ -117,25 +142,51 @@ run() {
   local base="$REPO_ROOT"
   if [ -n "$FIXTURES" ] && [ -d "$FIXTURES/base" ]; then base="$FIXTURES/base"; fi
 
+  # 0. Dependabot-only: opened by Dependabot and every commit authored by
+  # dependabot[bot] and verified. A commit by anyone else makes it a human PR.
+  actor="$AUTHOR"
+  if [ "$AUTHOR" = "dependabot[bot]" ]; then
+    if api_commits | jq -e 'length > 0 and all(.[]; .author.login == "dependabot[bot]" and .commit.verification.verified == true)' >/dev/null; then
+      dependabot_only=1
+    else
+      actor="dependabot[bot]+others"
+      errors+=("this Dependabot PR also has commits by others, so merge-green must not merge it: it fails here, and the owner reviews and merges it by hand")
+    fi
+  fi
+
   # 1. Files and patches, as data
   files_json="$work/files.json"
   api_files > "$files_json"
   n="$(jq 'length' "$files_json")"
+  # A newline or tab in a path would split it in the path list and the patch
+  # headers below, so such a PR is not classified by path: it fails closed.
+  if jq -e '[.[] | .filename, (.previous_filename // empty) | explode | any(. < 32 or . == 127)] | any' "$files_json" >/dev/null; then
+    ctrl=1
+    errors+=("a changed path holds a control character (newline, tab), so it cannot be classified: the PR fails closed at T3")
+  fi
   paths="$work/paths"; patch="$work/patch"
   jq -r '.[] | if .previous_filename then "\(.filename)\t\(.previous_filename)" else .filename end' "$files_json" > "$paths"
   jq -r '.[] | select(.patch != null) | "--- a/\(.previous_filename // .filename)\n+++ b/\(.filename)\n\(.patch)"' "$files_json" > "$patch"
 
   # 2. Computed tier (rules and classifier from main)
   computed="$(bash "$SCRIPT_DIR/classify-tier.sh" --rules "$REPO_ROOT/$RULES_REL" \
-                --content "$patch" --actor "$AUTHOR" --explain < "$paths" 2> "$work/explain")"
+                --content "$patch" --actor "$actor" --explain < "$paths" 2> "$work/explain")"
   explain="$(cat "$work/explain")"
   if [ "$n" -ge 3000 ]; then
     computed="T3"; explain="$explain"$'\n'"T3  (PR has 3000+ files: the API list is truncated, fails closed)"
+  fi
+  if [ "$ctrl" = "1" ]; then
+    computed="T3"; explain="$explain"$'\n'"T3  (a path holds a control character: fails closed)"
   fi
 
   # 3. Declared tier
   case "$HEAD_REF" in
     factory/*)
+      # Agents never change specs: not an edit, a delete or a rename, and not
+      # a file the lint would skip (no front matter, no risk_tier).
+      if jq -e '[.[] | .filename, (.previous_filename // empty) | select(startswith("specs/features/"))] | length > 0' "$files_json" >/dev/null; then
+        errors+=("factory branches may not change files under specs/features/ (edit, delete or rename): only the owner changes specs")
+      fi
       spec_id="${HEAD_REF#factory/}"
       spec_file=""
       # Regular files only: a symlinked spec is not reviewed as what it points to.
@@ -171,8 +222,11 @@ run() {
     errors+=("declared tier $declared ($declared_from) is below the computed tier $computed")
   fi
 
-  # 4. Changed factory specs: lint the PR's version, find approvals
+  # 4. Changed factory specs: lint the PR's version, find approvals. Specs the
+  # PR deletes or renames away are gone, so their ids are free again.
   mkdir -p "$work/head"
+  jq -r '.[] | ((select(.status == "removed") | .filename), (.previous_filename // empty)) | select(startswith("specs/features/"))' \
+    "$files_json" > "$work/gone"
   local spec_paths=()
   while IFS=$'\t' read -r f status sha; do
     case "$f" in specs/features/*.md) ;; *) continue ;; esac
@@ -189,35 +243,42 @@ run() {
   if [ "${#spec_paths[@]}" -gt 0 ]; then
     lint_rc=0
     lint_out="$(bash "$SCRIPT_DIR/check-spec.sh" --owner "$OWNER" --branch "$HEAD_REF" \
-                 --head-root "$work/head" --base-dir "$base" "${spec_paths[@]}" 2>&1)" || lint_rc=$?
+                 --head-root "$work/head" --base-dir "$base" --gone-from "$work/gone" \
+                 "${spec_paths[@]}" 2>&1)" || lint_rc=$?
     [ "$lint_rc" = "0" ] || errors+=("spec lint failed (see below)")
     flips="$(printf '%s\n' "$lint_out" | sed -n 's/^owner-approval-needed: //p')"
   fi
 
-  # 5. Approval PRs. The owner adding spec-approved approves the head commit
-  # named by that label event; the record is the status factory/spec-approval.
-  if [ "${EVENT_ACTION:-}" = "labeled" ] && [ "${EVENT_LABEL:-}" = "spec-approved" ] \
-     && [ "${EVENT_SENDER:-}" = "$OWNER" ] && [ -n "${EVENT_HEAD_SHA:-}" ]; then
-    approved_sha="$EVENT_HEAD_SHA"
-    if [ "$DRY_RUN" = "0" ]; then
-      gh api "repos/$GH_REPO/statuses/$approved_sha" -f state=success -f context="factory/spec-approval" \
-        -f description="spec-approved added by $OWNER for this commit" >/dev/null \
-        || errors+=("could not record the approval status on $approved_sha")
-    fi
-  fi
+  # 5. Approval PRs: the owner's last spec-approved label must postdate the
+  # push that made the current head. Both times come from GitHub, not from a
+  # record a workflow could write.
   if [ -n "$flips" ]; then
     if jq -e '[.[] | select((.filename | startswith("specs/features/")) | not)] | length > 0' "$files_json" >/dev/null; then
       errors+=("this PR approves or edits an approved spec, so it may change only specs/features/ files")
     fi
     labels="$(api_labels)"
-    last="$(api_events | jq -r '[.[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "spec-approved")] | last // {} | "\(.event // "")\t\(.actor.login // "")"')"
+    last="$(api_events | jq -r '[.[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "spec-approved")] | last // {} | "\(.event // "")\t\(.actor.login // "")\t\(.created_at // "")"')"
+    last_event="${last%%	*}"; last="${last#*	}"
+    last_by="${last%%	*}"; label_at="${last#*	}"
     if ! jq -e 'index("spec-approved")' <<< "$labels" >/dev/null; then
       errors+=("this PR approves or edits an approved spec, so it needs the spec-approved label, added by $OWNER")
-    elif [ "$last" != "labeled	$OWNER" ]; then
-      errors+=("the spec-approved label was last added by '${last#*	}', not by the owner $OWNER")
-    elif [ "$approved_sha" != "$HEAD_SHA" ] && ! api_statuses | jq -e \
-           '[.[] | select(.context == "factory/spec-approval")] | first // {} | .state == "success" and .creator.login == "github-actions[bot]"' >/dev/null; then
-      errors+=("spec-approved was added before the latest commit: $OWNER removes and re-adds it to approve this commit")
+    elif [ "$last_event" != "labeled" ] || [ "$last_by" != "$OWNER" ]; then
+      errors+=("the spec-approved label was last added by '$last_by', not by the owner $OWNER")
+    elif [ "$HEAD_REPO" != "$GH_REPO" ]; then
+      errors+=("an approval PR must come from a branch of $GH_REPO, not from a fork")
+    elif ! api_activity > "$work/activity.json"; then
+      errors+=("could not read the repository activity API (see the log above), so the approval fails closed")
+    else
+      pushed_at="$(jq -r --arg sha "$HEAD_SHA" --arg ref "refs/heads/$HEAD_REF" \
+        '[.[] | select(.after == $sha and .ref == $ref) | .timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601 | floor] | max // empty' \
+        "$work/activity.json" 2>/dev/null)" || pushed_at=""
+      label_at="$(jq -rn --arg t "$label_at" '$t | sub("\\.[0-9]+"; "") | fromdateiso8601 | floor' 2>/dev/null)" || label_at=""
+      if ! [[ "$pushed_at" =~ ^[0-9]+$ && "$label_at" =~ ^[0-9]+$ ]]; then
+        errors+=("cannot tell when the head commit was pushed to $HEAD_REF (repository activity), so the approval fails closed: $OWNER removes and re-adds spec-approved")
+      elif ! [ "$label_at" -gt "$pushed_at" ]; then
+        # Written as "not later" so an unreadable comparison fails closed too.
+        errors+=("spec-approved was added before the latest push: $OWNER removes and re-adds it to approve this commit")
+      fi
     fi
   fi
 
@@ -265,10 +326,10 @@ run() {
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$work/summary.md" >> "$GITHUB_STEP_SUMMARY"; fi
 
   # 8. Writes: labels and the commit status. merge-green counts any status
-  # that is not success as a failure, so a Dependabot PR always gets success:
-  # its gate is merge-green, and this check only reports on it.
+  # that is not success as a failure, so a Dependabot-only PR always gets
+  # success: its gate is merge-green, and this check only reports on it.
   local state="$verdict"
-  if [ "$AUTHOR" = "dependabot[bot]" ]; then state="success"; fi
+  if [ "$dependabot_only" = "1" ]; then state="success"; fi
   if [ "$DRY_RUN" = "0" ]; then
     write_label "$computed" || echo "::warning::could not set the tier label"
     gh api "repos/$GH_REPO/statuses/$HEAD_SHA" -f state="$state" -f context="factory/risk-tier" \
@@ -279,7 +340,7 @@ run() {
   if [ "$verdict" = "failure" ]; then
     local e
     for e in "${errors[@]}"; do printf '::error::%s\n' "$(printf '%s' "$e" | tr '\r\n' '  ')"; done
-    if [ "$AUTHOR" = "dependabot[bot]" ]; then
+    if [ "$dependabot_only" = "1" ]; then
       echo "Dependabot PR: reported only, never failed here (the Dependabot gate merges it)."
       return 0
     fi
@@ -309,19 +370,25 @@ self_test() {
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' RETURN
   local SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  local SHA2=cccccccccccccccccccccccccccccccccccccccc
+  local SHA3=dddddddddddddddddddddddddddddddddddddddd
+  local DEP_ONLY='[{"author":{"login":"dependabot[bot]"},"commit":{"verification":{"verified":true}}}]'
+  local commits="$DEP_ONLY"
 
-  # case_ <name> <want-rc> <needle> <files.json> <labels.json> <events.json> <statuses.json> [env...]
+  # case_ <name> <want-rc> <needle> <files.json> <labels.json> <events.json> <activity.json> [env...]
+  # commits.json is $commits (Dependabot-only unless a case sets it).
   case_() {
-    local name="$1" want="$2" needle="$3" files="$4" labels="$5" events="$6" statuses="$7"; shift 7
+    local name="$1" want="$2" needle="$3" files="$4" labels="$5" events="$6" activity="$7"; shift 7
     local d="$tmp/case$RANDOM$RANDOM"
     mkdir -p "$d"
     printf '%s' "$files" > "$d/files.json"
     printf '%s' "$labels" > "$d/labels.json"
     printf '%s' "$events" > "$d/events.json"
-    printf '%s' "$statuses" > "$d/statuses.json"
+    printf '%s' "$activity" > "$d/activity.json"
+    printf '%s' "$commits" > "$d/commits.json"
     cp -R "$tmp/blobs" "$d/blobs"
     cp -R "$tmp/base" "$d/base"
-    out="$(env GH_REPO=o/r PR=1 HEAD_SHA=abc HEAD_REF=feature/x AUTHOR=someone OWNER=owner PR_BODY="" "$@" \
+    out="$(env GH_REPO=o/r PR=1 HEAD_SHA=abc HEAD_REF=feature/x HEAD_REPO=o/r AUTHOR=someone OWNER=owner PR_BODY="" "$@" \
             bash "$0" --fixtures "$d" 2>&1)" && rc=0 || rc=$?
     if [ "$rc" = "$want" ] && grep -qF -- "$needle" <<< "$out"; then echo "  ok    $name"
     else echo "  FAIL  $name (rc=$rc want $want, looked for '$needle')"; printf '%s\n' "$out" | sed 's/^/        /' | head -30; fail=1; fi
@@ -331,6 +398,10 @@ self_test() {
   mkdir -p "$tmp/blobs" "$tmp/base/specs/features"
   cp "$REPO_ROOT/specs/templates/feature-spec.md" "$tmp/blobs/$SHA"
   yq --front-matter=process -i '.id = "ZZ-SELFTEST-1" | .status = "approved" | .approved_by = "owner" | .approved_at = "2026-12-18"' "$tmp/blobs/$SHA"
+  cp "$REPO_ROOT/specs/templates/feature-spec.md" "$tmp/blobs/$SHA2"
+  yq --front-matter=process -i '.id = "ZZ-RENAME-1" | .status = "approved" | .approved_by = "owner" | .approved_at = "2026-12-18"' "$tmp/blobs/$SHA2"
+  cp "$tmp/blobs/$SHA2" "$tmp/base/specs/features/zz-rename-old.md"
+  printf '# FAC-OK\n\nNo front matter any more.\n' > "$tmp/blobs/$SHA3"
   cp "$REPO_ROOT/specs/templates/feature-spec.md" "$tmp/base/specs/features/fac-ok.md"
   yq --front-matter=process -i '.id = "FAC-OK" | .status = "approved" | .approved_by = "owner" | .approved_at = "2026-12-18"' "$tmp/base/specs/features/fac-ok.md"
   cp "$REPO_ROOT/specs/templates/feature-spec.md" "$tmp/base/specs/features/fac-draft.md"
@@ -343,42 +414,70 @@ self_test() {
   local escrow='[{"filename":"server/src/Services/EscrowService.cs","status":"modified","patch":"@@ -1 +1 @@\n-a\n+b"}]'
   local help='[{"filename":"mobile/test/features/help/help_screen_test.dart","status":"modified","patch":"@@ -1 +1 @@\n-a\n+b"}]'
   local lock='[{"filename":"mobile/pubspec.lock","status":"modified","patch":"@@ -1 +1 @@\n-a\n+b"}]'
+  # A role check in a file whose name holds a newline, with a decoy named like
+  # the text after the newline; and the same trick with a tab.
+  local nl='[{"filename":"README.md","status":"modified","patch":"@@ -1 +1 @@\n-a\n+b"},{"filename":"server/src/x\nzz/Decoy.cs","status":"added","patch":"@@ -0,0 +1 @@\n+if (user.Role != UserRole.Buyer) return;"},{"filename":"zz/Decoy.cs","status":"added","patch":"@@ -0,0 +1 @@\n+// decoy"}]'
+  local tab='[{"filename":"server/src/x.cs\tzz/Role.cs","status":"added","patch":"@@ -0,0 +1 @@\n+if (user.Role != UserRole.Buyer) return;"},{"filename":"server/src/x.cs","status":"added","patch":"@@ -0,0 +1 @@\n+// decoy"}]'
 
   case_ "escrow change computes T3"             0 "Risk tier: T3" "$escrow" '[]' '[]' '[]'
   case_ "declared T1 on escrow fails"           1 "below the computed tier T3" "$escrow" '[]' '[]' '[]' PR_BODY=$'Fix\r\nDeclared-Tier: T1\r\n'
   case_ "declared T3 on escrow passes"          0 "Verdict: success" "$escrow" '[]' '[]' '[]' PR_BODY='Declared-Tier: T3'
   case_ "test-only change is T1"                0 "Risk tier: T1" "$help" '[]' '[]' '[]'
+  case_ "newline in a path fails closed at T3"  1 "Risk tier: T3" "$nl" '[]' '[]' '[]' PR_BODY='Declared-Tier: T2'
+  case_ "tab in a path fails closed"            1 "control character" "$tab" '[]' '[]' '[]'
+  case_ "workflow commands are paused"          0 "::stop-commands::" "$help" '[]' '[]' '[]' GITHUB_ACTIONS=true
+
+  # Dependabot
   case_ "dependabot lockfile is T0"             0 "Risk tier: T0" "$lock" '[]' '[]' '[]' AUTHOR='dependabot[bot]'
   case_ "dependabot never fails the job"        0 "never failed here" "$escrow" '[]' '[]' '[]' AUTHOR='dependabot[bot]' PR_BODY='Declared-Tier: T0'
+  commits='[{"author":{"login":"dependabot[bot]"},"commit":{"verification":{"verified":true}}},{"author":{"login":"someone"},"commit":{"verification":{"verified":false}}}]'
+  case_ "dependabot PR with others' commits fails" 1 "commits by others" "$lock" '[]' '[]' '[]' AUTHOR='dependabot[bot]'
+  case_ "dependabot PR with others' commits is tiered as human" 1 "Risk tier: T2" "$lock" '[]' '[]' '[]' AUTHOR='dependabot[bot]'
+  commits='[{"author":{"login":"dependabot[bot]"},"commit":{"verification":{"verified":false}}}]'
+  case_ "unverified dependabot commit counts as others" 1 "commits by others" "$lock" '[]' '[]' '[]' AUTHOR='dependabot[bot]'
+  commits="$DEP_ONLY"
+
+  # Factory branches
+  local f_del='[{"filename":"mobile/test/features/help/help_screen_test.dart","status":"modified","patch":"@@ -1 +1 @@\n-a\n+b"},{"filename":"specs/features/fac-ok.md","status":"removed","patch":"@@ -1 +0,0 @@\n-x"}]'
+  local f_strip="[{\"filename\":\"specs/features/fac-ok.md\",\"status\":\"modified\",\"sha\":\"$SHA3\",\"patch\":\"@@ -1 +1 @@\\n-x\\n+y\"}]"
+  local f_move='[{"filename":"docs/old/fac-ok.md","previous_filename":"specs/features/fac-ok.md","status":"renamed","patch":"@@ -1 +1 @@\n-x\n+y"}]'
   case_ "factory branch without spec fails"     1 "no spec on main has that id" "$help" '[]' '[]' '[]' HEAD_REF=factory/NOPE-1
   case_ "factory branch, approved spec passes"  0 "Declared: T1" "$help" '[]' '[]' '[]' HEAD_REF=factory/FAC-OK
   case_ "factory branch, approved T1 on escrow" 1 "below the computed tier T3" "$escrow" '[]' '[]' '[]' HEAD_REF=factory/FAC-OK
   case_ "factory branch, draft spec fails"      1 "is not approved by owner" "$help" '[]' '[]' '[]' HEAD_REF=factory/FAC-DRAFT
   case_ "factory branch, no risk_tier fails"    1 "no valid risk_tier" "$help" '[]' '[]' '[]' HEAD_REF=factory/FAC-NOTIER
   case_ "factory branch, symlinked spec fails"  1 "no spec on main has that id" "$help" '[]' '[]' '[]' HEAD_REF=factory/FAC-LINK
-  case_ "workflow commands are paused"          0 "::stop-commands::" "$help" '[]' '[]' '[]' GITHUB_ACTIONS=true
+  case_ "factory branch deleting a spec fails"  1 "factory branches may not change" "$f_del" '[]' '[]' '[]' HEAD_REF=factory/FAC-OK
+  case_ "factory branch stripping a spec fails" 1 "factory branches may not change" "$f_strip" '[]' '[]' '[]' HEAD_REF=factory/FAC-OK
+  case_ "factory branch moving a spec out fails" 1 "factory branches may not change" "$f_move" '[]' '[]' '[]' HEAD_REF=factory/FAC-OK
 
-  # Approvals
+  # Approvals: the owner's label at 10:05, pushes of the head commit "abc"
   local spec="[{\"filename\":\"specs/features/zz-selftest.md\",\"status\":\"added\",\"sha\":\"$SHA\",\"patch\":\"@@ -0,0 +1 @@\\n+x\"}]"
   local mixed="[{\"filename\":\"specs/features/zz-selftest.md\",\"status\":\"added\",\"sha\":\"$SHA\",\"patch\":\"@@ -0,0 +1 @@\\n+x\"},{\"filename\":\"mobile/test/a_test.dart\",\"status\":\"added\",\"patch\":\"@@ -0,0 +1 @@\\n+x\"}]"
   local crafted="[{\"filename\":\"specs/features/BACKLOG.md?ref=main#.md\",\"status\":\"added\",\"sha\":\"$SHA\",\"patch\":\"@@ -0,0 +1 @@\\n+x\"}]"
-  local by_owner='[{"event":"labeled","label":{"name":"spec-approved"},"actor":{"login":"owner"}}]'
-  local by_other='[{"event":"labeled","label":{"name":"spec-approved"},"actor":{"login":"owner"}},{"event":"unlabeled","label":{"name":"spec-approved"},"actor":{"login":"bot"}},{"event":"labeled","label":{"name":"spec-approved"},"actor":{"login":"bot"}}]'
-  local st_ok='[{"context":"factory/spec-approval","state":"success","creator":{"login":"github-actions[bot]"}}]'
-  local st_forged='[{"context":"factory/spec-approval","state":"success","creator":{"login":"someone"}}]'
+  local renamed="[{\"filename\":\"specs/features/zz-rename-new.md\",\"previous_filename\":\"specs/features/zz-rename-old.md\",\"status\":\"renamed\",\"sha\":\"$SHA2\",\"patch\":\"@@ -1 +1 @@\\n-x\\n+y\"}]"
+  local by_owner='[{"event":"labeled","label":{"name":"spec-approved"},"actor":{"login":"owner"},"created_at":"2026-12-18T10:05:00Z"}]'
+  local by_other='[{"event":"labeled","label":{"name":"spec-approved"},"actor":{"login":"owner"},"created_at":"2026-12-18T10:01:00Z"},{"event":"unlabeled","label":{"name":"spec-approved"},"actor":{"login":"bot"},"created_at":"2026-12-18T10:02:00Z"},{"event":"labeled","label":{"name":"spec-approved"},"actor":{"login":"bot"},"created_at":"2026-12-18T10:05:00Z"}]'
+  local P='"activity_type":"push","ref":"refs/heads/feature/x"'
+  local before="[{$P,\"after\":\"abc\",\"timestamp\":\"2026-12-18T10:00:00Z\"}]"
+  local after="[{$P,\"after\":\"abc\",\"timestamp\":\"2026-12-18T10:10:00Z\"},{$P,\"after\":\"old\",\"timestamp\":\"2026-12-18T09:00:00Z\"}]"
+  local same="[{$P,\"after\":\"abc\",\"timestamp\":\"2026-12-18T10:05:00Z\"}]"
+  local again="[{$P,\"after\":\"abc\",\"timestamp\":\"2026-12-18T10:06:00Z\"},{$P,\"after\":\"def\",\"timestamp\":\"2026-12-18T10:02:00Z\"},{$P,\"after\":\"abc\",\"timestamp\":\"2026-12-18T10:00:00Z\"}]"
+  local other_ref='[{"activity_type":"push","ref":"refs/heads/other","after":"abc","timestamp":"2026-12-18T10:00:00Z"}]'
   local L='["spec-approved"]'
-  local NOW=(EVENT_ACTION=labeled EVENT_LABEL=spec-approved EVENT_SENDER=owner EVENT_HEAD_SHA=abc)
-  case_ "approval without label fails"          1 "needs the spec-approved label" "$spec" '[]' '[]' '[]'
-  case_ "owner labels the head: passes"         0 "Verdict: success" "$spec" "$L" "$by_owner" '[]' "${NOW[@]}"
-  case_ "approval status on head passes"        0 "Verdict: success" "$spec" "$L" "$by_owner" "$st_ok"
-  case_ "push after the label fails"            1 "added before the latest commit" "$spec" "$L" "$by_owner" '[]'
-  case_ "label event for an older head fails"   1 "added before the latest commit" "$spec" "$L" "$by_owner" '[]' EVENT_ACTION=labeled EVENT_LABEL=spec-approved EVENT_SENDER=owner EVENT_HEAD_SHA=old
-  case_ "approval status by others fails"       1 "added before the latest commit" "$spec" "$L" "$by_owner" "$st_forged"
-  case_ "label added by someone else fails"     1 "not by the owner" "$spec" "$L" "$by_other" "$st_ok"
-  case_ "label event by someone else fails"     1 "added before the latest commit" "$spec" "$L" "$by_owner" '[]' EVENT_ACTION=labeled EVENT_LABEL=spec-approved EVENT_SENDER=bot EVENT_HEAD_SHA=abc
-  case_ "approval PR with code fails"           1 "may change only specs/features/" "$mixed" "$L" "$by_owner" "$st_ok"
-  case_ "crafted spec file name fails"          1 "unexpected spec file name" "$crafted" "$L" "$by_owner" "$st_ok"
-  case_ "factory branch editing a spec fails"   1 "factory branches may not change specs" "$spec" "$L" "$by_owner" "$st_ok" HEAD_REF=factory/FAC-OK
+  case_ "approval without label fails"          1 "needs the spec-approved label" "$spec" '[]' '[]' "$before"
+  case_ "owner label after the head push passes" 0 "Verdict: success" "$spec" "$L" "$by_owner" "$before"
+  case_ "push after the label fails"            1 "added before the latest push" "$spec" "$L" "$by_owner" "$after"
+  case_ "label in the push's second fails"      1 "added before the latest push" "$spec" "$L" "$by_owner" "$same"
+  case_ "head pushed again after label fails"   1 "added before the latest push" "$spec" "$L" "$by_owner" "$again"
+  case_ "no push record fails closed"           1 "cannot tell when" "$spec" "$L" "$by_owner" '[]'
+  case_ "push on another branch fails closed"   1 "cannot tell when" "$spec" "$L" "$by_owner" "$other_ref"
+  case_ "label added by someone else fails"     1 "not by the owner" "$spec" "$L" "$by_other" "$before"
+  case_ "approval PR from a fork fails"         1 "not from a fork" "$spec" "$L" "$by_owner" "$before" HEAD_REPO=someone/r
+  case_ "approval PR with code fails"           1 "may change only specs/features/" "$mixed" "$L" "$by_owner" "$before"
+  case_ "crafted spec file name fails"          1 "unexpected spec file name" "$crafted" "$L" "$by_owner" "$before"
+  case_ "factory branch editing a spec fails"   1 "factory branches may not change" "$spec" "$L" "$by_owner" "$before" HEAD_REF=factory/FAC-OK
+  case_ "renamed approved spec keeps its id"    0 "Verdict: success" "$renamed" "$L" "$by_owner" "$before"
 
   if [ "$fail" = "0" ]; then echo "self-test passed"; return 0; fi
   echo "self-test FAILED"; return 1

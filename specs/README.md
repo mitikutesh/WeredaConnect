@@ -44,20 +44,24 @@ A spec is the AI factory's only input, and only the owner approves it:
 
 1. Set `status: approved`, `approved_by: <your GitHub login>` and
    `approved_at: YYYY-MM-DD` in the front matter
-2. Open a PR that changes only `specs/features/` files
-3. Add the `spec-approved` label yourself, after the last commit. The label
-   approves the commit that is the PR's head at that moment: the check records
-   it as the status `factory/spec-approval`. After a new commit, remove and
-   re-add the label. The `factory/risk-tier` check fails if anyone else added
-   the label, if it predates the head commit, or if the PR changes other files
+2. Open a PR that changes only `specs/features/` files, from a branch of this
+   repository (not a fork)
+3. Read the PR's head commit, then add the `spec-approved` label yourself. The
+   label approves the head as it is when you add it: the check compares the
+   time of your label with the time the head commit was pushed to the branch
+   (GitHub's issue events and repository activity), so a push after your
+   label needs the label removed and added again. The `factory/risk-tier`
+   check fails if anyone else added the label last, if it is not later than
+   the push of the head commit, or if the PR changes other files
 4. Merge it. The spec is approved once it is on `main`
 
 Editing a spec that is already approved (a wider scope, new scenarios) needs
 the same steps: the check treats any change to an approved spec as a new
-approval.
+approval. Renaming a spec keeps its id; it counts as a change too.
 
 `risk_tier` can never be below the tier computed from `scope.paths`
-(`.ai/risk-tiers.md`). Agents never edit specs on `factory/*` branches.
+(`.ai/risk-tiers.md`). Agents never change specs on `factory/*` branches: the
+check fails on any edit, delete or rename under `specs/features/`.
 
 Older specs in `features/` have no `risk_tier` and are not factory input;
 the lint skips them.

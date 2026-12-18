@@ -26,10 +26,11 @@
 #   writes with those headers). An added or removed line in a .cs/.dart/.ts/.tsx
 #   file that matches ROLE_IAM_RE (role, IAM, secret or money terms) raises that
 #   file to T3: removed lines count for the old path, added lines for the new
-#   one. Tests, e2e and l10n files are not scanned: they name roles without
-#   holding role logic. A scanned file type listed on stdin with no section in
-#   the patch counts as T3 (the patch was too large for the API, so it fails
-#   closed).
+#   one. Tests, e2e and the generated l10n files (app_localizations*.dart) are
+#   not scanned: they name roles without holding role logic. Hand-written code
+#   in the l10n folder is scanned. A scanned file type listed on stdin with no
+#   section in the patch counts as T3 (the patch was too large for the API, so
+#   it fails closed).
 #
 # Dependabot (--actor 'dependabot[bot]'):
 #   T0 when every path is a dependency manifest or lockfile, or a workflow file
@@ -128,7 +129,8 @@ path_tier() {
 
 is_scanned_code() {
   case "$1" in
-    mobile/test/*|server/tests/*|e2e/*|*.test.ts|*.test.tsx|mobile/lib/shared/l10n/*) return 1 ;;
+    mobile/test/*|server/tests/*|e2e/*|*.test.ts|*.test.tsx) return 1 ;;
+    mobile/lib/shared/l10n/app_localizations*.dart) return 1 ;;
     *.cs|*.dart|*.ts|*.tsx) return 0 ;;
   esac
   return 1
@@ -336,6 +338,10 @@ self_test() {
   expect "content: plain change stays T1"       T1 'mobile/lib/shared/widgets/card.dart\n' "${R[@]}" --content "$tmp/plain.patch"
   expect "content: tests are not scanned"       T1 'mobile/test/a_test.dart\n' "${R[@]}" --content "$tmp/test.patch"
   expect "content: l10n is not scanned"         T1 'mobile/lib/shared/l10n/app_en.arb\n' "${R[@]}" --content "$tmp/arb.patch"
+  printf -- '--- a/mobile/lib/shared/l10n/app_localizations_am.dart\n+++ b/mobile/lib/shared/l10n/app_localizations_am.dart\n@@ -1 +1 @@\n+  String get buyerRole => "buyer";\n' > "$tmp/gen.patch"
+  sed 's#app_localizations_am#role_gate#g' "$tmp/gen.patch" > "$tmp/gate.patch"
+  expect "content: generated l10n not scanned"  T2 'mobile/lib/shared/l10n/app_localizations_am.dart\n' "${R[@]}" --content "$tmp/gen.patch"
+  expect "content: hand-written l10n scanned"   T3 'mobile/lib/shared/l10n/role_gate.dart\n' "${R[@]}" --content "$tmp/gate.patch"
   expect "content: deleted role check raises"   T3 'server/src/A.cs\n' "${R[@]}" --content "$tmp/del.patch"
   expect "content: missing patch fails closed"  T3 'mobile/lib/shared/widgets/other.dart\n' "${R[@]}" --content "$tmp/plain.patch"
   # A removed line "-- x" shows as "--- x": inside a hunk it must stay content.

@@ -30,14 +30,15 @@
 #     (YYYY-MM-DD); draft needs both empty
 #   - body has the template sections and at least one "### AC-n" scenario,
 #     each with Given, When and Then lines
-#   - --branch factory/*: any spec change fails (agents never edit specs)
+#   - --branch factory/*: any changed file fails, factory spec or not (agents
+#     never edit specs; pr-tier.sh also fails deletes and renames)
 #
 # Owner approval: a spec that is approved here and differs from its
 #   --base-dir copy (a new approval, or any edit to an approved spec, such as a
 #   wider scope) is printed on stdout as "owner-approval-needed: <path>". The CI
 #   job then requires the PR to change spec files only and to carry
-#   `spec-approved`, added by the owner for its current head commit
-#   (scripts/factory/pr-tier.sh).
+#   `spec-approved`, added by the owner after the push of its current head
+#   commit (scripts/factory/pr-tier.sh).
 #
 # Exit codes:
 #   0  all given specs pass (or were skipped)
@@ -47,13 +48,16 @@
 # Usage:
 #   bash scripts/factory/check-spec.sh specs/features/FUP-131-x.md
 #   bash scripts/factory/check-spec.sh [--rules <file>] [--owner <login>] [--branch <name>]
-#        [--head-root <dir>] [--base-dir <dir>] [--files-from <file>] <spec.md>...
+#        [--head-root <dir>] [--base-dir <dir>] [--files-from <file>]
+#        [--gone-from <file>] <spec.md>...
 #   bash scripts/factory/check-spec.sh --self-test
 #
 #   --head-root: the given files live under this dir (CI writes the PR's
 #                version there); paths are reported and compared relative to it
 #   --base-dir:  repo root holding the base version (default: this repo)
 #   --files-from: tracked file list for scope expansion (default: git ls-files)
+#   --gone-from: base paths the change deletes or renames away, one per line;
+#                the unique-id check ignores them (renaming a spec keeps its id)
 
 set -euo pipefail
 set -f
@@ -66,10 +70,11 @@ BRANCH=""
 HEAD_ROOT=""
 BASE_DIR="$REPO_ROOT"
 FILES_FROM=""
+GONE_FROM=""
 SELF_TEST=0
 SPECS=()
 
-usage() { sed -n '2,56p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -79,6 +84,7 @@ while [ $# -gt 0 ]; do
     --head-root)  HEAD_ROOT="${2:?--head-root needs a dir}"; shift 2 ;;
     --base-dir)   BASE_DIR="${2:?--base-dir needs a dir}"; shift 2 ;;
     --files-from) FILES_FROM="${2:?--files-from needs a file}"; shift 2 ;;
+    --gone-from)  GONE_FROM="${2:?--gone-from needs a file}"; shift 2 ;;
     --self-test)  SELF_TEST=1; shift ;;
     -h|--help)    usage; exit 0 ;;
     --) shift; while [ $# -gt 0 ]; do SPECS[${#SPECS[@]}]="$1"; shift; done ;;
@@ -155,6 +161,9 @@ check_one() {
   REL="$file"
   if [ -n "$HEAD_ROOT" ]; then REL="${file#"$HEAD_ROOT"/}"; fi
   FILE_OK=1
+  # Before any skip: a factory branch may not touch a spec file at all, even
+  # one with no front matter or no risk_tier.
+  case "$BRANCH" in factory/*) err "factory branches may not change specs (branch $BRANCH)"; return ;; esac
   [ -r "$file" ] || { err "cannot read file"; return; }
   # A symlink would make the linted text differ from what readers follow.
   [ ! -L "$file" ] || { err "is a symlink: specs must be regular files"; return; }
@@ -162,8 +171,6 @@ check_one() {
   if [ "$first" != "---" ]; then echo "skip: $REL (no front matter)"; return; fi
   FM="$(yq --front-matter=extract '.' "$file" 2>/dev/null)" || { err "front matter is not valid YAML"; return; }
   if [ "$(fm 'has("risk_tier")')" != "true" ]; then echo "skip: $REL (not a factory spec: no risk_tier)"; return; fi
-
-  case "$BRANCH" in factory/*) err "factory branches may not change specs (branch $BRANCH)"; return ;; esac
 
   id="$(fm '.id // ""')"
   [[ "$id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || err "id must be set (letters, digits, . _ -), got '$id'"
@@ -242,7 +249,8 @@ check_one() {
     fi
   fi
 
-  # Unique id among the base specs
+  # Unique id among the base specs the change keeps (a renamed or deleted
+  # spec frees its id)
   if [ -n "$id" ] && [ -d "$BASE_DIR/specs/features" ]; then
     set +f
     local others=("$BASE_DIR"/specs/features/*.md)
@@ -250,6 +258,7 @@ check_one() {
     for other in "${others[@]}"; do
       [ -f "$other" ] && [ ! -L "$other" ] || continue
       [ "${other#"$BASE_DIR"/}" = "$REL" ] && continue
+      if [ -n "$GONE_FROM" ] && grep -qxF -- "${other#"$BASE_DIR"/}" "$GONE_FROM" 2>/dev/null; then continue; fi
       if [ "$(head -n1 "$other" | tr -d '\r')" = "---" ] \
          && [ "$(yq --front-matter=extract '.id // ""' "$other" 2>/dev/null)" = "$id" ]; then
         err "id $id is already used by ${other#"$BASE_DIR"/}"
@@ -351,6 +360,12 @@ self_test() {
   expect "draft with approved_by fails"         1 "draft must leave" "$H/draft.md"
   spec "$H/fac.md"
   expect "factory branch may not change specs"  1 "factory branches" --branch factory/FUP-000 "$H/fac.md"
+  printf '# Plain doc\n\nNo front matter.\n' > "$H/plain.md"
+  expect "factory branch, no front matter fails" 1 "factory branches" --branch factory/FUP-000 "$H/plain.md"
+  cp "$tmp/base/specs/features/appr3.md" "$H/appr3-moved.md"
+  expect "renamed spec without --gone-from"     1 "already used by specs/features/appr3.md" --owner mitikutesh "$H/appr3-moved.md"
+  printf 'specs/features/appr3.md\n' > "$tmp/gone"
+  expect "renamed spec keeps its id"            0 "owner-approval-needed: specs/features/appr3-moved.md" --owner mitikutesh --gone-from "$tmp/gone" "$H/appr3-moved.md"
   spec "$H/noac.md"
   awk '/^## Acceptance scenarios/ { print; exit } { print }' "$H/noac.md" > "$H/noac.tmp" && mv "$H/noac.tmp" "$H/noac.md"
   expect "no scenario fails"                    1 "no acceptance scenario" "$H/noac.md"

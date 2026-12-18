@@ -33,11 +33,15 @@ bumps, which only the existing Dependabot gate merges.
    for its new path. The patch is read hunk by hunk, so a changed line that
    looks like a diff header cannot switch files. When the patch of such a file
    is missing (very large diffs), the file counts as T3: the rule fails closed.
+   Tests, e2e and the generated `app_localizations*.dart` files are not
+   scanned; hand-written code in the l10n folder is.
 4. **Dependabot.** A Dependabot PR that touches only dependency manifests and
    lockfiles, or only `uses:` lines in workflow files, is T0 (`--actor`, for
-   local runs; the CI check skips Dependabot PRs, see below).
+   local runs; the CI check skips Dependabot's own events, see below).
 5. **No rules, T3.** If the base branch has no rules file, every path is T3.
-6. The PR's tier is the highest tier of all its paths.
+6. **Odd path names, T3.** A changed path with a control character (a newline
+   or a tab) cannot be classified, so the CI check fails the PR at T3.
+7. The PR's tier is the highest tier of all its paths.
 
 Paths cannot tell a small UI fix from a big one, so only shared visual widgets
 are T1 by path. Other UI work computes T2. Tests of T3 code are T3 by path,
@@ -61,28 +65,45 @@ A PR may declare a tier:
 - A factory PR (branch `factory/<spec-id>`) declares the `risk_tier` of that
   spec as it is on main. The branch name, not the editable PR body, names it.
   The check fails when that spec is missing, has no `risk_tier`, or is not
-  approved by the owner.
+  approved by the owner, and when the branch changes any file under
+  `specs/features/` (an edit, a delete or a rename).
 - Any other PR may carry a line `Declared-Tier: Tn` in its body.
 
 The `factory-tier` check (`.github/workflows/factory-tier.yml`, which runs
-`scripts/factory/pr-tier.sh` from the default branch) labels every PR
-`tier:T0` to `tier:T3`, posts the commit status `factory/risk-tier`, and fails
-when the declared tier is lower than the computed tier. A PR with no declared
-tier is only labeled. The same check lints every factory spec the PR changes
-and guards spec approvals (see `specs/README.md`). It skips Dependabot PRs:
-merge-green is their gate and counts any failed or cancelled check against
-them.
+`scripts/factory/pr-tier.sh` from the default branch) labels every PR from
+this repository `tier:T0` to `tier:T3` (fork PRs get no label), posts the
+commit status `factory/risk-tier`, and fails when the declared tier is lower
+than the computed tier. A PR with no declared tier is only labeled. The same
+check lints every factory spec the PR changes and guards spec approvals (see
+`specs/README.md`): the owner's last `spec-approved` label must be later than
+the push of the head commit, both read from GitHub's own records.
+
+Dependabot: the check skips Dependabot's own events, because merge-green is
+the gate for its PRs and counts any failed or cancelled check against them.
+When anyone else pushes to or edits a Dependabot PR, the check runs. A
+Dependabot PR whose commits are all Dependabot's (verified) is reported, never
+failed. One with a commit by anyone else is judged like any other PR and
+fails, so merge-green does not merge it: the owner reviews and merges it.
 
 Limits:
 
+- The repository is private on the free plan, so there is no branch
+  protection: `factory/risk-tier` cannot be a required check. It is advisory
+  until the owner reads it, and the owner's merge stays the final gate.
 - A PR into a branch other than main runs that branch's copy of the workflow.
 - The hook (`.claude/hooks/pre_tool_use.sh`, under `AI_ORCH_GUARD`) blocks
-  label and commit status writes by pipeline agents, but a denylist cannot be
-  complete. An agent that runs with the owner's own GitHub login is the owner
-  as far as GitHub can tell. Phase 4 gives CI agents their own token with no
-  label, status or workflow rights.
+  label and commit status writes, REST writes to an issue or PR, to contents
+  and to git data, and `gh pr edit --base` by pipeline agents, but a denylist
+  cannot be complete. An agent that runs with the owner's own GitHub login is
+  the owner as far as GitHub can tell. Phase 4 gives CI agents their own token
+  with no label, status or workflow rights.
+- The `spec-approved` label approves the head as it is when the owner adds it.
+  A push just before the click is approved too: read the head commit first.
+  (GitHub does not let the owner approve a review of their own PR, so a review
+  cannot carry the approval instead.)
+- An approval PR must come from a branch of this repository: the push time
+  comes from the repository activity API, which does not see forks.
 - Specs must be regular files: the factory never reads a symlinked spec.
-- The owner's merge stays the final gate.
 
 A spec's `risk_tier` must also be at least the tier computed from its
 `scope.paths`; `scripts/factory/check-spec.sh` enforces that.
