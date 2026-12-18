@@ -102,6 +102,9 @@ jobs:
       - name: pr-tier.sh self-test
         run: bash scripts/factory/pr-tier.sh --self-test
 
+      - name: verify-holdouts.sh self-test
+        run: bash scripts/factory/verify-holdouts.sh --self-test
+
   # E2E tests (run if mobile OR server changed)
   e2e-tests:
     name: E2E Tests

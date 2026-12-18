@@ -1,4 +1,10 @@
 {
+  "permissions": {
+    "deny": [
+      "Read(~/.wc-holdouts/**)",
+      "Edit(~/.wc-holdouts/**)"
+    ]
+  },
   "hooks": {
     "PreToolUse": [
       {
