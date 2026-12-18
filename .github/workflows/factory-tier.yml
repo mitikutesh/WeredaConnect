@@ -21,6 +21,13 @@
 # while it waits in the concurrency queue loses nothing: the next run sees the
 # same records.
 #
+# The verdict is the commit status factory/risk-tier, not this job. Each event
+# starts a new run in its own check suite, and a failed check run stays in the
+# PR's check rollup until that run is re-run or the head moves, so a job that
+# failed on a verdict would keep the PR red after the author fixed its body.
+# The job fails only when it cannot post the status (pr-tier.sh job_rc), and
+# it has its own name so it is not mistaken for the status.
+#
 # A PR that changes this workflow or the rules is still judged by main's copy;
 # the new version applies once merged.
 
@@ -38,7 +45,7 @@ permissions:
 
 jobs:
   tier:
-    name: factory/risk-tier
+    name: compute risk tier
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Label events matter only for spec-approved (spec approval PRs). Other
