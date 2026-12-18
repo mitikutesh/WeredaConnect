@@ -32,7 +32,8 @@ PR is closed unmerged.
 
 ## Scope
 
-None. The spec is a fixture for the check.
+None. The spec is a fixture for the check. This line was added after the
+owner's label, so the check must ask for the label again.
 
 ## Non-goals
 
