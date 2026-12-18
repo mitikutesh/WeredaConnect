@@ -78,6 +78,12 @@ check lints every factory spec the PR changes and guards spec approvals (see
 `specs/README.md`): the owner's last `spec-approved` label must be later than
 the push of the head commit, both read from GitHub's own records.
 
+The verdict lives in the `factory/risk-tier` commit status. The workflow job
+(`compute risk tier`) stays green on a failed verdict and fails only when it
+cannot post the status or the script errors: a job failed on a verdict would
+keep its check run in the PR's rollup after the author fixes the PR body,
+until someone re-runs that run or the head moves.
+
 Dependabot: the check skips Dependabot's own events, because merge-green is
 the gate for its PRs and counts any failed or cancelled check against them.
 When anyone else pushes to or edits a Dependabot PR, the check runs. A

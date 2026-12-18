@@ -7192,4 +7192,3 @@ clients told them apart by the message (2.8.0, 2.28.0). The error object now nam
 **Last Updated**: 2026-11-17
 **Version**: 2.0.0
 **Status**: Draft (Phase R4)
-<!-- Live test of the factory/risk-tier check (WC-274). This PR is closed unmerged. -->

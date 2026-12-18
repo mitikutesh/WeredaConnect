@@ -13,7 +13,9 @@
 #   and specs are read from the GitHub API as data. NEVER check out or run the
 #   PR head here.
 #
-# Verdict (exit 1 when any of these fails; Dependabot-only PRs always exit 0):
+# Verdict (the factory/risk-tier status fails when any of these fails; a dry
+# run exits 1 then; in CI the job exits 0 and fails only when it cannot post
+# the status, see job_rc; Dependabot-only PRs always get success):
 #   - declared tier >= computed tier. Declared: a factory/<spec-id> branch
 #     takes risk_tier from that spec on main; other PRs a "Declared-Tier: Tn"
 #     body line; no declaration means label only
@@ -328,13 +330,15 @@ run() {
   # 8. Writes: labels and the commit status. merge-green counts any status
   # that is not success as a failure, so a Dependabot-only PR always gets
   # success: its gate is merge-green, and this check only reports on it.
-  local state="$verdict"
+  local state="$verdict" posted=1
   if [ "$dependabot_only" = "1" ]; then state="success"; fi
   if [ "$DRY_RUN" = "0" ]; then
     write_label "$computed" || echo "::warning::could not set the tier label"
-    gh api "repos/$GH_REPO/statuses/$HEAD_SHA" -f state="$state" -f context="factory/risk-tier" \
-      -f description="$desc" ${RUN_URL:+-f target_url="$RUN_URL"} >/dev/null \
-      || echo "::warning::could not post the factory/risk-tier status"
+    if ! gh api "repos/$GH_REPO/statuses/$HEAD_SHA" -f state="$state" -f context="factory/risk-tier" \
+           -f description="$desc" ${RUN_URL:+-f target_url="$RUN_URL"} >/dev/null; then
+      posted=0
+      echo "::error::could not post the factory/risk-tier status"
+    fi
   fi
 
   if [ "$verdict" = "failure" ]; then
@@ -342,11 +346,28 @@ run() {
     for e in "${errors[@]}"; do printf '::error::%s\n' "$(printf '%s' "$e" | tr '\r\n' '  ')"; done
     if [ "$dependabot_only" = "1" ]; then
       echo "Dependabot PR: reported only, never failed here (the Dependabot gate merges it)."
-      return 0
+    elif [ "$DRY_RUN" = "0" ] && [ "$posted" = "1" ]; then
+      echo "The verdict is the factory/risk-tier status; this job does not fail on it."
     fi
-    return 1
   fi
-  return 0
+  return "$(job_rc "$verdict" "$dependabot_only" "$DRY_RUN" "$posted")"
+}
+
+# job_rc <verdict> <dependabot_only> <dry_run> <status_posted>: the exit code.
+# In CI the verdict is the factory/risk-tier commit status, never the job. A
+# job that failed on a verdict would leave its failed check run on the head
+# commit after the author fixes the PR body: each event starts a new workflow
+# run (a new check suite), and the old failed run stays in the PR's check
+# rollup until someone re-runs it or the head moves. A newer status with the
+# same context replaces the old one. So the job fails only when the status
+# could not be posted (a failed post must not leave an older success status
+# standing behind a green job), and dry runs (local, self-tests) still fail on
+# a failed verdict. Errors elsewhere still fail the job through set -e.
+job_rc() {
+  local verdict="$1" dependabot_only="$2" dry_run="$3" posted="$4"
+  if [ "$dry_run" = "0" ] && [ "$posted" != "1" ]; then echo 1; return; fi
+  if [ "$verdict" != "failure" ] || [ "$dependabot_only" = "1" ] || [ "$dry_run" = "0" ]; then echo 0; return; fi
+  echo 1
 }
 
 write_label() {
@@ -422,6 +443,8 @@ self_test() {
   case_ "escrow change computes T3"             0 "Risk tier: T3" "$escrow" '[]' '[]' '[]'
   case_ "declared T1 on escrow fails"           1 "below the computed tier T3" "$escrow" '[]' '[]' '[]' PR_BODY=$'Fix\r\nDeclared-Tier: T1\r\n'
   case_ "declared T3 on escrow passes"          0 "Verdict: success" "$escrow" '[]' '[]' '[]' PR_BODY='Declared-Tier: T3'
+  case_ "mid-line Declared-Tier is ignored"     1 "Declared: T1 (PR body)" "$escrow" '[]' '[]' '[]' PR_BODY=$'Declared-Tier: T1\nChange it to `Declared-Tier: T3` later.'
+  case_ "last Declared-Tier line wins"          0 "Declared: T3 (PR body)" "$escrow" '[]' '[]' '[]' PR_BODY=$'Declared-Tier: T1\nDeclared-Tier: T3'
   case_ "test-only change is T1"                0 "Risk tier: T1" "$help" '[]' '[]' '[]'
   case_ "newline in a path fails closed at T3"  1 "Risk tier: T3" "$nl" '[]' '[]' '[]' PR_BODY='Declared-Tier: T2'
   case_ "tab in a path fails closed"            1 "control character" "$tab" '[]' '[]' '[]'
@@ -478,6 +501,22 @@ self_test() {
   case_ "crafted spec file name fails"          1 "unexpected spec file name" "$crafted" "$L" "$by_owner" "$before"
   case_ "factory branch editing a spec fails"   1 "factory branches may not change" "$spec" "$L" "$by_owner" "$before" HEAD_REF=factory/FAC-OK
   case_ "renamed approved spec keeps its id"    0 "Verdict: success" "$renamed" "$L" "$by_owner" "$before"
+
+  # job_rc <verdict> <dependabot_only> <dry_run> <status_posted> -> exit code
+  local row got
+  for row in "failure 0 0 1 0 CI failure, status posted: job stays green" \
+             "failure 0 0 0 1 CI failure, status not posted: job fails" \
+             "success 0 0 0 1 CI success, status not posted: job fails" \
+             "success 0 0 1 0 CI success" \
+             "failure 1 0 1 0 CI Dependabot-only failure" \
+             "failure 0 1 1 1 dry-run failure exits 1" \
+             "failure 1 1 1 0 dry-run Dependabot-only failure" \
+             "success 0 1 1 0 dry-run success"; do
+    set -- $row
+    got="$(job_rc "$1" "$2" "$3" "$4")"
+    if [ "$got" = "$5" ]; then echo "  ok    job_rc: ${*:6}"
+    else echo "  FAIL  job_rc: ${*:6} (got $got want $5)"; fail=1; fi
+  done
 
   if [ "$fail" = "0" ]; then echo "self-test passed"; return 0; fi
   echo "self-test FAILED"; return 1
