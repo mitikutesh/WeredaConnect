@@ -89,6 +89,9 @@ class FakeJira:
     def done(self, key):
         self.issues[key]["status"] = "done"
 
+    def status(self, key):
+        return self.issues[key]["status"]  # the live read, never lagging
+
 
 class FakeGh:
     def __init__(self, prs=(), states=None):
@@ -324,6 +327,20 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(len(jira.issues["SEC-1"]["comments"]), 1)
 
+    def test_close_only_run_right_after_a_full_run_moves_nothing_again(self):
+        # Seen on the first live run (SEC-11, PR #537): the full run made and closed the ticket, then the
+        # --close-only run a minute later still found it as To Do in the search and closed it again.
+        closed_pr = pr(537, "Bump the aws-sdk group with 8 updates", state="CLOSED", closedAt="2026-12-16T06:00:00Z")
+        opened = pr(541, "Bump a from 1.0 to 1.1")
+        jira = FakeJira()
+        gh = FakeGh([closed_pr, opened], {537: closed_pr, 541: opened})
+        run(gh, jira)
+        jira.lagging = True
+        self.assertEqual(run(gh, jira, close_only=True), ([], [], [], []))
+        self.assertEqual(len(jira.issues["SEC-1"]["comments"]), 1)
+        self.assertEqual(jira.issues["SEC-1"]["labels"].count("not-merged"), 1)
+        self.assertEqual(jira.issues["SEC-2"]["status"], "indeterminate")
+
     def test_dry_run_writes_nothing(self):
         jira = FakeJira()
         key = jira.add(["dependabot", "dependabot-pr-10"])
@@ -453,6 +470,11 @@ class JiraClientTest(unittest.TestCase):
         djs.Jira("https://api.example", "a", "b", opener=opener).start("SEC-1")
         self.assertEqual(opener.sent[1][:3], ("POST", "https://api.example/rest/api/3/issue/SEC-1/transitions",
                                               {"transition": {"id": "21"}}))
+
+    def test_status_reads_the_issue_itself(self):
+        opener = FakeOpener((200, {"key": "SEC-1", "fields": {"status": {"statusCategory": {"key": "done"}}}}))
+        self.assertEqual(djs.Jira("https://api.example", "a", "b", opener=opener).status("SEC-1"), "done")
+        self.assertEqual(opener.sent[0][:2], ("GET", "https://api.example/rest/api/3/issue/SEC-1?fields=status"))
 
     def test_done_without_a_done_transition_raises(self):
         opener = FakeOpener((200, {"transitions": [{"id": "11", "to": {"statusCategory": {"key": "new"}}}]}))
