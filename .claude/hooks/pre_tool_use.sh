@@ -22,6 +22,18 @@ if [[ "${AI_ORCH_GUARD:-0}" == "1" && "$TOOL_NAME" == "Bash" && -n "$COMMAND" ]]
     echo "BLOCKED (orchestrator guard): commit/push/merge/deploy/release are user-only actions. Leave changes in the working tree."
     exit 2
   fi
+  # Labels carry the owner's decisions (spec-approved) and the computed risk
+  # tier (tier:T0..T3, set by the factory-tier check). Agents never set them.
+  # Reading labels stays allowed. A denylist cannot be complete: the owner's
+  # merge and the factory-tier check stay the real gates.
+  # Also blocked: GraphQL mutations or queries read from a file, and commit
+  # statuses (factory/spec-approval records the owner's approval).
+  if echo "$COMMAND" | grep -qE 'gh[[:space:]]+(issue|pr)[[:space:]]+edit.*--(add|remove)-label|gh[[:space:]]+label[[:space:]]+(create|edit|delete|clone)|(addLabelsTo|removeLabelsFrom|clearLabelsFrom)Labelable|(create|update|delete)Label|gh[[:space:]]+api[[:space:]]+graphql.*(mutation|=@)' \
+     || { echo "$COMMAND" | grep -qE '(gh[[:space:]]+api|curl).*(labels|statuses)' \
+          && echo "$COMMAND" | grep -qE '(-X|--method|--request)[[:space:]=]*(POST|PUT|PATCH|DELETE)|(^|[[:space:]])-[fFdT]|--(raw-)?field|--input|--data|--json|--form|--upload-file'; }; then
+    echo "BLOCKED (orchestrator guard): labels are set by the owner and by CI (spec-approved, tier:*), never by an agent."
+    exit 2
+  fi
 fi
 
 # --- Bash guardrails ---
