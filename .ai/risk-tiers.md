@@ -133,6 +133,10 @@ bash scripts/factory/check-spec.sh --self-test
 bash scripts/factory/pr-tier.sh --self-test
 ```
 
+CI runs the three self-tests on the PR's own copy of the scripts (job
+`Factory Self-Tests` in `pr-validation.yml`) when a PR changes
+`scripts/factory/`, `.ai/factory/`, `specs/templates/` or that workflow.
+
 ---
 
 **Last Updated**: 2026-12-18

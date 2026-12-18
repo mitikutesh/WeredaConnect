@@ -24,6 +24,7 @@ jobs:
       mobile: ${{ steps.filter.outputs.mobile }}
       server: ${{ steps.filter.outputs.server }}
       infra: ${{ steps.filter.outputs.infra }}
+      factory: ${{ steps.filter.outputs.factory }}
 
     steps:
       - name: Checkout code
@@ -42,6 +43,12 @@ jobs:
               - 'server/**'
             infra:
               - 'infra/**'
+            # What the factory self-tests run or read (see factory-self-tests)
+            factory:
+              - 'scripts/factory/**'
+              - '.ai/factory/**'
+              - 'specs/templates/**'
+              - '.github/workflows/pr-validation.yml'
 
   # Mobile tests
   mobile-tests:
@@ -63,6 +70,37 @@ jobs:
     needs: detect-changes
     if: needs.detect-changes.outputs.infra == 'true'
     uses: ./.github/workflows/infra-tests.yml
+
+  # Factory tier and spec scripts (.ai/risk-tiers.md). Their --self-tests are
+  # offline (fixtures, no API calls) and run the PR's own copy of the scripts.
+  # factory-tier.yml only ever runs main's copy, so without this job a broken
+  # script would first show up after it merges.
+  factory-self-tests:
+    name: Factory Self-Tests
+    needs: detect-changes
+    if: needs.detect-changes.outputs.factory == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # The scripts need mikefarah yq v4 (front matter) and jq, both on the
+      # hosted runner image.
+      - name: Check tools
+        run: |
+          yq --version | grep -q 'version v4' || { echo "needs mikefarah yq v4, got: $(yq --version)"; exit 1; }
+          jq --version
+
+      - name: classify-tier.sh self-test
+        run: bash scripts/factory/classify-tier.sh --self-test
+
+      - name: check-spec.sh self-test
+        run: bash scripts/factory/check-spec.sh --self-test
+
+      - name: pr-tier.sh self-test
+        run: bash scripts/factory/pr-tier.sh --self-test
 
   # E2E tests (run if mobile OR server changed)
   e2e-tests:
@@ -244,7 +282,7 @@ jobs:
   # Final validation check
   pr-validation-complete:
     name: PR Validation Complete
-    needs: [detect-changes, mobile-tests, server-tests, infra-tests, e2e-tests, secret-scan, security-lints]
+    needs: [detect-changes, mobile-tests, server-tests, infra-tests, e2e-tests, factory-self-tests, secret-scan, security-lints]
     if: always()
     runs-on: ubuntu-latest
 
@@ -255,11 +293,12 @@ jobs:
           echo "Server Tests: ${{ needs.server-tests.result }}"
           echo "Infra Tests: ${{ needs.infra-tests.result }}"
           echo "E2E Tests: ${{ needs.e2e-tests.result }}"
+          echo "Factory Self-Tests: ${{ needs.factory-self-tests.result }}"
           echo "Secret Scan: ${{ needs.secret-scan.result }}"
           echo "Security Lints: ${{ needs.security-lints.result }}"
 
           # Path-conditional jobs (mobile-tests, server-tests, infra-tests,
-          # e2e-tests) can be legitimately 'skipped' when their paths
+          # e2e-tests, factory-self-tests) can be legitimately 'skipped' when their paths
           # weren't touched — only explicit 'failure' is fatal for those.
           #
           # The unconditional security jobs (secret-scan, security-lints)
@@ -270,6 +309,7 @@ jobs:
              [[ "${{ needs.server-tests.result }}" == "failure" ]] || \
              [[ "${{ needs.infra-tests.result }}" == "failure" ]] || \
              [[ "${{ needs.e2e-tests.result }}" == "failure" ]] || \
+             [[ "${{ needs.factory-self-tests.result }}" == "failure" ]] || \
              [[ "${{ needs.secret-scan.result }}" != "success" ]] || \
              [[ "${{ needs.security-lints.result }}" != "success" ]]; then
             echo "❌ One or more required jobs failed or were not successful"
