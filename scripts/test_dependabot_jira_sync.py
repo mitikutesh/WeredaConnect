@@ -47,6 +47,7 @@ class FakeJira:
         self.lagging = lagging  # the search index lags: every ticket still shows its To Do status
         self.fail_create_for = set()
         self.fail_start = False
+        self.unreadable = set()  # keys whose live status read comes back without a status
         self.next = 1
 
     def add(self, labels, status="new"):
@@ -90,6 +91,8 @@ class FakeJira:
         self.issues[key]["status"] = "done"
 
     def status(self, key):
+        if key in self.unreadable:
+            return None
         return self.issues[key]["status"]  # the live read, never lagging
 
 
@@ -155,6 +158,22 @@ class ParsingTest(unittest.TestCase):
         deps = djs.dependencies(title, GROUP_BODY_TABLE)
         self.assertEqual(deps, [("flutter_bloc", "9.1.2", "9.1.3"), ("go_router", "18.1.5", "18.2.0")])
         self.assertEqual(djs.directory(title), "/mobile")
+
+    def test_tables_in_release_notes_are_not_bumps(self):
+        notes_table = "| Option | Before | After |\n| --- | --- | --- |\n| timeout | 1 | 2 |\n"
+        bodies = {
+            "closed block": GROUP_BODY_TABLE + "<details>\n<summary>Release notes</summary>\n" + notes_table
+            + "</details>\n",
+            "nested block": GROUP_BODY_TABLE + "<details><summary>Changelog</summary>\n<DETAILS>inner</DETAILS>\n"
+            + notes_table + "</details>\n",
+            "block cut off, never closed": GROUP_BODY_TABLE + "<details open>\n" + notes_table,
+        }
+        title = "chore(mobile)(deps): Bump the flutter-minor-patch group in /mobile with 2 updates"
+        for case, body in bodies.items():
+            deps = djs.dependencies(title, body)
+            self.assertEqual(deps, [("flutter_bloc", "9.1.2", "9.1.3"), ("go_router", "18.1.5", "18.2.0")], case)
+            # The fake 1 -> 2 row would have made this unlabelled PR a major update.
+            self.assertEqual(djs.update_class(pr(1, title), deps), "unknown", case)
 
     def test_ecosystem(self):
         self.assertEqual(djs.ecosystem("dependabot/npm_and_yarn/infra/aws-cdk-1"), "npm_and_yarn")
@@ -341,6 +360,19 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(jira.issues["SEC-1"]["labels"].count("not-merged"), 1)
         self.assertEqual(jira.issues["SEC-2"]["status"], "indeterminate")
 
+    def test_unreadable_live_status_leaves_the_ticket_and_reports_it(self):
+        jira = FakeJira()
+        blind = jira.add(["dependabot", "dependabot-pr-10"], status="indeterminate")
+        other = jira.add(["dependabot", "dependabot-pr-11"], status="indeterminate")
+        jira.unreadable.add(blind)
+        merged = {"state": "MERGED", "mergedAt": "2026-12-17T07:00:00Z", "mergeCommit": None}
+        gh = FakeGh(states={10: {"number": 10, **merged}, 11: {"number": 11, **merged}})
+        created, started, closed, errors = run(gh, jira, close_only=True)
+        self.assertEqual(closed, [(11, other, "MERGED")])
+        self.assertEqual(errors, [f"{blind} (PR #10): could not read the ticket's live status, so it was not closed"])
+        self.assertEqual(jira.issues[blind]["status"], "indeterminate")
+        self.assertEqual(jira.issues[blind]["comments"], [])
+
     def test_dry_run_writes_nothing(self):
         jira = FakeJira()
         key = jira.add(["dependabot", "dependabot-pr-10"])
@@ -434,6 +466,15 @@ class JiraClientTest(unittest.TestCase):
         self.assertEqual((method, url), ("POST", "https://api.example/rest/api/3/search/jql"))
         self.assertEqual(body["nextPageToken"], "p2")
         self.assertEqual(headers["Authorization"], "Basic YUBleGFtcGxlLmNvbTp0b2s=")
+
+    def test_search_follows_a_token_even_without_isLast(self):
+        opener = FakeOpener(
+            (200, {"issues": [{"key": "SEC-1"}], "nextPageToken": "p2"}),
+            (200, {"issues": [{"key": "SEC-2"}]}),
+        )
+        jira = djs.Jira("https://api.example", "a", "b", opener=opener)
+        self.assertEqual([i["key"] for i in jira.search("project = SEC", ["labels"])], ["SEC-1", "SEC-2"])
+        self.assertEqual(len(opener.sent), 2)
 
     def test_create_retries_without_priority_when_refused(self):
         opener = FakeOpener(
