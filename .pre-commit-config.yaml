@@ -1,4 +1,17 @@
+# `pre-commit install` sets up both hook types. Hooks without their own
+# `stages` keep running at pre-commit only.
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
+
 repos:
+  - repo: local
+    hooks:
+      - id: jira-key-from-branch
+        name: add the WC Jira key from the branch name to the commit subject
+        entry: scripts/git-hooks/add-jira-key.sh
+        language: script
+        stages: [commit-msg]
+
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.0
     hooks:

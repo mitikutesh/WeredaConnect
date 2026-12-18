@@ -26,6 +26,27 @@ l10n/amharic-market-terms
 
 **Hotfixes:** Use `hotfix/<description>` for urgent cross-scope fixes. Document why in `TASK.md`, keep the diff minimal, and require human approval before merging.
 
+### Jira key (WC project)
+
+Open tickets also live in Jira: project **WeredaConnect**, key `WC`, at `mitikutesh.atlassian.net` (migrated from `TASK.md` on 2026-12-18). Each Jira issue keeps its `TASK.md` ID in the summary (`[FUP-119] ...`) and as a label, so JQL `project = WC AND labels = "FUP-119"` finds it. GitHub for Atlassian is connected to this repo, so a branch, commit or PR links to an issue when its name or text carries the key.
+
+When the ticket has a WC key:
+
+| Where | Format | Example |
+|---|---|---|
+| Branch | `<scope>/WC-<n>-<description>` | `auth/WC-12-fayda-sandbox-run` |
+| Commit subject | Conventional Commits, key in the trailing parentheses | `fix(auth): sandbox default on dev (FUP-119, WC-12)` |
+| PR title | Same as the commit subject | `fix(auth): sandbox default on dev (WC-12)` |
+
+- The `commit-msg` hook `scripts/git-hooks/add-jira-key.sh` appends ` (WC-<n>)` to the subject when the branch carries the key and the message does not. It skips merge, revert, `fixup!`, `squash!` and `amend!` commits. Install once per clone: `pre-commit install` (installs the `pre-commit` and `commit-msg` hooks).
+- One key per branch. Work that spans several WC issues goes on one branch per issue, or names the extra keys in the commit body.
+- Smart commits such as `WC-12 #done` move the issue only when the git commit email matches the Jira account email.
+- Old commits that name only `FUP-`, `ESC-` or other `TASK.md` IDs are not linked and are not rewritten.
+
+Two more Jira spaces sit beside WC: **WeredaConnect Security** (`SEC`) for security findings and dependency updates, and **WeredaConnect Bug Tracking** (`BUG`) for bugs. The same key rules apply to `SEC-<n>` and `BUG-<n>`; the commit-msg hook only reads `WC-<n>` from the branch.
+
+Dependabot tickets: the scheduled `merge-green` job in `.github/workflows/dependabot-auto-merge.yml` runs `scripts/dependabot_jira_sync.py`. Each Dependabot PR gets one `SEC` Task (labels `dependabot`, `dependabot-pr-<n>`, `dep-<ecosystem>`, `auto-merge` or `manual-review`) listing what it bumps, and the PR gets a comment with the link. The ticket sits in In Progress while the PR is open, majors included, and moves to Done when the PR merges, or when it closes unmerged, with the label `not-merged`. JQL `project = SEC AND labels = dependabot` lists them. The job needs the Actions secrets `JIRA_EMAIL` and `JIRA_API_TOKEN`; without them it skips the sync and still merges. Tests: `python3 -I scripts/test_dependabot_jira_sync.py`.
+
 ---
 
 ## Feature Implementation Checklist
@@ -34,7 +55,7 @@ l10n/amharic-market-terms
 - [ ] Read the feature spec in `specs/features/[feature-name].md`
 - [ ] Identify offline behavior requirements
 - [ ] Check `docs/local_reality/README.md` for Ethiopian constraints
-- [ ] Create branch: `<scope>/<feature-description>`
+- [ ] Create branch: `<scope>/<feature-description>`, or `<scope>/WC-<n>-<feature-description>` when the ticket has a Jira key (see "Jira key" above)
 
 ### Design Offline-First
 - [ ] Design Isar schema for local storage
