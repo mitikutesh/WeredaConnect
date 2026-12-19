@@ -1,0 +1,275 @@
+# Factory stations: judge a PR the factory opened, then decide whether it is
+# READY_FOR_APPROVAL. factory-build.yml starts this on the PR's branch
+# (factory/<spec id>) once it has opened the PR: a PR opened with the workflow
+# token starts no pull_request workflows, so the stations run them here.
+#
+#   resolve     the PR is open, from this repo, into the default branch, and
+#               its head is the commit this run checked out
+#   validation  PR Validation (pr-validation.yml): tests, gitleaks, lints
+#   tier        Factory Risk Tier (factory-tier.yml): tier label, guardrail
+#               and scope checks for factory/* branches, factory/risk-tier
+#   holdouts    Factory Holdouts (factory-holdouts.yml): the hidden scenarios,
+#               factory/holdouts
+#   review      an independent reviewer (claude-code-action) with a fresh
+#               context and read-only tools; it never sees the implementer's
+#               session, only the spec and the diff
+#   gate        scripts/factory/gate.sh: posts factory/review from the
+#               reviewer's verdict, then labels the PR READY_FOR_APPROVAL or
+#               factory:changes-requested, posts factory/gate, keeps one
+#               summary comment and appends the results to the run record
+#
+# The owner can run it again by hand for a factory PR: Actions > Factory
+# Stations > Run workflow, on the PR's branch, with its number. The factory
+# never merges, approves or deploys. Setup and limits: .ai/factory.md.
+
+name: Factory Stations
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Number of the factory PR to judge
+        required: true
+      run_id:
+        description: The factory run id (factory-<spec id>-<build run id>), to extend its record
+        required: false
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: factory-stations-${{ inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: resolve PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      spec_path: ${{ steps.pr.outputs.spec_path }}
+      run_id: ${{ steps.pr.outputs.run_id }}
+      build_run: ${{ steps.pr.outputs.build_run }}
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Check the PR and find its spec
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          RUN_ID: ${{ inputs.run_id }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          printf '%s' "$PR" | grep -qE '^[1-9][0-9]{0,6}$' || fail "pr must be a PR number"
+          case "$GITHUB_REF_NAME" in factory/*) ;; *) fail "run this on a factory/<spec id> branch, not $GITHUB_REF_NAME" ;; esac
+          spec_id="${GITHUB_REF_NAME#factory/}"
+          read -r sha head_ref head_repo state base < <(gh api "repos/$GH_REPO/pulls/$PR" \
+            --jq '"\(.head.sha) \(.head.ref) \(.head.repo.full_name // "none") \(.state) \(.base.ref)"')
+          [ "$head_ref" = "$GITHUB_REF_NAME" ] || fail "PR #$PR is $head_ref, but this run is on $GITHUB_REF_NAME"
+          [ "$head_repo" = "$GH_REPO" ] || fail "PR #$PR comes from $head_repo"
+          [ "$state" = "open" ] || fail "PR #$PR is $state"
+          [ "$base" = "$DEFAULT_BRANCH" ] || fail "PR #$PR goes into $base, not $DEFAULT_BRANCH"
+          [ "$sha" = "$GITHUB_SHA" ] || fail "PR #$PR head moved to $sha after this run started ($GITHUB_SHA); run it again"
+          spec_path="$(bash scripts/factory/intake.sh --spec-path "$spec_id")" || fail "no spec on $DEFAULT_BRANCH has id $spec_id"
+          if [ -n "$RUN_ID" ]; then
+            printf '%s' "$RUN_ID" | grep -qE '^factory-[A-Za-z0-9][A-Za-z0-9._-]{0,63}-[0-9]{1,15}$' || fail "bad run_id"
+            [ "${RUN_ID%-*}" = "factory-$spec_id" ] || fail "run_id $RUN_ID is not a run of $spec_id"
+            echo "build_run=${RUN_ID##*-}" >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "spec_path=$spec_path"
+            echo "run_id=$RUN_ID"
+          } >> "$GITHUB_OUTPUT"
+          echo "PR #$PR head $sha, spec $spec_path, run ${RUN_ID:-none}"
+
+  validation:
+    name: validation
+    needs: resolve
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/pr-validation.yml
+
+  tier:
+    name: risk tier
+    needs: resolve
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      statuses: write
+    uses: ./.github/workflows/factory-tier.yml
+    with:
+      pr: ${{ inputs.pr }}
+
+  holdouts:
+    name: holdouts
+    needs: resolve
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+      actions: write
+    uses: ./.github/workflows/factory-holdouts.yml
+    with:
+      pr: ${{ inputs.pr }}
+    secrets:
+      HOLDOUTS_DEPLOY_KEY: ${{ secrets.HOLDOUTS_DEPLOY_KEY }}
+
+  review:
+    name: independent review
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Read-only token and read-only tools: the reviewer returns a verdict and
+    # nothing else. The gate posts it.
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out the PR head
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The station's script, config and instructions as they are on main,
+      # never the PR's copies.
+      - name: Station config (model, turns, budget)
+        id: cfg
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          t="$RUNNER_TEMP/trusted"; mkdir -p "$t"
+          git show "origin/$DEFAULT_BRANCH:scripts/factory/station.sh" > "$t/station.sh"
+          git show "origin/$DEFAULT_BRANCH:.ai/factory/stations.conf" > "$t/stations.conf"
+          bash "$t/station.sh" config review --conf "$t/stations.conf"
+
+      # The instructions and the whole change as one diff.
+      - name: Prepare the review
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git show "origin/$DEFAULT_BRANCH:.ai/factory/prompts/review.md" > factory-review-prompt.md
+          git diff "origin/$DEFAULT_BRANCH...HEAD" > factory-review.diff
+          echo "Diff: $(wc -l < factory-review.diff) lines"
+
+      - name: Review (Claude)
+        id: claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          # The build job dispatches this run with the workflow token.
+          allowed_bots: 'github-actions[bot]'
+          prompt: |
+            Read factory-review-prompt.md at the repository root and follow it exactly.
+            The approved spec: ${{ needs.resolve.outputs.spec_path }}
+          claude_args: >-
+            ${{ steps.cfg.outputs.claude_args }}
+            --permission-mode default
+            --allowedTools "Read,Glob,Grep"
+            --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"
+            --json-schema '{"type":"object","additionalProperties":false,"required":["verdict","summary","findings"],"properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["severity","file","summary"],"properties":{"severity":{"type":"string","enum":["blocker","major","minor"]},"file":{"type":"string"},"line":{"type":"integer"},"summary":{"type":"string"}}}}}}'
+
+      - name: Keep the verdict and usage
+        if: always()
+        env:
+          VERDICT: ${{ steps.claude.outputs.structured_output }}
+          EXEC_FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/review"
+          printf '%s' "$VERDICT" > "$RUNNER_TEMP/review/review.json"
+          bash "$RUNNER_TEMP/trusted/station.sh" usage "${EXEC_FILE:-none}" > "$RUNNER_TEMP/review/usage.txt"
+          cat "$RUNNER_TEMP/review/usage.txt"
+
+      - name: Hand them to the gate
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: factory-review
+          path: ${{ runner.temp }}/review
+          retention-days: 30
+
+  gate:
+    name: gate
+    needs: [resolve, validation, tier, holdouts, review]
+    if: always() && needs.resolve.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write
+      pull-requests: write
+      issues: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ inputs.pr }}
+      RUN_ID: ${{ needs.resolve.outputs.run_id }}
+      BUILD_RUN: ${{ needs.resolve.outputs.build_run }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Download the review
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: factory-review
+          path: ${{ runner.temp }}/review
+
+      - name: Download the holdout results
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: holdouts-results
+          path: ${{ runner.temp }}/holdouts
+
+      - name: Download the run record from the build
+        if: needs.resolve.outputs.run_id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: factory-run-${{ needs.resolve.outputs.run_id }}
+          path: .ai/runs/${{ needs.resolve.outputs.run_id }}
+          run-id: ${{ needs.resolve.outputs.build_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Decide
+        env:
+          VALIDATION: ${{ needs.validation.result }}
+          REVIEW_JOB: ${{ needs.review.result }}
+        run: |
+          build_url="$GITHUB_SERVER_URL/$GH_REPO/actions/runs/$BUILD_RUN"
+          links="Runs: ${BUILD_RUN:+[build]($build_url), }[stations]($RUN_URL). Artifacts: \`factory-review\`, \`holdouts-results\`${RUN_ID:+, \`factory-run-$RUN_ID\` (events.jsonl)}."
+          args=(--pr "$PR" --validation "$VALIDATION" --post-review --review-job "$REVIEW_JOB"
+                --review "$RUNNER_TEMP/review/review.json" --usage "$RUNNER_TEMP/review/usage.txt"
+                --holdouts "$RUNNER_TEMP/holdouts/results.json" --links "$links")
+          if [ -n "$RUN_ID" ] && [ -d ".ai/runs/$RUN_ID" ]; then args+=(--run "$RUN_ID"); fi
+          bash scripts/factory/gate.sh "${args[@]}"
+
+      - name: Keep the run record
+        if: always() && needs.resolve.outputs.run_id != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: factory-run-${{ needs.resolve.outputs.run_id }}
+          path: .ai/runs/${{ needs.resolve.outputs.run_id }}
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 90

@@ -176,7 +176,10 @@ judge() {
     | def n(r): [ $all[] | select(.result == r) ] | length;
       (all($all[]; .result == "passed")) as $ok
     | { verdict: (if $ok and $completed == "yes" then "pass" elif $ok then "error" else "fail" end),
-        reason: (if $completed != "yes" then "the test run did not complete (\($why)); run locally with --verbose" else "" end),
+        # dotnet exits 1 and the TRX says Failed for any failed test, so an
+        # incomplete run is told apart by what it left out: a missing scenario.
+        reason: (if $completed != "yes" and ($ok or n("missing") > 0)
+                 then "the test run did not complete (\($why)); run locally with --verbose" else "" end),
         counts: { passed: n("passed"), failed: n("failed"), missing: n("missing"),
                   unlisted: n("unlisted"), total: ($all | length) },
         scenarios: $all }'
@@ -378,6 +381,12 @@ scenarios:
   case_ "aborted run is error"       2 error "did not complete" --holdouts "$tmp/h" --trx "$tmp/a.trx"
   trx "$tmp/am.trx" Aborted HO_RV_01_A:Passed HO_RV_01_B:Passed
   case_ "a crash says so"            1 fail "fail (1/2 passed); the test run did not complete" --holdouts "$tmp/h" --trx "$tmp/am.trx"
+  trx "$tmp/f.trx" Failed HO_RV_01_A:Passed HO_RV_01_B:Failed HO_CF_01_Flow:Passed
+  case_ "a plain failure is no crash" 1 fail "holdouts: fail (1/2 passed)" --holdouts "$tmp/h" --trx "$tmp/f.trx"
+  if bash "$SELF" --out "$tmp/o.json" --holdouts "$tmp/h" --trx "$tmp/f.trx" 2>&1 | grep -q "did not complete"; then
+    fail=$((fail + 1)); echo "FAIL a plain failure is not called incomplete"
+  else pass=$((pass + 1)); echo "ok   a plain failure is not called incomplete"; fi
+  rm -f "$tmp/o.json"
   trx "$tmp/ns.trx" "" HO_RV_01_A:Passed HO_RV_01_B:Passed HO_CF_01_Flow:Passed
   case_ "no run outcome is error"    2 error "TRX outcome 'none'" --holdouts "$tmp/h" --trx "$tmp/ns.trx"
   trx "$tmp/e.trx" Completed

@@ -82,6 +82,7 @@ Read this table BEFORE starting work. Load only what you need — don't read eve
 | **Push notifications / FCM** | `.ai/push-notifications-setup.md` (setup runbook), `specs/architecture/push-notifications-architecture.md` |
 | **Security audit** | Run `/harden`, read `TASK.md` TIER 3.5 |
 | **Resume / new session** | `STATE.md` → `TASK.md` → `.ai/quick-start.md` |
+| **AI factory / CI stations** | `.ai/factory.md`, `.ai/risk-tiers.md`, `.ai/factory/holdouts.md` |
 | **Full codebase orientation** | `.ai/quick-start.md` (navigation hub for everything) |
 
 ---
@@ -270,7 +271,10 @@ Update `STATE.md` → run `scripts/checkpoint.sh` → commit WIP.
 | Push notifications setup | `.ai/push-notifications-setup.md` |
 | Push notifications design | `specs/architecture/push-notifications-architecture.md` |
 | Session state | `STATE.md` |
+| Risk tiers (T0 to T3, factory autonomy) | `.ai/risk-tiers.md` |
+| AI factory (approved spec to READY_FOR_APPROVAL PR) | `.ai/factory.md` |
+| Holdout scenarios (hidden verifier) | `.ai/factory/holdouts.md` |
 | Task list & roadmap | `TASK.md` |
 
-**Last Updated**: 2026-03-19
-**Version**: 2.3.0
+**Last Updated**: 2026-12-19
+**Version**: 2.4.0

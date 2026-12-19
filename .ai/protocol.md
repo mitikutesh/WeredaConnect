@@ -153,7 +153,8 @@ visible in real time. See `.ai/orchestrator/workflow.md` for the full data flow.
 - A canonical **event stream** (`.ai/runs/<run_id>/events.jsonl`) records every
   `STATE_CHANGED` / `AGENT_INVOKED` / `AGENT_COMPLETED` / `TRANSFER` /
   `DECISION` / `ARTIFACT_CREATED` / `DISPUTE_OPENED` / `HOLDOUT_RESULT` (one per
-  holdout scenario, `.ai/factory/holdouts.md`) with `{timestamp, agent,
+  holdout scenario, `.ai/factory/holdouts.md`; the factory's other events are
+  in `.ai/factory.md`) with `{timestamp, agent,
   event, phase, artifact, summary}`.
 - **Structured logs** segregate concerns: `status.log` (milestones),
   `transfers.log` (handoffs), `decisions.log` (accept/reject), `disputes.log`,

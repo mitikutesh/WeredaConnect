@@ -1,0 +1,414 @@
+# Factory build: turns an approved spec into a PR. The owner labels an issue
+# factory:build; the issue names the spec on a line "Spec: <id>". Then:
+#
+#   intake     scripts/factory/intake.sh: the owner labeled it, the spec is on
+#              main, approved by the owner, passes the lint, is T0 to T2 (T3 is
+#              always human-led) and has no factory branch yet. Starts the run
+#              record .ai/runs/<run id>/events.jsonl (artifact factory-run-<id>).
+#   implement  Claude (claude-code-action) builds the spec headless on a
+#              checkout of main, with a read-only token and the model, turns
+#              and budget from .ai/factory/stations.conf. Its output is a patch
+#              artifact, never a push.
+#   open-pr    No AI here. Applies the patch to a fresh checkout of main, refuses
+#              anything outside the spec's scope.paths, any guardrail
+#              (.ai/factory/guardrails.conf), symlinks and submodules, then
+#              commits to factory/<spec id>, opens the PR and starts the
+#              stations (factory-stations.yml), which judge it.
+#   report     Comments on the issue when the build fails.
+#
+# The factory never merges, approves or deploys: no job here can. Setup, auth
+# and limits: .ai/factory.md.
+
+name: Factory Build
+
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+concurrency:
+  group: factory-build-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  intake:
+    name: intake
+    # Only the owner starts a build; anyone else's label is ignored.
+    if: >-
+      github.event.label.name == 'factory:build'
+      && github.event.sender.login == github.repository_owner
+      && github.event.issue.pull_request == null
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      accepted: ${{ steps.intake.outputs.accepted }}
+      spec_id: ${{ steps.intake.outputs.spec_id }}
+      spec_path: ${{ steps.intake.outputs.spec_path }}
+      tier: ${{ steps.intake.outputs.tier }}
+      platforms: ${{ steps.intake.outputs.platforms }}
+      run_id: ${{ steps.intake.outputs.run_id }}
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Intake
+        id: intake
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          ISSUE: ${{ github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          rc=0
+          bash scripts/factory/intake.sh --issue "$ISSUE" --run "$GITHUB_RUN_ID" > "$RUNNER_TEMP/intake.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/intake.txt"
+          if [ "$rc" = 0 ]; then echo "accepted=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          {
+            echo "Factory intake refused this build:"
+            echo
+            sed -n 's/^refused: /- /p' "$RUNNER_TEMP/intake.txt" | cut -c1-600
+            [ "$rc" = 1 ] || echo "- intake could not run (exit $rc): $RUN_URL"
+            echo
+            echo "Fix it, then add the label \`factory:build\` again."
+          } > "$RUNNER_TEMP/refusal.md"
+          gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/refusal.md"
+          gh issue edit "$ISSUE" --remove-label factory:build || true
+          exit 1
+
+      - name: Start the run record
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          RUN_ID: ${{ steps.intake.outputs.run_id }}
+          SPEC_ID: ${{ steps.intake.outputs.spec_id }}
+          SPEC_PATH: ${{ steps.intake.outputs.spec_path }}
+          TIER: ${{ steps.intake.outputs.tier }}
+          APPROVED_AT: ${{ steps.intake.outputs.approved_at }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # landed_at: when the approved spec reached main, the start of the lead time.
+          landed_at="$(gh api "repos/$GH_REPO/commits?sha=$DEFAULT_BRANCH&path=$SPEC_PATH&per_page=1" \
+            --jq '.[0].commit.committer.date // ""')"
+          source scripts/lib/ai-common.sh
+          mkdir -p "$(ai_run_dir "$RUN_ID")"
+          ai_state_init "$RUN_ID" "factory build of $SPEC_ID (issue #$ISSUE)"
+          ai_emit_event "$RUN_ID" Orchestrator SPEC_APPROVED Intake "$SPEC_PATH" \
+            "landed_at=$landed_at approved_at=$APPROVED_AT tier=$TIER issue=$ISSUE"
+          ai_emit_event "$RUN_ID" Orchestrator STATE_CHANGED Intake "$RUN_URL" "build started"
+          gh issue comment "$ISSUE" --body "Factory build of \`$SPEC_ID\` ($TIER) started: $RUN_URL"
+
+      - name: Keep the run record
+        uses: actions/upload-artifact@v7
+        with:
+          name: factory-run-${{ steps.intake.outputs.run_id }}
+          path: .ai/runs/${{ steps.intake.outputs.run_id }}
+          include-hidden-files: true
+          retention-days: 90
+
+  implement:
+    name: implement
+    needs: intake
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Read-only: Claude can change the checkout but can never commit to the
+    # repo, open a PR or touch the holdouts. open-pr checks what it made.
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Station config (model, turns, budget)
+        id: cfg
+        run: bash scripts/factory/station.sh config implement
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Set up Flutter
+        if: contains(needs.intake.outputs.platforms, 'mobile') || contains(needs.intake.outputs.platforms, 'web')
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: 'stable'
+          cache: true
+
+      - name: Mobile packages and code generation
+        if: contains(needs.intake.outputs.platforms, 'mobile') || contains(needs.intake.outputs.platforms, 'web')
+        working-directory: mobile
+        run: |
+          flutter pub get
+          dart run build_runner build --delete-conflicting-outputs
+
+      - name: Set up Node
+        if: contains(needs.intake.outputs.platforms, 'admin')
+        uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+
+      # What the setup changed is not the implementer's work: the patch is
+      # taken against this commit, and only ever applied to main by open-pr.
+      - name: Baseline
+        id: base
+        run: |
+          git add -A
+          git -c user.name=factory -c user.email=factory@invalid commit -q --allow-empty -m "factory: baseline"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Implement (Claude)
+        id: claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: |
+            Read .ai/factory/prompts/implement.md and follow it exactly.
+            The spec to build: ${{ needs.intake.outputs.spec_path }} (id ${{ needs.intake.outputs.spec_id }}, tier ${{ needs.intake.outputs.tier }}).
+          # acceptEdits: edits in the workspace run, a command no rule allows is
+          # denied (nobody approves in CI). Only builds, tests and formatters run.
+          claude_args: >-
+            ${{ steps.cfg.outputs.claude_args }}
+            --permission-mode acceptEdits
+            --allowedTools "Edit,Write,Read,Glob,Grep,Bash(dotnet build:*),Bash(dotnet test:*),Bash(dotnet format:*),Bash(flutter analyze:*),Bash(flutter test:*),Bash(flutter gen-l10n:*),Bash(flutter build web:*),Bash(dart format:*),Bash(dart run build_runner:*),Bash(git diff:*),Bash(git status:*),Bash(git log:*)"
+            --disallowedTools "Bash(git push:*),Bash(git commit:*),Bash(git remote:*),Bash(git config:*),Bash(gh:*),Bash(curl:*),Bash(wget:*),WebFetch,WebSearch"
+
+      - name: Make the change patch
+        if: always() && steps.base.outputs.sha != ''
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+          EXEC_FILE: ${{ steps.claude.outputs.execution_file }}
+          CONCLUSION: ${{ steps.claude.outcome }}
+        run: |
+          out="$RUNNER_TEMP/change"; mkdir -p "$out"
+          if [ -f factory-summary.md ] && [ ! -L factory-summary.md ]; then
+            head -c 20000 factory-summary.md > "$out/summary.md"
+          else
+            echo "chore: the implementer wrote no summary" > "$out/summary.md"
+          fi
+          rm -f factory-summary.md
+          git add -A
+          git diff --cached --binary "$BASE" > "$out/change.patch"
+          git diff --cached --stat "$BASE" | tail -n 40
+          bash scripts/factory/station.sh usage "${EXEC_FILE:-none}" > "$out/usage.txt"
+          echo "${CONCLUSION:-none}" | tr -cd '[:alnum:]_-' > "$out/conclusion.txt"
+          cat "$out/usage.txt"
+
+      - name: Hand the change to open-pr
+        if: always() && steps.base.outputs.sha != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: factory-change
+          path: ${{ runner.temp }}/change
+          retention-days: 30
+
+  open-pr:
+    name: open the PR
+    needs: [intake, implement]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The only job that writes to the repo. It runs no AI and no PR code.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE: ${{ github.event.issue.number }}
+      RUN_ID: ${{ needs.intake.outputs.run_id }}
+      SPEC_ID: ${{ needs.intake.outputs.spec_id }}
+      SPEC_PATH: ${{ needs.intake.outputs.spec_path }}
+      TIER: ${{ needs.intake.outputs.tier }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      # Copies taken before the change touches the tree, so the checks below
+      # cannot be changed by the change they check.
+      - name: Keep trusted copies of the checks
+        run: |
+          t="$RUNNER_TEMP/trusted"; mkdir -p "$t"
+          cp scripts/factory/check-paths.sh .ai/factory/guardrails.conf scripts/lib/ai-common.sh "$t/"
+          cp "$SPEC_PATH" "$t/spec.md"
+
+      - name: Download the change
+        uses: actions/download-artifact@v8
+        with:
+          name: factory-change
+          path: ${{ runner.temp }}/change
+
+      - name: Download the run record
+        uses: actions/download-artifact@v8
+        with:
+          name: factory-run-${{ needs.intake.outputs.run_id }}
+          path: .ai/runs/${{ needs.intake.outputs.run_id }}
+
+      - name: Apply and check the change
+        id: apply
+        run: |
+          c="$RUNNER_TEMP/change"; t="$RUNNER_TEMP/trusted"
+          source "$t/ai-common.sh"
+          ai_emit_event "$RUN_ID" Implementer AGENT_COMPLETED Implementation change.patch "$(cat "$c/conclusion.txt")"
+          ai_emit_event "$RUN_ID" Implementer AGENT_USAGE Implementation implement "$(head -n1 "$c/usage.txt" | tr -cd '[:alnum:] ._=')"
+          refuse() { printf '%s\n' "$@" > "$RUNNER_TEMP/why.txt"; exit 1; }
+          [ -s "$c/change.patch" ] || refuse "The implementer changed nothing. Its summary is in the run's factory-change artifact."
+          git apply --index --whitespace=nowarn "$c/change.patch" || refuse "The change does not apply to $DEFAULT_BRANCH."
+          if git diff --cached --raw | grep -qE '^:[0-9]+ (120000|160000) '; then
+            refuse "The change adds a symlink or a submodule; the factory never does."
+          fi
+          rc=0
+          git diff --cached --name-only --no-renames \
+            | bash "$t/check-paths.sh" --spec "$t/spec.md" --guardrails "$t/guardrails.conf" > "$RUNNER_TEMP/paths.txt" 2>&1 || rc=$?
+          if [ "$rc" != 0 ]; then
+            refuse "The change goes outside what the spec allows:" "$(sed 's/^/- /' "$RUNNER_TEMP/paths.txt" | head -n 30)"
+          fi
+          echo "files=$(git diff --cached --name-only | wc -l | tr -d ' ')" >> "$GITHUB_OUTPUT"
+
+      - name: Commit, open the PR and start the stations
+        run: |
+          c="$RUNNER_TEMP/change"
+          subject="$(head -n1 "$c/summary.md" | tr -cd '[:print:]' | tr -d '@`<>' | cut -c1-100)"
+          re='^(feat|fix|test|docs|refactor|perf|style|chore|build|ci)(\((mobile|server|infra|docs|l10n|sync|escrow|auth)\))?: [^ ].{2,}$'
+          [[ "$subject" =~ $re ]] || subject="chore: factory build of $SPEC_ID"
+          {
+            echo "$subject"
+            echo
+            echo "Built by the AI factory from the approved spec $SPEC_PATH (issue #$ISSUE)."
+            echo
+            echo "Spec: $SPEC_ID"
+            echo "Factory-Run-Id: $RUN_ID"
+            echo "Factory-Run: $RUN_URL"
+            echo "Co-Authored-By: Claude <noreply@anthropic.com>"
+          } > "$RUNNER_TEMP/commit.txt"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -F "$RUNNER_TEMP/commit.txt"
+          # A new branch only: a second build of the same spec fails here.
+          git push origin "HEAD:refs/heads/factory/$SPEC_ID"
+
+          for l in "factory|5319e7|Built by the AI factory (.ai/factory.md)" \
+                   "factory:build|5319e7|Owner only: build the approved spec this issue names (Spec: <id>)"; do
+            IFS='|' read -r name color desc <<< "$l"
+            gh label create "$name" --color "$color" --description "$desc" >/dev/null 2>&1 || true
+          done
+          {
+            echo "Built by the AI factory from an approved spec. The owner reviews and merges; the factory never merges."
+            echo
+            echo "- Spec: \`$SPEC_PATH\` (\`$SPEC_ID\`), tier $TIER from the spec"
+            echo "- Build run: $RUN_URL (artifacts \`factory-change\`, \`factory-run-$RUN_ID\`)"
+            echo "- Next: validation, risk tier, independent review and holdouts (Factory Stations). The gate then posts one summary comment and labels this PR \`READY_FOR_APPROVAL\` or \`factory:changes-requested\`."
+            echo
+            echo "Factory-Run-Id: $RUN_ID"
+            echo
+            echo "## Implementer summary"
+            echo
+            tail -n +2 "$c/summary.md" | sed -E 's/@([A-Za-z0-9])/@ \1/g' | head -c 8000
+            echo
+            echo
+            echo "Closes #$ISSUE"
+          } > "$RUNNER_TEMP/pr-body.md"
+          url="$(gh pr create --base "$DEFAULT_BRANCH" --head "factory/$SPEC_ID" --title "$subject" \
+                   --body-file "$RUNNER_TEMP/pr-body.md" --label factory)"
+          pr="${url##*/}"
+          echo "PR #$pr: $url"
+          source "$RUNNER_TEMP/trusted/ai-common.sh"
+          ai_emit_event "$RUN_ID" Orchestrator ARTIFACT_CREATED Delivery "PR #$pr" "$url"
+          gh workflow run factory-stations.yml --ref "factory/$SPEC_ID" -f pr="$pr" -f run_id="$RUN_ID"
+          ai_emit_event "$RUN_ID" Orchestrator TRANSFER Verification "PR #$pr" "stations started"
+          gh issue comment "$ISSUE" --body "Factory build of \`$SPEC_ID\`: PR #$pr opened. The stations are judging it now."
+
+      - name: Report a refused change
+        if: failure()
+        run: |
+          why="$(cat "$RUNNER_TEMP/why.txt" 2>/dev/null || echo "The build failed while opening the PR: $RUN_URL")"
+          # Never the checkout's copy: the refused change may be applied to it.
+          if [ -f "$RUNNER_TEMP/trusted/ai-common.sh" ]; then
+            source "$RUNNER_TEMP/trusted/ai-common.sh"
+            [ -d "$(ai_run_dir "$RUN_ID")" ] && ai_emit_event "$RUN_ID" Orchestrator BUILD_FAILED Delivery open-pr \
+              "$(printf '%s' "$why" | head -n1 | cut -c1-200)"
+          fi
+          # shellcheck disable=SC2016  # literal backticks for Markdown
+          printf 'Factory build of `%s` stopped:\n\n%s\n\nRun: %s\n\nFix the spec or its scope, then add the label `factory:build` again.\n' \
+            "$SPEC_ID" "$why" "$RUN_URL" > "$RUNNER_TEMP/comment.md"
+          gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/comment.md"
+          gh issue edit "$ISSUE" --remove-label factory:build || true
+
+      - name: Keep the run record
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: factory-run-${{ needs.intake.outputs.run_id }}
+          path: .ai/runs/${{ needs.intake.outputs.run_id }}
+          include-hidden-files: true
+          retention-days: 90
+          overwrite: true
+
+  report:
+    name: report a failed build
+    needs: [intake, implement]
+    if: always() && needs.intake.outputs.accepted == 'true' && needs.implement.result != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE: ${{ github.event.issue.number }}
+      RUN_ID: ${{ needs.intake.outputs.run_id }}
+      SPEC_ID: ${{ needs.intake.outputs.spec_id }}
+      RESULT: ${{ needs.implement.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Download the run record
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: factory-run-${{ needs.intake.outputs.run_id }}
+          path: .ai/runs/${{ needs.intake.outputs.run_id }}
+
+      - name: Record and report
+        run: |
+          source scripts/lib/ai-common.sh
+          [ -d "$(ai_run_dir "$RUN_ID")" ] && ai_emit_event "$RUN_ID" Implementer BUILD_FAILED Implementation implement "job $RESULT"
+          # shellcheck disable=SC2016  # literal backticks for Markdown
+          printf 'Factory build of `%s` failed in the implement station (%s): %s\n\nIs the `CLAUDE_CODE_OAUTH_TOKEN` secret set (.ai/factory.md)? Then add the label `factory:build` again.\n' \
+            "$SPEC_ID" "$RESULT" "$RUN_URL" > "$RUNNER_TEMP/comment.md"
+          gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/comment.md"
+          gh issue edit "$ISSUE" --remove-label factory:build || true
+
+      - name: Keep the run record
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: factory-run-${{ needs.intake.outputs.run_id }}
+          path: .ai/runs/${{ needs.intake.outputs.run_id }}
+          include-hidden-files: true
+          retention-days: 90
+          overwrite: true

@@ -108,7 +108,7 @@ Limits:
 - A status is only as trustworthy as the workflow that posted it: any workflow
   with `statuses: write` can post `factory/holdouts`. Whatever reads the
   status must check that the run behind it (its `target_url`) is this
-  workflow's; the factory's gate (phase 4) does.
+  workflow's; the factory's gate (`scripts/factory/gate.sh`) does.
 - The scenarios call the server's handlers and repositories and know some of
   its table indexes and status names. A refactor of those can turn a scenario
   into an `error` or a `fail` that only the owner can diagnose; the owner then

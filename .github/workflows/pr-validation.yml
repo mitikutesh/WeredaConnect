@@ -4,6 +4,9 @@ on:
   pull_request:
     branches: [main, develop]
     types: [opened, synchronize, reopened, ready_for_review]
+  # Factory Stations (factory-stations.yml) run this for the factory's own
+  # PRs: a PR opened with the workflow token starts no pull_request workflows.
+  workflow_call:
 
 # Cancel in-progress runs when a new commit is pushed
 concurrency:
@@ -104,6 +107,18 @@ jobs:
 
       - name: verify-holdouts.sh self-test
         run: bash scripts/factory/verify-holdouts.sh --self-test
+
+      - name: check-paths.sh self-test
+        run: bash scripts/factory/check-paths.sh --self-test
+
+      - name: intake.sh self-test
+        run: bash scripts/factory/intake.sh --self-test
+
+      - name: station.sh self-test
+        run: bash scripts/factory/station.sh --self-test
+
+      - name: gate.sh self-test
+        run: bash scripts/factory/gate.sh --self-test
 
   # E2E tests (run if mobile OR server changed)
   e2e-tests:
@@ -255,9 +270,30 @@ jobs:
           fetch-depth: 0
 
       - name: Run Gitleaks
+        if: github.event_name == 'pull_request'
         uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # From Factory Stations the event is workflow_dispatch, where the action
+      # scans the whole history rather than the PR. This scans what the action
+      # scans on a pull_request: the commits on the branch that are not on the
+      # default branch. Same gitleaks rules (.gitleaks.toml, .gitleaksignore).
+      - name: Run Gitleaks on the branch's own commits (factory)
+        if: github.event_name != 'pull_request'
+        env:
+          GITLEAKS_VERSION: 8.30.0
+          GITLEAKS_SHA256: 79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          [ -n "$BASE_BRANCH" ] || { echo "::error::no default branch in the event"; exit 1; }
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gitleaks.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          range="origin/$BASE_BRANCH..HEAD"
+          echo "Scanning $(git rev-list --count "$range") commits: $range"
+          "$RUNNER_TEMP/gitleaks" git --redact -v --exit-code 2 --log-opts "--no-merges $range" .
 
   # Security-relevant source-code lints (S1-04 onward). Cheap shell
   # checks that run on every PR regardless of path filter.
