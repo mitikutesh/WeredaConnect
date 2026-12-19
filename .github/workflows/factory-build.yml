@@ -131,9 +131,12 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
+      # A copy taken before Claude can edit the checkout, for the usage line.
       - name: Station config (model, turns, budget)
         id: cfg
-        run: bash scripts/factory/station.sh config implement
+        run: |
+          mkdir -p "$RUNNER_TEMP/trusted" && cp scripts/factory/station.sh "$RUNNER_TEMP/trusted/"
+          bash scripts/factory/station.sh config implement
 
       - name: Set up .NET 10
         uses: actions/setup-dotnet@v6
@@ -155,12 +158,6 @@ jobs:
           flutter pub get
           dart run build_runner build --delete-conflicting-outputs
 
-      - name: Set up Node
-        if: contains(needs.intake.outputs.platforms, 'admin')
-        uses: actions/setup-node@v7
-        with:
-          node-version: '20'
-
       # What the setup changed is not the implementer's work: the patch is
       # taken against this commit, and only ever applied to main by open-pr.
       - name: Baseline
@@ -173,6 +170,10 @@ jobs:
       - name: Implement (Claude)
         id: claude
         uses: anthropics/claude-code-action@v1
+        env:
+          # Best effort: keep the Claude and workflow tokens out of the builds
+          # and tests Claude runs (security.md of the action).
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1'
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -204,7 +205,7 @@ jobs:
           git add -A
           git diff --cached --binary "$BASE" > "$out/change.patch"
           git diff --cached --stat "$BASE" | tail -n 40
-          bash scripts/factory/station.sh usage "${EXEC_FILE:-none}" > "$out/usage.txt"
+          bash "$RUNNER_TEMP/trusted/station.sh" usage "${EXEC_FILE:-none}" > "$out/usage.txt"
           echo "${CONCLUSION:-none}" | tr -cd '[:alnum:]_-' > "$out/conclusion.txt"
           cat "$out/usage.txt"
 
@@ -221,7 +222,10 @@ jobs:
     needs: [intake, implement]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # The only job that writes to the repo. It runs no AI and no PR code.
+    # The only job that writes to the repo. It runs no AI and no PR code. The
+    # checkout keeps no credentials (the push passes its own), and the run
+    # record lives outside it, so the change applied to the checkout can
+    # neither reach the token nor shape what is uploaded.
     permissions:
       contents: write
       pull-requests: write
@@ -242,6 +246,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
 
       # Copies taken before the change touches the tree, so the checks below
       # cannot be changed by the change they check.
@@ -250,6 +255,7 @@ jobs:
           t="$RUNNER_TEMP/trusted"; mkdir -p "$t"
           cp scripts/factory/check-paths.sh .ai/factory/guardrails.conf scripts/lib/ai-common.sh "$t/"
           cp "$SPEC_PATH" "$t/spec.md"
+          git init -q "$RUNNER_TEMP/record"
 
       - name: Download the change
         uses: actions/download-artifact@v8
@@ -261,15 +267,15 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: factory-run-${{ needs.intake.outputs.run_id }}
-          path: .ai/runs/${{ needs.intake.outputs.run_id }}
+          path: ${{ runner.temp }}/record/.ai/runs/${{ needs.intake.outputs.run_id }}
 
       - name: Apply and check the change
         id: apply
         run: |
           c="$RUNNER_TEMP/change"; t="$RUNNER_TEMP/trusted"
-          source "$t/ai-common.sh"
-          ai_emit_event "$RUN_ID" Implementer AGENT_COMPLETED Implementation change.patch "$(cat "$c/conclusion.txt")"
-          ai_emit_event "$RUN_ID" Implementer AGENT_USAGE Implementation implement "$(head -n1 "$c/usage.txt" | tr -cd '[:alnum:] ._=')"
+          rec() { (cd "$RUNNER_TEMP/record" && source "$t/ai-common.sh" && ai_emit_event "$RUN_ID" "$@"); }
+          rec Implementer AGENT_COMPLETED Implementation change.patch "$(tr -cd '[:alnum:]_-' < "$c/conclusion.txt")"
+          rec Implementer AGENT_USAGE Implementation implement "$(head -n1 "$c/usage.txt" | tr -cd '[:alnum:] ._=')"
           refuse() { printf '%s\n' "$@" > "$RUNNER_TEMP/why.txt"; exit 1; }
           [ -s "$c/change.patch" ] || refuse "The implementer changed nothing. Its summary is in the run's factory-change artifact."
           git apply --index --whitespace=nowarn "$c/change.patch" || refuse "The change does not apply to $DEFAULT_BRANCH."
@@ -287,7 +293,12 @@ jobs:
       - name: Commit, open the PR and start the stations
         run: |
           c="$RUNNER_TEMP/change"
-          subject="$(head -n1 "$c/summary.md" | tr -cd '[:print:]' | tr -d '@`<>' | cut -c1-100)"
+          rec() { (cd "$RUNNER_TEMP/record" && source "$RUNNER_TEMP/trusted/ai-common.sh" && ai_emit_event "$RUN_ID" "$@"); }
+          # The implementer's text must not mention anyone or close an issue
+          # when the PR merges: "#12" becomes "# 12", and issue URLs break.
+          unref() { sed -E -e 's/@([A-Za-z0-9])/@ \1/g' -e 's/#([0-9])/# \1/g' \
+                           -e 's#/(issues|pull)/([0-9])#/\1/ \2#g' -e 's/([Gg][Hh])-([0-9])/\1- \2/g'; }
+          subject="$(head -n1 "$c/summary.md" | tr -cd '[:print:]' | tr -d '@`<>' | unref | cut -c1-100)"
           re='^(feat|fix|test|docs|refactor|perf|style|chore|build|ci)(\((mobile|server|infra|docs|l10n|sync|escrow|auth)\))?: [^ ].{2,}$'
           [[ "$subject" =~ $re ]] || subject="chore: factory build of $SPEC_ID"
           {
@@ -303,7 +314,10 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -F "$RUNNER_TEMP/commit.txt"
           # A new branch only: a second build of the same spec fails here.
-          git push origin "HEAD:refs/heads/factory/$SPEC_ID"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push origin "HEAD:refs/heads/factory/$SPEC_ID"
 
           for l in "factory|5319e7|Built by the AI factory (.ai/factory.md)" \
                    "factory:build|5319e7|Owner only: build the approved spec this issue names (Spec: <id>)"; do
@@ -321,7 +335,7 @@ jobs:
             echo
             echo "## Implementer summary"
             echo
-            tail -n +2 "$c/summary.md" | sed -E 's/@([A-Za-z0-9])/@ \1/g' | head -c 8000
+            tail -n +2 "$c/summary.md" | unref | head -c 8000
             echo
             echo
             echo "Closes #$ISSUE"
@@ -330,10 +344,9 @@ jobs:
                    --body-file "$RUNNER_TEMP/pr-body.md" --label factory)"
           pr="${url##*/}"
           echo "PR #$pr: $url"
-          source "$RUNNER_TEMP/trusted/ai-common.sh"
-          ai_emit_event "$RUN_ID" Orchestrator ARTIFACT_CREATED Delivery "PR #$pr" "$url"
+          rec Orchestrator ARTIFACT_CREATED Delivery "PR #$pr" "$url"
           gh workflow run factory-stations.yml --ref "factory/$SPEC_ID" -f pr="$pr" -f run_id="$RUN_ID"
-          ai_emit_event "$RUN_ID" Orchestrator TRANSFER Verification "PR #$pr" "stations started"
+          rec Orchestrator TRANSFER Verification "PR #$pr" "stations started"
           gh issue comment "$ISSUE" --body "Factory build of \`$SPEC_ID\`: PR #$pr opened. The stations are judging it now."
 
       - name: Report a refused change
@@ -341,10 +354,9 @@ jobs:
         run: |
           why="$(cat "$RUNNER_TEMP/why.txt" 2>/dev/null || echo "The build failed while opening the PR: $RUN_URL")"
           # Never the checkout's copy: the refused change may be applied to it.
-          if [ -f "$RUNNER_TEMP/trusted/ai-common.sh" ]; then
-            source "$RUNNER_TEMP/trusted/ai-common.sh"
-            [ -d "$(ai_run_dir "$RUN_ID")" ] && ai_emit_event "$RUN_ID" Orchestrator BUILD_FAILED Delivery open-pr \
-              "$(printf '%s' "$why" | head -n1 | cut -c1-200)"
+          if [ -f "$RUNNER_TEMP/trusted/ai-common.sh" ] && [ -d "$RUNNER_TEMP/record/.ai/runs/$RUN_ID" ]; then
+            (cd "$RUNNER_TEMP/record" && source "$RUNNER_TEMP/trusted/ai-common.sh" \
+              && ai_emit_event "$RUN_ID" Orchestrator BUILD_FAILED Delivery open-pr "$(printf '%s' "$why" | head -n1 | cut -c1-200)")
           fi
           # shellcheck disable=SC2016  # literal backticks for Markdown
           printf 'Factory build of `%s` stopped:\n\n%s\n\nRun: %s\n\nFix the spec or its scope, then add the label `factory:build` again.\n' \
@@ -357,8 +369,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: factory-run-${{ needs.intake.outputs.run_id }}
-          path: .ai/runs/${{ needs.intake.outputs.run_id }}
+          path: ${{ runner.temp }}/record/.ai/runs/${{ needs.intake.outputs.run_id }}
           include-hidden-files: true
+          if-no-files-found: ignore
           retention-days: 90
           overwrite: true
 

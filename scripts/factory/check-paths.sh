@@ -62,6 +62,16 @@ matches_any() {
   return 1
 }
 
+# guarded <path>: 0 when a guardrail matches, in any letter case: the owner's
+# macOS checkout does not tell CLAUDE.md from claude.md.
+guarded() {
+  local rc=1
+  shopt -s nocasematch
+  matches_any "$1" "${GUARD[@]}" && rc=0
+  shopt -u nocasematch
+  return "$rc"
+}
+
 check() {
   local scope=() p path bad=0 globs
   load_guardrails
@@ -78,7 +88,7 @@ check() {
   while IFS= read -r path || [ -n "$path" ]; do
     path="${path%$'\r'}"
     [ -n "$path" ] || continue
-    if matches_any "$path" "${GUARD[@]}"; then
+    if guarded "$path"; then
       echo "guardrail: $path"; bad=1
     elif [ -n "$SPEC" ] && ! matches_any "$path" "${scope[@]}"; then
       echo "outside scope: $path"; bad=1
@@ -128,6 +138,15 @@ EOF
   t "security lint is a guardrail"    1 "guardrail: scripts/check_no_pipe_to_shell.sh" $'scripts/check_no_pipe_to_shell.sh\n'
   t "gitleaks config is a guardrail"  1 "guardrail: .gitleaks.toml" $'.gitleaks.toml\n'
   t "specs are guardrails"            1 "guardrail: specs/features/x.md" $'specs/features/x.md\n'
+  t "a guardrail in another case"     1 "guardrail: .GITHUB/workflows/x.yml" $'.GITHUB/workflows/x.yml\n'
+  t "claude.md in lower case"         1 "guardrail: claude.md"              $'claude.md\n'
+  t "a nested CLAUDE.md"              1 "guardrail: server/CLAUDE.md"       $'server/CLAUDE.md\n'
+  t "CLAUDE.local.md"                 1 "guardrail: CLAUDE.local.md"        $'CLAUDE.local.md\n'
+  t "AGENTS.md"                       1 "guardrail: mobile/AGENTS.md"       $'mobile/AGENTS.md\n'
+  t "an MCP config"                   1 "guardrail: .mcp.json"              $'.mcp.json\n'
+  t "Claude skills"                   1 "guardrail: .claude/skills/x/SKILL.md" $'.claude/skills/x/SKILL.md\n'
+  t "admin until CI tests it"         1 "guardrail: admin/src/App.tsx"      $'admin/src/App.tsx\n'
+  t "scope stays case-sensitive"      1 "outside scope: Mobile/test/features/help/a.dart" $'Mobile/test/features/help/a.dart\n' --spec "$tmp/spec.md"
   t "every violation is listed"       1 "outside scope: server/src/A.cs" $'.github/x\nserver/src/A.cs\n' --spec "$tmp/spec.md"
   t "pattern-like path is data"       1 "outside scope: mobile/test/features/*" $'mobile/test/features/*\n' --spec "$tmp/spec.md"
   t "CRLF input is trimmed"           0 ""                                  $'mobile/test/features/help/a.dart\r\n' --spec "$tmp/spec.md"

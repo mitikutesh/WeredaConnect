@@ -4,7 +4,9 @@
 # token starts no pull_request workflows, so the stations run them here.
 #
 #   resolve     the PR is open, from this repo, into the default branch, and
-#               its head is the commit this run checked out
+#               its head is the commit this run checked out; finds the spec and
+#               the factory run id (from the PR body when not given), and checks
+#               that id names a Factory Build run of that spec
 #   validation  PR Validation (pr-validation.yml): tests, gitleaks, lints
 #   tier        Factory Risk Tier (factory-tier.yml): tier label, guardrail
 #               and scope checks for factory/* branches, factory/risk-tier
@@ -13,10 +15,15 @@
 #   review      an independent reviewer (claude-code-action) with a fresh
 #               context and read-only tools; it never sees the implementer's
 #               session, only the spec and the diff
-#   gate        scripts/factory/gate.sh: posts factory/review from the
-#               reviewer's verdict, then labels the PR READY_FOR_APPROVAL or
-#               factory:changes-requested, posts factory/gate, keeps one
-#               summary comment and appends the results to the run record
+#   gate        scripts/factory/gate.sh, pinned to the commit this run
+#               judged: posts factory/review from the reviewer's verdict, then
+#               labels the PR READY_FOR_APPROVAL or factory:changes-requested,
+#               posts factory/gate, keeps one summary comment and appends the
+#               results to the newest run record
+#
+# The review verdict and the holdout results reach the gate as job outputs,
+# never as artifacts: other jobs of this run execute the PR's code and could
+# upload an artifact of any name, but only a job sets its own outputs.
 #
 # The owner can run it again by hand for a factory PR: Actions > Factory
 # Stations > Run workflow, on the PR's branch, with its number. The factory
@@ -31,7 +38,7 @@ on:
         description: Number of the factory PR to judge
         required: true
       run_id:
-        description: The factory run id (factory-<spec id>-<build run id>), to extend its record
+        description: The factory run id (factory-<spec id>-<build run id>); empty takes it from the PR body
         required: false
         default: ''
 
@@ -49,7 +56,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
+      sha: ${{ steps.pr.outputs.sha }}
       spec_path: ${{ steps.pr.outputs.spec_path }}
       run_id: ${{ steps.pr.outputs.run_id }}
       build_run: ${{ steps.pr.outputs.build_run }}
@@ -81,16 +90,28 @@ jobs:
           [ "$base" = "$DEFAULT_BRANCH" ] || fail "PR #$PR goes into $base, not $DEFAULT_BRANCH"
           [ "$sha" = "$GITHUB_SHA" ] || fail "PR #$PR head moved to $sha after this run started ($GITHUB_SHA); run it again"
           spec_path="$(bash scripts/factory/intake.sh --spec-path "$spec_id")" || fail "no spec on $DEFAULT_BRANCH has id $spec_id"
-          if [ -n "$RUN_ID" ]; then
-            printf '%s' "$RUN_ID" | grep -qE '^factory-[A-Za-z0-9][A-Za-z0-9._-]{0,63}-[0-9]{1,15}$' || fail "bad run_id"
-            [ "${RUN_ID%-*}" = "factory-$spec_id" ] || fail "run_id $RUN_ID is not a run of $spec_id"
-            echo "build_run=${RUN_ID##*-}" >> "$GITHUB_OUTPUT"
+          # A run by hand passes no run id: take the one the build wrote into
+          # the PR body (its first such line, above the implementer's summary).
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID="$(gh api "repos/$GH_REPO/pulls/$PR" --jq '(.body // "") | split("\n") | map(sub("\r$"; ""))
+                      | map(select(startswith("Factory-Run-Id: "))) | first // "" | sub("^Factory-Run-Id: "; "")')"
           fi
+          [ -n "$RUN_ID" ] || fail "no run_id given and no Factory-Run-Id line in the body of PR #$PR"
+          printf '%s' "$RUN_ID" | grep -qE '^factory-[A-Za-z0-9][A-Za-z0-9._-]{0,63}-[0-9]{1,15}$' || fail "bad run_id"
+          [ "${RUN_ID%-*}" = "factory-$spec_id" ] || fail "run_id $RUN_ID is not a run of $spec_id"
+          build_run="${RUN_ID##*-}"
+          build="$(gh api "repos/$GH_REPO/actions/runs/$build_run" --jq '"\(.path) \(.event)"')" \
+            || fail "run $build_run of $RUN_ID not found"
+          path="${build% *}"; event="${build##* }"
+          [ "${path%%@*}" = ".github/workflows/factory-build.yml" ] && [ "$event" = "issues" ] \
+            || fail "run $build_run is not a Factory Build run ($build)"
           {
+            echo "sha=$sha"
             echo "spec_path=$spec_path"
             echo "run_id=$RUN_ID"
+            echo "build_run=$build_run"
           } >> "$GITHUB_OUTPUT"
-          echo "PR #$PR head $sha, spec $spec_path, run ${RUN_ID:-none}"
+          echo "PR #$PR head $sha, spec $spec_path, run $RUN_ID"
 
   validation:
     name: validation
@@ -136,6 +157,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      verdict: ${{ steps.claude.outputs.structured_output }}
+      usage: ${{ steps.keep.outputs.usage }}
     steps:
       - name: Check out the PR head
         uses: actions/checkout@v7
@@ -170,7 +194,9 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          # The build job dispatches this run with the workflow token.
+          # The build job dispatches this run with the workflow token. The
+          # action does not check the actor of a workflow_dispatch run
+          # (security.md); this only keeps a bot actor from being refused.
           allowed_bots: 'github-actions[bot]'
           prompt: |
             Read factory-review-prompt.md at the repository root and follow it exactly.
@@ -183,6 +209,7 @@ jobs:
             --json-schema '{"type":"object","additionalProperties":false,"required":["verdict","summary","findings"],"properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["severity","file","summary"],"properties":{"severity":{"type":"string","enum":["blocker","major","minor"]},"file":{"type":"string"},"line":{"type":"integer"},"summary":{"type":"string"}}}}}}'
 
       - name: Keep the verdict and usage
+        id: keep
         if: always()
         env:
           VERDICT: ${{ steps.claude.outputs.structured_output }}
@@ -192,8 +219,10 @@ jobs:
           printf '%s' "$VERDICT" > "$RUNNER_TEMP/review/review.json"
           bash "$RUNNER_TEMP/trusted/station.sh" usage "${EXEC_FILE:-none}" > "$RUNNER_TEMP/review/usage.txt"
           cat "$RUNNER_TEMP/review/usage.txt"
+          echo "usage=$(head -n1 "$RUNNER_TEMP/review/usage.txt" | tr -cd '[:alnum:] ._=')" >> "$GITHUB_OUTPUT"
 
-      - name: Hand them to the gate
+      # For people reading the run; the gate takes the job outputs.
+      - name: Keep the review with the run
         if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -227,45 +256,32 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      - name: Download the review
-        continue-on-error: true
-        uses: actions/download-artifact@v8
-        with:
-          name: factory-review
-          path: ${{ runner.temp }}/review
-
-      - name: Download the holdout results
-        continue-on-error: true
-        uses: actions/download-artifact@v8
-        with:
-          name: holdouts-results
-          path: ${{ runner.temp }}/holdouts
-
-      - name: Download the run record from the build
-        if: needs.resolve.outputs.run_id != ''
-        continue-on-error: true
-        uses: actions/download-artifact@v8
-        with:
-          name: factory-run-${{ needs.resolve.outputs.run_id }}
-          path: .ai/runs/${{ needs.resolve.outputs.run_id }}
-          run-id: ${{ needs.resolve.outputs.build_run }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+      # The newest record of this run id, from a build or an earlier stations
+      # run, so every stations run extends the whole record.
+      - name: Fetch the run record
+        run: bash scripts/factory/gate.sh --fetch-record --run "$RUN_ID"
 
       - name: Decide
         env:
+          SHA: ${{ needs.resolve.outputs.sha }}
           VALIDATION: ${{ needs.validation.result }}
           REVIEW_JOB: ${{ needs.review.result }}
+          VERDICT: ${{ needs.review.outputs.verdict }}
+          USAGE: ${{ needs.review.outputs.usage }}
+          HOLDOUTS: ${{ needs.holdouts.outputs.results }}
         run: |
+          d="$RUNNER_TEMP/in"; mkdir -p "$d"
+          printf '%s' "$VERDICT" > "$d/review.json"
+          printf '%s\n' "$USAGE" > "$d/usage.txt"
+          printf '%s' "$HOLDOUTS" > "$d/holdouts.json"
           build_url="$GITHUB_SERVER_URL/$GH_REPO/actions/runs/$BUILD_RUN"
-          links="Runs: ${BUILD_RUN:+[build]($build_url), }[stations]($RUN_URL). Artifacts: \`factory-review\`, \`holdouts-results\`${RUN_ID:+, \`factory-run-$RUN_ID\` (events.jsonl)}."
-          args=(--pr "$PR" --validation "$VALIDATION" --post-review --review-job "$REVIEW_JOB"
-                --review "$RUNNER_TEMP/review/review.json" --usage "$RUNNER_TEMP/review/usage.txt"
-                --holdouts "$RUNNER_TEMP/holdouts/results.json" --links "$links")
-          if [ -n "$RUN_ID" ] && [ -d ".ai/runs/$RUN_ID" ]; then args+=(--run "$RUN_ID"); fi
-          bash scripts/factory/gate.sh "${args[@]}"
+          links="Runs: [build]($build_url), [stations]($RUN_URL). Record: artifact \`factory-run-$RUN_ID\` (events.jsonl), newest copy."
+          bash scripts/factory/gate.sh --pr "$PR" --sha "$SHA" --validation "$VALIDATION" \
+            --post-review --review-job "$REVIEW_JOB" --review "$d/review.json" --usage "$d/usage.txt" \
+            --holdouts "$d/holdouts.json" --links "$links" --run "$RUN_ID"
 
       - name: Keep the run record
-        if: always() && needs.resolve.outputs.run_id != ''
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: factory-run-${{ needs.resolve.outputs.run_id }}
@@ -273,3 +289,4 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 90
+          overwrite: true

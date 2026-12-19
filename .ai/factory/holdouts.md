@@ -73,8 +73,10 @@ It costs about 6 to 10 Actions minutes a run (server build plus LocalStack).
 The workflow runs from main (`pull_request_target`, PRs into main only). One
 job fetches the holdouts with the deploy key, another runs them against the PR
 head checked out without credentials and never prints test output, and a third
-validates the results, posts the status and deletes the fetched copy. Fork PRs
-are skipped.
+validates the results, posts the status and deletes the fetched copy. The
+results pass from the run job to the status job (and to the factory gate) as a
+job output, not an artifact, so no other job can swap them. Fork PRs are
+skipped.
 
 With `--run-id <id>` the verifier also writes `.ai/runs/<id>/holdouts.json` and
 appends to that run's `events.jsonl` one `AGENT_COMPLETED` event (agent

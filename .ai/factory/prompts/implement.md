@@ -14,7 +14,6 @@ headless in GitHub Actions. Your only input is one spec the owner approved.
    - server: `cd server && dotnet build && dotnet test --filter "Category!=Integration"`
    - mobile: `cd mobile && flutter analyze && flutter test <the test files you touched>`
    - web, when mobile code changed: `cd mobile && flutter build web --no-tree-shake-icons`
-   - admin: `cd admin && npm ci && npm test`
 5. Write `factory-summary.md` at the repository root. Its first line is the
    commit subject, in Conventional Commits form, for example
    `test(mobile): cover the help screen` or `fix(l10n): add the missing Oromo strings`

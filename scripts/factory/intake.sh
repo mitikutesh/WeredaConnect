@@ -117,6 +117,10 @@ run() {
       --head-root "$base" "${spec#"$base"/}" 2>&1)"; then
     refusals+=("${spec#"$base"/} fails the spec lint: $(printf '%s' "$lint" | grep -v '^ok' | head -n3 | tr '\n' ' ')")
   fi
+  # PR Validation runs no admin tests yet (guardrails.conf keeps admin/ out).
+  if [ "$(yq --front-matter=extract '(.platforms // []) | map(select(. == "admin")) | length' "$spec" 2>/dev/null)" != "0" ]; then
+    refusals+=("${spec#"$base"/} lists the admin platform: PR Validation runs no admin tests yet, so the factory does not build admin changes")
+  fi
   if [ "$(api_refs "$id" | jq 'length')" != "0" ]; then
     refusals+=("a branch factory/$id already exists: one build per spec; delete the branch (and close its PR) to build again")
   fi
@@ -154,6 +158,7 @@ self_test() {
   mk other.md   '.id = "FAC-OTHER" | .status = "approved" | .approved_by = "someone" | .approved_at = "2026-12-19"'
   mk t3.md      '.id = "FAC-T3" | .risk_tier = "T3" | .scope.paths = ["server/src/Services/EscrowService.cs"] | .status = "approved" | .approved_by = "owner" | .approved_at = "2026-12-19"'
   mk t2.md      '.id = "FAC-T2" | .risk_tier = "T2" | .status = "approved" | .approved_by = "owner" | .approved_at = "2026-12-19"'
+  mk admin.md   '.id = "FAC-ADMIN" | .platforms = ["admin"] | .status = "approved" | .approved_by = "owner" | .approved_at = "2026-12-19"'
   mk low.md     '.id = "FAC-LOW" | .risk_tier = "T1" | .scope.paths = ["server/src/Services/EscrowService.cs"] | .status = "approved" | .approved_by = "owner" | .approved_at = "2026-12-19"'
   cp "$tmp/base/specs/features/ok.md" "$tmp/link-target.yaml"
   yq --front-matter=process -i '.id = "FAC-LINK"' "$tmp/link-target.yaml"
@@ -190,6 +195,7 @@ self_test() {
   t "pull request is refused"          1 "is a pull request"        'Spec: FAC-OK' open '[]' yes
   t "id with a slash is not an id"     1 "needs a line"             'Spec: ../x'
   t "a longer branch name is not this spec's" 0 "spec_id=FAC-OK"   'Spec: FAC-OK' open '["refs/heads/factory/FAC-OK-2"]'
+  t "admin is refused (no CI tests)"   1 "lists the admin platform"  'Spec: FAC-ADMIN'
   t "T2 is above the default T1"       1 "above the factory's autonomy level T1" 'Spec: FAC-T2'
   mkdir -p "$tmp/base/.ai/factory"
   echo 'intake.max_tier=T2' > "$tmp/base/.ai/factory/stations.conf"

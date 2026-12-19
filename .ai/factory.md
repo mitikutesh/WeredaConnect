@@ -42,8 +42,9 @@ Factory Stations (factory-stations.yml, on factory/<id>)
   tier        Factory Risk Tier: tier label, factory/risk-tier
   holdouts    Factory Holdouts: hidden scenarios, factory/holdouts
   review      Claude with a fresh context and read-only tools: spec + diff
-  gate        gate.sh: factory/review, factory/gate, one summary comment,
-              READY_FOR_APPROVAL or factory:changes-requested
+  gate        gate.sh, pinned to the judged commit: factory/review,
+              factory/gate, one summary comment, READY_FOR_APPROVAL or
+              factory:changes-requested
   |
   v
 owner reviews and merges (or closes)
@@ -60,23 +61,36 @@ reusable workflows.
 |---|---|---|---|
 | intake | `intake.sh` from main | contents read, issues write | 5 min |
 | implement | claude-code-action, `--permission-mode acceptEdits`: edits, builds, tests and formatters only; no git commit or push, no `gh`, no network tools | contents read | 60 min, `max_turns` and `max_budget_usd` from `stations.conf` |
-| open-pr | bash only, no AI and no code from the change | contents write, pull requests write, issues write, actions write | 10 min |
+| open-pr | bash only, no AI and no code from the change; the checkout keeps no credentials and the run record lives outside it | contents write, pull requests write, issues write, actions write | 10 min |
 | validation | `pr-validation.yml` | contents read, pull requests read | its own jobs |
 | tier | `factory-tier.yml`, `pr-tier.sh` from main | statuses, labels | 5 min |
 | holdouts | `factory-holdouts.yml`, `verify-holdouts.sh` from main | see `.ai/factory/holdouts.md` | 25 min |
 | review | claude-code-action, `--permission-mode default` with Read, Glob and Grep only, a JSON verdict (`--json-schema`) | contents read, pull requests read | 20 min, caps from `stations.conf` |
-| gate | `gate.sh` from main | statuses write, pull requests write, issues write, actions read | 5 min |
+| gate | `gate.sh` from main; takes the verdict and the holdout results as job outputs, never as artifacts | statuses write, pull requests write, issues write, actions read | 5 min |
 
 Concurrency: one build per issue (`factory-build-<issue>`), one stations run
 per PR (`factory-stations-<pr>`), and the holdouts and tier keep their own
 per-PR groups. None cancels a run in progress.
 
-The reviewer passes (`factory/review` success) only with the verdict `approve`
-and no blocker or major finding. The gate is ready only when PR Validation
-succeeded, `factory/risk-tier`, `factory/holdouts` and `factory/review` are
-success on the head, each posted by the factory's own workflows (it checks the
-run behind each status: the workflow file and the event), and the tier is not
-T3.
+The reviewer passes (`factory/review` success) only when its job succeeded,
+the verdict is `approve` and no finding is a blocker or major. The gate judges
+the commit the stations ran on. It is ready only when:
+
+- PR Validation succeeded on that commit;
+- `factory/risk-tier`, `factory/holdouts` and `factory/review` are success on
+  it, each from a run of the factory's own workflows for that commit (the gate
+  checks the run behind each status: workflow file, event and head commit);
+- the tier is not T3;
+- the PR head is still that commit. If someone pushed while the stations ran,
+  the gate decides nothing: it drops `READY_FOR_APPROVAL`, fails `factory/gate`
+  on the judged commit and asks for a new stations run.
+
+A status names its own run, so that check is about provenance, not a
+signature. It holds because only the factory's own jobs get `statuses: write`;
+the repo's default workflow token is read-only. Inside a stations run, the
+review verdict and the holdout results travel as job outputs: other jobs there
+run the PR's code and could upload an artifact of any name, but only a job
+sets its own outputs.
 
 ## Autonomy and tiers
 
@@ -92,10 +106,18 @@ classifier always run from main.
 ## Guardrails
 
 The factory may never change what checks it. `.ai/factory/guardrails.conf`
-lists those paths: workflows, `.claude/` settings, hooks, agents and commands,
-CLAUDE.md, the factory's docs, rules and scripts, specs, the gitleaks and
-pre-commit config, the security lints, the AOT rules, and anything named like
-a holdout. It is enforced twice, both from main's copy:
+lists those paths, matched in any letter case:
+
+- workflows;
+- everything a later agent session would load: `.claude/`, `.mcp.json`, and
+  `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md` at any depth;
+- the factory's docs, rules and scripts, and the specs;
+- the gitleaks and pre-commit config, the security lints and the AOT rules;
+- anything named like a holdout;
+- `admin/` and `website/`, until PR Validation tests them (intake also refuses
+  specs for the admin platform).
+
+It is enforced twice, both from main's copy:
 
 1. `open-pr` refuses the change before a PR exists.
 2. `pr-tier.sh` fails `factory/risk-tier` for any `factory/*` PR that touches a
@@ -115,9 +137,12 @@ a holdout. It is enforced twice, both from main's copy:
 
 A build's run id is `factory-<spec id>-<build run id>`. Its record is
 `.ai/runs/<run id>/events.jsonl` (the same format as the orchestrator's,
-`scripts/lib/ai-common.sh`), kept as the artifact `factory-run-<run id>`: the
-build run starts it, and the stations run downloads it, appends to it and
-uploads it again. The newest artifact of that name is the whole record.
+`scripts/lib/ai-common.sh`), kept as the artifact `factory-run-<run id>`. The
+build run starts it. Each stations run takes the newest artifact of that name
+from a Factory Build or Factory Stations run (`gate.sh --fetch-record`),
+appends to it and uploads it again, so the newest artifact is the whole
+record. When none is left (artifacts expire after 90 days), the record starts
+again and says so.
 
 | Event | Agent | artifact | summary |
 |---|---|---|---|
@@ -131,6 +156,7 @@ uploads it again. The newest artifact of that name is the whole record.
 | `HOLDOUT_RESULT` | Verifier | scenario id | `passed`, `failed`, `missing` or `unlisted` |
 | `REVIEW_FINDINGS` | Reviewer | `review.json` | `blocker=<n> major=<n> minor=<n>` |
 | `DECISION` | Gate | `PR #<n>` | `READY_FOR_APPROVAL` or `CHANGES_REQUESTED` |
+| `STATE_CHANGED` | Gate | `PR #<n>` | `stale: ...; no decision` when the head moved during the stations run |
 | `BUILD_FAILED` | Implementer, Orchestrator | station | why |
 
 ## Setup (once)
@@ -158,9 +184,9 @@ uploads it again. The newest artifact of that name is the whole record.
 
 One build per spec: to build it again, close the PR and delete the branch
 `factory/<id>`. After pushing to a factory PR yourself, run **Factory
-Stations** by hand on its branch with its number: the push drops
-`READY_FOR_APPROVAL`, and tier and holdouts re-run on their own, but the
-review and the gate do not.
+Stations** by hand on its branch with its number (the run id comes from the
+PR body): the push drops `READY_FOR_APPROVAL`, and tier and holdouts re-run on
+their own, but the review and the gate do not.
 
 ## Switching auth
 
@@ -197,6 +223,14 @@ Stations are model-independent: the model and caps live in
   could misuse that token, so rotate it if a spec ever looks wrong.
 - The reviewer and the holdouts can miss things; the owner's review is the
   last gate.
+- The guardrail and scope check covers `factory/*` branches only. PRs that an
+  agent opens from an interactive session on the owner's account are the
+  owner's own PRs and get the owner's review; they are not checked this way.
+- The holdouts run the PR's code in the job that writes their results, so a
+  deliberately malicious change could fake them there
+  (`.ai/factory/holdouts.md`). Other jobs cannot.
+- Admin and website changes stay out of the factory until PR Validation tests
+  them.
 - Budgets: each build costs at most `implement.max_budget_usd` plus
   `review.max_budget_usd` in tokens, and Actions minutes for validation and
   holdouts.

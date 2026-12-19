@@ -14,17 +14,24 @@
 # Ready when all of these hold, else changes are requested:
 #   - validation (PR Validation) succeeded
 #   - the commit statuses factory/risk-tier, factory/holdouts and
-#     factory/review on the head are success (missing or pending is not), and
-#     each was posted by the factory's own workflow: its target_url is a run of
-#     this repo from factory-stations.yml, or from factory-tier.yml (tier) or
-#     factory-holdouts.yml (holdouts), started by pull_request_target or
-#     workflow_dispatch. Any workflow with statuses: write could post the same
-#     context, so a status from anywhere else counts as untrusted.
+#     factory/review on the judged commit are success (missing or pending is
+#     not), and each was posted by the factory's own workflow for that commit:
+#     its target_url is a run of this repo from factory-stations.yml, or from
+#     factory-tier.yml (tier) or factory-holdouts.yml (holdouts), started by
+#     pull_request_target or workflow_dispatch, whose head is the judged
+#     commit. A status names its own target_url, so this checks provenance; it
+#     is not a signature. It holds because only the factory's own jobs get
+#     statuses: write (the repo's default workflow token is read-only).
 #   - the PR is not tier:T3 (T3 is always human-led)
+#   - the PR head is still the judged commit (--sha). If it moved while the
+#     stations ran, nothing is decided: READY_FOR_APPROVAL is dropped, the
+#     summary says to run the stations again, and factory/gate fails on the
+#     judged commit.
 #
 # With --post-review it first turns the reviewer's structured verdict into the
 # status factory/review: success when the verdict is approve and no finding is
-# a blocker or major, failure otherwise, error when there is no valid verdict.
+# a blocker or major, failure otherwise, error when there is no valid verdict
+# or the review job (--review-job) did not succeed.
 #
 # It then sets one of the labels READY_FOR_APPROVAL or factory:changes-requested,
 # posts the status factory/gate, keeps one summary comment up to date, and
@@ -34,15 +41,23 @@
 #
 # Usage:
 #   GH_REPO=o/r RUN_URL=<this run> bash scripts/factory/gate.sh --pr <n> --validation <result>
+#        [--sha <judged commit>]
 #        [--review <review.json> [--post-review] [--review-job <result>]]
 #        [--holdouts <results.json>] [--usage <file>] [--run <id>]
 #        [--links <markdown>] [--dry-run]
+#   GH_REPO=o/r bash scripts/factory/gate.sh --fetch-record --run <id>
+#        Puts the newest factory-run-<id> artifact of a Factory Build or Factory
+#        Stations run into .ai/runs/<id>. With none, it starts the record again
+#        and says so in it.
 #   bash scripts/factory/gate.sh --self-test
 #
 #   --validation  the PR Validation job result: success, failure, cancelled, skipped
+#   --sha         the commit the stations judged (default: the PR head now)
 #   --usage       the reviewer's usage line (scripts/factory/station.sh usage)
-#   --fixtures <dir>  read pr.json, statuses.json, labels.json and runs.json
-#                     ({"<run id>": {path, event}}) from <dir> (implies --dry-run)
+#   --run         factory-<spec id>-<build run id>
+#   --fixtures <dir>  read pr.json, statuses.json, labels.json, runs.json
+#                     ({"<run id>": {path, event, head_sha}}) and artifacts.json
+#                     from <dir> (implies --dry-run)
 # Exit: 0 decided (ready or not), 2 bad usage or API error.
 
 set -euo pipefail
@@ -51,7 +66,9 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SELF="$SCRIPT_DIR/$(basename "$0")"
 MARKER="<!-- factory-gate -->"
 PR=""; VALIDATION=""; REVIEW=""; POST_REVIEW=0; REVIEW_JOB=""; HOLDOUTS=""; USAGE=""
-RUN=""; LINKS=""; DRY_RUN=0; FIXTURES=""
+RUN=""; LINKS=""; DRY_RUN=0; FIXTURES=""; PIN=""; MODE=decide
+RUN_RE='^factory-[A-Za-z0-9][A-Za-z0-9._-]{0,63}-[0-9]{1,15}$'
+US=$'\x1f'
 SERVER_URL="${GITHUB_SERVER_URL:-https://github.com}"
 CONTEXTS="factory/risk-tier factory/holdouts factory/review"
 
@@ -63,38 +80,52 @@ api() { # api <fixture name> <gh api args...>: a fixture file or the API
   else gh api "$@"; fi
 }
 
-# The newest status of each context on the head (the API lists newest first).
-latest_status() { # latest_status <statuses.json> <context>  ->  "state<TAB>description<TAB>target_url"
+# The newest status of each context on the commit (the API lists newest first).
+# Fields are split by the unit separator, not a tab: tabs are whitespace to
+# read, so an empty description would shift the url into it.
+latest_status() { # latest_status <statuses.json> <context>  ->  "state US description US target_url"
   jq -r --arg c "$2" '[.[] | select(.context == $c)] | first // {state:"missing", description:"not reported"}
-    | "\(.state)\t\(.description // "" | gsub("[\r\n\t|]"; " "))\t\(.target_url // "" | gsub("[\r\n\t ]"; ""))"' "$1"
+    | "\(.state)\u001f\(.description // "" | gsub("[\r\n\t|\u001f]"; " "))\u001f\(.target_url // "" | gsub("[\r\n\t \u001f]"; ""))"' "$1"
+}
+
+run_info() { # run_info <run id>  ->  {path, event, head_sha}
+  if [ -n "$FIXTURES" ]; then jq -c --arg id "$1" '.[$id] // {}' "$FIXTURES/runs.json" 2>/dev/null || echo '{}'
+  else gh api "repos/$GH_REPO/actions/runs/$1" --jq '{path, event, head_sha}' 2>/dev/null || echo '{}'; fi
 }
 
 # Text from a station into Markdown: no table pipes, backticks, HTML or mentions.
 clean() { tr -cd '[:alnum:][:space:].,:;()_/#*+=!?-' | tr '\n\r\t' '   ' | cut -c1-"${1:-200}"; }
 JQ_CLEAN='def c(n): tostring | gsub("[^A-Za-z0-9 .,:;()_/#*+=!?-]"; " ") | .[:n];'
 
-# trusted <context> <target_url>: prints "yes" or why not.
+# trusted <context> <target_url> <judged sha>: prints "yes" or why not.
 trusted() {
-  local ctx="$1" url="$2" id info path event allowed
+  local ctx="$1" url="$2" judged="$3" id info path event head allowed
   if [[ ! "$url" =~ ^${SERVER_URL}/${GH_REPO}/actions/runs/([0-9]{1,15})(/|$) ]]; then
     echo "not posted by a run of this repo"; return
   fi
   id="${BASH_REMATCH[1]}"
-  if [ -n "$FIXTURES" ]; then info="$(jq -c --arg id "$id" '.[$id] // {}' "$FIXTURES/runs.json" 2>/dev/null || echo '{}')"
-  else info="$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '{path, event}' 2>/dev/null || echo '{}')"; fi
+  info="$(run_info "$id")"
   path="$(jq -r '.path // "" | sub("@.*$"; "")' <<< "$info")"
   event="$(jq -r '.event // ""' <<< "$info")"
+  head="$(jq -r '.head_sha // ""' <<< "$info")"
   case "$ctx" in
     factory/risk-tier) allowed=".github/workflows/factory-stations.yml .github/workflows/factory-tier.yml" ;;
     factory/holdouts)  allowed=".github/workflows/factory-stations.yml .github/workflows/factory-holdouts.yml" ;;
     *)                 allowed=".github/workflows/factory-stations.yml" ;;
   esac
   case " $allowed " in *" $path "*) ;; *) echo "posted by ${path:-an unknown workflow}"; return ;; esac
-  case "$event" in pull_request_target|workflow_dispatch) echo "yes" ;; *) echo "posted by a ${event:-unknown} run" ;; esac
+  case "$event" in pull_request_target|workflow_dispatch) ;; *) echo "posted by a ${event:-unknown} run"; return ;; esac
+  # A pull_request_target run's head is the PR head; a workflow_dispatch run's
+  # is the commit it ran on, and that commit's copy of the workflow.
+  [ "$head" = "$judged" ] || { echo "posted by a run of another commit"; return; }
+  echo "yes"
 }
 
 # review_status: "state<TAB>description" for factory/review from the reviewer's verdict.
 review_status() {
+  if [ -n "$REVIEW_JOB" ] && [ "$REVIEW_JOB" != "success" ]; then
+    printf 'error\tThe review job did not succeed (%s)\n' "$(printf '%s' "$REVIEW_JOB" | tr -cd '[:alnum:]_-')"; return
+  fi
   if [ -z "$REVIEW" ] || [ ! -s "$REVIEW" ]; then
     printf 'error\tThe reviewer gave no verdict (job %s)\n' "${REVIEW_JOB:-unknown}"; return
   fi
@@ -113,18 +144,21 @@ review_status() {
 }
 
 run() {
-  local work pr sha labels statuses tier_label ready=1 rows="" ctx st desc url why n state reason
+  local work pr sha head labels statuses tier_label ready=1 rows="" ctx st desc url why n state reason
   : "${GH_REPO:?set GH_REPO}"
   [[ "$PR" =~ ^[1-9][0-9]{0,6}$ ]] || die "--pr needs a PR number"
   case "$VALIDATION" in success|failure|cancelled|skipped) ;; *) die "--validation must be success, failure, cancelled or skipped" ;; esac
+  [ -z "$PIN" ] || [[ "$PIN" =~ ^[0-9a-f]{40}$ ]] || die "--sha needs a full commit sha"
+  [ -z "$RUN" ] || [[ "$RUN" =~ $RUN_RE ]] || die "--run needs a factory run id"
   work="$(mktemp -d)"
   # shellcheck disable=SC2064
   trap "rm -rf '$work'" EXIT
 
   api pr "repos/$GH_REPO/pulls/$PR" > "$work/pr.json"
   pr="$work/pr.json"
-  sha="$(jq -r '.head.sha' "$pr")"
-  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "could not read the head of PR #$PR"
+  head="$(jq -r '.head.sha' "$pr")"
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || die "could not read the head of PR #$PR"
+  sha="${PIN:-$head}"
   api statuses "repos/$GH_REPO/commits/$sha/statuses?per_page=100" > "$work/statuses.json"
   statuses="$work/statuses.json"
 
@@ -146,6 +180,8 @@ run() {
   labels="$(api labels "repos/$GH_REPO/issues/$PR/labels" --jq '[.[].name]' | jq -r '.[]')"
   tier_label="$(grep -E '^tier:T[0-3]$' <<< "$labels" | head -n1 || true)"
 
+  if [ "$head" != "$sha" ]; then stale "$sha" "$head" "$labels" "$work"; return 0; fi
+
   # Validation
   if [ "$VALIDATION" = "success" ]; then st="success"; else st="failure"; ready=0; fi
   rows+="| Validation (PR Validation) | $st | job $VALIDATION |"$'\n'
@@ -153,9 +189,9 @@ run() {
   # Stations that post a status, from the factory's own workflows only
   : > "$work/station-results.tsv"
   for ctx in $CONTEXTS; do
-    IFS=$'\t' read -r st desc url < <(latest_status "$statuses" "$ctx")
+    IFS="$US" read -r st desc url < <(latest_status "$statuses" "$ctx")
     if [ "$st" != "missing" ]; then
-      why="$(trusted "$ctx" "$url")"
+      why="$(trusted "$ctx" "$url" "$sha")"
       if [ "$why" != "yes" ]; then desc="untrusted: $why"; st="untrusted"; fi
     fi
     [ "$st" = "success" ] || ready=0
@@ -223,6 +259,69 @@ run() {
   if [ -n "$RUN" ]; then record "$ready" "$work/station-results.tsv"; fi
 }
 
+# The head moved while the stations ran: decide nothing, say so, and fail
+# factory/gate on the judged commit. The new head needs a stations run of its own.
+stale() {
+  local judged="$1" head="$2" labels="$3" work="$4"
+  local reason="Stale: the PR head moved to ${head:0:12}; run Factory Stations again"
+  {
+    echo "$MARKER"
+    echo "## Factory: stale run"
+    echo
+    echo "The stations judged \`${judged:0:12}\`, but the PR head moved to \`${head:0:12}\` while they ran, so nothing was decided. Run **Factory Stations** again on this PR's branch with its number."
+    if [ -n "$LINKS" ]; then echo; printf '%s\n' "$LINKS"; fi
+  } > "$work/comment.md"
+  echo "gate: PR #$PR stale: judged ${judged:0:12}, head ${head:0:12}"
+  if [ "$DRY_RUN" = 1 ]; then
+    echo "would label: -READY_FOR_APPROVAL"
+    echo "would post factory/gate failure on ${judged:0:12}"
+    cat "$work/comment.md"
+  else
+    if grep -qxF READY_FOR_APPROVAL <<< "$labels"; then
+      gh api -X DELETE "repos/$GH_REPO/issues/$PR/labels/READY_FOR_APPROVAL" >/dev/null
+    fi
+    write_comment "$work/comment.md"
+    gh api "repos/$GH_REPO/statuses/$judged" -f state=failure -f context=factory/gate \
+      -f description="$reason" ${RUN_URL:+-f target_url="$RUN_URL"} > /dev/null
+  fi
+  if [ -n "$RUN" ]; then
+    # shellcheck disable=SC1091
+    source "$SCRIPT_DIR/../lib/ai-common.sh"
+    [ -d "$(ai_run_dir "$RUN")" ] || die "no run dir for $RUN"
+    ai_emit_event "$RUN" "Gate" "STATE_CHANGED" "Gate" "PR #$PR" "stale: judged ${judged:0:12}, head moved to ${head:0:12}; no decision"
+  fi
+}
+
+# fetch_record: the newest record of $RUN into .ai/runs/$RUN. Only artifacts of
+# Factory Build or Factory Stations runs count: any job can upload an artifact
+# of the same name.
+fetch_record() {
+  local dir list run info path got=""
+  : "${GH_REPO:?set GH_REPO}"
+  [[ "$RUN" =~ $RUN_RE ]] || die "--fetch-record needs --run <factory run id>"
+  # shellcheck disable=SC1091
+  source "$SCRIPT_DIR/../lib/ai-common.sh"
+  dir="$(ai_run_dir "$RUN")"
+  [ ! -e "$dir" ] || die "$dir exists already"
+  list="$(api artifacts "repos/$GH_REPO/actions/artifacts?name=factory-run-$RUN&per_page=100" --jq '.artifacts')" \
+    || die "could not list the artifacts of $RUN"
+  while read -r run; do
+    [[ "$run" =~ ^[0-9]{1,15}$ ]] && [ "$run" != "${GITHUB_RUN_ID:-}" ] || continue
+    info="$(run_info "$run")"
+    path="$(jq -r '.path // "" | sub("@.*$"; "")' <<< "$info")"
+    case "$path" in .github/workflows/factory-build.yml|.github/workflows/factory-stations.yml) ;; *) continue ;; esac
+    mkdir -p "$dir"
+    if [ -n "$FIXTURES" ]; then cp "$FIXTURES/artifact-$run/events.jsonl" "$dir/" 2>/dev/null || true
+    else gh run download "$run" -R "$GH_REPO" -n "factory-run-$RUN" -D "$dir" >/dev/null 2>&1 || true; fi
+    if [ -f "$dir/events.jsonl" ] && [ ! -L "$dir/events.jsonl" ]; then got="$run"; break; fi
+    rm -rf "$dir"
+  done < <(jq -r '[.[] | select(.expired | not)] | sort_by(.created_at) | reverse | .[] | .workflow_run.id | tostring' <<< "$list")
+  if [ -n "$got" ]; then echo "gate: the record of $RUN from run $got"; return 0; fi
+  mkdir -p "$dir"
+  ai_emit_event "$RUN" "Gate" "STATE_CHANGED" "Verification" "factory-run-$RUN" "no earlier record found (expired?); the record starts again here"
+  echo "gate: no earlier record of $RUN; started one"
+}
+
 write_labels() {
   local ready="$1" labels="$2" add drop
   if [ "$ready" = 1 ]; then add="READY_FOR_APPROVAL"; drop="factory:changes-requested"
@@ -279,16 +378,19 @@ self_test() {
   local tmp fail=0
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' RETURN
-  local SHA=0123456789abcdef0123456789abcdef01234567
+  local SHA=0123456789abcdef0123456789abcdef01234567 OLD=89abcdef0123456789abcdef0123456789abcdef
   # Run 1 is the stations run, 2 the tier workflow, 3 a PR's own workflow, 4 the
-  # stations file from a pull_request run.
-  local runs='{"1":{"path":".github/workflows/factory-stations.yml","event":"workflow_dispatch"},
-               "2":{"path":".github/workflows/factory-tier.yml@refs/heads/main","event":"pull_request_target"},
-               "3":{"path":".github/workflows/evil.yml","event":"pull_request"},
-               "4":{"path":".github/workflows/factory-stations.yml","event":"pull_request"}}'
+  # stations file from a pull_request run, 5 a stations run of another commit.
+  local runs
+  runs="$(printf '{"1":{"path":".github/workflows/factory-stations.yml","event":"workflow_dispatch","head_sha":"%s"},
+               "2":{"path":".github/workflows/factory-tier.yml@refs/heads/main","event":"pull_request_target","head_sha":"%s"},
+               "3":{"path":".github/workflows/evil.yml","event":"pull_request","head_sha":"%s"},
+               "4":{"path":".github/workflows/factory-stations.yml","event":"pull_request","head_sha":"%s"},
+               "5":{"path":".github/workflows/factory-stations.yml","event":"workflow_dispatch","head_sha":"%s"}}' \
+        "$SHA" "$SHA" "$SHA" "$SHA" "$OLD")"
   st_() { # st_ <context> <state> [run id] [description]
     printf '{"context":"%s","state":"%s","description":"%s","target_url":"https://github.com/o/r/actions/runs/%s"}' \
-      "$1" "$2" "${4:-ok}" "${3:-1}"
+      "$1" "$2" "${4-ok}" "${3:-1}"
   }
 
   # t <name> <want rc> <needle> <validation> <statuses.json> <labels.json> [extra args...]
@@ -352,12 +454,23 @@ self_test() {
   t "a blocker is not ready"             0 "PR #9 failure"                 success "$no_review" "$t1" --review "$tmp/review-blocker.json" --post-review
   t "a bad verdict is error"             0 "factory/review: error: The reviewer verdict failed validation" success "$no_review" "$t1" --review "$tmp/review-bad.json" --post-review
   t "an unknown severity is error"       0 "failed validation"             success "$no_review" "$t1" --review "$tmp/review-sev.json" --post-review
-  t "no verdict is error"                0 "The reviewer gave no verdict (job failure)" success "$no_review" "$t1" --review "$tmp/nope.json" --post-review --review-job failure
+  t "no verdict is error"                0 "The reviewer gave no verdict" success "$no_review" "$t1" --review "$tmp/nope.json" --post-review --review-job success
+  t "a failed review job is error"       0 "factory/review: error: The review job did not succeed (failure)" success "$no_review" "$t1" --review "$tmp/review.json" --post-review --review-job failure
+  t "a failed review job is not ready"   0 "PR #9 failure"                 success "$no_review" "$t1" --review "$tmp/review.json" --post-review --review-job cancelled
+  t "an empty description stays trusted" 0 "PR #9 success"                 success "[$(st_ factory/risk-tier success 2 ''),$(st_ factory/holdouts success),$(st_ factory/review success)]" "$t1"
+  t "a run of another commit"            0 "untrusted: posted by a run of another commit" success "[$(st_ factory/holdouts success 5),$items]" "$t1"
+  t "the head moved: no decision"        0 "gate: PR #9 stale"             success "$all" "$t1" --sha "$OLD"
+  t "the head moved: never ready"        0 "would label: -READY_FOR_APPROVAL" success "$all" "$t1" --sha "$OLD"
+  t "the head moved: gate fails"         0 "would post factory/gate failure on 89abcdef0123" success "$all" "$t1" --sha "$OLD"
+  t "the head moved: says run again"     0 "Run **Factory Stations** again" success "$all" "$t1" --sha "$OLD"
+  t "pinned to the head is decided"      0 "PR #9 success"                 success "$all" "$t1" --sha "$SHA"
+  t "a short sha is refused"             2 "--sha needs a full commit sha" success "$all" "$t1" --sha abc
   t "bad validation value is refused"    2 "--validation must be"          maybe "$all" "$t1"
   t "bad PR number is refused"           2 "needs a PR number"             success "$all" "$t1" --pr x
 
   # --run records the station results and the decision (ai-common.sh run dir)
-  local repo="$tmp/repo"; mkdir -p "$repo/scripts/factory" "$repo/scripts/lib" "$repo/.ai/runs/r1"
+  local R1=factory-ZZ-GATE-1-42
+  local repo="$tmp/repo"; mkdir -p "$repo/scripts/factory" "$repo/scripts/lib" "$repo/.ai/runs/$R1"
   cp "$SELF" "$repo/scripts/factory/gate.sh"; cp "$SCRIPT_DIR/../lib/ai-common.sh" "$repo/scripts/lib/"
   git -C "$repo" init -q
   local d="$tmp/rec"; mkdir -p "$d"
@@ -365,19 +478,51 @@ self_test() {
   printf '%s' "$t1" > "$d/labels.json"; printf '%s' "$runs" > "$d/runs.json"
   printf 'cost_usd=0.5 turns=3 input_tokens=1 output_tokens=2 cache_read_tokens=0 cache_write_tokens=0\n' > "$tmp/usage.txt"
   if (cd "$repo" && GH_REPO=o/r bash scripts/factory/gate.sh --pr 9 --validation success --fixtures "$d" \
-        --review "$tmp/review.json" --holdouts "$tmp/ho-fail.json" --usage "$tmp/usage.txt" --run r1 >/dev/null 2>&1) \
+        --review "$tmp/review.json" --holdouts "$tmp/ho-fail.json" --usage "$tmp/usage.txt" --run "$R1" >/dev/null 2>&1) \
      && jq -e -s '
           (map(select(.event == "DECISION")) | .[0].summary == "READY_FOR_APPROVAL")
           and (map(select(.event == "STATION_RESULT")) | length == 4)
           and (map(select(.event == "HOLDOUT_RESULT")) | .[0] | .artifact == "HO-RV-01" and .summary == "failed")
           and (map(select(.event == "REVIEW_FINDINGS")) | .[0].summary == "blocker=0 major=0 minor=1")
           and (map(select(.event == "AGENT_USAGE")) | .[0].summary | startswith("cost_usd=0.5 turns=3"))' \
-          "$repo/.ai/runs/r1/events.jsonl" >/dev/null; then
+          "$repo/.ai/runs/$R1/events.jsonl" >/dev/null; then
     echo "  ok    --run records stations, holdouts, review, usage and the decision"
-  else echo "  FAIL  --run records stations, holdouts, review, usage and the decision"; cat "$repo/.ai/runs/r1/events.jsonl" 2>/dev/null; fail=1; fi
-  if (cd "$repo" && GH_REPO=o/r bash scripts/factory/gate.sh --pr 9 --validation success --fixtures "$d" --run nope >/dev/null 2>&1); then
+  else echo "  FAIL  --run records stations, holdouts, review, usage and the decision"; cat "$repo/.ai/runs/$R1/events.jsonl" 2>/dev/null; fail=1; fi
+  if (cd "$repo" && GH_REPO=o/r bash scripts/factory/gate.sh --pr 9 --validation success --fixtures "$d" --run factory-ZZ-NONE-7 >/dev/null 2>&1); then
     echo "  FAIL  unknown run id fails"; fail=1
   else echo "  ok    unknown run id fails"; fi
+  if (cd "$repo" && GH_REPO=o/r bash scripts/factory/gate.sh --pr 9 --validation success --fixtures "$d" --run ../x >/dev/null 2>&1); then
+    echo "  FAIL  a path as run id is refused"; fail=1
+  else echo "  ok    a path as run id is refused"; fi
+  if (cd "$repo" && GH_REPO=o/r bash scripts/factory/gate.sh --pr 9 --validation success --fixtures "$d" --sha "$OLD" --run "$R1" >/dev/null 2>&1) \
+     && [ "$(jq -s -r 'last | "\(.event) \(.summary)"' "$repo/.ai/runs/$R1/events.jsonl")" = "STATE_CHANGED stale: judged 89abcdef0123, head moved to 0123456789ab; no decision" ]; then
+    echo "  ok    a stale run is recorded without a decision"
+  else echo "  FAIL  a stale run is recorded without a decision"; tail -n2 "$repo/.ai/runs/$R1/events.jsonl"; fail=1; fi
+
+  # --fetch-record: the newest record from a build or stations run; another
+  # workflow's artifact of the same name and expired ones are skipped.
+  local f="$tmp/fetch"; mkdir -p "$f/artifact-10" "$f/artifact-11" "$f/artifact-12"
+  printf '%s' '[{"workflow_run":{"id":10},"created_at":"2026-12-01T10:00:00Z","expired":false},
+                {"workflow_run":{"id":11},"created_at":"2026-12-01T12:00:00Z","expired":false},
+                {"workflow_run":{"id":12},"created_at":"2026-12-01T13:00:00Z","expired":false},
+                {"workflow_run":{"id":13},"created_at":"2026-12-01T14:00:00Z","expired":true}]' > "$f/artifacts.json"
+  printf '%s' '{"10":{"path":".github/workflows/factory-build.yml"},"11":{"path":".github/workflows/factory-stations.yml"},
+                "12":{"path":".github/workflows/evil.yml"},"13":{"path":".github/workflows/factory-stations.yml"}}' > "$f/runs.json"
+  echo '{"event":"build"}' > "$f/artifact-10/events.jsonl"
+  echo '{"event":"stations"}' > "$f/artifact-11/events.jsonl"
+  echo '{"event":"forged"}' > "$f/artifact-12/events.jsonl"
+  local R2=factory-ZZ-GATE-2-43
+  if (cd "$repo" && GH_REPO=o/r bash scripts/factory/gate.sh --fetch-record --run "$R2" --fixtures "$f" >/dev/null 2>&1) \
+     && [ "$(cat "$repo/.ai/runs/$R2/events.jsonl")" = '{"event":"stations"}' ]; then
+    echo "  ok    --fetch-record takes the newest record of the factory's runs"
+  else echo "  FAIL  --fetch-record takes the newest record of the factory's runs"; cat "$repo/.ai/runs/$R2/events.jsonl" 2>/dev/null; fail=1; fi
+  echo '[]' > "$f/artifacts.json"
+  local R3=factory-ZZ-GATE-3-44
+  if (cd "$repo" && GH_REPO=o/r bash scripts/factory/gate.sh --fetch-record --run "$R3" --fixtures "$f" >/dev/null 2>&1) \
+     && jq -e -s 'length == 1 and .[0].event == "STATE_CHANGED" and (.[0].summary | startswith("no earlier record"))' \
+          "$repo/.ai/runs/$R3/events.jsonl" >/dev/null; then
+    echo "  ok    --fetch-record with no record starts one and says so"
+  else echo "  FAIL  --fetch-record with no record starts one and says so"; fail=1; fi
 
   # The gate never merges or approves
   if grep -nE 'pulls/[^ ]*/merge|gh pr merge|/reviews' "$SELF" | grep -v 'grep -nE' >/dev/null; then
@@ -390,6 +535,8 @@ self_test() {
 while [ $# -gt 0 ]; do
   case "$1" in
     --pr)          PR="${2:?--pr needs a number}"; shift 2 ;;
+    --sha)         PIN="${2:?--sha needs a commit}"; shift 2 ;;
+    --fetch-record) MODE=fetch; shift ;;
     --validation)  VALIDATION="${2:?}"; shift 2 ;;
     --review)      REVIEW="${2:?}"; shift 2 ;;
     --post-review) POST_REVIEW=1; shift ;;
@@ -401,9 +548,9 @@ while [ $# -gt 0 ]; do
     --dry-run)     DRY_RUN=1; shift ;;
     --fixtures)    FIXTURES="${2:?}"; DRY_RUN=1; shift 2 ;;
     --self-test)   self_test; exit $? ;;
-    -h|--help)     sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)     sed -n '2,61p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
 done
 
-run
+if [ "$MODE" = fetch ]; then fetch_record; else run; fi
