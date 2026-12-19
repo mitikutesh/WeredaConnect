@@ -14,7 +14,9 @@
 #
 # One open issue per finding: each issue carries the marker
 # <!-- monitor-finding: <key> --> (key alarm:<name> or finding:<slug>). A
-# finding that already has an open issue gets a comment there instead.
+# finding that already has an open issue gets a comment there instead. Only
+# issues opened by the signed-in gh user count (--author @me), so a marker
+# copied into someone else's issue cannot take a finding over.
 #
 # Usage:
 #   aws cloudwatch describe-alarms --state-value ALARM --output json \
@@ -37,13 +39,18 @@ ALARMS=""; TITLE=""; EVIDENCE=""; CREATE=0
 die() { echo "finding-to-issue: $*" >&2; exit 2; }
 
 # Text from CloudWatch or a finding, made safe for one Markdown line: no
-# pipes, backticks, HTML, mentions or issue references.
-clean() { tr -cd '[:alnum:][:space:].,:;()_/=%+-' | tr '\n\r\t' '   ' | cut -c1-"${1:-300}"; }
+# pipes, backticks, HTML, mentions, issue references (#12, GH-12) or links.
+clean() {
+  tr -cd '[:alnum:][:space:].,:;()_/=%+-' | tr '\n\r\t' '   ' \
+    | sed -E -e 's#([A-Za-z])://#\1: //#g' -e 's/([Gg][Hh])-([0-9])/\1- \2/g' -e 's/([Ww][Ww][Ww])\./\1 ./g' \
+    | cut -c1-"${1:-300}"
+}
 
-# Money, fraud, auth or IAM is T3 work: always human-led.
+# T3 areas (.ai/risk-tiers.md): money, fraud, auth, IAM, sync, cert pinning,
+# role visibility. A hint only raises; /spec and the path classifier decide.
 tier_hint() {
-  if printf '%s' "$1" | grep -qiE 'escrow|payout|refund|telebirr|payment|money|ledger|fraud|auth|cognito|fayda|iam|secret|kms'; then
-    echo "T3 likely (money, fraud, auth or IAM): human-led, never a factory build"
+  if printf '%s' "$1" | grep -qiE 'escrow|payout|refund|telebirr|payment|money|ledger|fraud|dispute|settle|deadline|auth|cognito|fayda|iam|secret|kms|sync|cert|pinning|visibility'; then
+    echo "T3 likely (money, fraud, auth, IAM, sync or role visibility): human-led, never a factory build"
   else
     echo "set by /spec from the scope (.ai/risk-tiers.md)"
   fi
@@ -52,7 +59,7 @@ tier_hint() {
 OPEN_ISSUES=""
 open_issues() {
   [ -n "$OPEN_ISSUES" ] && return 0
-  OPEN_ISSUES="$(gh issue list -R "$GH_REPO" --label "$LABEL" --state open --limit 500 --json number,body)" \
+  OPEN_ISSUES="$(gh issue list -R "$GH_REPO" --label "$LABEL" --state open --author "@me" --limit 500 --json number,body)" \
     || die "could not list the open $LABEL issues of $GH_REPO"
 }
 
@@ -110,9 +117,10 @@ from_alarms() {
                  | select(.StateValue == "ALARM")
                  | [.AlarmName, (.Namespace // "composite"), (.MetricName // "-"),
                     (.StateUpdatedTimestamp // ""), (.StateReason // "")]
-                 | map(tostring | gsub("[\t\n\r]"; " ")) | @tsv' <<< "$json")"
+                 | map(tostring | gsub("[\t\n\r\u001f]"; " ")) | join("\u001f")' <<< "$json")"
   [ -n "$rows" ] || { echo "no alarm in ALARM state"; return 0; }
-  while IFS=$'\t' read -r name ns metric since reason; do
+  # A unit separator, not a tab: tabs are IFS whitespace and drop empty fields.
+  while IFS=$'\x1f' read -r name ns metric since reason; do
     name="$(printf '%s' "$name" | clean 120)"
     [ -n "$name" ] || continue
     file "alarm:$name" "$name" "CloudWatch alarm $name ($(printf '%s' "$ns/$metric" | clean 80))" \
@@ -165,17 +173,23 @@ EOF
   "StateValue":"ALARM","StateUpdatedTimestamp":"2026-12-19T01:00:00Z","StateReason":"Threshold Crossed: [3.0] | `rm -rf` @owner <b>x</b> #12"},
  {"AlarmName":"wereda-connect-prod-api-5xx","Namespace":"AWS/ApiGateway","MetricName":"5XXError",
   "StateValue":"ALARM","StateUpdatedTimestamp":"2026-12-19T02:00:00Z","StateReason":"Threshold Crossed"},
+ {"AlarmName":"wereda-connect-prod-order-deadline-stuck","Namespace":"WeredaConnect/Orders","MetricName":"Stuck",
+  "StateValue":"ALARM","StateReason":"see GH-12 and https://evil.example/login or www.evil.example"},
  {"AlarmName":"wereda-connect-prod-quiet-one","Namespace":"AWS/Lambda","MetricName":"Errors","StateValue":"OK"}],
  "CompositeAlarms":[]}
 EOF
   echo '[]' > "$tmp/issues.json"
   t "an issue per alarm in ALARM"     0 "would create: Monitor: wereda-connect-prod-api-5xx" "quiet-one" --alarms "$tmp/alarms.json"
   g "a dry run creates nothing"       "issue list -R o/r --label monitor-finding" "issue create"
-  t "money alarms are T3"             0 "T3 likely (money, fraud, auth or IAM)" "" --alarms "$tmp/alarms.json"
+  g "dedupe reads only my issues"     "--state open --author @me" ""
+  t "money alarms are T3"             0 "T3 likely (money, fraud, auth, IAM, sync or role visibility)" "" --alarms "$tmp/alarms.json"
   t "the marker for dedupe"           0 "<!-- monitor-finding: alarm:wereda-connect-prod-api-5xx -->" "" --alarms "$tmp/alarms.json"
   t "it points at /spec"              0 "\`/spec #<this issue>\`" "" --alarms "$tmp/alarms.json"
   t "no code, mention or HTML"        0 "Threshold Crossed: 3.0  rm -rf owner bx/b 12" "@owner" --alarms "$tmp/alarms.json"
   t "the reason stays one table cell" 0 "| Reason | Threshold Crossed: 3.0  rm -rf owner bx/b 12 |" "<b>" --alarms "$tmp/alarms.json"
+  t "no links or GH- references"      0 "| Reason | see GH- 12 and https: //evil.example/login or www .evil.example |" "https://evil" --alarms "$tmp/alarms.json"
+  t "an empty field stays empty"      0 "| State | ALARM since  |" "| State | ALARM since see" --alarms "$tmp/alarms.json"
+  t "a deadline alarm is T3"          0 "T3 likely" "" --title "Order deadline stuck" --evidence "3 orders"
   printf '[{"number":12,"body":"x <!-- monitor-finding: alarm:wereda-connect-prod-api-5xx --> y"}]' > "$tmp/issues.json"
   t "a known alarm gets a comment"    0 "would comment on #12: wereda-connect-prod-api-5xx" "would create: Monitor: wereda-connect-prod-api-5xx" --alarms "$tmp/alarms.json"
   t "--create files and comments"     0 "created #99: wereda-connect-prod-escrow-payout-failures" "would" --alarms "$tmp/alarms.json" --create

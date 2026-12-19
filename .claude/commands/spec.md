@@ -13,7 +13,7 @@ Steps:
    - TASK.md id: `grep -n '^| <id> ' TASK.md` (read only the matching row and its section heading; TASK.md is too large to read whole)
    - BACKLOG id: `grep -n '^### <id>:' specs/features/BACKLOG.md`, then read that section only
    - If the source is not found, stop and say so.
-   - A `monitor-finding` issue (from `/monitor`, `scripts/factory/finding-to-issue.sh`): the problem is the alarm or finding it records. Add an acceptance scenario that the metric or check it names is back within its threshold, When its likely tier says T3 (money, fraud, auth or IAM), set `risk_tier: T3` even if the scope computes lower; a tier may always be raised.
+   - A `monitor-finding` issue (from `/monitor`, `scripts/factory/finding-to-issue.sh`): the problem is the alarm or finding it records. Add an acceptance scenario that the metric or check it names is back within its threshold. When its likely tier says T3 (money, fraud, auth, IAM, sync or role visibility), set `risk_tier: T3` even if the scope computes lower; a tier may always be raised.
 
 3. Pick the id: the TASK.md or BACKLOG id as given, or `GH-<n>` for an issue. Stop if `specs/features/` already has a spec with that id (`grep -l '^id: <id>' specs/features/*.md`); offer to update it instead.
 

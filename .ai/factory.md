@@ -142,9 +142,10 @@ A build's run id is `factory-<spec id>-<build run id>`. Its record is
 `scripts/lib/ai-common.sh`), kept as the artifact `factory-run-<run id>`. The
 build run starts it. Each stations run takes the newest artifact of that name
 from a Factory Build or Factory Stations run (`gate.sh --fetch-record`),
-appends to it and uploads it again, so the newest artifact is the whole
-record. When none is left (artifacts expire after 90 days), the record starts
-again and says so. Start a new stations run (Run workflow) rather than
+appends to it and uploads it again, so the newest artifact is normally the
+whole record. When none is left (artifacts expire after 90 days) or none can
+be read, the record starts again and says so; `factory-metrics.sh --fetch`
+merges all of a run's artifacts, so nothing before a restart is lost. Start a new stations run (Run workflow) rather than
 re-running jobs of an old one: a re-run attempt starts from the record before
 that run and replaces what its first attempt recorded.
 
@@ -227,44 +228,50 @@ Stations are model-independent: the model and caps live in
 
 ```bash
 GH_REPO=mitikutesh/WeredaConnect GH_TOKEN=$(gh auth token --user mitikutesh) \
-  bash scripts/factory-metrics.sh --fetch      # newest factory-run-* artifacts into .ai/runs/
+  bash scripts/factory-metrics.sh --fetch      # merges the factory-run-* artifacts into .ai/runs/
 bash scripts/factory-metrics.sh [--since 2027-01-01] [--json]
 ```
 
-`--fetch` keeps the newest `factory-run-<run id>` artifact of each run that a
-Factory Build or Factory Stations run uploaded (the whole record) and the PR's
-outcome (`pr.json`: merged or not, and its commit
-count). Artifacts expire after the repo's retention period (90 days by
-default), so fetch before then to keep the history. `.ai/runs/` is not
-committed.
+`--fetch` merges every `factory-run-<run id>` artifact that a Factory Build or
+Factory Stations run uploaded, oldest first, into the local record, and never
+drops a line the local record had. Each artifact normally extends the one
+before it; when the gate restarted a record (`STATE_CHANGED` "the record
+starts again here"), the merge still has what came before. It also stores the
+PR's outcome (`pr.json`: merged or not, its commit count, and how many of the
+commits the factory made). Artifacts expire after the repo's retention period
+(90 days by default), so fetch before then to keep the history. `.ai/runs/` is
+not committed.
 
 | Metric | From |
 |---|---|
 | Lead time | `SPEC_APPROVED` `landed_at` (the spec reaching main) to the first `DECISION` `READY_FOR_APPROVAL`; median and p90, in hours |
 | Build time | the build start (`SPEC_APPROVED` time) to that decision, in minutes |
 | First pass (gate) | runs whose first `DECISION` is `READY_FOR_APPROVAL`, of the runs with a decision |
-| First pass (owner) | closed PRs the owner merged with only the factory's commit, of the closed PRs |
-| Rework loops | `CHANGES_REQUESTED` decisions before the first `READY_FOR_APPROVAL`; runs never ready |
+| First pass (owner) | closed PRs the owner merged with only the factory's commits (committed by `github-actions[bot]`), of the closed PRs. An amend, a rebase or a merge from main by the owner counts as a change |
+| Rework loops | `CHANGES_REQUESTED` decisions before the first `READY_FOR_APPROVAL`, usually a fix and a new stations run; a stations run again on the same commit counts too. Also: runs never ready |
 | Review findings | `REVIEW_FINDINGS` by severity |
-| Holdout failures | `HOLDOUT_RESULT` other than `passed`, by scenario |
+| Holdout failures | `HOLDOUT_RESULT` other than `passed`, by scenario; and holdouts stations that gave no scenario results (`STATION_RESULT` `factory/holdouts` error, missing or untrusted) |
 | Cost | `AGENT_USAGE`: USD, turns and tokens, total and per run |
 | Build failures | `BUILD_FAILED` |
+| Partial records | a record the gate restarted with nothing before it (no `SPEC_APPROVED`): left out of first pass and rework loops, since its first decision may not be the first |
 
-A rework loop is a push to a factory PR followed by a stations run: each run
-of the gate appends one `DECISION`.
+`--self-test` also checks that the emitters (`gate.sh`, `factory-build.yml`,
+`station.sh`, `ai-common.sh`) still write the event shapes this reads.
 
 ## From monitoring to a spec
 
 Production problems reach the factory only as specs the owner approved:
 
 1. `/monitor` (step 9) or a person runs `scripts/factory/finding-to-issue.sh`
-   on the alarms in ALARM state (`aws cloudwatch describe-alarms --output json`)
-   or on one finding (`--title`, `--evidence`). Without `--create` it only
+   on the alarms in ALARM state (`aws cloudwatch describe-alarms --alarm-types
+   MetricAlarm CompositeAlarm --output json`) or on one finding (`--title`, `--evidence`). Without `--create` it only
    prints what it would do.
 2. Each finding becomes one issue labeled `monitor-finding`, with a likely
-   tier (money, fraud, auth and IAM words mean T3). A finding that already has
-   an open issue gets a comment instead, so a flapping alarm does not pile up
-   issues.
+   tier (money, fraud, auth, IAM, sync and role visibility words mean T3; a
+   hint only raises). A finding that already has an open issue opened by the
+   same gh user gets a comment instead, so a flapping alarm does not pile up
+   issues. Text from CloudWatch is data: the script strips Markdown, HTML,
+   mentions, issue references and links from it.
 3. `/spec #<issue>` drafts the spec. The owner reviews it, approves it and
    decides whether the factory builds it (only T1 in v1, never T3).
 
