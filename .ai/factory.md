@@ -142,7 +142,13 @@ build run starts it. Each stations run takes the newest artifact of that name
 from a Factory Build or Factory Stations run (`gate.sh --fetch-record`),
 appends to it and uploads it again, so the newest artifact is the whole
 record. When none is left (artifacts expire after 90 days), the record starts
-again and says so.
+again and says so. Start a new stations run (Run workflow) rather than
+re-running jobs of an old one: a re-run attempt starts from the record before
+that run and replaces what its first attempt recorded.
+
+The record is for audit; no decision reads it. Inside a stations run the PR's
+code runs in other jobs, so code written to forge it could upload a record of
+its own; the gate's upload replaces it, unless the gate never gets that far.
 
 | Event | Agent | artifact | summary |
 |---|---|---|---|

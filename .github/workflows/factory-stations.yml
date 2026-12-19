@@ -6,7 +6,8 @@
 #   resolve     the PR is open, from this repo, into the default branch, and
 #               its head is the commit this run checked out; finds the spec and
 #               the factory run id (from the PR body when not given), and checks
-#               that id names a Factory Build run of that spec
+#               that id is the spec's (its prefix) and that its number is a
+#               Factory Build run
 #   validation  PR Validation (pr-validation.yml): tests, gitleaks, lints
 #   tier        Factory Risk Tier (factory-tier.yml): tier label, guardrail
 #               and scope checks for factory/* branches, factory/risk-tier
@@ -194,9 +195,10 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          # The build job dispatches this run with the workflow token. The
-          # action does not check the actor of a workflow_dispatch run
-          # (security.md); this only keeps a bot actor from being refused.
+          # The build job dispatches this run with the workflow token, so the
+          # actor is github-actions[bot]. The action refuses bot actors that
+          # are not listed here (it skips only the write-access check for a
+          # workflow_dispatch run, security.md).
           allowed_bots: 'github-actions[bot]'
           prompt: |
             Read factory-review-prompt.md at the repository root and follow it exactly.

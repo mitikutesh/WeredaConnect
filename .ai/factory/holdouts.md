@@ -67,7 +67,9 @@ status `factory/holdouts`:
 
 - automatically on `factory/*` PRs into main (the factory's own);
 - on any PR into main by hand: Actions > Factory Holdouts > Run workflow, with
-  the PR number.
+  the PR number. The factory's gate counts a status only from a run whose
+  head is the commit it judges, so for a factory PR run it on the PR's branch
+  (or run Factory Stations, which runs the holdouts itself).
 
 It costs about 6 to 10 Actions minutes a run (server build plus LocalStack).
 The workflow runs from main (`pull_request_target`, PRs into main only). One

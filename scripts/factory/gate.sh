@@ -150,6 +150,7 @@ run() {
   case "$VALIDATION" in success|failure|cancelled|skipped) ;; *) die "--validation must be success, failure, cancelled or skipped" ;; esac
   [ -z "$PIN" ] || [[ "$PIN" =~ ^[0-9a-f]{40}$ ]] || die "--sha needs a full commit sha"
   [ -z "$RUN" ] || [[ "$RUN" =~ $RUN_RE ]] || die "--run needs a factory run id"
+  [ "$POST_REVIEW" = 0 ] || [ -n "$REVIEW_JOB" ] || die "--post-review needs --review-job <result>"
   work="$(mktemp -d)"
   # shellcheck disable=SC2064
   trap "rm -rf '$work'" EXIT
@@ -289,6 +290,10 @@ stale() {
     source "$SCRIPT_DIR/../lib/ai-common.sh"
     [ -d "$(ai_run_dir "$RUN")" ] || die "no run dir for $RUN"
     ai_emit_event "$RUN" "Gate" "STATE_CHANGED" "Gate" "PR #$PR" "stale: judged ${judged:0:12}, head moved to ${head:0:12}; no decision"
+    # The review still ran and cost tokens.
+    if [ -n "$USAGE" ] && [ -s "$USAGE" ]; then
+      ai_emit_event "$RUN" "Reviewer" "AGENT_USAGE" "Review" "review" "$(head -n1 "$USAGE" | tr -cd '[:alnum:] ._=')"
+    fi
   fi
 }
 
@@ -448,12 +453,12 @@ self_test() {
   t "no HTML from a finding"             0 "\`x img .cs:1\`"              success "$all" "$t1" --review "$tmp/review-evil.json"
   t "holdout results are listed"         0 "not passed: HO-RV-01 failed"   success "$all" "$t1" --holdouts "$tmp/ho-fail.json"
   t "holdout pass summary"               0 "16/16 passed"                  success "$all" "$t1" --holdouts "$tmp/ho.json"
-  t "approve posts review success"       0 "would post factory/review success" success "$no_review" "$t1" --review "$tmp/review.json" --post-review
-  t "approve plus minors is ready"       0 "PR #9 success"                 success "$no_review" "$t1" --review "$tmp/review.json" --post-review
-  t "approve with a major is failure"    0 "factory/review: failure: Changes requested: 0 blocker, 1 major" success "$no_review" "$t1" --review "$tmp/review-major.json" --post-review
-  t "a blocker is not ready"             0 "PR #9 failure"                 success "$no_review" "$t1" --review "$tmp/review-blocker.json" --post-review
-  t "a bad verdict is error"             0 "factory/review: error: The reviewer verdict failed validation" success "$no_review" "$t1" --review "$tmp/review-bad.json" --post-review
-  t "an unknown severity is error"       0 "failed validation"             success "$no_review" "$t1" --review "$tmp/review-sev.json" --post-review
+  t "approve posts review success"       0 "would post factory/review success" success "$no_review" "$t1" --review "$tmp/review.json" --post-review --review-job success
+  t "approve plus minors is ready"       0 "PR #9 success"                 success "$no_review" "$t1" --review "$tmp/review.json" --post-review --review-job success
+  t "approve with a major is failure"    0 "factory/review: failure: Changes requested: 0 blocker, 1 major" success "$no_review" "$t1" --review "$tmp/review-major.json" --post-review --review-job success
+  t "a blocker is not ready"             0 "PR #9 failure"                 success "$no_review" "$t1" --review "$tmp/review-blocker.json" --post-review --review-job success
+  t "a bad verdict is error"             0 "factory/review: error: The reviewer verdict failed validation" success "$no_review" "$t1" --review "$tmp/review-bad.json" --post-review --review-job success
+  t "an unknown severity is error"       0 "failed validation"             success "$no_review" "$t1" --review "$tmp/review-sev.json" --post-review --review-job success
   t "no verdict is error"                0 "The reviewer gave no verdict" success "$no_review" "$t1" --review "$tmp/nope.json" --post-review --review-job success
   t "a failed review job is error"       0 "factory/review: error: The review job did not succeed (failure)" success "$no_review" "$t1" --review "$tmp/review.json" --post-review --review-job failure
   t "a failed review job is not ready"   0 "PR #9 failure"                 success "$no_review" "$t1" --review "$tmp/review.json" --post-review --review-job cancelled
@@ -465,6 +470,7 @@ self_test() {
   t "the head moved: says run again"     0 "Run **Factory Stations** again" success "$all" "$t1" --sha "$OLD"
   t "pinned to the head is decided"      0 "PR #9 success"                 success "$all" "$t1" --sha "$SHA"
   t "a short sha is refused"             2 "--sha needs a full commit sha" success "$all" "$t1" --sha abc
+  t "--post-review needs the job result" 2 "--post-review needs --review-job" success "$no_review" "$t1" --review "$tmp/review.json" --post-review
   t "bad validation value is refused"    2 "--validation must be"          maybe "$all" "$t1"
   t "bad PR number is refused"           2 "needs a PR number"             success "$all" "$t1" --pr x
 
@@ -494,8 +500,9 @@ self_test() {
   if (cd "$repo" && GH_REPO=o/r bash scripts/factory/gate.sh --pr 9 --validation success --fixtures "$d" --run ../x >/dev/null 2>&1); then
     echo "  FAIL  a path as run id is refused"; fail=1
   else echo "  ok    a path as run id is refused"; fi
-  if (cd "$repo" && GH_REPO=o/r bash scripts/factory/gate.sh --pr 9 --validation success --fixtures "$d" --sha "$OLD" --run "$R1" >/dev/null 2>&1) \
-     && [ "$(jq -s -r 'last | "\(.event) \(.summary)"' "$repo/.ai/runs/$R1/events.jsonl")" = "STATE_CHANGED stale: judged 89abcdef0123, head moved to 0123456789ab; no decision" ]; then
+  if (cd "$repo" && GH_REPO=o/r bash scripts/factory/gate.sh --pr 9 --validation success --fixtures "$d" --sha "$OLD" --run "$R1" --usage "$tmp/usage.txt" >/dev/null 2>&1) \
+     && [ "$(jq -s -r '.[-2:] | map("\(.event) \(.summary | .[:20])") | join(" / ")' "$repo/.ai/runs/$R1/events.jsonl")" = "STATE_CHANGED stale: judged 89abcd / AGENT_USAGE cost_usd=0.5 turns=3" ] \
+     && [ "$(jq -s '[.[] | select(.event == "DECISION")] | length' "$repo/.ai/runs/$R1/events.jsonl")" = 1 ]; then
     echo "  ok    a stale run is recorded without a decision"
   else echo "  FAIL  a stale run is recorded without a decision"; tail -n2 "$repo/.ai/runs/$R1/events.jsonl"; fail=1; fi
 
