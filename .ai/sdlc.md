@@ -177,6 +177,10 @@ without an explicit request" hold in factory mode too: the owner's approved
 spec, and the label on its issue, are that confirmation and that request, and
 the factory may change only the spec's `scope.paths`.
 
+The flow is measured from its run records (`scripts/factory-metrics.sh`), and
+monitoring findings come back in as draft specs for the owner to approve
+(`/monitor` step 9, `scripts/factory/finding-to-issue.sh`, `/spec`).
+
 ---
 
 ## Quality Gates

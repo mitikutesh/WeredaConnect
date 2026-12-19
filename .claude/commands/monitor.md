@@ -105,3 +105,14 @@ Steps:
    ```
 
 8. If alarms are missing, offer to create them via CDK or AWS CLI.
+
+9. **Findings to draft specs** (the factory's feedback path, `.ai/factory.md`). Each alarm in ALARM state and each real finding from steps 4 to 6 can become a `monitor-finding` issue, which `/spec #<n>` turns into a draft spec for the user to approve. Dry run first, show the user the list, and add `--create` only after they say yes:
+   ```bash
+   aws cloudwatch describe-alarms --alarm-name-prefix "wereda-connect-$ENV" --state-value ALARM \
+     --region eu-north-1 --output json \
+     | GH_REPO=mitikutesh/WeredaConnect GH_TOKEN=$(gh auth token --user mitikutesh) \
+       bash scripts/factory/finding-to-issue.sh --alarms -
+   GH_REPO=mitikutesh/WeredaConnect GH_TOKEN=$(gh auth token --user mitikutesh) \
+     bash scripts/factory/finding-to-issue.sh --title "<finding>" --evidence "<what you saw>"
+   ```
+   An alarm that already has an open issue gets a comment instead of a new issue. Never add `spec-approved` or `factory:build`: those are the user's.

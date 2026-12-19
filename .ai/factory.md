@@ -20,6 +20,8 @@ CLAUDE.md applies to what it builds.
 | Station instructions | `.ai/factory/prompts/implement.md`, `.ai/factory/prompts/review.md` |
 | What the factory may never change | `.ai/factory/guardrails.conf`, `scripts/factory/check-paths.sh` |
 | The decision | `scripts/factory/gate.sh` |
+| Metrics | `scripts/factory-metrics.sh` |
+| Monitoring findings to draft specs | `scripts/factory/finding-to-issue.sh`, `/monitor`, `/spec` |
 
 ## The flow
 
@@ -218,6 +220,58 @@ Stations are model-independent: the model and caps live in
   `codex` to the drivers `scripts/factory/station.sh` accepts and set
   `review.driver=codex`. The gate reads only `review.json`, so nothing else
   changes. The implementer can move the same way.
+
+## Metrics
+
+`scripts/factory-metrics.sh` adds up the run records; it reads nothing else.
+
+```bash
+GH_REPO=mitikutesh/WeredaConnect GH_TOKEN=$(gh auth token --user mitikutesh) \
+  bash scripts/factory-metrics.sh --fetch      # newest factory-run-* artifacts into .ai/runs/
+bash scripts/factory-metrics.sh [--since 2027-01-01] [--json]
+```
+
+`--fetch` keeps the newest `factory-run-<run id>` artifact of each run that a
+Factory Build or Factory Stations run uploaded (the whole record) and the PR's
+outcome (`pr.json`: merged or not, and its commit
+count). Artifacts expire after the repo's retention period (90 days by
+default), so fetch before then to keep the history. `.ai/runs/` is not
+committed.
+
+| Metric | From |
+|---|---|
+| Lead time | `SPEC_APPROVED` `landed_at` (the spec reaching main) to the first `DECISION` `READY_FOR_APPROVAL`; median and p90, in hours |
+| Build time | the build start (`SPEC_APPROVED` time) to that decision, in minutes |
+| First pass (gate) | runs whose first `DECISION` is `READY_FOR_APPROVAL`, of the runs with a decision |
+| First pass (owner) | closed PRs the owner merged with only the factory's commit, of the closed PRs |
+| Rework loops | `CHANGES_REQUESTED` decisions before the first `READY_FOR_APPROVAL`; runs never ready |
+| Review findings | `REVIEW_FINDINGS` by severity |
+| Holdout failures | `HOLDOUT_RESULT` other than `passed`, by scenario |
+| Cost | `AGENT_USAGE`: USD, turns and tokens, total and per run |
+| Build failures | `BUILD_FAILED` |
+
+A rework loop is a push to a factory PR followed by a stations run: each run
+of the gate appends one `DECISION`.
+
+## From monitoring to a spec
+
+Production problems reach the factory only as specs the owner approved:
+
+1. `/monitor` (step 9) or a person runs `scripts/factory/finding-to-issue.sh`
+   on the alarms in ALARM state (`aws cloudwatch describe-alarms --output json`)
+   or on one finding (`--title`, `--evidence`). Without `--create` it only
+   prints what it would do.
+2. Each finding becomes one issue labeled `monitor-finding`, with a likely
+   tier (money, fraud, auth and IAM words mean T3). A finding that already has
+   an open issue gets a comment instead, so a flapping alarm does not pile up
+   issues.
+3. `/spec #<issue>` drafts the spec. The owner reviews it, approves it and
+   decides whether the factory builds it (only T1 in v1, never T3).
+
+Nothing here approves a spec or starts a build: the script never adds
+`spec-approved` or `factory:build`. It runs where the AWS credentials are (the
+owner's machine); a scheduled workflow would need an AWS role that can read
+alarms, which is IAM work (T3) left for later.
 
 ## Limits
 

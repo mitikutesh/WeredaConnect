@@ -49,6 +49,8 @@ jobs:
             # What the factory self-tests run or read (see factory-self-tests)
             factory:
               - 'scripts/factory/**'
+              - 'scripts/factory-metrics.sh'
+              - 'scripts/lib/ai-common.sh'
               - '.ai/factory/**'
               - 'specs/templates/**'
               - '.github/workflows/pr-validation.yml'
@@ -119,6 +121,12 @@ jobs:
 
       - name: gate.sh self-test
         run: bash scripts/factory/gate.sh --self-test
+
+      - name: finding-to-issue.sh self-test
+        run: bash scripts/factory/finding-to-issue.sh --self-test
+
+      - name: factory-metrics.sh self-test
+        run: bash scripts/factory-metrics.sh --self-test
 
   # E2E tests (run if mobile OR server changed)
   e2e-tests:
