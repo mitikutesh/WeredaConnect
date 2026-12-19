@@ -78,8 +78,11 @@ are skipped.
 
 With `--run-id <id>` the verifier also writes `.ai/runs/<id>/holdouts.json` and
 appends to that run's `events.jsonl` one `AGENT_COMPLETED` event (agent
-`Verifier`) and one `HOLDOUT_RESULT` event per scenario. The factory's gate
-records the CI results the same way (`.ai/factory.md`).
+`Verifier`) and one `HOLDOUT_RESULT` event per scenario (event types:
+`.ai/protocol.md`).
+
+To run CI again, use **Re-run all jobs**: each run deletes its fetched copy of
+the scenarios, so re-running only the failed jobs has nothing to run.
 
 ## Hidden from the implementer
 
@@ -103,13 +106,16 @@ Limits:
   to forge a result can still find the runner's files. MSBuild files in the
   change (`Directory.Build.*`, the server csproj) are also part of the build.
 - A status is only as trustworthy as the workflow that posted it: any workflow
-  with `statuses: write` can post `factory/holdouts`. The factory's gate checks
-  that the run behind a status is the factory's own (`.ai/factory.md`).
+  with `statuses: write` can post `factory/holdouts`. Whatever reads the
+  status must check that the run behind it (its `target_url`) is this
+  workflow's; the factory's gate (phase 4) does.
 - The scenarios call the server's handlers and repositories and know some of
   its table indexes and status names. A refactor of those can turn a scenario
   into an `error` or a `fail` that only the owner can diagnose; the owner then
   updates the holdouts. The fixture copies the deployed table schema, so a
-  change to a table's keys or indexes needs the same update.
+  change to a table's keys or indexes needs the same update. Until then the
+  server's query fails, and the scenarios count a 5xx as a failure, never as
+  "nothing leaked": a stale copy fails closed.
 
 ## One-time setup (owner)
 

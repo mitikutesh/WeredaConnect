@@ -176,7 +176,7 @@ judge() {
     | def n(r): [ $all[] | select(.result == r) ] | length;
       (all($all[]; .result == "passed")) as $ok
     | { verdict: (if $ok and $completed == "yes" then "pass" elif $ok then "error" else "fail" end),
-        reason: (if $ok and $completed != "yes" then "the test run did not complete (\($why)); run locally with --verbose" else "" end),
+        reason: (if $completed != "yes" then "the test run did not complete (\($why)); run locally with --verbose" else "" end),
         counts: { passed: n("passed"), failed: n("failed"), missing: n("missing"),
                   unlisted: n("unlisted"), total: ($all | length) },
         scenarios: $all }'
@@ -188,7 +188,8 @@ error_json() { jq -n --arg r "$1" '{verdict: "error", reason: $r, counts: {}, sc
 report() {
   jq -r '.scenarios[] | "\(.id) \(.result)"' "$1"
   jq -r 'if .verdict == "error" then "holdouts: error: \(.reason)"
-         else "holdouts: \(.verdict) (\(.counts.passed)/\(.counts.total) passed)" end' "$1"
+         else "holdouts: \(.verdict) (\(.counts.passed)/\(.counts.total) passed)"
+              + (if (.reason // "") != "" then "; \(.reason)" else "" end) end' "$1"
 }
 
 record_run() {
@@ -375,6 +376,8 @@ scenarios:
   case_ "real names, other namespace" 1 fail "HO-CF-01 missing" --holdouts "$tmp/h" --trx "$tmp/n.trx"
   trx "$tmp/a.trx" Aborted HO_RV_01_A:Passed HO_RV_01_B:Passed HO_CF_01_Flow:Passed
   case_ "aborted run is error"       2 error "did not complete" --holdouts "$tmp/h" --trx "$tmp/a.trx"
+  trx "$tmp/am.trx" Aborted HO_RV_01_A:Passed HO_RV_01_B:Passed
+  case_ "a crash says so"            1 fail "fail (1/2 passed); the test run did not complete" --holdouts "$tmp/h" --trx "$tmp/am.trx"
   trx "$tmp/ns.trx" "" HO_RV_01_A:Passed HO_RV_01_B:Passed HO_CF_01_Flow:Passed
   case_ "no run outcome is error"    2 error "TRX outcome 'none'" --holdouts "$tmp/h" --trx "$tmp/ns.trx"
   trx "$tmp/e.trx" Completed

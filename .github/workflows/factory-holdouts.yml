@@ -155,6 +155,12 @@ jobs:
           name: holdouts-src
           path: ${{ runner.temp }}/holdouts-src
 
+      # status deletes the artifact at the end of every run, so a re-run of
+      # only the failed jobs finds nothing to download.
+      - name: Explain a missing artifact
+        if: failure()
+        run: echo "::error::The holdouts artifact is gone (each run deletes it). Use Re-run all jobs, not Re-run failed jobs."
+
       - name: Unpack the holdouts
         run: mkdir holdouts && tar -xzf "$RUNNER_TEMP/holdouts-src/holdouts.tgz" -C holdouts && rm -rf "$RUNNER_TEMP/holdouts-src"
 
@@ -237,7 +243,7 @@ jobs:
               and (.scenarios | type == "array")
               and all(.scenarios[]; (.id | type == "string" and test("^HO-[A-Z]+-[0-9]+$"))
                                     and (.result | IN("passed", "failed", "missing", "unlisted")))
-              and ((.verdict == "pass") == ((.scenarios | length) > 0 and all(.scenarios[]; .result == "passed")))
+              and (.verdict != "pass" or ((.scenarios | length) > 0 and all(.scenarios[]; .result == "passed")))
             ' results.json > /dev/null; then
             case "$(jq -r .verdict results.json)" in
               pass)
@@ -245,7 +251,8 @@ jobs:
                 desc="$(jq -r '"\(.scenarios | length)/\(.scenarios | length) holdout scenarios passed"' results.json)" ;;
               fail)
                 state=failure
-                desc="$(jq -r '"Not passed " + ([.scenarios[] | select(.result != "passed") | "\(.id) \(.result)"] | join(", "))' results.json)" ;;
+                desc="$(jq -r '(if (.reason // "") != "" then "Incomplete run. " else "" end)
+                  + "Not passed " + ([.scenarios[] | select(.result != "passed") | "\(.id) \(.result)"] | join(", "))' results.json)" ;;
               *)
                 desc="Verifier error $(jq -r '.reason // "" | tostring' results.json | clean)" ;;
             esac
