@@ -681,7 +681,7 @@ public sealed class CropRepository : ICropRepository
         // Each GSI path uses KeyConditionExpression for the partition key
         // and pushes remaining filters into FilterExpression.
         (List<Dictionary<string, object>> Items, Dictionary<string, AttributeValue>? LastEvaluatedKey) page;
-        if (!string.IsNullOrEmpty(farmerId))
+        if (!string.IsNullOrEmpty(farmerId) && status != "available")
         {
             page = await QueryByFarmerIdAsync(farmerId, woreda, cropType, status, limit, exclusiveStartKey);
         }
