@@ -157,6 +157,28 @@ If ANY validation fails:
 
 ---
 
+## Factory Mode (autonomous builds from an approved spec)
+
+The same lifecycle can run headless in GitHub Actions for a spec the owner
+approved, up to the factory's autonomy level (T1 in v1, never T3). Full
+design, setup and limits: `.ai/factory.md`.
+
+| Phase | Interactive | Factory |
+|---|---|---|
+| 1. Intake | the user's request | an issue with `Spec: <id>` and the owner's `factory:build` label; `scripts/factory/intake.sh` |
+| 2. Plan | `/impact`, `/plan`, wait for OK | the approved spec is the plan and the OK |
+| 3. Implement | domain agents | the implement station (Claude, read-only token, a patch) |
+| 4. Validate | `/validate`, `/review`, `/test` | PR Validation, Factory Risk Tier, hidden holdouts, an independent read-only reviewer |
+| 5. Fix loop | until clean | the gate labels `factory:changes-requested`; the owner fixes the spec and builds again, or pushes a fix |
+| 6. Ship | user commits and deploys | `READY_FOR_APPROVAL`; the owner merges. The factory never merges or deploys |
+
+The interactive rules "wait for user confirmation" and "never create files
+without an explicit request" hold in factory mode too: the owner's approved
+spec, and the label on its issue, are that confirmation and that request, and
+the factory may change only the spec's `scope.paths`.
+
+---
+
 ## Quality Gates
 
 Every change passes through these gates. No exceptions.
@@ -170,6 +192,9 @@ Every change passes through these gates. No exceptions.
 | Localization | Phase 4 | `/review` | WARNING — must fix |
 | Tests | Phase 4 | `/test` | Must fix before ship |
 | Security | Phase 7 | `/harden` | Tracked in TASK.md |
+| Risk tier | Every PR | `factory/risk-tier` (`.ai/risk-tiers.md`) | Declared tier below computed: fails |
+| Holdouts | Factory PRs | `factory/holdouts` (`.ai/factory/holdouts.md`) | Not READY_FOR_APPROVAL |
+| Factory gate | Factory PRs | `factory/gate` (`scripts/factory/gate.sh`) | `factory:changes-requested` |
 
 ---
 
@@ -203,4 +228,4 @@ Every change passes through these gates. No exceptions.
 
 ---
 
-**Last Updated**: 2026-03-19
+**Last Updated**: 2026-12-19

@@ -66,7 +66,9 @@ A PR may declare a tier:
   spec as it is on main. The branch name, not the editable PR body, names it.
   The check fails when that spec is missing, has no `risk_tier`, or is not
   approved by the owner, and when the branch changes any file under
-  `specs/features/` (an edit, a delete or a rename).
+  `specs/features/` (an edit, a delete or a rename). It also fails when the
+  branch changes a guardrail (`.ai/factory/guardrails.conf`) or a path outside
+  the spec's `scope.paths` (`scripts/factory/check-paths.sh`, `.ai/factory.md`).
 - Any other PR may carry a line `Declared-Tier: Tn` in its body.
 
 The `factory-tier` check (`.github/workflows/factory-tier.yml`, which runs
@@ -101,8 +103,8 @@ Limits:
   label and commit status writes, REST writes to an issue or PR, to contents
   and to git data, and `gh pr edit --base` by pipeline agents, but a denylist
   cannot be complete. An agent that runs with the owner's own GitHub login is
-  the owner as far as GitHub can tell. Phase 4 gives CI agents their own token
-  with no label, status or workflow rights.
+  the owner as far as GitHub can tell. In CI the factory's AI stations hold a
+  read-only workflow token instead (`.ai/factory.md`).
 - The `spec-approved` label approves the head as it is when the owner adds it.
   A push just before the click is approved too: read the head commit first.
   (GitHub does not let the owner approve a review of their own PR, so a review

@@ -30,12 +30,23 @@
 #
 # A PR that changes this workflow or the rules is still judged by main's copy;
 # the new version applies once merged.
+#
+# Factory Stations (factory-stations.yml) also call it, with the PR number, for
+# the factory's own PRs: a PR opened with the workflow token starts no
+# pull_request_target workflows. A push to a factory/* PR drops its
+# READY_FOR_APPROVAL label: a new head is not ready until the gate runs again.
 
 name: Factory Risk Tier
 
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+  workflow_call:
+    inputs:
+      pr:
+        description: Number of the PR to judge
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -57,7 +68,7 @@ jobs:
       && ((github.event.action != 'labeled' && github.event.action != 'unlabeled')
           || github.event.label.name == 'spec-approved')
     concurrency:
-      group: factory-tier-${{ github.event.pull_request.number }}
+      group: factory-tier-${{ github.event.pull_request.number || inputs.pr }}
       cancel-in-progress: false
     steps:
       # The default branch, never the PR head and never the PR's base branch
@@ -72,7 +83,25 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
           OWNER: ${{ github.repository_owner }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: bash scripts/factory/pr-tier.sh --pr "$PR"
+        run: |
+          if ! printf '%s' "$PR" | grep -qE '^[1-9][0-9]{0,6}$'; then
+            echo "::error::pr must be a PR number"; exit 1
+          fi
+          bash scripts/factory/pr-tier.sh --pr "$PR"
+
+      - name: A new head is not ready until the gate runs again
+        if: >-
+          github.event.action == 'synchronize'
+          && startsWith(github.event.pull_request.head.ref, 'factory/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if gh api "repos/$GH_REPO/issues/$PR/labels" --jq '.[].name' | grep -qx READY_FOR_APPROVAL; then
+            gh api -X DELETE "repos/$GH_REPO/issues/$PR/labels/READY_FOR_APPROVAL" > /dev/null
+            echo "Removed READY_FOR_APPROVAL from PR #$PR"
+          fi

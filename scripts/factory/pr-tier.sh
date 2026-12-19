@@ -19,6 +19,9 @@
 #   - declared tier >= computed tier. Declared: a factory/<spec-id> branch
 #     takes risk_tier from that spec on main; other PRs a "Declared-Tier: Tn"
 #     body line; no declaration means label only
+#   - a factory/<spec-id> branch touches only paths in its spec's scope.paths
+#     and none of the factory's guardrails (scripts/factory/check-paths.sh,
+#     .ai/factory/guardrails.conf, both from main)
 #   - a factory/<spec-id> branch names a spec on main that the owner approved,
 #     and changes no file under specs/features/ (no edit, delete or rename)
 #   - no changed path holds a control character (newline, tab): such a name
@@ -64,6 +67,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 RULES_REL=".ai/factory/risk-tiers.conf"
+GUARDRAILS_REL=".ai/factory/guardrails.conf"
 DRY_RUN=0
 FIXTURES=""
 SELF_TEST=0
@@ -122,7 +126,7 @@ run() {
   local work files_json n paths patch computed explain declared="" declared_from=""
   local spec_id spec_file f status sha lint_out lint_rc flips labels last errors=()
   local spec_status spec_by last_event last_by label_at pushed_at
-  local dependabot_only=0 actor ctrl=0
+  local dependabot_only=0 actor ctrl=0 paths_rc line
   work="$(mktemp -d)"
   # shellcheck disable=SC2064
   trap "rm -rf '$work'" EXIT
@@ -212,6 +216,23 @@ run() {
         if [ "$spec_status" != "approved" ] || [ "$spec_by" != "$OWNER" ]; then
           errors+=("$declared_from is not approved by $OWNER (status '$spec_status', approved_by '$spec_by')")
         fi
+      fi
+      # The factory changes only what its spec's scope.paths allows, and never
+      # its own guardrails (.ai/factory/guardrails.conf, from main), renamed-away
+      # paths included. Without a spec, the guardrails are still checked.
+      jq -r '.[] | .filename, (.previous_filename // empty)' "$files_json" > "$work/factory-paths"
+      if [ -n "$spec_file" ]; then
+        bash "$SCRIPT_DIR/check-paths.sh" --spec "$spec_file" --guardrails "$REPO_ROOT/$GUARDRAILS_REL" \
+          < "$work/factory-paths" > "$work/paths-out" 2>&1 && paths_rc=0 || paths_rc=$?
+      else
+        bash "$SCRIPT_DIR/check-paths.sh" --guardrails "$REPO_ROOT/$GUARDRAILS_REL" \
+          < "$work/factory-paths" > "$work/paths-out" 2>&1 && paths_rc=0 || paths_rc=$?
+      fi
+      if [ "$paths_rc" != 0 ]; then
+        while IFS= read -r line; do
+          [ -n "$line" ] && errors+=("factory branch: $line")
+        done < "$work/paths-out"
+        [ "$paths_rc" = 1 ] || errors+=("factory branch: the scope and guardrail check could not run (exit $paths_rc), so it fails closed")
       fi
       ;;
     *)
@@ -468,6 +489,15 @@ self_test() {
   case_ "factory branch, approved spec passes"  0 "Declared: T1" "$help" '[]' '[]' '[]' HEAD_REF=factory/FAC-OK
   case_ "factory branch, approved T1 on escrow" 1 "below the computed tier T3" "$escrow" '[]' '[]' '[]' HEAD_REF=factory/FAC-OK
   case_ "factory branch, draft spec fails"      1 "is not approved by owner" "$help" '[]' '[]' '[]' HEAD_REF=factory/FAC-DRAFT
+  local f_scope='[{"filename":"mobile/test/features/help/help_screen_test.dart","status":"modified","patch":"@@ -1 +1 @@\n-a\n+b"},{"filename":"mobile/lib/main.dart","status":"modified","patch":"@@ -1 +1 @@\n-a\n+b"}]'
+  local f_guard='[{"filename":"mobile/test/features/help/help_screen_test.dart","status":"modified","patch":"@@ -1 +1 @@\n-a\n+b"},{"filename":".github/workflows/pr-validation.yml","status":"modified","patch":"@@ -1 +1 @@\n-a\n+b"}]'
+  local f_guard_mv='[{"filename":"mobile/test/features/help/hooks.sh","previous_filename":".claude/hooks/pre_tool_use.sh","status":"renamed","patch":"@@ -1 +1 @@\n-a\n+b"}]'
+  case_ "factory branch outside scope fails"    1 "factory branch: outside scope: mobile/lib/main.dart" "$f_scope" '[]' '[]' '[]' HEAD_REF=factory/FAC-OK
+  case_ "factory branch on a guardrail fails"   1 "factory branch: guardrail: .github/workflows/pr-validation.yml" "$f_guard" '[]' '[]' '[]' HEAD_REF=factory/FAC-OK
+  case_ "factory branch renaming a guardrail"   1 "factory branch: guardrail: .claude/hooks/pre_tool_use.sh" "$f_guard_mv" '[]' '[]' '[]' HEAD_REF=factory/FAC-OK
+  case_ "guardrails checked without a spec"     1 "factory branch: guardrail: .github/workflows/pr-validation.yml" "$f_guard" '[]' '[]' '[]' HEAD_REF=factory/NOPE-1
+  case_ "human branch may change workflows"     0 "Verdict: success" "$f_guard" '[]' '[]' '[]' PR_BODY='Declared-Tier: T3'
+  case_ "factory branch, spec without scope"    1 "fails closed" "$help" '[]' '[]' '[]' HEAD_REF=factory/FAC-NOTIER
   case_ "factory branch, no risk_tier fails"    1 "no valid risk_tier" "$help" '[]' '[]' '[]' HEAD_REF=factory/FAC-NOTIER
   case_ "factory branch, symlinked spec fails"  1 "no spec on main has that id" "$help" '[]' '[]' '[]' HEAD_REF=factory/FAC-LINK
   case_ "factory branch deleting a spec fails"  1 "factory branches may not change" "$f_del" '[]' '[]' '[]' HEAD_REF=factory/FAC-OK

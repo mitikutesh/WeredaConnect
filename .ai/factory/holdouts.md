@@ -67,14 +67,18 @@ status `factory/holdouts`:
 
 - automatically on `factory/*` PRs into main (the factory's own);
 - on any PR into main by hand: Actions > Factory Holdouts > Run workflow, with
-  the PR number.
+  the PR number. The factory's gate counts a status only from a run whose
+  head is the commit it judges, so for a factory PR run it on the PR's branch
+  (or run Factory Stations, which runs the holdouts itself).
 
 It costs about 6 to 10 Actions minutes a run (server build plus LocalStack).
 The workflow runs from main (`pull_request_target`, PRs into main only). One
 job fetches the holdouts with the deploy key, another runs them against the PR
 head checked out without credentials and never prints test output, and a third
-validates the results, posts the status and deletes the fetched copy. Fork PRs
-are skipped.
+validates the results, posts the status and deletes the fetched copy. The
+results pass from the run job to the status job (and to the factory gate) as a
+job output, not an artifact, so no other job can swap them. Fork PRs are
+skipped.
 
 With `--run-id <id>` the verifier also writes `.ai/runs/<id>/holdouts.json` and
 appends to that run's `events.jsonl` one `AGENT_COMPLETED` event (agent
@@ -108,7 +112,7 @@ Limits:
 - A status is only as trustworthy as the workflow that posted it: any workflow
   with `statuses: write` can post `factory/holdouts`. Whatever reads the
   status must check that the run behind it (its `target_url`) is this
-  workflow's; the factory's gate (phase 4) does.
+  workflow's; the factory's gate (`scripts/factory/gate.sh`) does.
 - The scenarios call the server's handlers and repositories and know some of
   its table indexes and status names. A refactor of those can turn a scenario
   into an `error` or a `fail` that only the owner can diagnose; the owner then

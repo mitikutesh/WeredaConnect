@@ -93,7 +93,9 @@ the live `.ai/state/current-state.json`. Reachable via the `latest` symlink.
 Event types: `TASK_CREATED`, `STATE_CHANGED`, `AGENT_INVOKED`, `AGENT_COMPLETED`,
 `AGENT_FAILED`, `TRANSFER`, `DECISION`, `ARTIFACT_CREATED`, `DISPUTE_OPENED`,
 `HOLDOUT_RESULT` (one per holdout scenario: artifact is the scenario id, summary
-its result; `.ai/factory/holdouts.md`).
+its result; `.ai/factory/holdouts.md`). The AI factory adds `SPEC_APPROVED`,
+`AGENT_USAGE`, `STATION_RESULT`, `REVIEW_FINDINGS` and `BUILD_FAILED`
+(`.ai/factory.md`).
 
 ### The dashboard
 

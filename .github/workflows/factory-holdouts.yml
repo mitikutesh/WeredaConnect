@@ -5,8 +5,9 @@
 # ownership and limits: .ai/factory/holdouts.md.
 #
 # When: automatically for factory/* branches into main (the factory's own PRs),
-# and for any PR into main by hand: Actions > Factory Holdouts > Run workflow,
-# with its number. Each run builds the server and starts LocalStack (about 6 to
+# from Factory Stations (factory-stations.yml, workflow_call) for the PRs the
+# factory opens, and for any PR into main by hand: Actions > Factory Holdouts >
+# Run workflow, with its number. Each run builds the server and starts LocalStack (about 6 to
 # 10 minutes).
 #
 # Why pull_request_target: the verdict must come from this workflow and the
@@ -38,6 +39,19 @@ on:
       pr:
         description: Number of the PR to verify
         required: true
+  workflow_call:
+    inputs:
+      pr:
+        description: Number of the PR to verify
+        type: string
+        required: true
+    secrets:
+      HOLDOUTS_DEPLOY_KEY:
+        required: true
+    outputs:
+      results:
+        description: The verifier's results.json, compact (for the factory gate)
+        value: ${{ jobs.run.outputs.results }}
 
 permissions:
   contents: read
@@ -128,6 +142,11 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+    # The results leave this job as an output, never as an artifact: other
+    # jobs that run PR code could upload an artifact of the same name, but
+    # only this job sets its outputs.
+    outputs:
+      results: ${{ steps.results.outputs.results }}
     services:
       localstack:
         image: localstack/localstack:3
@@ -194,14 +213,14 @@ jobs:
           echo "::$token::"
           echo "verifier exit $rc"
 
-      - name: Upload the results
+      - name: Hand the results on
+        id: results
         if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: holdouts-results
-          path: results.json
-          if-no-files-found: ignore
-          retention-days: 7
+        run: |
+          if [ -f results.json ] && [ "$(wc -c < results.json)" -lt 100000 ] \
+             && jq -e 'type == "object"' results.json > /dev/null 2>&1; then
+            echo "results=$(jq -c . results.json)" >> "$GITHUB_OUTPUT"
+          fi
 
   status:
     name: post holdouts status
@@ -213,14 +232,9 @@ jobs:
       statuses: write
       actions: write
     steps:
-      - name: Download the results
-        continue-on-error: true
-        uses: actions/download-artifact@v8
-        with:
-          name: holdouts-results
-
       - name: Validate and post factory/holdouts
         env:
+          RESULTS: ${{ needs.run.outputs.results }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ needs.resolve.outputs.sha }}
@@ -234,6 +248,7 @@ jobs:
           # cut down to letters, digits and a few marks: no newlines or colons,
           # so it can never form a workflow command.
           clean() { tr -cd '[:alnum:] .,()_/-'; }
+          if [ -n "$RESULTS" ]; then printf '%s' "$RESULTS" > results.json; fi
           state=error
           desc="The verifier did not finish ($RUN_RESULT); see the run"
           if [ "$FETCH_RESULT" != "success" ]; then
