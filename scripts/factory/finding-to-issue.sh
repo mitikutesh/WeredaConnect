@@ -19,7 +19,8 @@
 # copied into someone else's issue cannot take a finding over.
 #
 # Usage:
-#   aws cloudwatch describe-alarms --state-value ALARM --output json \
+#   aws cloudwatch describe-alarms --state-value ALARM \
+#       --alarm-types MetricAlarm CompositeAlarm --output json \
 #     | GH_REPO=o/r bash scripts/factory/finding-to-issue.sh --alarms - [--create]
 #   GH_REPO=o/r bash scripts/factory/finding-to-issue.sh --title "<finding>" \
 #       --evidence "<what /monitor saw>" [--create]
@@ -42,14 +43,14 @@ die() { echo "finding-to-issue: $*" >&2; exit 2; }
 # pipes, backticks, HTML, mentions, issue references (#12, GH-12) or links.
 clean() {
   tr -cd '[:alnum:][:space:].,:;()_/=%+-' | tr '\n\r\t' '   ' \
-    | sed -E -e 's#([A-Za-z])://#\1: //#g' -e 's/([Gg][Hh])-([0-9])/\1- \2/g' -e 's/([Ww][Ww][Ww])\./\1 ./g' \
+    | sed -E -e 's#([A-Za-z])://#\1: //#g' -e 's/(^|[^[:alnum:]])([Gg][Hh])-([0-9])/\1\2- \3/g' -e 's/([Ww][Ww][Ww])\./\1 ./g' \
     | cut -c1-"${1:-300}"
 }
 
 # T3 areas (.ai/risk-tiers.md): money, fraud, auth, IAM, sync, cert pinning,
 # role visibility. A hint only raises; /spec and the path classifier decide.
 tier_hint() {
-  if printf '%s' "$1" | grep -qiE 'escrow|payout|refund|telebirr|payment|money|ledger|fraud|dispute|settle|deadline|auth|cognito|fayda|iam|secret|kms|sync|cert|pinning|visibility'; then
+  if printf '%s' "$1" | grep -qiE 'escrow|payout|refund|telebirr|payment|money|ledger|fraud|dispute|settle|deadline|order-cron|auth|cognito|fayda|iam|secret|kms|sync|cert|pinning|visibility'; then
     echo "T3 likely (money, fraud, auth, IAM, sync or role visibility): human-led, never a factory build"
   else
     echo "set by /spec from the scope (.ai/risk-tiers.md)"
@@ -190,6 +191,7 @@ EOF
   t "no links or GH- references"      0 "| Reason | see GH- 12 and https: //evil.example/login or www .evil.example |" "https://evil" --alarms "$tmp/alarms.json"
   t "an empty field stays empty"      0 "| State | ALARM since  |" "| State | ALARM since see" --alarms "$tmp/alarms.json"
   t "a deadline alarm is T3"          0 "T3 likely" "" --title "Order deadline stuck" --evidence "3 orders"
+  t "GH- only as a word"              0 "would create: Monitor: high-5xx rate" "high- 5xx" --title "high-5xx rate" --evidence "x"
   printf '[{"number":12,"body":"x <!-- monitor-finding: alarm:wereda-connect-prod-api-5xx --> y"}]' > "$tmp/issues.json"
   t "a known alarm gets a comment"    0 "would comment on #12: wereda-connect-prod-api-5xx" "would create: Monitor: wereda-connect-prod-api-5xx" --alarms "$tmp/alarms.json"
   t "--create files and comments"     0 "created #99: wereda-connect-prod-escrow-payout-failures" "would" --alarms "$tmp/alarms.json" --create
@@ -216,7 +218,7 @@ while [ $# -gt 0 ]; do
     --evidence)  EVIDENCE="${2:?--evidence needs text}"; shift 2 ;;
     --create)    CREATE=1; shift ;;
     --self-test) self_test; exit $? ;;
-    -h|--help)   sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)   sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
 done

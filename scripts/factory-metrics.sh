@@ -146,7 +146,7 @@ def usage: reduce .[] as $u ({cost_usd: 0, turns: 0, input_tokens: 0, output_tok
     rework_loops: (($runs | map(.rework_loops | select(. != null))) as $rl
                    | {total: ($rl | add // 0),
                       per_run: (if ($rl | length) == 0 then null else ($rl | add) / ($rl | length) | r(2) end)}),
-    never_ready: ($runs | map(select(.ready_at == null)) | length),
+    never_ready: ($runs | map(select(.ready_at == null and (.partial | not))) | length),
     findings: ($runs | map(.findings) | sum3),
     holdouts: {results: ($runs | map(.holdouts_run) | add // 0),
                not_passed: ($runs | map(.holdouts_not_passed | length) | add // 0),
@@ -246,7 +246,7 @@ fetch() {
     while IFS= read -r path; do order+=("$path"); done < "$tmp/a/$id/order"
     merge "$tmp/local.jsonl" "${order[@]}" > "$tmp/merged.jsonl"
     cp "$tmp/merged.jsonl" "$f"
-    pr="$(jq -r -R 'fromjson? | select(.event == "ARTIFACT_CREATED") | .artifact | strings
+    pr="$(jq -r -R 'fromjson? | objects | select(.event == "ARTIFACT_CREATED") | .artifact | strings
                     | capture("^PR #(?<n>[0-9]{1,7})$").n' "$f" | tail -n1)"
     [ -n "$pr" ] || continue
     rm -f "${RUNS:?}/${id:?}/pr.json"
@@ -255,6 +255,8 @@ fetch() {
     if emails="$(gh api --paginate "repos/$repo/pulls/$pr/commits?per_page=100" --jq '.[].commit.committer.email' 2>/dev/null)"; then
       info="$(jq -c --arg e "$emails" --arg bot "$BOT_EMAIL" \
                 '. + {factory_commits: ($e | split("\n") | map(select(. == $bot)) | length)}' <<< "$info")"
+    else
+      echo "$id: could not list the commits of PR #$pr; owner first pass unknown" >&2
     fi
     printf '%s\n' "$info" > "$tmp/pr.json" && cp "$tmp/pr.json" "$RUNS/$id/pr.json"
     echo "$id: PR #$pr" >&2
@@ -352,12 +354,13 @@ SPEC_APPROVED Intake~.github/workflows/factory-build.yml
 landed_at=\$landed_at approved_at=\$APPROVED_AT tier=\$TIER issue=\$ISSUE~.github/workflows/factory-build.yml
 ARTIFACT_CREATED Delivery "PR #\$pr"~.github/workflows/factory-build.yml
 BUILD_FAILED~.github/workflows/factory-build.yml
-"DECISION" "Gate" "PR #\$PR" "READY_FOR_APPROVAL"~scripts/factory/gate.sh
-"DECISION" "Gate" "PR #\$PR" "CHANGES_REQUESTED"~scripts/factory/gate.sh
-"STATION_RESULT" "Verification" "\$ctx" "\$st: ~scripts/factory/gate.sh
+"Gate" "DECISION" "Gate" "PR #\$PR" "READY_FOR_APPROVAL"~scripts/factory/gate.sh
+"Gate" "DECISION" "Gate" "PR #\$PR" "CHANGES_REQUESTED"~scripts/factory/gate.sh
+"Gate" "STATION_RESULT" "Verification" "\$ctx" "\$st: ~scripts/factory/gate.sh
+CONTEXTS="factory/risk-tier factory/holdouts factory/review"~scripts/factory/gate.sh
 "HOLDOUT_RESULT" "Verification" "\$id" "\$result"~scripts/factory/gate.sh
 "blocker=\\(~scripts/factory/gate.sh
-"STATE_CHANGED" "Verification" "factory-run-\$RUN" "$RESTART"~scripts/factory/gate.sh
+"Gate" "STATE_CHANGED" "Verification" "factory-run-\$RUN" "$RESTART"~scripts/factory/gate.sh
 cost_usd=\\(.total_cost_usd | n) turns=~scripts/factory/station.sh
 user.email="$BOT_EMAIL"~.github/workflows/factory-build.yml
 EOF
@@ -418,11 +421,12 @@ EOF
      && [ ! -e "$tmp/etc" ]; then
     echo "  ok    --fetch merges the artifacts of a factory run"
   else echo "  FAIL  --fetch merges the artifacts of a factory run"; printf '%s\n' "$out" | head -20 | sed 's/^/        /'; sed 's/^/        /' "$tmp/fetch.err"; fail=1; fi
-  if jq -e '.by_run[1] | .run == "factory-SPEC-R-106" and .partial == false and .first_pass == false
+  if head -n1 "$tmp/fetched/$R/events.jsonl" | grep -qF '"event":"SPEC_APPROVED"' \
+     && jq -e '.by_run[1] | .run == "factory-SPEC-R-106" and .partial == false and .first_pass == false
             and .rework_loops == 1 and .findings.blocker == 1 and .lead_time_h == 4
             and .pr.factory_commits == 1 and .pr.commits == 2' <<< "$out" >/dev/null; then
-    echo "  ok    --fetch keeps a record from before a restart"
-  else echo "  FAIL  --fetch keeps a record from before a restart"; printf '%s\n' "$out" | jq '.by_run[1]' | sed 's/^/        /'; fail=1; fi
+    echo "  ok    --fetch keeps a record from before a restart, oldest first"
+  else echo "  FAIL  --fetch keeps a record from before a restart, oldest first"; printf '%s\n' "$out" | jq '.by_run[1]' | sed 's/^/        /'; fail=1; fi
   echo '{"timestamp":"2026-12-01T17:00:00Z","agent":"Owner","event":"NOTE","summary":"kept"}' >> "$tmp/fetched/$A/events.jsonl"
   if fetch_ >/dev/null && cmp -s <(cat "$tmp/fake/art-600.jsonl"; echo '{"timestamp":"2026-12-01T17:00:00Z","agent":"Owner","event":"NOTE","summary":"kept"}') \
                                  "$tmp/fetched/$A/events.jsonl"; then

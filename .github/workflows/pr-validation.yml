@@ -51,6 +51,7 @@ jobs:
               - 'scripts/factory/**'
               - 'scripts/factory-metrics.sh'
               - 'scripts/lib/ai-common.sh'
+              - '.github/workflows/factory-build.yml'
               - '.ai/factory/**'
               - 'specs/templates/**'
               - '.github/workflows/pr-validation.yml'
