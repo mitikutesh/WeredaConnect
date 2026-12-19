@@ -37,6 +37,16 @@ if [[ "${AI_ORCH_GUARD:-0}" == "1" && "$TOOL_NAME" == "Bash" && -n "$COMMAND" ]]
     echo "BLOCKED (orchestrator guard): labels, statuses, PR fields and repo contents are changed by the owner and by CI, never by an agent."
     exit 2
   fi
+  # The holdout scenarios are hidden from every agent (.ai/factory/holdouts.md):
+  # their repo, the clone (~/.wc-holdouts), its deploy key secret and the
+  # verifier (whose --verbose prints the tests) belong to the verifier station
+  # and the owner. Any mention of "holdout" is refused; agents in a factory run
+  # have no reason to name them. Read and Edit of the clone are denied for
+  # every session in .claude/settings.json.
+  if echo "$COMMAND" | grep -qi 'holdout'; then
+    echo "BLOCKED (orchestrator guard): the holdout scenarios are hidden from agents; only the verifier station runs them."
+    exit 2
+  fi
 fi
 
 # --- Bash guardrails ---
