@@ -30,7 +30,7 @@
     <PackageReference Include="NSubstitute" Version="6.2.0" />
 
     <!-- Assertions -->
-    <PackageReference Include="FluentAssertions" Version="8.11.0" />
+    <PackageReference Include="FluentAssertions" Version="8.12.1" />
 
     <!-- AWS Lambda Testing -->
     <PackageReference Include="Amazon.Lambda.TestUtilities" Version="4.3.0" />
