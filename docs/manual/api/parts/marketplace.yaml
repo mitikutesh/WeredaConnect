@@ -2638,6 +2638,24 @@ components:
           type: string
         cancelReason:
           type: string
+        cancelFeeRate:
+          type: number
+          description: The buyer's cancel fee the order was created under, a fraction (0.01 is 1 %). Absent on an order without it.
+        buyerCancelUntil:
+          type: string
+          description: Until when the buyer may cancel an accepted trip order that carries `cancelFeeRate`.
+        buyerCancels90d:
+          type: integer
+          description: Paid orders this buyer cancelled or did not collect in the 90 days before the payment. Absent when unknown.
+        cancelFeeTotal:
+          type: number
+          description: What the buyer's cancel or no-show cost, in ETB.
+        cancelFeeFarmer:
+          type: number
+        cancelFeeTrucker:
+          type: number
+        cancelFeePlatform:
+          type: number
         pickupDeadlineAt:
           type: string
         adminQueueReason:

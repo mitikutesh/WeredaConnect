@@ -1729,6 +1729,12 @@ components:
           type: string
           maxLength: 500
           description: A reserved server cancel code is moved to `cancelNote`.
+        cancelFeeAccepted:
+          type: number
+          description: |
+            With the buyer's `status: cancelled` on an order that carries `cancelFeeRate`: the total fee in
+            ETB the buyer confirmed. Any other amount than the server's is refused
+            (`ORDER_CANCEL_NOT_ALLOWED: cancel_fee_changed`). Leave it out when the cancel is free. Never stored.
         farmerResponse:
           type: string
           description: 'Command, commitments on: `accept` or `decline` (also `accepted`, `declined`, `reject`, `rejected`). Refused on create.'

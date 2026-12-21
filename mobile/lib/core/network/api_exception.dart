@@ -220,6 +220,13 @@ bool isOrderCancelPaymentBusyMessage(String? message) {
 bool isOrderCancelPaymentHeldMessage(String? message) =>
     orderCancelRefusalReason(message) == orderCancelPaymentHeldReason;
 
+/// The reason tokens of a refused cancel of the buyer's own paid order
+/// (sync-protocol.md 1.86.0): the buyer agreed to another cancel fee than the
+/// order costs now, the trip leaves soon, or the self-pickup was started.
+const String orderCancelFeeChangedReason = 'cancel_fee_changed';
+const String orderCancelTripCloseReason = 'trip_leaves_soon';
+const String orderCancelPickupStartedReason = 'pickup_started';
+
 /// Sync rejection prefix when a party tries to cancel a delivery after pickup
 /// (ESC-08, sync-protocol.md 1.11.0).
 const String deliveryCancelNotAllowedCode = 'DELIVERY_CANCEL_NOT_ALLOWED';

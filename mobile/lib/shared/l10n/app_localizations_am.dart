@@ -3481,6 +3481,11 @@ class AppLocalizationsAm extends AppLocalizations {
       'ገንዘብዎ በጥንቃቄ ተይዟል። መጀመሪያ ገበሬው ይጠየቃሉ፣ ከዚያ የጭነት መኪና ሹፌሩ። እነሱ እስኪወስኑ ድረስ የተከፈለ ትዕዛዝ መሰረዝ አይቻልም።';
 
   @override
+  String commitmentBuyerWaitingFeeNote(String percent) {
+    return 'ገንዘብዎ በጥንቃቄ ተይዟል። መጀመሪያ ገበሬው ይጠየቃሉ፣ ከዚያ የጭነት መኪና ሹፌሩ። ገበሬው እስኪቀበል ድረስ ያለ ክፍያ መሰረዝ ይችላሉ። ከዚያ በኋላ መሰረዝ ከከፈሉት $percent ያስከፍላል።';
+  }
+
+  @override
   String get commitmentTruckerNotAskedNote => 'ገበሬው ገና አልተቀበሉም። ሲቀበሉ ይጠየቃሉ።';
 
   @override
@@ -3544,6 +3549,81 @@ class AppLocalizationsAm extends AppLocalizations {
   @override
   String get cancelOrderAwaitingTransportBody =>
       'ለዚህ ትዕዛዝ የተያዘው ገንዘብ ሙሉ በሙሉ ይመለስልዎታል።';
+
+  @override
+  String cancelFeeWarning(String fee, String paid, String refund) {
+    return 'አሁን ከሰረዙ $fee ያጣሉ። ከከፈሉት $paid ውስጥ $refund ይመለስልዎታል።';
+  }
+
+  @override
+  String get cancelFeeToFarmer => 'ለገበሬው';
+
+  @override
+  String get cancelFeeToTrucker => 'ለጭነት መኪና ሹፌሩ';
+
+  @override
+  String get cancelFeeToPlatform => 'ለWeredaConnect';
+
+  @override
+  String get cancelFeeYouGetBack => 'ለእርስዎ የሚመለስ';
+
+  @override
+  String get cancelFeeProblemHint =>
+      'ገበሬው ወይም የጭነት መኪና ሹፌሩ ኃላፊነታቸውን አልተወጡም? እንግዲያውስ አይሰርዙ። መጀመሪያ ድጋፍ ሰጪን ያግኙ።';
+
+  @override
+  String cancelFeeConfirm(String fee) {
+    return 'ሰርዝ፣ $fee ይቀነስ';
+  }
+
+  @override
+  String get cancelFreeBeforeAcceptBody =>
+      'ገበሬው ገና አልተቀበለም። የከፈሉት ሁሉ ይመለስልዎታል።';
+
+  @override
+  String cancelFeeTerms(String percent) {
+    return 'ገበሬው ከተቀበለ በኋላ ከሰረዙ ከከፈሉት $percent ያጣሉ። ይህም ለገበሬው፣ ለተቀበለው የጭነት መኪና ሹፌርና ለWeredaConnect ይከፈላል።';
+  }
+
+  @override
+  String get cancelFeeTruckLimit =>
+      'የጭነት መኪና ሹፌሩ ከተቀበለ በኋላ መኪናው ከመነሳቱ በፊት ባሉት የመጨረሻ 24 ሰዓታት መሰረዝ አይችሉም።';
+
+  @override
+  String get cancelClosedHint =>
+      'ጉዞው በቅርቡ ስለሚጀምር ይህን ትዕዛዝ ከእንግዲህ መሰረዝ አይችሉም። ችግር ካለ ድጋፍ ሰጪን ያግኙ።';
+
+  @override
+  String cancelFeeTakenBuyer(String fee, String refund) {
+    return 'የስረዛ ክፍያው $fee ነበር፣ $refund ይመለስልዎታል።';
+  }
+
+  @override
+  String cancelFeeTakenPayee(String amount) {
+    return 'ከገዢው የስረዛ ክፍያ $amount ይከፈልዎታል።';
+  }
+
+  @override
+  String get notifBuyerCancelledBody => 'ገዢው ይህን ትዕዛዝ ሰርዟል።';
+
+  @override
+  String get errorOrderCancelFeeChanged =>
+      'የዚህ ትዕዛዝ የስረዛ ክፍያ ተቀይሯል። አዲሱን መጠን አይተው እንደገና ይሰርዙ።';
+
+  @override
+  String get errorOrderCancelPickupStarted =>
+      'የዚህ ትዕዛዝ ማንሳት ተጀምሯል፣ ስለዚህ እዚህ መሰረዝ አይችሉም። ድጋፍ ሰጪን ያግኙ።';
+
+  @override
+  String buyerRecentCancels(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'ይህ ገዢ ባለፉት 90 ቀናት $count የተከፈለባቸው ትዕዛዞች ሰርዟል ወይም አልወሰደም።',
+      one: 'ይህ ገዢ ባለፉት 90 ቀናት 1 የተከፈለበት ትዕዛዝ ሰርዟል ወይም አልወሰደም።',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get errorResponseNotPending =>
@@ -6277,7 +6357,7 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get notifBuyerNoShowBody =>
-      'ትዕዛዙ እስከ መጨረሻው ጊዜ ስላልተወሰደ ተሰርዟል። ገንዘቡ ለገዢው ይመለሳል።';
+      'ትዕዛዙ እስከ መጨረሻው ጊዜ ስላልተወሰደ ተሰርዟል። ገንዘቡ ለገዢው ይመለሳል፤ የስረዛ ክፍያ ካለ ይቀነሳል።';
 
   @override
   String get notifPickupReviewTitle => 'መጫኛው እየተጣራ ነው';

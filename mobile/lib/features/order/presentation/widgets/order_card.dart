@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:wereda_connect/core/models/buyer_cancel_fee.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_commitment.dart';
 import 'package:wereda_connect/core/models/order_status_sets.dart';
@@ -10,6 +11,7 @@ import 'package:wereda_connect/core/utils/etb_format.dart';
 import 'package:wereda_connect/core/utils/party_name.dart';
 import 'package:wereda_connect/features/crop_listing/domain/models/crop_type.dart';
 import 'package:wereda_connect/features/escrow_payment/presentation/widgets/escrow_status_badge.dart';
+import 'package:wereda_connect/features/order/presentation/widgets/cancel_fee.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/fieldway.dart';
@@ -68,16 +70,21 @@ class OrderCard extends StatelessWidget {
     final day = formatDate(dayInEthiopia(order.createdAt));
     // A legacy order without cropCost: the crop subtotal, never the total.
     // A trucker order without a transport cost shows no amount, not 0.
+    // After a cancel with a fee each gets only that share (2.36.0).
     final (double? value, String? amountLabel) = isFarmerView
         ? (
-            farmerEscrowShare(
-              subtotal: order.quantity * order.pricePerUnit,
-              cropCost: order.cropCost,
-            ),
+            cancelFeeShare(order.cancelFeeFarmer) ??
+                farmerEscrowShare(
+                  subtotal: order.quantity * order.pricePerUnit,
+                  cropCost: order.cropCost,
+                ),
             l10n.orderYouReceive,
           )
         : isTruckerView
-            ? (order.transportCost, l10n.orderYourTransportPay)
+            ? (
+                cancelFeeShare(order.cancelFeeTrucker) ?? order.transportCost,
+                l10n.orderYourTransportPay
+              )
             : (order.orderTotal ?? order.totalPrice, null);
     // SIM-33: an amount, a quantity or a name that cannot be real (a
     // negative total, 0 kg, an id for a name) reads as a dash.
@@ -196,6 +203,10 @@ class OrderCard extends StatelessWidget {
           ),
           if (showActions) ...[
             const SizedBox(height: 12),
+            if ((order.buyerCancels90d ?? 0) > 0) ...[
+              BuyerRecentCancelsNote(count: order.buyerCancels90d!),
+              const SizedBox(height: 12),
+            ],
             // The orange Accept with the outlined Reject before it.
             Row(
               children: [

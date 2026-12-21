@@ -87,7 +87,8 @@ void main() {
     when(() => bloc.stream).thenAnswer((_) => const Stream.empty());
     when(() => repo.getOrdersByUser('trucker-1', role: 'trucker')).thenAnswer(
       (_) async => [
-        _order('asked', OrderStatus.funded, farmerName: 'Asked Farmer'),
+        _order('asked', OrderStatus.funded, farmerName: 'Asked Farmer')
+          ..buyerCancels90d = 4,
         _order(
           'agreed',
           OrderStatus.disputed,
@@ -115,6 +116,8 @@ void main() {
     expect(find.textContaining('Other Trip'), findsNothing);
     expect(find.textContaining('Ended Farmer'), findsNothing);
     expect(find.text(en.actionAnswerTransport), findsOneWidget);
+    // How often this buyer cancels, before the trucker answers.
+    expect(find.text(en.buyerRecentCancels(4)), findsOneWidget);
     // Whose move it is sits above Accept transport, on that card only.
     expect(find.text(en.tripYourTurnNote), findsOneWidget);
     expect(find.byKey(const Key('booking_your_turn_asked')), findsOneWidget);

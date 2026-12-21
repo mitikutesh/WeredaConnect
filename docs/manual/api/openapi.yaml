@@ -8627,6 +8627,20 @@ components:
           type: string
         cancelReason:
           type: string
+        cancelFeeRate:
+          type: number
+        buyerCancelUntil:
+          type: string
+        buyerCancels90d:
+          type: integer
+        cancelFeeTotal:
+          type: number
+        cancelFeeFarmer:
+          type: number
+        cancelFeeTrucker:
+          type: number
+        cancelFeePlatform:
+          type: number
         pickupDeadlineAt:
           type: string
         adminQueueReason:
@@ -12130,6 +12144,12 @@ components:
           type: string
           maxLength: 500
           description: A reserved server cancel code is moved to `cancelNote`.
+        cancelFeeAccepted:
+          type: number
+          description: |
+            With the buyer's `status: cancelled` on an order that carries `cancelFeeRate`: the total fee in
+            ETB the buyer confirmed. Any other amount than the server's is refused
+            (`ORDER_CANCEL_NOT_ALLOWED: cancel_fee_changed`). Leave it out when the cancel is free. Never stored.
         farmerResponse:
           type: string
           description: "Command, commitments on: `accept` or `decline` (also `accepted`, `declined`, `reject`, `rejected`). Refused on create."
@@ -13757,6 +13777,24 @@ components:
           type: string
         cancelReason:
           type: string
+        cancelFeeRate:
+          type: number
+          description: The buyer's cancel fee the order was created under, a fraction (0.01 is 1 %). Absent on an order without it.
+        buyerCancelUntil:
+          type: string
+          description: Until when the buyer may cancel an accepted trip order that carries `cancelFeeRate`.
+        buyerCancels90d:
+          type: integer
+          description: Paid orders this buyer cancelled or did not collect in the 90 days before the payment. Absent when unknown.
+        cancelFeeTotal:
+          type: number
+          description: What the buyer's cancel or no-show cost, in ETB.
+        cancelFeeFarmer:
+          type: number
+        cancelFeeTrucker:
+          type: number
+        cancelFeePlatform:
+          type: number
         pickupDeadlineAt:
           type: string
         adminQueueReason:

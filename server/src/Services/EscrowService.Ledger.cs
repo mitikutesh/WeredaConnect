@@ -392,11 +392,17 @@ public sealed partial class EscrowService
 
     /// <summary>
     /// The escrow field a row of <c>amount</c> copies its reference into when it becomes done: a farmer payout the
-    /// <c>telebirrReleaseRef</c>, a trucker row the <c>truckerTelebirrRef</c>, a buyer row the <c>telebirrRefundRef</c>;
-    /// null for any other row. FUP-218: a correction of the row's reference writes the same field.
+    /// <c>telebirrReleaseRef</c>, a trucker row the <c>truckerTelebirrRef</c>, a buyer row the <c>telebirrRefundRef</c>, a
+    /// share of a cancel fee its own field; null for any other row. FUP-218: a correction of the row's reference writes the same field.
     /// </summary>
     internal static string? LedgerSettlementRefField(LedgerRow row)
     {
+        if (row.Kind == LedgerFields.KindCancelFee)
+        {
+            // A share of a buyer's cancel fee: neither the farmer nor the trucker was paid their leg.
+            return row.PayeeRole == LedgerFields.PayeeFarmer ? LedgerEscrowFields.CancelFeeFarmerRef : LedgerEscrowFields.CancelFeeTruckerRef;
+        }
+
         if (LedgerRefs.IsFarmerPayout(row.Ref))
         {
             return ManualPayoutFields.SettlementRefAttr(ManualPayoutFields.LegFarmer);

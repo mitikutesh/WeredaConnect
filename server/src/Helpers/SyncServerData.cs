@@ -1,5 +1,6 @@
 using System.Globalization;
 using WeredaConnect.Server.Models;
+using WeredaConnect.Server.Services;
 
 namespace WeredaConnect.Server.Helpers;
 
@@ -46,6 +47,9 @@ public static class SyncServerData
         // Order (OrderDto); its own drop-off point (LT-14) shares the buyer intent's names below.
         "pricePerUnit", "cropCost", "transportCost", "commissionRate", "commissionAmount",
         "orderTotal",
+        // The buyer's cancel fee on an order (order-lifecycle 2.36.0).
+        BuyerCancelFee.RateField, BuyerCancelFee.RecentCancelsField, BuyerCancelFee.TotalField,
+        BuyerCancelFee.FarmerField, BuyerCancelFee.TruckerField, BuyerCancelFee.PlatformField,
         // Rating (RatingDto).
         "stars",
         // Buyer intent.

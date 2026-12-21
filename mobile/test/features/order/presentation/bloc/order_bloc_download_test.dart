@@ -191,7 +191,12 @@ class _FakeOrderRepository extends BaseOrderRepository {
       throw UnimplementedError();
 
   @override
-  Future<void> cancelOrder(String orderId, String userId, {String? reason}) =>
+  Future<void> cancelOrder(
+    String orderId,
+    String userId, {
+    String? reason,
+    double? acceptedFee,
+  }) =>
       throw UnimplementedError();
 
   @override

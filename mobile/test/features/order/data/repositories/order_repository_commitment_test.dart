@@ -66,6 +66,8 @@ void main() {
     String? farmerResponse,
     String? truckerResponse,
     DateTime? pickupDeadlineAt,
+    double? cancelFeeRate,
+    DateTime? buyerCancelUntil,
   }) =>
       isar.writeTxn(() async {
         await isar.orders.put(
@@ -91,6 +93,8 @@ void main() {
             ..farmerResponse = farmerResponse
             ..truckerResponse = truckerResponse
             ..pickupDeadlineAt = pickupDeadlineAt
+            ..cancelFeeRate = cancelFeeRate
+            ..buyerCancelUntil = buyerCancelUntil
             ..contactOpen = true
             ..truckerPhone = '+251900100002',
         );
@@ -386,6 +390,58 @@ void main() {
       await repo.cancelOrder('order-1', 'buyer-1');
 
       expect((await onlyQueuedPayload())['status'], 'cancelled');
+    });
+
+    // Order-lifecycle 2.36.0: the fee the buyer agreed to goes with the
+    // cancel; the server takes exactly that or refuses.
+    test('an accepted order with the cancel fee: sends the agreed fee',
+        () async {
+      await putOrder(
+        OrderStatus.accepted,
+        farmerResponse: 'accepted',
+        truckerResponse: 'accepted',
+        cancelFeeRate: 0.01,
+        buyerCancelUntil: DateTime.now().toUtc().add(const Duration(days: 1)),
+      );
+
+      await repo.cancelOrder('order-1', 'buyer-1', acceptedFee: 300.5);
+
+      final payload = await onlyQueuedPayload();
+      expect(payload['status'], 'cancelled');
+      expect(payload['cancelFeeAccepted'], 300.5);
+      expect((await load()).status, OrderStatus.cancelled);
+    });
+
+    test('a free cancel names no fee', () async {
+      await putOrder(
+        OrderStatus.funded,
+        farmerResponse: 'pending',
+        cancelFeeRate: 0.01,
+      );
+
+      await repo.cancelOrder('order-1', 'buyer-1');
+
+      expect(
+        (await onlyQueuedPayload()).containsKey('cancelFeeAccepted'),
+        isFalse,
+      );
+    });
+
+    test('close to the trip the cancel is refused on the phone', () async {
+      await putOrder(
+        OrderStatus.accepted,
+        farmerResponse: 'accepted',
+        truckerResponse: 'accepted',
+        cancelFeeRate: 0.01,
+        buyerCancelUntil: DateTime.now().toUtc(),
+        pickupDeadlineAt: DateTime.now().toUtc().add(const Duration(days: 2)),
+      );
+
+      await expectLater(
+        repo.cancelOrder('order-1', 'buyer-1', acceptedFee: 300),
+        throwsA(isA<OrderCancelNotAllowedException>()),
+      );
+      await expectUntouched(OrderStatus.accepted);
     });
 
     test('the buyer cancels after the transport fell through', () async {

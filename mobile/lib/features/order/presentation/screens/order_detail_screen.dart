@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:uuid/uuid.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
+import 'package:wereda_connect/core/models/buyer_cancel_fee.dart';
 import 'package:wereda_connect/core/models/delivery.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_commitment.dart';
 import 'package:wereda_connect/core/models/order_delivery_location.dart';
 import 'package:wereda_connect/core/models/order_dropoff_note.dart';
+import 'package:wereda_connect/core/models/order_pricing.dart';
 import 'package:wereda_connect/core/models/order_status_sets.dart';
 import 'package:wereda_connect/core/models/payment.dart';
 import 'package:wereda_connect/core/models/user.dart';
@@ -46,6 +48,7 @@ import 'package:wereda_connect/features/order/presentation/open_order_detail.dar
 import 'package:wereda_connect/features/order/presentation/order_sync_follow.dart';
 import 'package:wereda_connect/features/order/presentation/screens/order_checkout_screen.dart';
 import 'package:wereda_connect/features/order/presentation/screens/payment_instructions_screen.dart';
+import 'package:wereda_connect/features/order/presentation/widgets/cancel_fee.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/delivery_place.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/dropoff_check_in_card.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/dropoff_note.dart';
@@ -323,6 +326,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                 ),
               ),
             );
+            // Order-lifecycle 2.36.0: show the fee as it is now.
+            if (state.code == AppErrorCode.orderCancelFeeChanged) {
+              context
+                  .read<OrderBloc>()
+                  .add(LoadOrderById(orderId: widget.orderId));
+            }
           } else if (state is SingleOrderLoaded) {
             _pullForContact(state.order);
             _checkHold(state.order);
@@ -535,6 +544,25 @@ class _OrderDetailBody extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 18),
+                      ],
+
+                      // Order-lifecycle 2.36.0: what a cancel cost, then how
+                      // often this buyer cancels, before the farmer or the
+                      // trucker answers.
+                      if (_cancelFeeTaken(order, userId, l10n)
+                          case final String text) ...[
+                        FwNoteBox.cream(
+                          key: const Key('order_cancel_fee_taken'),
+                          icon: Icons.receipt_long_outlined,
+                          child: Text(text),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      if ((farmerAnswering ||
+                              canTruckerRespond(order, userId)) &&
+                          (order.buyerCancels90d ?? 0) > 0) ...[
+                        BuyerRecentCancelsNote(count: order.buyerCancels90d!),
+                        const SizedBox(height: 12),
                       ],
 
                       // The farmer's money and the order's facts; the
@@ -947,12 +975,17 @@ class _OrderDetailBody extends StatelessWidget {
     // (ESC-06). The farmer after the transport fell through (no penalty) or
     // before pickup (counts against them). Not while the money is under
     // review, which the server refuses.
+    // With the cancel fee (2.36.0) the buyer may also cancel while the farmer
+    // and the trucker decide, and an accepted order until its pickup is near.
+    final nowUtc = DateTime.now().toUtc();
     final buyerMayCancel = order.buyerId == userId &&
         (transportFailed ||
-            (order.status != OrderStatus.accepted &&
-                (order.status != OrderStatus.awaitingTransport ||
-                    !underReview) &&
-                canCancelOrder(order, userId, DateTime.now().toUtc())));
+            (isBuyerOwnCancelOpen(order, nowUtc)
+                ? !underReview
+                : order.status != OrderStatus.accepted &&
+                    (order.status != OrderStatus.awaitingTransport ||
+                        !underReview) &&
+                    canCancelOrder(order, userId, nowUtc)));
     final farmerMayCancel = order.farmerId == userId &&
         !underReview &&
         canCancelOrder(order, userId, DateTime.now().toUtc());
@@ -976,6 +1009,33 @@ class _OrderDetailBody extends StatelessWidget {
         ),
       );
       widgets.add(const SizedBox(height: 12));
+    }
+
+    if (order.buyerId == userId && isBuyerOwnCancelClosed(order, nowUtc)) {
+      widgets
+        ..add(
+          FwNoteBox.cream(
+            key: const Key('order_cancel_closed'),
+            icon: Icons.info_outline,
+            child: Text(l10n.cancelClosedHint),
+          ),
+        )
+        ..add(const SizedBox(height: 12));
+    }
+
+    // Order-lifecycle 2.36.0: the terms, before the buyer pays.
+    if (order.buyerId == userId &&
+        order.status != OrderStatus.awaitingTransport &&
+        buyerCancellableOrderStatuses.contains(order.status) &&
+        orderHasCancelFee(order)) {
+      widgets
+        ..add(
+          CancelFeeTermsNote(
+            rate: order.cancelFeeRate!,
+            byTruck: orderHasTrip(order),
+          ),
+        )
+        ..add(const SizedBox(height: 12));
     }
 
     // ESC-15: the committed trucker of an order not picked up yet may drop
@@ -1183,6 +1243,15 @@ class _OrderDetailBody extends StatelessWidget {
     AppLocalizations l10n,
   ) {
     final reasonController = TextEditingController();
+    // Order-lifecycle 2.36.0: what this cancel costs the buyer, in birr; the
+    // server takes exactly the amount confirmed here, or refuses.
+    // Free once the transport failed, whoever had accepted.
+    final fee = userId == order.buyerId &&
+            !isTransportFailureCancelOpen(order, DateTime.now().toUtc())
+        ? buyerCancelFeeOf(order)
+        : null;
+    final lost =
+        fee == null ? null : l10n.etbCurrency(formatEtbAmount(fee.total));
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -1198,12 +1267,17 @@ class _OrderDetailBody extends StatelessWidget {
           title: Text(l10n.cancelOrder),
           // ESC-06 / ESC-15: what the cancel means for the money and for the
           // farmer's record.
+          scrollable: fee != null,
+          insetPadding: fee == null ? null : CancelFeeWarning.dialogInsets,
           content: switch (_cancelDialogBody(order, userId, l10n)) {
             final String body => Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(body),
+                  if (fee != null)
+                    CancelFeeWarning(order: order, fee: fee)
+                  else
+                    Text(body),
                   const SizedBox(height: 12),
                   reasonField,
                 ],
@@ -1213,7 +1287,7 @@ class _OrderDetailBody extends StatelessWidget {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: Text(l10n.cancel),
+              child: Text(fee == null ? l10n.cancel : l10n.rejectConfirmKeep),
             ),
             FilledButton(
               onPressed: () {
@@ -1224,6 +1298,7 @@ class _OrderDetailBody extends StatelessWidget {
                         reason: reasonController.text.trim().isEmpty
                             ? null
                             : reasonController.text.trim(),
+                        acceptedFee: fee?.total,
                       ),
                     );
                 Navigator.pop(dialogContext);
@@ -1235,7 +1310,9 @@ class _OrderDetailBody extends StatelessWidget {
                 foregroundColor: Colors.white,
                 minimumSize: const Size(0, 48),
               ),
-              child: Text(l10n.cancelOrder),
+              child: Text(
+                lost == null ? l10n.cancelOrder : l10n.cancelFeeConfirm(lost),
+              ),
             ),
           ],
         );
@@ -1244,10 +1321,36 @@ class _OrderDetailBody extends StatelessWidget {
   }
 }
 
+/// What the end of [order] cost the buyer who cancelled or did not come, and
+/// what the farmer or the trucker gets of it (order-lifecycle.md 2.36.0); null
+/// when it cost nothing or [userId] gets nothing.
+String? _cancelFeeTaken(Order order, String userId, AppLocalizations l10n) {
+  if (order.status != OrderStatus.cancelled) return null;
+  String etb(double amount) => l10n.etbCurrency(formatEtbAmount(amount));
+  if (userId == order.buyerId) {
+    final total = order.cancelFeeTotal ?? 0;
+    if (total <= 0) return null;
+    return l10n.cancelFeeTakenBuyer(
+      etb(total),
+      etb(roundEtb((order.orderTotal ?? order.totalPrice) - total)),
+    );
+  }
+  final share = cancelFeeShare(
+    userId == order.farmerId
+        ? order.cancelFeeFarmer
+        : userId == order.truckerId
+            ? order.cancelFeeTrucker
+            : null,
+  );
+  return share == null ? null : l10n.cancelFeeTakenPayee(etb(share));
+}
+
 /// The cancel dialog's explanation for [userId] on [order], or null.
 String? _cancelDialogBody(Order order, String userId, AppLocalizations l10n) {
   final isFarmer = userId == order.farmerId;
   return switch (order.status) {
+    OrderStatus.funded when !isFarmer && orderHasCancelFee(order) =>
+      l10n.cancelFreeBeforeAcceptBody,
     OrderStatus.accepted => isFarmer
         ? l10n.farmerCancelCommittedWarning
         : l10n.cancelOrderTransportFailedBody,
@@ -1615,13 +1718,15 @@ class _FarmerReceiveCard extends StatelessWidget {
               ),
               Text(
                 // A legacy order without cropCost: weight times price, never
-                // the buyer's total (F-1).
+                // the buyer's total (F-1). After a cancel with a fee only
+                // that share is paid (2.36.0).
                 l10n.etbCurrency(
                   formatEtbAmount(
-                    farmerEscrowShare(
-                      subtotal: order.quantity * order.pricePerUnit,
-                      cropCost: order.cropCost,
-                    ),
+                    cancelFeeShare(order.cancelFeeFarmer) ??
+                        farmerEscrowShare(
+                          subtotal: order.quantity * order.pricePerUnit,
+                          cropCost: order.cropCost,
+                        ),
                   ),
                 ),
                 style: TextStyle(
@@ -1759,9 +1864,10 @@ class _TruckerPayCard extends StatelessWidget {
             ),
           ),
           // No transport cost on the order: no amount, not 0.
-          if (order.transportCost case final transport?)
+          if (cancelFeeShare(order.cancelFeeTrucker) ?? order.transportCost
+              case final pay?)
             Text(
-              l10n.etbCurrency(formatEtbAmount(transport)),
+              l10n.etbCurrency(formatEtbAmount(pay)),
               style: TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.w800,

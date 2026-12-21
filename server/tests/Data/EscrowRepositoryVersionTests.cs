@@ -3,6 +3,7 @@ using Amazon.DynamoDBv2.Model;
 using FluentAssertions;
 using NSubstitute;
 using WeredaConnect.Server.Data;
+using WeredaConnect.Server.Services;
 using Xunit;
 
 namespace WeredaConnect.Server.Tests.Data;
@@ -131,5 +132,23 @@ public class EscrowRepositoryVersionTests
         arm.UpdateExpression.Should().EndWith(" ADD #version :one");
         arm.ExpressionAttributeNames["#version"].Should().Be("version");
         arm.ExpressionAttributeValues[":one"].N.Should().Be("1");
+    }
+
+    /// <summary>Order-lifecycle 2.36.0: the shares are stored with the arm, and only a ledger escrow takes them.</summary>
+    [Fact]
+    public void RefundArm_WithACancelFee_StoresTheShares_OnALedgerEscrowOnly()
+    {
+        var plain = _repo.BuildRefundArm(EscrowId, CreatedAt, "order_buyer_cancelled", "2026-10-02T10:00:00.0000000Z").Update;
+        var arm = _repo.BuildRefundArm(EscrowId, CreatedAt, "order_buyer_cancelled", "2026-10-02T10:00:00.0000000Z",
+            cancelFee: new CancelFeeShares(0.85m, 0.10m, 0.05m)).Update;
+
+        arm.UpdateExpression.Should().EndWith(", #cancelFee = :cancelFee ADD #version :one");
+        arm.ConditionExpression.Should().Be(plain.ConditionExpression + " AND #settlementModel = :ledgerModel");
+        arm.ExpressionAttributeNames["#cancelFee"].Should().Be("cancelFee");
+        arm.ExpressionAttributeNames["#settlementModel"].Should().Be("settlementModel");
+        arm.ExpressionAttributeValues[":ledgerModel"].S.Should().Be("ledger");
+        arm.ExpressionAttributeValues[":cancelFee"].M.ToDictionary(kv => kv.Key, kv => kv.Value.N)
+            .Should().BeEquivalentTo(new Dictionary<string, string> { ["farmer"] = "0.85", ["trucker"] = "0.10", ["platform"] = "0.05" });
+        plain.ExpressionAttributeNames.Should().NotContainKey("#cancelFee");
     }
 }

@@ -128,6 +128,102 @@ public class EscrowLedgerBookTests
         AssertInvariants(plan);
     }
 
+    private static readonly CancelFeeShares Fee = new(150m, 15m, 7.5m);
+
+    private static LedgerEscrow FeeEscrow(CancelFeeShares? fee, decimal transport = 1_500m)
+        => Escrow(transport: transport, legs: LedgerEscrow.From(new Dictionary<string, object>
+        {
+            [LedgerEscrowFields.LegStatus] = EscrowLedgerBook.BirthLegs(15_000m, transport, 750m)
+        }).Legs.ToDictionary(leg => leg.Key, leg => leg.Value)) with
+        {
+            Amount = 15_750m + transport,
+            HasCancelFee = true,
+            CancelFee = fee
+        };
+
+    [Fact]
+    public void PlanRefund_WithACancelFee_PaysEachShare_AndTheBuyerTheRest()
+    {
+        var plan = EscrowLedgerBook.PlanRefund(FeeEscrow(Fee), "order_buyer_cancelled")!;
+
+        plan.Rows.Select(r => (r.Ref, r.Amount, r.PayeeId)).Should().Equal(
+            ("refund#all", 17_077.50m, "buyer-1"), ("cancelfee#farmer", 150m, "farmer-1"), ("cancelfee#trucker", 15m, "trucker-1"));
+        plan.After.Legs.Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["crop"] = "refunded",
+            ["transport"] = "refunded",
+            ["commission"] = "kept"
+        });
+        (plan.After.FarmerPayout, plan.After.TruckerPayout, plan.After.Commission).Should().Be((150m, 15m, 7.5m));
+        plan.Rows.Sum(r => r.Amount).Should().Be(17_250m - 7.5m);
+        AssertInvariants(plan);
+    }
+
+    [Fact]
+    public void PlanRefund_TheOwnersExample_A100BirrOrder_CostsTheBuyerOneBirr()
+    {
+        var escrow = Escrow(crop: 85m, transport: 10m, commission: 5m) with
+        {
+            Amount = 100m,
+            HasCancelFee = true,
+            CancelFee = new CancelFeeShares(0.85m, 0.10m, 0.05m)
+        };
+
+        var plan = EscrowLedgerBook.PlanRefund(escrow, "order_buyer_cancelled")!;
+
+        plan.Rows.Select(r => (r.Ref, r.Amount)).Should().Equal(("refund#all", 99m), ("cancelfee#farmer", 0.85m), ("cancelfee#trucker", 0.10m));
+        plan.After.Commission.Should().Be(0.05m);
+        AssertInvariants(plan);
+    }
+
+    [Fact]
+    public void PlanRefund_AShareOfZero_WritesNoRow()
+    {
+        var plan = EscrowLedgerBook.PlanRefund(FeeEscrow(new CancelFeeShares(150m, 0m, 0m), transport: 0m), "x")!;
+
+        plan.Rows.Select(r => r.Ref).Should().Equal("refund#all", "cancelfee#farmer");
+        plan.After.Legs["commission"].Should().Be("refunded");
+        AssertInvariants(plan);
+    }
+
+    [Fact]
+    public void PlanRefund_AFeeThatCannotBeReadOrDoesNotFit_IsNoPlan_AndWithoutAFeeEverythingGoesBack()
+    {
+        EscrowLedgerBook.PlanRefund(FeeEscrow(null), "x").Should().BeNull();
+        EscrowLedgerBook.PlanRefund(FeeEscrow(new CancelFeeShares(15_000.01m, 0m, 0m)), "x").Should().BeNull();
+        EscrowLedgerBook.PlanRefund(FeeEscrow(new CancelFeeShares(-1m, 0m, 0m)), "x").Should().BeNull();
+        EscrowLedgerBook.PlanRefund(FeeEscrow(Fee) with { TruckerId = null }, "x").Should().BeNull();
+        var truckerPaid = Escrow(legs: new() { ["crop"] = "held", ["transport"] = "released", ["commission"] = "held" }, released: 1_500m);
+        EscrowLedgerBook.PlanRefund(truckerPaid with { HasCancelFee = true, CancelFee = Fee }, "x").Should().BeNull();
+        EscrowLedgerBook.PlanRefund(Escrow(), "x")!.Rows.Single().Amount.Should().Be(17_250m);
+    }
+
+    [Fact]
+    public void CheckInvariants_ARefundedLegMayCarryOnlyItsShareOfAFee()
+    {
+        // A crop leg marked refunded while the farmer was paid in full is still caught.
+        var legs = new Dictionary<string, string> { ["crop"] = "refunded", ["commission"] = "refunded" };
+        var wrong = Escrow(transport: 0m, commission: 0m, legs: legs, released: 15_000m) with { Amount = 15_000m };
+
+        EscrowLedgerBook.CheckInvariants(wrong, new[] { ("release#farmer", 15_000m) }).Should().Be("I2");
+    }
+
+    [Fact]
+    public void StatusFor_AnOpenFeeShare_NeverHoldsBackTheBuyersRefund()
+    {
+        var after = EscrowLedgerBook.PlanRefund(FeeEscrow(Fee), "x")!.After;
+        LedgerRow FeeRow(string reference, decimal amount, string status) => Row(reference, amount, status) with { Kind = "cancelfee" };
+
+        EscrowLedgerBook.StatusFor(after, new[]
+        {
+            Row("refund#all", 17_077.50m, "done"), FeeRow("cancelfee#farmer", 150m, "pending"), FeeRow("cancelfee#trucker", 15m, "manual")
+        }).Should().Be("refunded");
+        EscrowLedgerBook.StatusFor(after, new[]
+        {
+            Row("refund#all", 17_077.50m, "pending"), FeeRow("cancelfee#farmer", 150m, "done"), FeeRow("cancelfee#trucker", 15m, "done")
+        }).Should().BeNull();
+    }
+
     [Fact]
     public void PlanRefundAll_AfterTheTruckerWasPaid_RefundsOnlyWhatIsStillHeld()
     {

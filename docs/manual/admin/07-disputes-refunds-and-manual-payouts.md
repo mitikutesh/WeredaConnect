@@ -566,7 +566,8 @@ Row fields shown: ref, kind, legs, payee role and name, amount, status, gateway 
 |---|---|---|
 | `release#farmer` | release | Farmer payout; when done the escrow becomes `released` |
 | `release#trucker#{truckerId}` | release | Trucker payout |
-| `refund#all` | refund | Every held leg back to the buyer |
+| `refund#all` | refund | Every held leg back to the buyer, less the cancel fee when the escrow carries one |
+| `cancelfee#farmer`, `cancelfee#trucker` | cancelfee | The farmer's and the trucker's part of the buyer's cancel fee (chapter 04, section 10.1). Very small amounts are normal. The buyer's refund does not wait for them |
 | `refund#duplicate#{paymentOrderId}` | refund | A second payment for the order back to the buyer (outside the escrow amount) |
 | `verdict#farmer`, `verdict#trucker`, `verdict#buyer` | verdict | A split verdict's three parts |
 | `shift#...` | shift | Money moved between two legs inside the amount |
@@ -579,7 +580,7 @@ Invariants checked on every decision:
 | Check | Meaning |
 |---|---|
 | I1 | Legs still carried plus the refunded total equal the amount the buyer paid; nothing negative |
-| I2 | The released total equals the sum of released legs |
+| I2 | The released total equals the sum of released legs plus the cancel fee parts paid to the farmer and the trucker |
 | I3 | The rows of the amount add up to everything decided so far |
 | I4 | A leg never leaves `held` twice |
 

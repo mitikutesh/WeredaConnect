@@ -242,8 +242,9 @@ internal sealed class TransactionPatternService
 
     /// <summary>
     /// FUP-48: the buyer's orders created in the last <paramref name="windowDays"/> days that the buyer cancelled
-    /// after a transport failure while contact was open (status <c>cancelled</c>, <c>cancelledBy</c> the buyer,
-    /// <c>cancelReason</c> <see cref="PickupDeadline.CancelReason"/>, the farmer had accepted, and no admin refund
+    /// after a transport failure, or against the cancel fee, while contact was open (status <c>cancelled</c>,
+    /// <c>cancelledBy</c> the buyer, <c>cancelReason</c> <see cref="PickupDeadline.CancelReason"/> or
+    /// <see cref="BuyerCancelFee.CancelReason"/>, the farmer had accepted, and no admin refund
     /// or dispute override closed the contact), with <paramref name="orderId"/> (the cancel just written) always
     /// in, whatever the lagging index shows of it. Counted from the orders, not from the
     /// <c>CONTACT_THEN_TRANSPORT_CANCEL</c> rows, which the signal writer folds into one per hour. One read of the
@@ -283,7 +284,7 @@ internal sealed class TransactionPatternService
         {
             if (Str(order, "status") == "cancelled"
                 && Str(order, OrderCommitment.CancelledByField) == OrderCommitment.Party.Buyer
-                && Str(order, "cancelReason") == PickupDeadline.CancelReason
+                && Str(order, "cancelReason") is PickupDeadline.CancelReason or BuyerCancelFee.CancelReason
                 && OrderCommitment.FarmerResponseOf(order) == OrderCommitment.Response.Accepted
                 && string.IsNullOrEmpty(Str(order, OrderMoneyFields.RefundOverrideAt))
                 && string.IsNullOrEmpty(Str(order, OrderMoneyFields.DisputeOverrideAt))

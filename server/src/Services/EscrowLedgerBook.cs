@@ -86,6 +86,12 @@ internal sealed record LedgerEscrow
     public string? OrderId { get; init; }
     public string? HoldRef { get; init; }
 
+    /// <summary>A buyer's cancel fee was stored with the refund arm (order-lifecycle.md 2.36.0).</summary>
+    public bool HasCancelFee { get; init; }
+
+    /// <summary>The shares of that fee; null without one, or when the stored map cannot be read.</summary>
+    public CancelFeeShares? CancelFee { get; init; }
+
     public decimal LegAmount(string leg) => leg switch
     {
         LedgerEscrowFields.LegCrop => FarmerPayout,
@@ -129,7 +135,9 @@ internal sealed record LedgerEscrow
             FarmerId = Str(item, "farmerId"),
             TruckerId = NullIfEmpty(Str(item, "truckerId")),
             OrderId = NullIfEmpty(Str(item, "orderId")),
-            HoldRef = NullIfEmpty(Str(item, "telebirrHoldRef"))
+            HoldRef = NullIfEmpty(Str(item, "telebirrHoldRef")),
+            HasCancelFee = item.ContainsKey(LedgerEscrowFields.CancelFee),
+            CancelFee = CancelFeeShares.From(item)
         };
     }
 
@@ -274,6 +282,72 @@ internal static class EscrowLedgerBook
     }
 
     /// <summary>
+    /// The plan of a refund: the buyer's cancel fee when the escrow carries one, otherwise the whole refund. Null when
+    /// nothing is held, or when the stored fee cannot be read or does not fit (<see cref="PlanCancelFee"/>).
+    /// </summary>
+    public static LedgerPlan? PlanRefund(LedgerEscrow before, string reason)
+        => !before.HasCancelFee ? PlanRefundAll(before, reason)
+            : before.CancelFee is { } fee ? PlanCancelFee(before, fee, reason)
+            : null;
+
+    /// <summary>
+    /// A buyer's cancel with a fee (order-lifecycle.md 2.36.0): <c>cancelfee#farmer</c> and <c>cancelfee#trucker</c> pay
+    /// each share above 0, the platform keeps its share of the commission leg, and <c>refund#all</c> gives the buyer the
+    /// rest. The crop and transport legs end <c>refunded</c> and carry the share paid out of them, so the escrow ends
+    /// <c>refunded</c>, never <c>completed</c>. Null when a leg that carries money is no longer held, a share is above its
+    /// leg, or the trucker's share has no trucker: the stored fee no longer fits the escrow and an admin decides.
+    /// </summary>
+    public static LedgerPlan? PlanCancelFee(LedgerEscrow before, CancelFeeShares fee, string reason)
+    {
+        if (!before.IsHeld(LedgerEscrowFields.LegCrop) || before.Legs.Values.Any(state => state != LedgerEscrowFields.Held)
+            || fee.Farmer < 0 || fee.Trucker < 0 || fee.Platform < 0
+            || fee.Farmer > before.FarmerPayout || fee.Trucker > before.TruckerPayout || fee.Platform > before.Commission
+            || (fee.Trucker > 0 && string.IsNullOrEmpty(before.TruckerId)))
+        {
+            return null;
+        }
+
+        var legs = before.Legs.Keys.ToDictionary(
+            leg => leg,
+            leg => leg == LedgerEscrowFields.LegCommission && fee.Platform > 0
+                ? LedgerEscrowFields.Kept
+                : LedgerEscrowFields.Refunded,
+            StringComparer.Ordinal);
+        var refund = Round(before.FarmerPayout + before.TruckerPayout + before.Commission - fee.Total);
+        var after = before with
+        {
+            Legs = legs,
+            FarmerPayout = fee.Farmer,
+            TruckerPayout = fee.Trucker,
+            Commission = fee.Platform,
+            RefundedTotal = Round(before.RefundedTotal + refund),
+            ReleasedTotal = Round(before.ReleasedTotal + fee.Farmer + fee.Trucker)
+        };
+
+        // The buyer's row first: the buyer's money never waits for a payee's identity gate.
+        var rows = new List<LedgerRowSeed>();
+        if (refund > 0)
+        {
+            rows.Add(new LedgerRowSeed(LedgerRefs.RefundAll, LedgerFields.KindRefund,
+                LedgerEscrowFields.AllLegs.Where(before.IsHeld).ToList(), LedgerFields.PayeeBuyer, before.BuyerId, refund, reason));
+        }
+
+        if (fee.Farmer > 0)
+        {
+            rows.Add(new LedgerRowSeed(LedgerRefs.CancelFeeFarmer, LedgerFields.KindCancelFee,
+                new[] { LedgerEscrowFields.LegCrop }, LedgerFields.PayeeFarmer, before.FarmerId, fee.Farmer, reason));
+        }
+
+        if (fee.Trucker > 0)
+        {
+            rows.Add(new LedgerRowSeed(LedgerRefs.CancelFeeTrucker, LedgerFields.KindCancelFee,
+                new[] { LedgerEscrowFields.LegTransport }, LedgerFields.PayeeTrucker, before.TruckerId, fee.Trucker, reason));
+        }
+
+        return new LedgerPlan(before, after, rows);
+    }
+
+    /// <summary>
     /// The admin's per-leg verdict (P.8, F5). Each amount is 0 or more with at most 2 decimals;
     /// <paramref name="farmerAmount"/> is at most the crop leg held and <paramref name="truckerAmount"/> at
     /// most the transport leg held (0 when it is not held). The commission is kept when the farmer gets
@@ -396,8 +470,19 @@ internal static class EscrowLedgerBook
             return "I1";
         }
 
-        // I2: what was decided for the farmer and the trucker is the amount of the released legs.
-        var releasedLegs = LedgerEscrowFields.AllLegs
+        // I2: what was decided for the farmer and the trucker is the amount of the released legs, plus the shares of a
+        // buyer's cancel fee, which the refunded crop and transport legs carry (any other refunded leg carries 0).
+        var cropRefunded = escrow.LegState(LedgerEscrowFields.LegCrop) == LedgerEscrowFields.Refunded;
+        var transportRefunded = escrow.LegState(LedgerEscrowFields.LegTransport) == LedgerEscrowFields.Refunded;
+        var farmerShare = cropRefunded ? escrow.CancelFee?.Farmer ?? 0m : 0m;
+        var truckerShare = transportRefunded ? escrow.CancelFee?.Trucker ?? 0m : 0m;
+        if ((cropRefunded && Round(escrow.FarmerPayout) != Round(farmerShare))
+            || (transportRefunded && Round(escrow.TruckerPayout) != Round(truckerShare)))
+        {
+            return "I2";
+        }
+
+        var releasedLegs = farmerShare + truckerShare + LedgerEscrowFields.AllLegs
             .Where(leg => escrow.LegState(leg) == LedgerEscrowFields.Released)
             .Sum(escrow.LegAmount);
         if (Round(releasedLegs) != Round(escrow.ReleasedTotal))
@@ -453,7 +538,8 @@ internal static class EscrowLedgerBook
     /// moves in the write that makes the deciding row <c>done</c>.
     /// <list type="bullet">
     /// <item><c>refunded</c>: every leg decided, the crop leg refunded (the sale did not happen; a transport leg
-    /// paid before stays paid and counted in <c>releasedTotal</c>), every row of amount done.</item>
+    /// paid before stays paid and counted in <c>releasedTotal</c>), every row of amount done but the fee rows of a buyer's
+    /// cancel, which are paid on their own.</item>
     /// <item><c>completed</c>: every leg released, refunded or kept, the crop leg released, every row of amount done.</item>
     /// <item><c>released</c>: a farmer payout is done and something is still open.</item>
     /// </list>
@@ -463,7 +549,8 @@ internal static class EscrowLedgerBook
     {
         var legs = escrow.Legs;
         var rowsOfAmount = rows.Where(r => r.IsOfAmount).ToList();
-        var allDone = rowsOfAmount.All(r => r.Status == LedgerFields.StatusDone);
+        // A cancel fee's small payouts never hold back the buyer's refund: an open one stays in the ledger's own queue.
+        var allDone = rowsOfAmount.All(r => r.Status == LedgerFields.StatusDone || r.Kind == LedgerFields.KindCancelFee);
         var allDecided = legs.Count > 0 && legs.Values.All(s => s != LedgerEscrowFields.Held);
         string? target = null;
         if (allDecided && allDone)

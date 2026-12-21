@@ -110,7 +110,7 @@ const Set<String> actionRequiredNotificationTypes = {
   }
 
   // FUP-286 and FUP-338: a judged pickup or drop-off says what was found.
-  final judged = _judgedText(l10n, notification.type, p['reason']);
+  final judged = _judgedText(l10n, notification.type, p);
   if (judged != null) return judged;
 
   final buyer = name('buyerName', l10n.buyer);
@@ -321,11 +321,11 @@ const Set<String> actionRequiredNotificationTypes = {
 ({String title, String body})? _judgedText(
   AppLocalizations l10n,
   String type,
-  String? reason,
+  Map<String, String> p,
 ) {
   String? title;
   String? body;
-  switch ('$type#$reason') {
+  switch ('$type#${p['reason']}') {
     case 'transport_failed#trucker_no_show':
       title = l10n.notifTruckerNoShowTitle;
       body = l10n.notifTruckerNoShowBuyerBody;
@@ -338,6 +338,17 @@ const Set<String> actionRequiredNotificationTypes = {
     case 'order_cancelled#farmer_no_show':
       title = l10n.notifOrderCancelledTitle;
       body = l10n.notifFarmerNoShowBody;
+    // Order-lifecycle 2.36.0: only the farmer and the trucker get this one;
+    // the amount is their share of the cancel fee, absent without one.
+    case 'order_cancelled#buyer_cancelled':
+      title = l10n.notifOrderCancelledTitle;
+      final share = double.tryParse(p['amountEtb'] ?? '');
+      body = share == null
+          ? l10n.notifBuyerCancelledBody
+          : '${l10n.notifBuyerCancelledBody} '
+              '${l10n.cancelFeeTakenPayee(
+              l10n.etbCurrency(_amountFormat.format(share)),
+            )}';
     case 'order_cancelled#buyer_no_show':
       title = l10n.notifOrderCancelledTitle;
       body = l10n.notifBuyerNoShowBody;

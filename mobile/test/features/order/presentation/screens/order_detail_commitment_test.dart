@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +9,7 @@ import 'package:mocktail/mocktail.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
+import 'package:wereda_connect/core/models/buyer_cancel_fee.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
@@ -19,6 +23,7 @@ import 'package:wereda_connect/features/order/presentation/bloc/order_state.dart
 import 'package:wereda_connect/features/order/presentation/screens/order_detail_screen.dart';
 import 'package:wereda_connect/features/rating/domain/repositories/base_rating_repository.dart';
 import 'package:wereda_connect/features/rating/presentation/bloc/rating_bloc.dart';
+import 'package:wereda_connect/features/order/presentation/widgets/cancel_fee.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/l10n/fallback_material_localizations.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
@@ -531,6 +536,347 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(en.cancelOrderAwaitingTransportBody), findsOneWidget);
     });
+  });
+
+  // Order-lifecycle 2.36.0: cancelling a paid order costs the buyer 1% of
+  // each part once the farmer accepted.
+  group('cancel fee', () {
+    Order feeOrder(
+      OrderStatus status, {
+      String farmer = 'accepted',
+      String trucker = 'accepted',
+      Duration cancelFor = const Duration(days: 2),
+    }) {
+      final now = DateTime.now().toUtc();
+      return _order(status, farmer: farmer, trucker: trucker)
+        ..cropCost = 85
+        ..transportCost = 10
+        ..commissionAmount = 5
+        ..orderTotal = 100
+        ..cancelFeeRate = 0.01
+        ..buyerCancelUntil = now.add(cancelFor)
+        ..pickupDeadlineAt = now.add(const Duration(days: 4));
+    }
+
+    testWidgets(
+        'the buyer reads the exact loss, who gets it and the refund, '
+        'and agrees to that amount', (tester) async {
+      await show(
+        tester,
+        feeOrder(OrderStatus.accepted),
+        UserRole.buyer,
+        'buyer-001',
+      );
+      await tester.tap(find.text(en.cancelOrder));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(en.cancelFeeWarning('1 ETB', '100 ETB', '99 ETB')),
+        findsOneWidget,
+      );
+      final warning = find.byKey(const Key('cancel_fee_warning'));
+      for (final text in [
+        en.cancelFeeToFarmer,
+        '0.85 ETB',
+        en.cancelFeeToTrucker,
+        '0.10 ETB',
+        en.cancelFeeToPlatform,
+        '0.05 ETB',
+        en.cancelFeeYouGetBack,
+        '99 ETB',
+        en.cancelFeeProblemHint,
+      ]) {
+        expect(
+          find.descendant(of: warning, matching: find.text(text)),
+          findsOneWidget,
+          reason: text,
+        );
+      }
+
+      await tester.tap(find.text(en.cancelFeeConfirm('1 ETB')));
+      await tester.pumpAndSettle();
+      final sent = verify(() => orderBloc.add(captureAny()))
+          .captured
+          .whereType<CancelOrder>()
+          .single;
+      expect(sent.acceptedFee, 1);
+    });
+
+    testWidgets('keeping the order sends nothing', (tester) async {
+      await show(
+        tester,
+        feeOrder(OrderStatus.accepted),
+        UserRole.buyer,
+        'buyer-001',
+      );
+      await tester.tap(find.text(en.cancelOrder));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(en.rejectConfirmKeep));
+      await tester.pumpAndSettle();
+      verifyNever(() => orderBloc.add(any(that: isA<CancelOrder>())));
+    });
+
+    testWidgets('a trucker who has not accepted gets nothing', (tester) async {
+      await show(
+        tester,
+        feeOrder(OrderStatus.funded, trucker: 'pending'),
+        UserRole.buyer,
+        'buyer-001',
+      );
+      await tester.tap(find.text(en.cancelOrder));
+      await tester.pumpAndSettle();
+      expect(find.text(en.cancelFeeToTrucker), findsNothing);
+      expect(find.text(en.cancelFeeConfirm('0.90 ETB')), findsOneWidget);
+    });
+
+    testWidgets('free before the farmer accepts, and it says so',
+        (tester) async {
+      await show(
+        tester,
+        feeOrder(
+          OrderStatus.funded,
+          farmer: 'pending',
+          trucker: 'not_asked',
+        ),
+        UserRole.buyer,
+        'buyer-001',
+      );
+      expect(find.text(en.commitmentBuyerWaitingNote), findsNothing);
+      expect(
+        find.text(
+          '${en.commitmentBuyerWaitingFeeNote('1%')} '
+          '${en.cancelFeeTruckLimit}',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(en.cancelOrder));
+      await tester.pumpAndSettle();
+      expect(find.text(en.cancelFreeBeforeAcceptBody), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, en.cancelOrder));
+      await tester.pumpAndSettle();
+      final sent = verify(() => orderBloc.add(captureAny()))
+          .captured
+          .whereType<CancelOrder>()
+          .single;
+      expect(sent.acceptedFee, isNull);
+    });
+
+    testWidgets('close to the trip there is no cancel, only why',
+        (tester) async {
+      await show(
+        tester,
+        feeOrder(
+          OrderStatus.accepted,
+          cancelFor: const Duration(minutes: -1),
+        ),
+        UserRole.buyer,
+        'buyer-001',
+      );
+      expect(find.text(en.cancelOrder), findsNothing);
+      expect(find.text(en.cancelClosedHint), findsOneWidget);
+    });
+
+    testWidgets('after the truck did not come the cancel is free, and says so',
+        (tester) async {
+      final order = feeOrder(
+        OrderStatus.accepted,
+        cancelFor: const Duration(days: -3),
+      )..pickupDeadlineAt =
+          DateTime.now().toUtc().subtract(const Duration(minutes: 5));
+      await show(tester, order, UserRole.buyer, 'buyer-001');
+      await tester.tap(find.widgetWithText(OutlinedButton, en.cancelOrder));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('cancel_fee_warning')), findsNothing);
+      expect(find.text(en.cancelOrderTransportFailedBody), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, en.cancelOrder));
+      await tester.pumpAndSettle();
+      final sent = verify(() => orderBloc.add(captureAny()))
+          .captured
+          .whereType<CancelOrder>()
+          .single;
+      expect(sent.acceptedFee, isNull);
+    });
+
+    for (final (status, shown) in [
+      (OrderStatus.created, findsOneWidget),
+      (OrderStatus.awaitingTransport, findsNothing),
+    ]) {
+      testWidgets('the terms on the order page at ${status.name}',
+          (tester) async {
+        await show(tester, feeOrder(status), UserRole.buyer, 'buyer-001');
+        expect(find.byKey(const Key('cancel_fee_terms')), shown);
+      });
+    }
+
+    testWidgets('the warning fits a small phone with large text',
+        (tester) async {
+      // The app's own font: whether the amounts fit depends on its widths.
+      final font = FontLoader(AppTheme.fontFamily);
+      for (final weight in ['Regular', 'Medium', 'Bold', 'ExtraBold']) {
+        font.addFont(
+          Future.value(
+            ByteData.sublistView(
+              File('assets/fonts/BricolageGrotesque-$weight.ttf')
+                  .readAsBytesSync(),
+            ),
+          ),
+        );
+      }
+      await font.load();
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            FallbackMaterialLocalizationsDelegate(),
+            GlobalWidgetsLocalizations.delegate,
+            FallbackCupertinoLocalizationsDelegate(),
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('om'),
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) {
+                  final order = feeOrder(OrderStatus.accepted)
+                    ..cropCost = 22750
+                    ..transportCost = 300
+                    ..commissionAmount = 1137.5
+                    ..orderTotal = 24187.5;
+                  return AlertDialog(
+                    scrollable: true,
+                    insetPadding: CancelFeeWarning.dialogInsets,
+                    content: CancelFeeWarning(
+                      order: order,
+                      fee: buyerCancelFeeOf(order)!,
+                    ),
+                  );
+                },
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      // The label keeps room beside the amount.
+      final om = lookupAppLocalizations(const Locale('om'));
+      expect(
+        tester.getSize(find.text(om.cancelFeeYouGetBack)).width,
+        greaterThan(50),
+      );
+    });
+
+    for (final (role, userId, farmer, trucker) in [
+      (UserRole.farmer, 'farmer-001', 'pending', 'not_asked'),
+      (UserRole.trucker, 'trucker-001', 'accepted', 'pending'),
+    ]) {
+      testWidgets(
+          'the ${role.name} sees how often this buyer cancelled before '
+          'answering', (tester) async {
+        final order = feeOrder(
+          OrderStatus.funded,
+          farmer: farmer,
+          trucker: trucker,
+        )..buyerCancels90d = 2;
+        await show(tester, order, role, userId);
+        expect(find.text(en.buyerRecentCancels(2)), findsOneWidget);
+      });
+
+      testWidgets('a buyer who never cancelled: nothing to the ${role.name}',
+          (tester) async {
+        final order = feeOrder(
+          OrderStatus.funded,
+          farmer: farmer,
+          trucker: trucker,
+        )..buyerCancels90d = 0;
+        await show(tester, order, role, userId);
+        expect(
+          find.byKey(const Key('order_buyer_recent_cancels')),
+          findsNothing,
+        );
+      });
+    }
+
+    testWidgets('the buyer does not read their own cancel count',
+        (tester) async {
+      await show(
+        tester,
+        feeOrder(OrderStatus.funded, farmer: 'pending', trucker: 'not_asked')
+          ..buyerCancels90d = 2,
+        UserRole.buyer,
+        'buyer-001',
+      );
+      expect(
+        find.byKey(const Key('order_buyer_recent_cancels')),
+        findsNothing,
+      );
+    });
+
+    for (final (role, userId, text) in [
+      (UserRole.buyer, 'buyer-001', en.cancelFeeTakenBuyer('1 ETB', '99 ETB')),
+      (UserRole.farmer, 'farmer-001', en.cancelFeeTakenPayee('0.85 ETB')),
+      (UserRole.trucker, 'trucker-001', en.cancelFeeTakenPayee('0.10 ETB')),
+    ]) {
+      testWidgets('after the cancel the ${role.name} reads their own amount',
+          (tester) async {
+        await show(
+          tester,
+          feeOrder(OrderStatus.cancelled)
+            ..cancelFeeTotal = 1
+            ..cancelFeeFarmer = 0.85
+            ..cancelFeeTrucker = 0.1,
+          role,
+          userId,
+        );
+        expect(find.text(text), findsOneWidget);
+      });
+    }
+
+    testWidgets('a cancel without a fee says nothing of one', (tester) async {
+      await show(
+        tester,
+        feeOrder(OrderStatus.cancelled),
+        UserRole.buyer,
+        'buyer-001',
+      );
+      expect(find.byKey(const Key('order_cancel_fee_taken')), findsNothing);
+    });
+
+    for (final locale in const [Locale('am'), Locale('om')]) {
+      testWidgets('the warning is told in ${locale.languageCode}',
+          (tester) async {
+        final l10n = lookupAppLocalizations(locale);
+        await show(
+          tester,
+          feeOrder(OrderStatus.accepted),
+          UserRole.buyer,
+          'buyer-001',
+          locale: locale,
+        );
+        await tester.tap(find.text(l10n.cancelOrder));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            l10n.cancelFeeWarning(
+              l10n.etbCurrency('1'),
+              l10n.etbCurrency('100'),
+              l10n.etbCurrency('99'),
+            ),
+          ),
+          findsOneWidget,
+        );
+      });
+    }
   });
 
   // BuyerOrderDetailM: the buyer reads who the paid order waits for and

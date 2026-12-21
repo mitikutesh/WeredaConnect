@@ -1,4 +1,5 @@
 using System.Globalization;
+using Amazon.DynamoDBv2.Model;
 using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Helpers;
 
@@ -124,7 +125,77 @@ public sealed class OrderFundingService
             }
         }
 
-        return OrderCommitment.FundingStamps(order, nowUtc, departure);
+        var stamps = OrderCommitment.FundingStamps(order, nowUtc, departure);
+        if (BuyerCancelFee.AppliesTo(order))
+        {
+            // Order-lifecycle 2.36.0. A trip that could not be read leaves no limit, so the buyer of a truck order cannot
+            // cancel once it is accepted (fail closed: the crops may be on the truck).
+            if (departure is { } leaves)
+            {
+                stamps[BuyerCancelFee.CancelUntilField] = OrderCommitment.Iso(leaves - BuyerCancelFee.TruckMargin);
+            }
+
+            if (await CountBuyerCancelsAsync(GetString(order, "buyerId"), nowUtc) is { } count)
+            {
+                stamps[BuyerCancelFee.RecentCancelsField] = count;
+            }
+        }
+
+        return stamps;
+    }
+
+    /// <summary>At most this many pages of a buyer's newest orders are read for the count.</summary>
+    private const int BuyerOrderPages = 10;
+
+    /// <summary>The most <see cref="IOrderRepository.QueryOrdersAsync"/> takes; it reads only 20 when asked for more.</summary>
+    private const int BuyerOrderPageSize = 50;
+
+    /// <summary>
+    /// The paid orders created in the last <see cref="BuyerCancelFee.CountWindowDays"/> days that the buyer cancelled, for
+    /// the farmer and the trucker who are asked next. Null when they cannot be read: the order is funded without the count.
+    /// </summary>
+    private async Task<int?> CountBuyerCancelsAsync(string buyerId, DateTime nowUtc)
+    {
+        // QueryOrdersAsync scans the table when every id it gets is empty: never send it one.
+        if (buyerId.Length == 0)
+        {
+            return null;
+        }
+
+        var since = nowUtc.AddDays(-BuyerCancelFee.CountWindowDays);
+        var count = 0;
+        try
+        {
+            Dictionary<string, AttributeValue>? start = null;
+            for (var page = 0; page < BuyerOrderPages; page++)
+            {
+                var (items, next) = await _orderRepo.QueryOrdersAsync(
+                    buyerId: buyerId, limit: BuyerOrderPageSize, exclusiveStartKey: start);
+                foreach (var item in items)
+                {
+                    if (OrderCommitment.TryParseUtc(GetString(item, "createdAt"), out var createdAt) && createdAt < since)
+                    {
+                        return count;
+                    }
+
+                    count += BuyerCancelFee.IsBuyerCancel(item) ? 1 : 0;
+                }
+
+                if (next == null)
+                {
+                    break;
+                }
+
+                start = next;
+            }
+
+            return count;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"ORDER_BUYER_CANCEL_COUNT_UNREAD buyerId={MoneyAlarmLog.LogId(buyerId)} error={ex.GetType().Name}");
+            return null;
+        }
     }
 
     /// <summary>

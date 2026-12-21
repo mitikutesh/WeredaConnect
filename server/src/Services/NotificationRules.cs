@@ -66,6 +66,7 @@ public static partial class NotificationRules
     {
         { PickupDeadline.CancelReason, Party.Buyer },
         { "buyer_withdrew", Party.Buyer },
+        { BuyerCancelFee.CancelReason, Party.Buyer },
         { "farmer_cancelled", Party.Farmer }
     };
 
@@ -488,14 +489,28 @@ public static partial class NotificationRules
         }
         else if (by != Party.Farmer)
         {
-            events.Add(farmer, NotificationTypes.OrderCancelled, cancel);
+            events.Add(farmer, NotificationTypes.OrderCancelled, WithFeeShare(cancel, row, reason, BuyerCancelFee.FarmerField));
         }
 
         if (TruckerResponse(row, from) is Response.Pending or Response.Accepted && by != Party.Trucker)
         {
-            events.Add(row.String("truckerId"), NotificationTypes.OrderCancelled, cancel);
+            events.Add(row.String("truckerId"), NotificationTypes.OrderCancelled,
+                WithFeeShare(cancel, row, reason, BuyerCancelFee.TruckerField));
         }
     }
+
+    /// <summary>
+    /// Order-lifecycle 2.36.0: on a cancel the buyer caused, the amount a payee reads is their share of the cancel fee,
+    /// and none when they get no share: their whole leg goes back to the buyer.
+    /// </summary>
+    private static Dictionary<string, string?> WithFeeShare(
+        Dictionary<string, string?> cancel, StreamImage row, string reason, string shareField)
+        => reason is BuyerCancelFee.CancelReason or PickupJudgement.BuyerNoShowReason
+            ? new Dictionary<string, string?>(cancel, StringComparer.Ordinal)
+            {
+                [NotificationParams.AmountEtb] = row.Number(shareField) is > 0 and var share ? Money(share) : null
+            }
+            : cancel;
 
     /// <summary>
     /// Order-lifecycle 2.26.0: an admin agreed another commission on an unpaid order (the status stays). Only the
@@ -964,7 +979,10 @@ public static partial class NotificationRules
         switch (to)
         {
             case "refunded":
-                events.Add(buyer, NotificationTypes.RefundSent);
+                // Order-lifecycle 2.36.0: after a cancel fee the buyer gets back less than was paid.
+                events.Add(buyer, NotificationTypes.RefundSent, row.Map(LedgerEscrowFields.CancelFee).Exists
+                    ? Params((NotificationParams.AmountEtb, Money(row.Number(LedgerEscrowFields.RefundedTotal))))
+                    : null);
                 break;
 
             // completed -> released is only the legacy trucker-leg park: the farmer was paid long ago.

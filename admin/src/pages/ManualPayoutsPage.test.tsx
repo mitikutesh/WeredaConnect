@@ -180,6 +180,18 @@ describe("ManualPayoutsPage", () => {
     expect(screen.getByText("39,500.00 Birr")).toBeTruthy();
   });
 
+  // Escrow-protocol 2.42.0: a fee share waits on an escrow that is already refunded; the row says why.
+  it("says that a leg is a share of the buyer's cancel fee", () => {
+    const release = releaseWithTwoLegs();
+    const [farmer, trucker] = release.legs;
+    mocks.payouts.data = pages({ payouts: [{ ...release, legs: [{ ...farmer, ref: "cancelfee#farmer", amount: 165 }, trucker] }] });
+
+    renderPage();
+
+    expect(rowFor("Abebe Kebede").textContent).toContain("Share of the buyer's cancel fee");
+    expect(rowFor("Chala Tolosa").textContent).not.toContain("cancel fee");
+  });
+
   it("flags a payout older than 24 hours and a status that changed since queueing", () => {
     renderPage();
 

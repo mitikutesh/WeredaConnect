@@ -6382,6 +6382,12 @@ abstract class AppLocalizations {
   /// **'Your money is held safely. The farmer is asked first, then the trucker. A paid order can\'t be cancelled while they decide.'**
   String get commitmentBuyerWaitingNote;
 
+  /// Order detail, buyer, funded order with the cancel fee (order-lifecycle.md 2.36.0): as commitmentBuyerWaitingNote, and what a cancel costs; {percent} is like 1%. am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'Your money is held safely. The farmer is asked first, then the trucker. You can cancel for free until the farmer accepts. After that it costs {percent} of what you paid.'**
+  String commitmentBuyerWaitingFeeNote(String percent);
+
   /// Order detail, trucker, funded order the farmer has not accepted yet
   ///
   /// In en, this message translates to:
@@ -6495,6 +6501,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The money held for this order comes back to you in full.'**
   String get cancelOrderAwaitingTransportBody;
+
+  /// Cancel dialog: what the buyer loses and gets back; every amount carries its currency (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'If you cancel now you lose {fee}. You paid {paid} and you get back {refund}.'**
+  String cancelFeeWarning(String fee, String paid, String refund);
+
+  /// Cancel dialog: the part of the cancel fee the farmer gets (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'To the farmer'**
+  String get cancelFeeToFarmer;
+
+  /// Cancel dialog: the part of the cancel fee the trucker gets (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'To the trucker'**
+  String get cancelFeeToTrucker;
+
+  /// Cancel dialog: the part of the cancel fee the platform keeps (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'To WeredaConnect'**
+  String get cancelFeeToPlatform;
+
+  /// Cancel dialog and cancelled order: what comes back to the buyer (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'You get back'**
+  String get cancelFeeYouGetBack;
+
+  /// Cancel dialog: a full refund is only possible when support decides before the cancel (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'Did the farmer or the trucker not do their part? Then do not cancel. Contact support first.'**
+  String get cancelFeeProblemHint;
+
+  /// Cancel dialog: the confirm button; the amount carries its currency (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel and lose {fee}'**
+  String cancelFeeConfirm(String fee);
+
+  /// Cancel dialog: the buyer cancels before the farmer accepted, without a fee (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'The farmer has not accepted yet. You get back everything you paid.'**
+  String get cancelFreeBeforeAcceptBody;
+
+  /// Before paying: the terms of the buyer's cancel fee; {percent} is like 1% (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'If you cancel after the farmer accepts, you lose {percent} of what you paid. It goes to the farmer, to the trucker if one accepted, and to WeredaConnect.'**
+  String cancelFeeTerms(String percent);
+
+  /// After cancelFeeTerms or commitmentBuyerWaitingFeeNote on an order with a truck: its last time to cancel (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'After the trucker accepts, you can\'t cancel in the last 24 hours before the truck leaves.'**
+  String get cancelFeeTruckLimit;
+
+  /// Order page and refused cancel: a truck order less than a day before its trip (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'The trip leaves soon, so you can no longer cancel this order. If something is wrong, contact support.'**
+  String get cancelClosedHint;
+
+  /// Cancelled order, the buyer (cancelled, or did not come to collect): the fee taken and the refund (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'The cancel fee was {fee}, and {refund} goes back to you.'**
+  String cancelFeeTakenBuyer(String fee, String refund);
+
+  /// Cancelled order and inbox entry, the farmer or the trucker: their share of the cancel fee (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'You are paid {amount} from the buyer\'s cancel fee.'**
+  String cancelFeeTakenPayee(String amount);
+
+  /// Inbox body of order_cancelled with reason buyer_cancelled; cancelFeeTakenPayee follows when the recipient gets a share (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'The buyer cancelled this order.'**
+  String get notifBuyerCancelledBody;
+
+  /// Refused cancel: the server's fee is not the one the buyer confirmed (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'The cancel fee of this order has changed. Check the new amount, then cancel again.'**
+  String get errorOrderCancelFeeChanged;
+
+  /// Refused cancel of a self-pickup order whose pickup was started (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'The pickup of this order was already started, so you can\'t cancel it here. Contact support.'**
+  String get errorOrderCancelPickupStarted;
+
+  /// Before the farmer or the trucker answers: how often this buyer cancelled a paid order (order-lifecycle.md 2.36.0). am and om machine drafted, native review owed
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{This buyer cancelled or did not collect 1 paid order in the last 90 days.} other{This buyer cancelled or did not collect {count} paid orders in the last 90 days.}}'**
+  String buyerRecentCancels(int count);
 
   /// Error ORDER_RESPONSE_NOT_PENDING
   ///
@@ -10880,7 +10988,7 @@ abstract class AppLocalizations {
   /// FUP-286 and FUP-338 check-in notifications (notifications-api.md 1.6.0). am and om machine drafted, native review owed. Inbox body of order_cancelled with reason buyer_no_show, to the buyer and the farmer
   ///
   /// In en, this message translates to:
-  /// **'The order was cancelled because it was not collected by the deadline. The money goes back to the buyer.'**
+  /// **'The order was cancelled because it was not collected by the deadline. The money goes back to the buyer, less any cancel fee.'**
   String get notifBuyerNoShowBody;
 
   /// FUP-286 and FUP-338 check-in notifications (notifications-api.md 1.6.0). am and om machine drafted, native review owed. Inbox title of pickup_overdue and pickup_missed with reason both_present_no_scan or unchecked_check_in

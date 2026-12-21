@@ -1337,7 +1337,8 @@ public class EscrowCronFunction
                     // a sweep refund that failed after this sweep's cancel, and (FUP-230) this sweep's
                     // own restore that failed right after its cancel.
                     if (orderStatus == "cancelled"
-                        && GetStringOrNull(fundedOrder!, "cancelReason") is PickupDeadline.CancelReason or EscrowRefundedCancelReason
+                        && GetStringOrNull(fundedOrder!, "cancelReason") is PickupDeadline.CancelReason
+                            or BuyerCancelFee.CancelReason or EscrowRefundedCancelReason
                         && !await EnsureListingStockRestoredAsync(fundedOrder!, context))
                     {
                         continue;

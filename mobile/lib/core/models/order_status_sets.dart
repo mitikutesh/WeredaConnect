@@ -1,3 +1,4 @@
+import 'package:wereda_connect/core/models/buyer_cancel_fee.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_check_in.dart';
 import 'package:wereda_connect/core/models/order_commitment.dart';
@@ -132,11 +133,13 @@ final Set<String> activeOrderStatusNames =
 /// device clock to show the action; the server decides with its own clock.
 /// Never on an order stamped for the pickup judgement (ESC-34,
 /// order-lifecycle.md 2.15.0): the check-ins decide it and the server
-/// refuses that cancel.
+/// refuses that cancel. Nor on a self-pickup order with the cancel fee
+/// (2.36.0): collecting it was the buyer's own part, so no transport failed.
 bool isTransportFailureCancelOpen(Order order, DateTime nowUtc) {
   final deadline = order.pickupDeadlineAt;
   return order.status == OrderStatus.accepted &&
       !isPickupJudgementStamped(order) &&
+      (!orderHasCancelFee(order) || orderHasTrip(order)) &&
       deadline != null &&
       !nowUtc.isBefore(deadline);
 }

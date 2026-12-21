@@ -2663,6 +2663,21 @@ describe('ApiStack (staging uses the live Fayda provider)', () => {
     }
   });
 
+  test('order-lifecycle 2.36.0: the buyer cancel fee is on sync only, in dev only, with what it needs', () => {
+    const on = Object.values(environments).filter((env) => env.buyerCancelFeeRate);
+    expect(on.map((env) => env.name)).toEqual(['dev']);
+    expect(on[0].commitmentsEnabled && on[0].escrowLedgerEnabled).toBe(true);
+
+    const carriers = (rate?: number) => Object.values(
+      liveTemplate({ ...environments['staging'], buyerCancelFeeRate: rate }).findResources('AWS::Lambda::Function'),
+    )
+      .map((fn) => (fn as { Properties: { FunctionName: string; Environment?: { Variables?: Record<string, unknown> } } }).Properties)
+      .filter((props) => props.Environment?.Variables?.BUYER_CANCEL_FEE_RATE !== undefined)
+      .map((props) => [props.FunctionName, props.Environment?.Variables?.BUYER_CANCEL_FEE_RATE]);
+    expect(carriers(0.01)).toEqual([['wereda-connect-staging-sync', '0.01']]);
+    expect(carriers()).toEqual([]);
+  });
+
   test('FUP-61: fraudHoldEnabled in the config turns the hold on for both Lambdas together', () => {
     const template = liveTemplate({ ...environments['staging'], fraudHoldEnabled: true });
     for (const functionName of ['wereda-connect-staging-sync', 'wereda-connect-staging-escrow-cron']) {

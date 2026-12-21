@@ -181,7 +181,8 @@ public sealed partial class EscrowService
 
     /// <summary>
     /// ESC-20 refund of a ledger escrow (after the gates of <c>RefundCoreAsync</c>): every held leg goes back
-    /// to the buyer in one <c>refund#all</c> row, called at once.
+    /// to the buyer in one <c>refund#all</c> row, called at once. A buyer's cancel with a fee pays the farmer's and the
+    /// trucker's share out of it (<see cref="EscrowLedgerBook.PlanRefund"/>).
     /// </summary>
     private async Task<EscrowResult<RefundEscrowResponse>> RefundLedgerAsync(
         RefundEscrowRequest request, Dictionary<string, object> escrowItem, string currentStatus, string settleFrom,
@@ -196,7 +197,7 @@ public sealed partial class EscrowService
             ? $"verdict:{GetStringOrNull(escrowItem, "disputeResolution") ?? "buyer_wins"}"
             : GetStringOrNull(escrowItem, "refundReason") ?? request.Trigger;
         var decided = await DecideLedgerAsync(escrowItem, currentStatus,
-            s => EscrowLedgerBook.PlanRefundAll(s, reason), authenticatedUserId, callNow: true,
+            s => EscrowLedgerBook.PlanRefund(s, reason), authenticatedUserId, callNow: true,
             extraFields: new Dictionary<string, object> { ["refundTrigger"] = request.Trigger });
 
         switch (decided.Outcome)
@@ -204,6 +205,10 @@ public sealed partial class EscrowService
             case LedgerDecideOutcome.Unavailable:
                 return LedgerUnavailable<RefundEscrowResponse>();
             case LedgerDecideOutcome.Invariant:
+                return LedgerInvariantRefusal<RefundEscrowResponse>();
+            case LedgerDecideOutcome.NothingToMove when decided.Escrow is { HasCancelFee: true } now && now.IsHeld(LedgerEscrowFields.LegCrop):
+                // The stored cancel fee cannot be read or no longer fits what is held: an admin decides.
+                AlarmLog(MoneyAlarmLog.LedgerInvariant(request.EscrowId, LedgerFields.KindCancelFee, "AMOUNTS"));
                 return LedgerInvariantRefusal<RefundEscrowResponse>();
             case LedgerDecideOutcome.NothingToMove or LedgerDecideOutcome.StatusMoved or LedgerDecideOutcome.Busy:
                 {
@@ -223,7 +228,9 @@ public sealed partial class EscrowService
             outcomes.Add(await CallLedgerRowAsync(row, authenticatedUserId));
         }
 
-        var refundAmount = decided.Rows.Sum(r => r.Amount);
+        var refundAmount = decided.Rows.Where(r => r.IsRefundToBuyer).Sum(r => r.Amount);
+        // The answer is about the buyer's refund; a fee share that waits is retried by the ledger sweep on its own.
+        outcomes.RemoveAll(o => o.Row.Kind == LedgerFields.KindCancelFee);
         if (decided.Rows.Count == 0)
         {
             // Every held leg carried 0: decided without a row; nothing to call.

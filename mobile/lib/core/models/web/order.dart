@@ -57,6 +57,15 @@ class Order {
   String? declineReason;
   String? cancelledBy;
 
+  /// The buyer's cancel fee (order-lifecycle 2.36.0, server-written; see the
+  /// Isar schema).
+  double? cancelFeeRate;
+  DateTime? buyerCancelUntil;
+  int? buyerCancels90d;
+  double? cancelFeeTotal;
+  double? cancelFeeFarmer;
+  double? cancelFeeTrucker;
+
   /// The order's own places (order-lifecycle 2.2.0, server-written; see the
   /// Isar schema): the farm and the buyer's drop-off.
   String? pickupPlace;

@@ -842,7 +842,10 @@ public static class PushText
             "The order[ of {qty} {crop}] was cancelled because the crops were not marked ready by the deadline. The money goes back to the buyer."),
         [ReasonKey(NotificationTypes.OrderCancelled, PickupJudgement.BuyerNoShowReason)] = new(
             "Order cancelled",
-            "The order[ of {qty} {crop}] was cancelled because it was not collected by the deadline. The money goes back to the buyer."),
+            "The order[ of {qty} {crop}] was cancelled because it was not collected by the deadline. The money goes back to the buyer, less any cancel fee."),
+        [ReasonKey(NotificationTypes.OrderCancelled, BuyerCancelFee.CancelReason)] = new(
+            "Buyer cancelled",
+            "The buyer cancelled the order[ of {qty} {crop}].[ You are paid {amount} from the cancel fee.]"),
         [ReasonKey(NotificationTypes.PickupOverdue, PickupJudgement.Outcome.BothPresentNoScan)] = EnPickupReview,
         [ReasonKey(NotificationTypes.PickupOverdue, PickupJudgement.Outcome.UncheckedCheckIn)] = EnPickupReview,
         [ReasonKey(NotificationTypes.PickupMissed, PickupJudgement.Outcome.BothPresentNoScan)] = EnPickupReview,
@@ -1072,7 +1075,10 @@ public static class PushText
             "[የ{qty} {crop} ]ትዕዛዙ ተሰርዟል፤ እስከ መጨረሻው ጊዜ ሰብሉ ዝግጁ መሆኑ አልተረጋገጠም። ገንዘቡ ለገዢው ይመለሳል።"),
         [ReasonKey(NotificationTypes.OrderCancelled, PickupJudgement.BuyerNoShowReason)] = new(
             "ትዕዛዙ ተሰርዟል",
-            "[የ{qty} {crop} ]ትዕዛዙ እስከ መጨረሻው ጊዜ ስላልተወሰደ ተሰርዟል። ገንዘቡ ለገዢው ይመለሳል።"),
+            "[የ{qty} {crop} ]ትዕዛዙ እስከ መጨረሻው ጊዜ ስላልተወሰደ ተሰርዟል። ገንዘቡ ለገዢው ይመለሳል፤ የስረዛ ክፍያ ካለ ይቀነሳል።"),
+        [ReasonKey(NotificationTypes.OrderCancelled, BuyerCancelFee.CancelReason)] = new(
+            "ገዢው ትዕዛዙን ሰርዟል",
+            "ገዢው [የ{qty} {crop} ]ትዕዛዙን ሰርዟል።[ ከስረዛ ክፍያው {amount} ይከፈልዎታል።]"),
         [ReasonKey(NotificationTypes.PickupOverdue, PickupJudgement.Outcome.BothPresentNoScan)] = AmPickupReview,
         [ReasonKey(NotificationTypes.PickupOverdue, PickupJudgement.Outcome.UncheckedCheckIn)] = AmPickupReview,
         [ReasonKey(NotificationTypes.PickupMissed, PickupJudgement.Outcome.BothPresentNoScan)] = AmPickupReview,
@@ -1266,7 +1272,10 @@ public static class PushText
             "Ajajni[ {crop} {qty}] haqameera: hanga yeroo dhumaatti qophaa'uun midhaanii hin mirkanoofne. Maallaqni bitataaf deebi'a."),
         [ReasonKey(NotificationTypes.OrderCancelled, PickupJudgement.BuyerNoShowReason)] = new(
             "Ajajni haqameera",
-            "Ajajni[ {crop} {qty}] hanga yeroo dhumaatti waan hin fudhatamneef haqameera. Maallaqni bitataaf deebi'a."),
+            "Ajajni[ {crop} {qty}] yeroodhaan waan hin fudhatamneef haqameera. Maallaqni bitataaf deebi'a; kaffaltiin haqiinsaa yoo jiraate hir'ifama."),
+        [ReasonKey(NotificationTypes.OrderCancelled, BuyerCancelFee.CancelReason)] = new(
+            "Bitataan ajaja haqeera",
+            "Bitataan ajaja[ {crop} {qty}] haqeera.[ Kaffaltii haqiinsaa irraa {amount} isiniif kaffalama.]"),
         [ReasonKey(NotificationTypes.PickupOverdue, PickupJudgement.Outcome.BothPresentNoScan)] = OmPickupReview,
         [ReasonKey(NotificationTypes.PickupOverdue, PickupJudgement.Outcome.UncheckedCheckIn)] = OmPickupReview,
         [ReasonKey(NotificationTypes.PickupMissed, PickupJudgement.Outcome.BothPresentNoScan)] = OmPickupReview,

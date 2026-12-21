@@ -1667,7 +1667,7 @@ public partial class OrderCronFunction
     /// </summary>
     private async Task<DeadlineOutcome> CancelWithRefundAsync(
         Dictionary<string, object> order, string orderId, Dictionary<string, object> fields,
-        string fromStatus, string reason, CommitmentRun run, EscrowService escrow)
+        string fromStatus, string reason, CommitmentRun run, EscrowService escrow, CancelFeeShares? cancelFee = null)
     {
         for (var attempt = 1; attempt <= RefundCancelAttempts; attempt++)
         {
@@ -1698,11 +1698,18 @@ public partial class OrderCronFunction
                 return DeadlineOutcome.Applied;
             }
 
+            // The fee only when the order's escrow can pay it out; otherwise (held for review, a payment from before the
+            // ledger) the buyer is refunded in full, as before the fee.
+            var fee = cancelFee != null && EscrowService.CanTakeCancelFee(plan.Held, orderId, cancelFee) ? cancelFee : null;
+            var closeFields = fee == null
+                ? fields
+                : new Dictionary<string, object>(fields.Concat(BuyerCancelFee.OrderFields(fee)));
             OrderLinkedWriteResult write;
             try
             {
                 write = await escrow.CloseOrderWithRefundAsync(
-                    orderId, fields, GetInt(order, "version"), fromStatus, plan, DeadlineRefundReason, "system", AuditContext.ForSystem());
+                    orderId, closeFields, GetInt(order, "version"), fromStatus, plan, DeadlineRefundReason, "system",
+                    AuditContext.ForSystem(), fee);
             }
             catch (Exception ex)
             {

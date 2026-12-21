@@ -88,10 +88,14 @@ abstract class BaseOrderRepository {
     String paymentMethod = 'cbe_transfer',
   });
 
+  /// [acceptedFee] is the cancel fee in ETB the buyer saw and confirmed
+  /// (order-lifecycle.md 2.36.0); null when the cancel is free. The server
+  /// refuses a cancel that agreed to another amount.
   Future<void> cancelOrder(
     String orderId,
     String userId, {
     String? reason,
+    double? acceptedFee,
   });
 
   /// The farmer's yes to a funded order (`farmerResponse: accept`). A

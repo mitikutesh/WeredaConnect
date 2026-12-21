@@ -393,6 +393,35 @@ public class OrderFunctionTests
         Assert.Equal(1, dto.Version);
     }
 
+    /// <summary>Order-lifecycle 2.36.0: the order's cancel fee terms, the buyer's cancel count and what a cancel cost.</summary>
+    [Fact]
+    public void MapToOrderDto_MapsTheCancelFee_AndLeavesItOutOfAnOrderWithout()
+    {
+        var item = CreateOrderItem();
+        item["cancelFeeRate"] = "0.01";
+        item["buyerCancelUntil"] = "2026-12-20T06:00:00.0000000Z";
+        item["buyerCancels90d"] = "2";
+        item["cancelFeeTotal"] = "1.00";
+        item["cancelFeeFarmer"] = "0.85";
+        item["cancelFeeTrucker"] = "0.10";
+        item["cancelFeePlatform"] = "0.05";
+
+        var dto = OrderFunction.MapToOrderDto(item);
+
+        Assert.Equal(0.01, dto.CancelFeeRate);
+        Assert.Equal("2026-12-20T06:00:00.0000000Z", dto.BuyerCancelUntil);
+        Assert.Equal(2, dto.BuyerCancels90d);
+        Assert.Equal(1, dto.CancelFeeTotal);
+        Assert.Equal(0.85, dto.CancelFeeFarmer);
+        Assert.Equal(0.1, dto.CancelFeeTrucker);
+        Assert.Equal(0.05, dto.CancelFeePlatform);
+
+        var without = OrderFunction.MapToOrderDto(CreateOrderItem());
+        Assert.Null(without.CancelFeeRate);
+        Assert.Null(without.BuyerCancels90d);
+        Assert.Null(without.CancelFeeTotal);
+    }
+
     [Fact]
     public void MapToOrderDto_HandlesNullOptionalFields()
     {

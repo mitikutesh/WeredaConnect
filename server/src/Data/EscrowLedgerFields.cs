@@ -61,6 +61,7 @@ internal static class LedgerFields
     public const string KindVerdict = "verdict";
     public const string KindShift = "shift";
     public const string KindTopup = "topup";
+    public const string KindCancelFee = "cancelfee";
 
     public const string PayeeFarmer = "farmer";
     public const string PayeeTrucker = "trucker";
@@ -110,6 +111,16 @@ internal static class LedgerEscrowFields
     /// </summary>
     public const string VerdictReason = "verdictReason";
 
+    /// <summary>
+    /// The shares of a buyer's cancel fee (order-lifecycle.md 2.36.0), a map of <c>farmer</c>, <c>trucker</c> and
+    /// <c>platform</c>, written with the refund arm in the transaction that cancels the order.
+    /// </summary>
+    public const string CancelFee = "cancelFee";
+
+    /// <summary>The Telebirr references of the paid shares of a cancel fee; absent while a share is still owed.</summary>
+    public const string CancelFeeFarmerRef = "cancelFeeFarmerRef";
+    public const string CancelFeeTruckerRef = "cancelFeeTruckerRef";
+
     public const string LegCrop = "crop";
     public const string LegTransport = "transport";
     public const string LegCommission = "commission";
@@ -134,6 +145,10 @@ internal static class LedgerRefs
     public const string VerdictFarmer = "verdict#farmer";
     public const string VerdictTrucker = "verdict#trucker";
     public const string VerdictBuyer = "verdict#buyer";
+
+    /// <summary>The farmer's and the trucker's share of a buyer's cancel fee. Neither is a farmer payout: the sale did not happen.</summary>
+    public const string CancelFeeFarmer = "cancelfee#farmer";
+    public const string CancelFeeTrucker = "cancelfee#trucker";
 
     public const string ReleaseTruckerPrefix = "release#trucker#";
     public const string RefundDuplicatePrefix = "refund#duplicate#";

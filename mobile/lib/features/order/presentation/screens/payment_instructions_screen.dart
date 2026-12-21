@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -5,7 +7,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/order.dart';
+import 'package:wereda_connect/core/models/order_commitment.dart';
 import 'package:wereda_connect/core/security/security_events.dart';
+import 'package:wereda_connect/core/sync/sync_executor.dart'
+    if (dart.library.html) 'package:wereda_connect/core/sync/sync_executor_web.dart';
 import 'package:wereda_connect/features/auth/widgets/kyc_required_dialog.dart';
 import 'package:wereda_connect/features/auth/widgets/step_up_dialog.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_bloc.dart';
@@ -13,6 +18,7 @@ import 'package:wereda_connect/features/order/presentation/bloc/order_event.dart
 import 'package:wereda_connect/features/order/presentation/bloc/order_state.dart';
 import 'package:wereda_connect/features/order/presentation/open_order_detail.dart';
 import 'package:wereda_connect/features/order/presentation/screens/order_checkout_screen.dart';
+import 'package:wereda_connect/features/order/presentation/widgets/cancel_fee.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/payment_cards.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/navigation/pop_if_current.dart';
@@ -112,8 +118,51 @@ class _PaymentInstructionsScreenState extends State<PaymentInstructionsScreen> {
     return total >= _telebirrMinEtb && total <= _telebirrMaxEtb;
   }
 
+  /// The order's cancel fee (order-lifecycle.md 2.36.0), told before paying.
+  late double? _cancelFeeRate = widget.order.cancelFeeRate;
+
+  /// The phone's sync results, followed until the new order was read.
+  StreamSubscription<SyncBatchResult>? _syncResults;
+
+  @override
+  void initState() {
+    super.initState();
+    // Straight from Place order the phone's own copy has no terms yet: the
+    // server sets them at create.
+    if (!widget.fromOrderDetail && _cancelFeeRate == null) {
+      _followSyncResults();
+      _readCancelTerms().ignore();
+    }
+  }
+
+  /// On a phone the new order is sent a few seconds after this screen opens,
+  /// so the terms are read again after a sync that sent something.
+  void _followSyncResults() {
+    try {
+      _syncResults = context.read<SyncExecutor>().onSyncResult.listen((result) {
+        if (result.succeeded > 0) _readCancelTerms().ignore();
+      });
+    } on Object {
+      // No sync executor here (web, tests): the order is sent already.
+    }
+  }
+
+  Future<void> _readCancelTerms() async {
+    try {
+      final order =
+          await context.read<OrderBloc>().serverCopyOf(widget.order.orderId);
+      if (!mounted || order == null) return;
+      _syncResults?.cancel().ignore();
+      setState(() => _cancelFeeRate = order.cancelFeeRate);
+    } on Object {
+      // Offline: the order page tells the terms once read, and the cancel
+      // itself always asks with the exact amounts.
+    }
+  }
+
   @override
   void dispose() {
+    _syncResults?.cancel().ignore();
     _transactionIdController.dispose();
     super.dispose();
   }
@@ -333,6 +382,13 @@ class _PaymentInstructionsScreenState extends State<PaymentInstructionsScreen> {
                                 amount: amount,
                                 detail: paymentAmountDetail(widget.order, l10n),
                               ),
+                              if ((_cancelFeeRate ?? 0) > 0) ...[
+                                const SizedBox(height: 14),
+                                CancelFeeTermsNote(
+                                  rate: _cancelFeeRate!,
+                                  byTruck: orderHasTrip(widget.order),
+                                ),
+                              ],
                               const SizedBox(height: 18),
                               if (_live) ...[
                                 // Telebirr payment board: how the payment asks the

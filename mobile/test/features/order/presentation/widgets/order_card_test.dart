@@ -71,6 +71,41 @@ void main() {
     });
   });
 
+  group('OrderCard and the buyer\'s cancels (order-lifecycle 2.36.0)', () {
+    testWidgets('the farmer reads the count beside Accept, not later',
+        (tester) async {
+      await _pumpCard(
+        tester,
+        status: OrderStatus.funded,
+        isFarmerView: true,
+        order: _order(OrderStatus.funded)..buyerCancels90d = 3,
+      );
+      final l10n = l10nOf(tester);
+      expect(find.text(l10n.buyerRecentCancels(3)), findsOneWidget);
+
+      await _pumpCard(
+        tester,
+        status: OrderStatus.accepted,
+        isFarmerView: true,
+        order: _order(OrderStatus.accepted)..buyerCancels90d = 3,
+      );
+      expect(find.text(l10n.buyerRecentCancels(3)), findsNothing);
+    });
+
+    testWidgets('a cancelled order shows the share, not the whole price',
+        (tester) async {
+      await _pumpCard(
+        tester,
+        status: OrderStatus.cancelled,
+        isFarmerView: true,
+        order: _order(OrderStatus.cancelled, cropCost: 5000)
+          ..cancelFeeFarmer = 50,
+      );
+      expect(find.text('50 ETB'), findsOneWidget);
+      expect(find.text('5,000 ETB'), findsNothing);
+    });
+  });
+
   group('OrderCard farmer accept/reject visibility', () {
     // The farmer can only act once the order is funded (buyer paid into escrow):
     // this is the only valid transition (funded → accepted/rejected) across the

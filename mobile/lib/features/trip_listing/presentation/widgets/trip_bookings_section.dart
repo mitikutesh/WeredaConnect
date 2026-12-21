@@ -15,6 +15,7 @@ import 'package:wereda_connect/features/order/presentation/bloc/order_bloc.dart'
 import 'package:wereda_connect/features/order/presentation/bloc/order_event.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_state.dart';
 import 'package:wereda_connect/features/order/presentation/open_order_detail.dart';
+import 'package:wereda_connect/features/order/presentation/widgets/cancel_fee.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/order_card.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/order_commitment_section.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
@@ -505,6 +506,10 @@ class _TransportRequest extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
+        if ((order.buyerCancels90d ?? 0) > 0) ...[
+          BuyerRecentCancelsNote(count: order.buyerCancels90d!),
+          const SizedBox(height: 12),
+        ],
         // Whose move it is, and what the answer opens.
         Text(
           l10n.tripYourTurnNote,

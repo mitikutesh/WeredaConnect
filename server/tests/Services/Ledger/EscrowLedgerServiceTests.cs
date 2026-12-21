@@ -273,6 +273,75 @@ public class EscrowLedgerServiceTests
         AssertMoneyInvariants();
     }
 
+    private void SeedCancelFee(object? map = null) => Seed(change: e =>
+    {
+        e["refundReason"] = BuyerCancelFee.RefundReason;
+        e[LedgerEscrowFields.CancelFee] = map ?? new CancelFeeShares(150m, 15m, 7.5m).ToMap();
+    });
+
+    [Fact]
+    public async Task Refund_AfterACancelFee_PaysTheBuyerTheRest_AndEachPartyItsShare()
+    {
+        SeedCancelFee();
+
+        var result = await Service().RefundAsync(Refund(), "system");
+
+        result.IsSuccess.Should().BeTrue(result.Error?.Code + " " + result.Error?.Message);
+        (result.Value!.Status, result.Value.RefundAmount).Should().Be(("refunded", 17_077.50m));
+        _gateway.Calls.Select(c => (c.Kind, c.Destination)).Should().BeEquivalentTo(new[]
+        {
+            ("refund", "+251911000003"), ("release", "+251911000001"), ("release", "+251911000002")
+        });
+        var escrow = _ledger.Escrow(EscrowId);
+        escrow.Should().ContainKeys("cancelFeeFarmerRef", "cancelFeeTruckerRef", "telebirrRefundRef");
+        // Nobody was paid for crops or transport.
+        escrow.Should().NotContainKeys("telebirrReleaseRef", "truckerTelebirrRef", "releasedAt");
+        AssertMoneyInvariants();
+    }
+
+    [Fact]
+    public async Task Refund_AfterACancelFee_TheBuyerNeverWaitsForAFarmerWhoCannotBePaidYet()
+    {
+        SeedCancelFee();
+        Verified(FarmerId, "+251911000001", phoneVerified: false);
+
+        var result = await Service().RefundAsync(Refund(), "system");
+
+        (result.Value!.Status, result.Value.RefundAmount).Should().Be(("refunded", 17_077.50m));
+        Status.Should().Be("refunded");
+        _ledger.Row(EscrowId, "cancelfee#farmer").Status.Should().Be("pending");
+        AccountDeletionPolicy.EscrowBlockerType(_ledger.Escrow(EscrowId), "farmer").Should().Be(AccountDeletionPolicy.BlockerEscrow);
+        AccountDeletionPolicy.EscrowBlockerType(_ledger.Escrow(EscrowId), "trucker").Should().BeNull();
+        AccountDeletionPolicy.EscrowBlockerType(_ledger.Escrow(EscrowId), "buyer").Should().BeNull();
+
+        // Verified later: the ledger sweep pays the share, and the closed escrow stays refunded.
+        Verified(FarmerId, "+251911000001");
+        _now += TimeSpan.FromDays(2);
+        await SweepAsync();
+        _ledger.Row(EscrowId, "cancelfee#farmer").Status.Should().Be("done");
+        Status.Should().Be("refunded");
+        AccountDeletionPolicy.EscrowBlockerType(_ledger.Escrow(EscrowId), "farmer").Should().BeNull();
+        AssertMoneyInvariants();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(20_000.0)]
+    public async Task Refund_ACancelFeeThatCannotBeReadOrDoesNotFit_MovesNothing_AndAlarms(double? farmer)
+    {
+        SeedCancelFee(farmer == null
+            ? new Dictionary<string, object> { ["farmer"] = "150" }
+            : new CancelFeeShares((decimal)farmer.Value, 15m, 7.5m).ToMap());
+
+        var result = await Service().RefundAsync(Refund(), "system");
+
+        result.IsSuccess.Should().BeFalse();
+        _gateway.Calls.Should().BeEmpty();
+        _ledger.RowsOf(EscrowId).Should().BeEmpty();
+        Status.Should().Be("escrowed");
+        _alarms.Should().Contain(l => l.Contains("ESCROW_LEDGER_INVARIANT") && l.Contains("cancelfee"));
+    }
+
     [Fact]
     public async Task Refund_ToABuyerWhosePhoneIsNotVerified_GoesToTheManualQueue()
     {

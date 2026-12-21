@@ -286,6 +286,80 @@ public class OrderCronPickupJudgementTests
         await _trips.DidNotReceive().TryReleaseCapacityAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<double>());
     }
 
+    /// <summary>Order-lifecycle 2.36.0: a self-pickup order created under the cancel fee, and its ledger escrow.</summary>
+    private Dictionary<string, object> FeeOrder(params (string, double, bool)[] checkIns)
+    {
+        var order = Order(30, true, checkIns);
+        order[BuyerCancelFee.RateField] = "0.01";
+        order["cropCost"] = "950.00";
+        order["commissionAmount"] = "50.00";
+        var escrow = EscrowedRow(OrderId);
+        escrow["farmerPayout"] = 950m;
+        escrow["truckerPayout"] = 0m;
+        escrow["commission"] = 50m;
+        escrow[LedgerEscrowFields.SettlementModel] = LedgerEscrowFields.ModelLedger;
+        escrow[LedgerEscrowFields.LegStatus] = EscrowLedgerBook.BirthLegs(950m, 0m, 50m);
+        _escrows.QueryByOrderIdAsync(OrderId, Arg.Any<int>()).Returns(new List<Dictionary<string, object>> { escrow });
+        _escrows.GetByIdAsync(EscrowId, true).Returns(escrow);
+        return order;
+    }
+
+    private Task AssertCancelledWithFee(decimal? total)
+        => _orders.Received(1).TryUpdateWithAsync(OrderId, Arg.Is<Dictionary<string, object>>(f =>
+            (string)f["status"] == "cancelled"
+            && (total == null ? !f.ContainsKey(BuyerCancelFee.TotalField) : (decimal)f[BuyerCancelFee.TotalField] == total)),
+            7, "accepted", Arg.Any<IReadOnlyList<TransactWriteItem>>());
+
+    [Fact]
+    public async Task ASelfPickupBuyerWhoNeverCame_LosesTheCancelFee_WhenTheFarmerWasReady()
+    {
+        Serve(FeeOrder(Ready()));
+
+        await RunAsync();
+
+        await AssertCancelledWithFee(10.00m);
+        _escrows.Received(1).BuildRefundArm(EscrowId, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>(),
+            new CancelFeeShares(9.50m, 0m, 0.50m));
+    }
+
+    [Fact]
+    public async Task AFarmerReadyTooLate_OrABuyerWhoCheckedInTooLate_CostsTheBuyerNothing()
+    {
+        Serve(FeeOrder(Ready(minutesBefore: -5)));
+        await RunAsync();
+        await AssertCancelledWithFee(null);
+
+        _orders.ClearReceivedCalls();
+        Serve(FeeOrder(Ready(), Arrived(minutesBefore: -5)));
+        await RunAsync();
+        await AssertCancelledWithFee(null);
+    }
+
+    [Fact]
+    public async Task AFarmerWhoDidNotCome_CostsTheBuyerNothing()
+    {
+        Serve(FeeOrder(Arrived()));
+
+        await RunAsync();
+
+        await AssertCancelledWithFee(null);
+        _escrows.Received(1).BuildRefundArm(EscrowId, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>(), null);
+    }
+
+    [Fact]
+    public async Task AnEscrowThatCannotPayTheShares_RefundsTheBuyerInFull()
+    {
+        var order = FeeOrder(Ready());
+        _escrows.QueryByOrderIdAsync(OrderId, Arg.Any<int>())
+            .Returns(new List<Dictionary<string, object>> { EscrowedRow(OrderId) });
+        _escrows.GetByIdAsync(EscrowId, true).Returns(EscrowedRow(OrderId));
+        Serve(order);
+
+        await RunAsync();
+
+        await AssertCancelledWithFee(null);
+    }
+
     [Fact]
     public async Task ASelfPickupBuyerWhoCame_AndAFarmerWhoDidNot_IsAFarmerNoShow()
     {

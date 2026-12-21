@@ -1,7 +1,7 @@
 # Order Lifecycle Contract (Status Levels & Escrow Semantics)
 
 ## Version
-2.35.0
+2.36.0
 
 ## Parties
 - **Mobile / Web** (client) — displays the status timeline, requests buyer/farmer/logistics transitions via `POST /sync`
@@ -82,7 +82,7 @@ mismatch — see `trip-transition` gotchas: send the **pre-increment** version).
 ### Actor authorization (`ValidateOrderTransitionAuth`)
 
 - **System-managed** (client sync is rejected): `funded`, `disbursing`, `settled`, `dispute_resolved`, since 1.7.0 `payment_failed`, since 1.14.0 `disputed`, and since 2.0.0 `awaiting_transport`. Before 1.7.0 any participant (the farmer too) could set `payment_failed` while a Telebirr payment was in flight, which let the buyer resubmit and pay twice. Before 1.14.0 the buyer or the farmer could set `delivered → disputed` on the order itself: no escrow was frozen, the delivery stayed `delivered`, the 48-hour auto-release still paid the farmer, and the admin never saw the dispute (ESC-07). A dispute now comes only from the delivery (sync) or `POST /escrow/dispute`. No shipped app ever sent the order update.
-- **Buyer-only**: `pending_payment`, `payment_submitted`, and `cancelled` from `created`, `pending_payment` and `payment_failed` (`cancelReason: buyer_withdrew` when none is sent, `cancelledBy: buyer`, 2.0.0) and, since 2.0.0, from `awaiting_transport` (`transport_failed_buyer_cancelled`, full refund). From `accepted`, `cancelled` is allowed only after a transport failure and runs its own checks (1.15.0, Transport failure cancel). Since 2.0.0 (flag on) a buyer's `funded → cancelled` is refused with `ORDER_CANCEL_NOT_ALLOWED: The farmer and the trucker are deciding; you will be told as soon as they answer.`: the deadlines end the wait either way.
+- **Buyer-only**: `pending_payment`, `payment_submitted`, and `cancelled` from `created`, `pending_payment` and `payment_failed` (`cancelReason: buyer_withdrew` when none is sent, `cancelledBy: buyer`, 2.0.0) and, since 2.0.0, from `awaiting_transport` (`transport_failed_buyer_cancelled`, full refund). From `accepted`, `cancelled` is allowed only after a transport failure and runs its own checks (1.15.0, Transport failure cancel). Since 2.0.0 (flag on) a buyer's `funded → cancelled` is refused with `ORDER_CANCEL_NOT_ALLOWED: The farmer and the trucker are deciding; you will be told as soon as they answer.`: the deadlines end the wait either way. Since 2.36.0 an order created under the buyer's cancel fee has its own rule on `funded` and `accepted`: see Buyer cancel fee.
 - **Farmer-only**: `accepted`, `rejected`; since 2.0.0 sent as the commands `farmerResponse: accept | decline` (the farmer's legacy `status: accepted | rejected` is mapped to them), plus `cancelled` from `accepted` before pickup with a fresh sign-in (`AUTH_040`; `farmer_cancelled`, `faultParty: farmer`, full refund) and from `awaiting_transport` without one (`farmer_cancelled`, `faultParty: none`). See Commitments.
 - **Trucker-only** (2.0.0): `truckerResponse: accept | decline` on the request made to the order's own trucker (`funded`, farmer accepted, `truckerResponse: pending`), and `decline` from `accepted` before pickup as the drop-out (fresh sign-in). A trucker never sets a status by name; the server derives it. See Commitments.
 - **Either participant**: `pickup_confirmed`, `in_transit`, `delivered`. The order's matched trucker counts as a participant for these three only (1.4.0). Each is a catch-up of what the delivery already says: `delivered` requires the order's active delivery to be `delivered` (1.4.0; orders without an active delivery keep the old behaviour), `pickup_confirmed` requires it to be `pickedUp` or later and `in_transit` requires `inTransit` or later, and an order with no active delivery is refused for both (`ORDER_VALIDATION`, 1.10.0). Before 1.10.0 any participant could mark pickup or transit with no delivery at all.
@@ -662,6 +662,10 @@ or trucker may send theirs; anyone else gets `ORDER_UNAUTHORIZED`.
 | `pickupJudgement` (2.15.0) | `pending`, then `scanned`, `trucker_no_show`, `farmer_no_show`, `buyer_no_show`, `both_present_no_scan`, `unchecked_check_in` | the accept with `pickupClassification` on (`pending`); the cron's judgement (the outcome). A `farmerResponse` or `truckerResponse` of `no_show` names the absent party |
 | `pickupJudgedAt` (2.15.0) | ISO 8601 UTC | the cron's judgement |
 | `checkIns` (2.15.0) | map per kind (`arrived_pickup`, `crops_ready`) | `handoff_check_in` (`sync-protocol.md` 1.55.0); the accept stamps it empty |
+| `cancelFeeRate` (2.36.0) | number, a fraction (0.01 is 1 %) | the create, while the fee is on; absent on every other order. The order's own terms: never changed later |
+| `buyerCancelUntil` (2.36.0) | ISO 8601 UTC | funding, on a trip order with `cancelFeeRate`: the trip's departure minus 24 hours; absent when the trip could not be read |
+| `buyerCancels90d` (2.36.0) | whole number | funding, on an order with `cancelFeeRate`: how many paid orders the buyer cancelled or did not collect in the 90 days before; absent when they could not be read |
+| `cancelFeeTotal`, `cancelFeeFarmer`, `cancelFeeTrucker`, `cancelFeePlatform` (2.36.0) | ETB, 2 decimals | the cancel or the buyer no-show that cost the fee |
 | `pickupReopen` (2.16.0, stored only: never in `GET /orders` or a `/sync` result) | map: `at`, `exit` (`pending`, `handoff_confirmed`), `fromJudgement`, `fromVersion`, `deadlineAt` (with `pending`) | an admin's re-open of the judgement (Pickup judgement, "Admin re-open"; since 2.20.0 also of a trucker no-show, `fromJudgement: trucker_no_show`); no admin id, no reason |
 | `pickupReminderAt` (2.23.0, stored only, server-only) | ISO 8601 UTC | the cron, once, `reminder-lead-hours` (6) before `pickupDeadlineAt` (never before the check-in window opens) on an `accepted` order with `pickupJudgement: pending` while a party has not checked in; it tells each party whose check-in is missing (`notifications-api.md` 1.6.0, `pickup_reminder`). An admin's `pending` re-open removes it |
 | `dropoffReminderAt` (2.23.0, stored only, server-only) | ISO 8601 UTC | the cron, once, `reminder-lead-hours` before T9 on a `pickup_confirmed` or `in_transit` order with `dropoffJudgement: pending` and a counted drop-off check-in; it tells the buyer (`delivery_confirm_reminder`) |
@@ -804,8 +808,73 @@ dispute window instead of waiting for the cap.
 | `accepted` | after the pickup deadline only (1.15.0) | unchanged until ESC-19; refused for an order stamped `pickupJudgement` while `pickupClassification` is on (2.15.0): `ORDER_CANCEL_NOT_ALLOWED: The pickup is judged from the arrival check-ins; you will be told the outcome.` |
 | later | refused | a dispute after delivery is the only exit |
 
+An order that carries `cancelFeeRate` (2.36.0) follows Buyer cancel fee on `funded` and `accepted` instead.
+
 The farmer may cancel from `accepted` before pickup (fresh sign-in, `farmer_cancelled`, `faultParty:
 farmer`, refund) and from `awaiting_transport` (no sign-in, `faultParty: none`).
+
+### Buyer cancel fee (2.36.0)
+
+A buyer who backs out of a paid order the farmer accepted loses a small part of the payment. It goes to
+the people who had said yes. Behind `BUYER_CANCEL_FEE_RATE` on the sync Lambda (a fraction above 0 and
+at most 0.1; unset or anything else is no fee), **on in dev only, at 0.01**. Production needs the fee in
+the terms of service first (ESC-43).
+
+**The terms are the order's own.** The create stamps `cancelFeeRate` when the rate is set, the
+commitments are on and the escrow ledger is on. Every later rule reads that stamp, so switching the fee
+on, off or to another rate never changes an order that exists. An order without the stamp keeps the
+rules above.
+
+**What it costs.** The rate on each part of the payment, each rounded to the santim (halves up). An `accepted` order
+counts as accepted by the farmer even when `farmerResponse` was not stamped (the commitments were
+switched off in between).
+
+| Part | Goes to | 1 % of a 100 ETB order (85 + 10 + 5) |
+|---|---|---|
+| `cropCost` | the farmer | 0.85 |
+| `transportCost` | the trucker, only with `truckerResponse: accepted` | 0.10 |
+| `commissionAmount` | the platform | 0.05 |
+| the rest | back to the buyer | 99.00 |
+
+**When.**
+
+| Order | Buyer `status: cancelled` | Fee |
+|---|---|---|
+| `funded`, the farmer has not accepted | allowed | none, full refund |
+| `funded`, the farmer accepted and the trucker is being asked | allowed | farmer and platform parts |
+| `accepted`, trip order, before `buyerCancelUntil` | allowed | all three parts |
+| `accepted`, trip order, from `buyerCancelUntil` (or without one) to `pickupDeadlineAt` | refused, `trip_leaves_soon`: the crops may be on the truck with the pickup scan waiting on a phone without network | |
+| `accepted`, trip order, after `pickupDeadlineAt` | the transport failure cancel (1.15.0), unchanged | none: the transport failed |
+| `accepted`, self-pickup, no delivery started | allowed, also after `pickupDeadlineAt` (collecting is the buyer's own part), unless the pickup judgement decides it | farmer and platform parts |
+| `accepted`, self-pickup, before `pickupDeadlineAt` with a delivery row | refused, `pickup_started` | |
+| a buyer no-show the pickup judgement finds, with the farmer's `crops_ready` received by the deadline and no late check-in of the buyer | the system cancels | farmer and platform parts |
+| the farmer or the trucker cancels, declines, lets the request expire or does not come | unchanged | none, the buyer gets everything back |
+
+- The buyer must have agreed to the exact amount: the client sends `cancelFeeAccepted` (the total in
+  ETB) and the server refuses any other amount with `cancel_fee_changed` (`sync-protocol.md` 1.86.0).
+  A free cancel sends none. So a buyer who pressed cancel while the farmer accepted, or whose phone was
+  offline then, is asked again, with the fee.
+- The cancel writes `cancelReason: buyer_cancelled`, `cancelledBy: buyer`, `faultParty: buyer` and the
+  `cancelFee...` amounts; the buyer's text goes to `cancelNote`. In the same transaction the order's
+  escrow gets its refund arm with the shares (`escrow-protocol.md` 2.42.0). An escrow that cannot pay
+  the shares (disputed, held, settling, not on the ledger) refuses the cancel. The judgement's no-show
+  never waits for that: on such an escrow it refunds in full, as before.
+- Stock and trip room come back as after any cancel.
+- **The farmer and the trucker lose nothing** in reputation when the buyer cancels. The buyer has no
+  rating to lower: instead `buyerCancels90d` tells the farmer and the trucker, before they answer, how
+  often this buyer cancelled a paid order or did not come (free cancels too).
+- A cancel after contact opened still writes the contact-then-cancel signals of 1.18.0, so a pair that
+  moves a sale off the platform is seen. The fee is below the commission, so it does not stop that.
+- There is no way to give a fee back inside the app. A buyer whose farmer or trucker did not do their
+  part must not cancel but contact support: an admin refund of the `accepted` order is a full one. The
+  app says so in the dialog.
+
+Clients (mobile and web): the cancel dialog shows the total, each part, what comes back and the support
+line, and its button names the amount; a cancel that costs nothing says so. The payment screen and the
+unpaid order's page tell the terms before the buyer pays, with the last time to cancel on an order with
+a truck. On a phone the terms of a new order appear once the order has reached the server (a few
+seconds online). The farmer and the trucker see the count next to their answer, wherever they can
+answer, when it is above 0. The cancelled order shows each party their own amount.
 
 ### Trips under an order (`trip-listing-api.md` 2.0.0)
 
@@ -1031,7 +1100,7 @@ section names what changes on the order.
 | `scanned` (the delivery left `pending`) | unchanged (it lagged its delivery) | unchanged | none |
 | `trucker_no_show` | `awaiting_transport`, `transportFailure: trucker_no_show`, `truckerResponse: no_show`, `faultParty: trucker`, `buyerChoiceDeadlineAt` now + 48h; pending delivery cancelled, trip capacity released | held; the buyer chooses (T5) | `NO_SHOW` on the trucker (R10) |
 | `farmer_no_show` | `cancelled`, `cancelReason: farmer_no_show`, `farmerResponse: no_show`, `cancelledBy: system`, `faultParty: farmer`; pending delivery cancelled, stock and capacity back | full refund armed in the cancel's transaction (as the 2.13.0 deadline cancels) | `NO_SHOW` on the farmer (R11), its fraud signal through the attribution guard |
-| `buyer_no_show` (self-pickup) | `cancelled`, `cancelReason: buyer_no_show`, `faultParty: buyer` | full refund, as above | none in P3 |
+| `buyer_no_show` (self-pickup) | `cancelled`, `cancelReason: buyer_no_show`, `faultParty: buyer` | full refund, as above; since 2.36.0 less the cancel fee on an order that carries `cancelFeeRate`, when the farmer checked in `crops_ready` (Buyer cancel fee) | none in P3 |
 | `both_present_no_scan`, `unchecked_check_in` | stays `accepted`; admin queue with that `adminQueueReason` | held | none automatic |
 
 A judged no-show whose absent party has a late check-in on record also enters the admin queue as
@@ -1248,6 +1317,7 @@ confirm step naming the old and the new total.
 
 ## Changelog
 
+- **2.36.0 (2026-12-17)**: The buyer's cancel fee (new section), behind `BUYER_CANCEL_FEE_RATE`, on in dev only at 1 %. An order created under it carries `cancelFeeRate`; its buyer may cancel on `funded` (free until the farmer accepted) and on `accepted` until 24 hours before the trip (self-pickup: until a pickup is started), and loses 1 % of each part of the payment once the farmer accepted: the crop part to the farmer, the transport part to the trucker who accepted, the commission part to the platform. A self-pickup buyer no-show costs the same when the farmer was ready. New server-only fields `cancelFeeRate`, `buyerCancelUntil`, `buyerCancels90d`, `cancelFeeTotal`, `cancelFeeFarmer`, `cancelFeeTrucker`, `cancelFeePlatform`; new `cancelReason` `buyer_cancelled`. Orders without the stamp: no change. `sync-protocol.md` 1.86.0, `escrow-protocol.md` 2.42.0, `notifications-api.md` 1.14.0, `data-models.md` 1.33.0.
 - **2.35.0 (2026-12-08)**: Drop-off and pickup follow-ups (FUP-339, FUP-697). An admin extends T8 once (Drop-off judgement, "An admin's extension of T8"; `delivery-verification-api.md` 2.31.0): `POST /admin/orders/{orderId}/extend-dropoff` moves `dropoffDeadlineAt` 1 to 48 hours later (the bound a server constant, an owner question) on a `pickup_confirmed` or `in_transit` order whose drop-off judgement is pending with no counted check-in and T8 not passed, stamps the new server-only `dropoffExtension` (dropped from client payloads, never returned) and writes `dropoff_deadline_extended`; the deadline index moves with the write, and the buyer's `not_delivered` dispute opens at the new T8 too. The pickup check-in reminder reads the order's delivery first (Deadlines, FUP-697): a delivery already picked up or later gets no `pickupReminderAt` and the order is looked at again an hour later, or at its pickup judgement when that comes first; an unreadable delivery is reminded of as before. No new status or client-model change.
 - **2.34.0 (2026-12-08)**: Payment method hygiene (FUP-71, `sync-protocol.md` 1.85.0, `data-models.md` 1.31.0): `paymentMethod` is `telebirr`, `cbe_transfer`, or none (null or empty), on create and on update, in mock and live mode; any other value is refused by the field rules with `ORDER_VALIDATION: paymentMethod must be telebirr or cbe_transfer.` and nothing is written (before, any string was stored, and mock mode funded it). A create without a method stores none (null and empty are not stored); an update's null or empty method is dropped and the stored one stays. The mobile create no longer writes the `cbe_transfer` default (the web create never did); the checkout names the rail on `payment_submitted` as before. Apps released before 2.34.0 still send `cbe_transfer` at create and are accepted. The FUP-20 live gate is unchanged: a live `payment_submitted` with `cbe_transfer` is `ORDER_PAYMENT_METHOD_UNAVAILABLE`; an unknown rail is now refused before it.
 - **2.32.0 (2026-12-04)**: Drop-off follow-ups, behind `dropoffClassification` (FUP-400, FUP-394). The `queued` judgement's stamp tells the three parties that the delivery is under review (`notifications-api.md` 1.12.0, `dispute_opened` with `reason: queued`); the write itself is unchanged. The silent buyer's reminder reads the order's delivery first and stamps no `dropoffReminderAt` for a delivery known to have left the road, and the order follows that delivery at once, as at T9; an unreadable delivery is reminded of as before. FUP-394: after lowering `silent-buyer-hours` (or raising `reminder-lead-hours`), the order timings runbook starts new containers on the Lambdas that read the timings and then runs `deadline_repair` (Drop-off judgement, "T9 on the order"); no code change for it. No new status, field or client-model change.

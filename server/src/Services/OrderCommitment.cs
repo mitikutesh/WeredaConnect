@@ -111,7 +111,7 @@ public static class OrderCommitment
     {
         Helpers.PickupDeadline.CancelReason, "escrow_refunded", "buyer_withdrew", "unpaid_expired",
         "farmer_response_expired", "farmer_cancelled", "farmer_no_show", "transport_not_arranged",
-        "listing_out_of_stock", "buyer_no_show", AccountDeletionPolicy.CancelReason
+        "listing_out_of_stock", "buyer_no_show", BuyerCancelFee.CancelReason, AccountDeletionPolicy.CancelReason
     };
 
     /// <summary>Start of the sentence the unpaid-order cron writes into <c>cancelReason</c> (no code yet).</summary>

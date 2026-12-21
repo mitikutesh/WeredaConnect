@@ -356,7 +356,7 @@ describe("legs and stuck order strings exist in every locale", () => {
       ...["no_trucker", "profile_missing", "phone_unverified", "fayda_required", "trucker_mismatch"].map((r) => `legs.block_${r}`),
       ...["crop", "transport", "commission"].map((l) => `legs.leg_${l}`),
       ...["held", "released", "refunded", "kept"].map((s) => `legs.legState_${s}`),
-      ...["release", "refund", "verdict", "shift", "topup"].map((k) => `legs.kind_${k}`),
+      ...["release", "refund", "verdict", "shift", "topup", "cancelfee"].map((k) => `legs.kind_${k}`),
       ...["pending", "sent", "done", "failed", "manual"].map((s) => `legs.rowStatus_${s}`),
       ...["PAYOUT_NOT_SUPPORTED", "GATEWAY_REF_MISSING", "GATEWAY_OUTCOME_UNKNOWN", "GATEWAY_REFUSED_3", "PAYEE_NOT_VERIFIED"].map(
         (r) => `legs.manual_${r}`,

@@ -993,6 +993,18 @@ public class NotificationRulesTests
         buyer.Params[P.AmountEtb].Should().Be("42500.00");
     }
 
+    /// <summary>Order-lifecycle 2.36.0: after a cancel fee the buyer gets back less than was paid.</summary>
+    [Fact]
+    public void EscrowRefunded_AfterACancelFee_TellsTheBuyerWhatCameBack()
+    {
+        var fee = new Dictionary<string, object> { ["farmer"] = 400, ["trucker"] = 15, ["platform"] = 10 };
+
+        var events = EscrowChange(Escrow("escrowed", ("cancelFee", fee)),
+            Escrow("refunded", ("cancelFee", fee), ("refundedTotal", 42075)));
+
+        For(events, Buyer).Params[P.AmountEtb].Should().Be("42075.00");
+    }
+
     [Fact]
     public void EscrowReleased_TellsTheFarmer_TheirPayout()
     {

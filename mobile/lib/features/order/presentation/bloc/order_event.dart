@@ -185,14 +185,18 @@ class CancelOrder extends OrderEvent {
   final String userId;
   final String? reason;
 
+  /// The cancel fee in ETB the buyer confirmed; null when it is free.
+  final double? acceptedFee;
+
   const CancelOrder({
     required this.orderId,
     required this.userId,
     this.reason,
+    this.acceptedFee,
   });
 
   @override
-  List<Object?> get props => [orderId, userId, reason];
+  List<Object?> get props => [orderId, userId, reason, acceptedFee];
 }
 
 /// LT-12: the buyer adds, changes or clears (null or blank) the drop-off

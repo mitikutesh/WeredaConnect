@@ -238,6 +238,21 @@ public sealed record OrderDto
     /// <summary>ESC-15: the party at fault for the failed order, for reputation; <c>none</c> when nobody is.</summary>
     public string? FaultParty { get; init; }
 
+    /// <summary>The cancel fee rate the order was created under (order-lifecycle 2.36.0); absent for an order without the fee.</summary>
+    public double? CancelFeeRate { get; init; }
+
+    /// <summary>A truck order: until when the buyer may cancel against the fee (ISO 8601, UTC).</summary>
+    public string? BuyerCancelUntil { get; init; }
+
+    /// <summary>How many paid orders of the last 90 days the buyer had cancelled when this one was paid.</summary>
+    public int? BuyerCancels90d { get; init; }
+
+    /// <summary>What the buyer lost by cancelling, and each share of it, in ETB. Absent when no fee was taken.</summary>
+    public double? CancelFeeTotal { get; init; }
+    public double? CancelFeeFarmer { get; init; }
+    public double? CancelFeeTrucker { get; init; }
+    public double? CancelFeePlatform { get; init; }
+
     /// <summary>
     /// ESC-34: the pickup judgement of an order accepted with <c>pickupClassification</c> on:
     /// <c>pending</c> until the order cron judges it at <c>pickupDeadlineAt</c>, then <c>scanned</c>,

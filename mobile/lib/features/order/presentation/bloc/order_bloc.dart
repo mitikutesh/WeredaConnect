@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:wereda_connect/core/errors/app_error.dart';
+import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_commitment.dart';
 import 'package:wereda_connect/core/models/order_check_in.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
@@ -116,6 +117,13 @@ class OrderBloc extends Bloc<OrderEvent, OrderState> {
       // Offline-first: ignore and read the local cache.
     }
   }
+
+  /// The server's copy of an order just placed, read without moving this
+  /// bloc's state: the phone's own copy has none of the terms the server
+  /// fixed at create. Null while the order waits to upload; errors (offline)
+  /// propagate.
+  Future<Order?> serverCopyOf(String orderId) =>
+      _marketplaceSync?.pullOrder(orderId) ?? _repository.getOrderById(orderId);
 
   Future<void> _onAcceptOrder(
     AcceptOrder event,
@@ -251,6 +259,7 @@ class OrderBloc extends Bloc<OrderEvent, OrderState> {
         event.orderId,
         event.userId,
         reason: event.reason,
+        acceptedFee: event.acceptedFee,
       );
       emit(const OrderCancelled());
     } on Object catch (e) {

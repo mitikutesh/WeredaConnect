@@ -306,7 +306,16 @@ public partial class OrderCronFunction
             fields[key] = value;
         }
 
-        var cancel = await CancelWithRefundAsync(order, orderId, fields, "accepted", reason, run, escrow);
+        // Order-lifecycle 2.36.0: a buyer who never came to collect loses the same fee as one who cancels, but only when
+        // the farmer checked in by the deadline: without that nobody knows the crops were ready. Nor when the buyer's own
+        // check-in came late: an admin looks at that one, and a fee cannot be given back.
+        var fee = !farmerNoShow
+                  && PickupJudgement.DeadlineOf(order) is { } deadline
+                  && PickupJudgement.CountedEntry(order, PickupJudgement.Kind.CropsReady, deadline) != null
+                  && !PickupJudgement.HasLateEvidenceAgainst(order, PickupJudgement.Outcome.BuyerNoShow)
+            ? BuyerCancelFee.SharesOf(order)
+            : null;
+        var cancel = await CancelWithRefundAsync(order, orderId, fields, "accepted", reason, run, escrow, fee);
         if (cancel != DeadlineOutcome.Applied)
         {
             return cancel;

@@ -926,7 +926,7 @@ P0 ships on its own and is needed before live money regardless of the rest. P1 a
 | D2 | Does declining a paid order cost a point? | **Yes**, 1 point, with the griefing caps. |
 | D3 | How should the rating drop? | **Yes:** effective rating on cards (0.1 per point, at most 1.0), with the raw buyer average kept on the profile. |
 | D4 | The replacement truck costs more than the transport money held | **Allowed when the extra is no more than the commission** the buyer paid. Read as: the platform covers the difference from the commission leg (`shift#commission-to-transport`), so the buyer pays nothing extra. Larger differences are not offered; a buyer top-up for them stays P4. Confirm this reading with the user when ESC-19 starts. |
-| D5 | Money penalties: pay the trucker for a wasted trip when the farmer is absent; charge a self-pickup buyer who does not come | **Later** (P4). Points and refunds only until then. |
+| D5 | Money penalties: pay the trucker for a wasted trip when the farmer is absent; charge a self-pickup buyer who does not come | **Later** (P4). Points and refunds only until then. The buyer's part was built on 2026-12-17: the buyer's cancel fee also covers a self-pickup no-show (order-lifecycle 2.36.0, dev only). |
 | D6 | Crop lost or damaged after a valid pickup | **Legal decides.** Until legal rules, an admin applies the E5 guidance case by case. |
 | D7 | Mutual cancel (the buyer asks, the farmer and trucker agree, no penalty) | **Later** (P4). |
 | D8 | Timeout points and SMS | **Yes:** timeout points only for users with a registered push device, and no SMS fallback. |
