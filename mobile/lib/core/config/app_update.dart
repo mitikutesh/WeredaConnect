@@ -1,41 +1,58 @@
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
+
 // Stub off the web; the browser reload only on web. Keeps dart:js_interop
 // out of the mobile build.
 import 'package:wereda_connect/core/config/app_reload_stub.dart'
     if (dart.library.html) 'package:wereda_connect/core/config/app_reload_web.dart'
     as impl;
 
-/// Where this app is updated from (FUP-75).
-class AppStore {
-  AppStore._();
+/// Where the Android app is downloaded from (FUP-75, WC-280).
+///
+/// The release workflow publishes the latest APK on the website of each
+/// environment. The phone hands its address to the browser, which downloads
+/// it; the user opens the file to install it. There is no store listing.
+class AppDownload {
+  AppDownload._();
 
-  /// The Android application id (`applicationId` in
-  /// `android/app/build.gradle`).
-  static const String androidPackageId = 'et.wereda.connect';
+  /// The path of the latest APK on every environment's website.
+  static const String apkPath = '/downloads/weredaconnect.apk';
 
-  /// The app's Play Store page. Android opens it in the Play Store app when
-  /// one is installed, else in the browser. The listing is not live yet
-  /// (FUP-242), so the banner also says where else to get the app.
-  static final Uri playStorePage = Uri.https(
-    'play.google.com',
-    '/store/apps/details',
-    {'id': androidPackageId},
-  );
+  /// The website host of [environment].
+  static String hostFor(AppEnvironment environment) => switch (environment) {
+        AppEnvironment.development => 'dev.weredaconnect.com',
+        AppEnvironment.staging => 'staging.weredaconnect.com',
+        AppEnvironment.production => 'www.weredaconnect.com',
+      };
+
+  /// The latest APK of [environment].
+  static Uri apkUrlFor(AppEnvironment environment) =>
+      Uri.https(hostFor(environment), apkPath);
+
+  /// The latest APK of this build's environment ([Environment.current]).
+  static Uri get apkUrl => apkUrlFor(Environment.current);
 }
 
-/// Opens [AppStore.playStorePage] outside the app; true when something
-/// opened it.
-Future<bool> openAppStorePage() async {
+/// Opens [url] (by default [AppDownload.apkUrl]) outside the app, in the
+/// browser, which downloads the APK; true when something opened it.
+/// Offline or with nothing to open it, nothing changes and it is false.
+Future<bool> openAppDownload({
+  Uri? url,
+  Future<bool> Function(Uri url, {LaunchMode mode}) launch = _launch,
+}) async {
   try {
-    return await launchUrl(
-      AppStore.playStorePage,
+    return await launch(
+      url ?? AppDownload.apkUrl,
       mode: LaunchMode.externalApplication,
     );
   } on Object {
     return false;
   }
 }
+
+Future<bool> _launch(Uri url, {LaunchMode mode = LaunchMode.platformDefault}) =>
+    launchUrl(url, mode: mode);
 
 /// Web: reloads the page with the latest deployed app ([reloadLatestApp]);
 /// false when it could not, and then nothing changed. Off the web it does

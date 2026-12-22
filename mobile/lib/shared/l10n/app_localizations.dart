@@ -6010,7 +6010,7 @@ abstract class AppLocalizations {
   /// **'Please update the app to place or change orders. Everything else still works.'**
   String get appUpdateBannerMessage;
 
-  /// FUP-75: the update banner's button on the phone; opens the app's store page
+  /// FUP-75: the update banner's button on the phone; downloads the latest app from the WeredaConnect website (WC-280)
   ///
   /// In en, this message translates to:
   /// **'Update'**
@@ -6022,10 +6022,10 @@ abstract class AppLocalizations {
   /// **'Reload page'**
   String get appUpdateBannerReload;
 
-  /// FUP-75: second line of the update banner on the phone, under the message. The Play listing is not live yet, so the Update button may land on a page without the app
+  /// FUP-75, WC-280: second line of the update banner on the phone, under the message. The Update button opens the APK on the WeredaConnect website in the browser; the user then opens the downloaded file to install it
   ///
   /// In en, this message translates to:
-  /// **'If the store does not open or does not show the app, get the latest WeredaConnect from where you got it.'**
+  /// **'Update downloads the latest WeredaConnect from the WeredaConnect website. Open the downloaded file to install it.'**
   String get appUpdateBannerStoreHint;
 
   /// FUP-75: snackbar on the web app when Reload page could not fetch the newer app (offline, or it did not finish in time); the page was not reloaded

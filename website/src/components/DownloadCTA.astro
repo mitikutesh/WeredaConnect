@@ -12,6 +12,18 @@ interface Props {
 }
 
 const { locale, full = false, flush = false } = Astro.props;
+
+/**
+ * WC-280: the release workflow publishes the latest APK and its facts on the
+ * website of each environment. The link is plain HTML and works without
+ * JavaScript; the script below only adds the version, size and checksum when
+ * version.json can be read.
+ */
+const apkPath = '/downloads/weredaconnect.apk';
+const versionPath = '/downloads/version.json';
+/** The production web app; the script points it at the environment's own. */
+const webAppUrl = 'https://app.weredaconnect.com/';
+const minAndroid = '8.0';
 ---
 
 <section id="download" aria-labelledby="cta-title" class:list={['px-6 pb-24', flush ? 'pt-0' : 'pt-24']}>
@@ -22,19 +34,129 @@ const { locale, full = false, flush = false } = Astro.props;
     </h2>
     <p class="m-0 max-w-[560px] text-lg leading-[1.6] text-ink-muted">{t(locale, 'downloadCta.subtitle')}</p>
     <div class="mt-2 flex flex-wrap justify-center gap-3">
-      {/* Not a link yet: the Play Store listing is not live. */}
-      <span class="btn gap-3 bg-white text-ink">
-        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 3l14 9-14 9z"/></svg>
-        <span class="flex flex-col items-start leading-[1.15]">
-          <span class="text-[11px] font-semibold uppercase tracking-[0.04em] text-slate">{t(locale, 'downloadCta.comingSoon')}</span>
-          <span>Google Play</span>
-        </span>
-      </span>
+      <a
+        href={apkPath}
+        download="WeredaConnect.apk"
+        type="application/vnd.android.package-archive"
+        class="btn gap-3 bg-white text-ink hover:bg-sand"
+        data-apk-link
+      >
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 21h14"/></svg>
+        <span>{t(locale, 'downloadCta.download')}</span>
+      </a>
       <a href={localePath(locale, '/contact/')} class="btn bg-orange text-ink hover:bg-orange-deep">
         <span>{t(locale, 'downloadCta.talk')}</span>
         <Icon name="arrowRight" size={20} />
       </a>
     </div>
+    <p
+      class="m-0 text-sm text-ink-muted"
+      data-apk-facts
+      data-version-path={versionPath}
+      data-version-template={t(locale, 'downloadCta.versionSize')}
+      data-android-template={t(locale, 'downloadCta.requirement')}
+    >
+      <span data-apk-version hidden></span>
+      <span data-apk-separator hidden aria-hidden="true"> · </span>
+      <span data-apk-android>{t(locale, 'downloadCta.requirement').replace('{version}', minAndroid)}</span>
+    </p>
+
+    <div class="w-full max-w-[560px] text-left text-[15px] leading-[1.6] text-ink-muted">
+      <h3 class="mt-2 mb-3 text-base font-bold text-white">{t(locale, 'downloadCta.installTitle')}</h3>
+      <ol class="m-0 flex list-decimal flex-col gap-2 pl-6">
+        <li>{t(locale, 'downloadCta.step1')}</li>
+        <li>{t(locale, 'downloadCta.step2')}</li>
+        <li>{t(locale, 'downloadCta.step3')}</li>
+        <li>{t(locale, 'downloadCta.step4')}</li>
+      </ol>
+      <p class="mt-3 mb-0">{t(locale, 'downloadCta.playProtect')}</p>
+      <details class="mt-3" data-apk-verify hidden>
+        <summary class="cursor-pointer font-semibold text-white">{t(locale, 'downloadCta.verify')}</summary>
+        <p class="mt-2 mb-1">{t(locale, 'downloadCta.verifyText')}</p>
+        <code class="block break-all rounded-xl bg-white/10 px-3 py-2 font-mono text-[13px] text-white" data-apk-sha256></code>
+      </details>
+      <p class="mt-4 mb-0">
+        {t(locale, 'downloadCta.notAndroid')}{' '}
+        <a href={webAppUrl} class="font-semibold text-white underline" data-web-app-link>{t(locale, 'downloadCta.webApp')}</a>
+      </p>
+    </div>
     {full && <p class="mt-2 mb-0 text-sm text-ink-muted">{t(locale, 'downloadCta.languages')}</p>}
   </div>
 </section>
+
+<script>
+  /**
+   * WC-280: fills in the version, size, Android requirement and checksum from
+   * version.json. Any failure (offline, missing file, invalid JSON, a field
+   * of the wrong type) leaves those hidden; the download link never depends
+   * on it.
+   */
+  interface ApkVersion {
+    versionName?: unknown;
+    sizeBytes?: unknown;
+    sha256?: unknown;
+    minAndroid?: unknown;
+  }
+
+  const fill = (template: string, values: Record<string, string>) =>
+    template.replace(/\{(\w+)\}/g, (match, name: string) => values[name] ?? match);
+
+  /** The web app of this environment: dev.* -> dev-app.*, staging.* -> staging-app.*. */
+  function webAppHost(hostname: string): string | null {
+    const match = /^(dev|staging)\.weredaconnect\.com$/.exec(hostname);
+    return match ? `${match[1]}-app.weredaconnect.com` : null;
+  }
+
+  document.querySelectorAll<HTMLAnchorElement>('[data-web-app-link]').forEach((link) => {
+    const host = webAppHost(window.location.hostname);
+    if (host) link.href = `https://${host}/`;
+  });
+
+  async function showApkFacts(facts: HTMLElement) {
+    const section = facts.closest('section');
+    const path = facts.dataset.versionPath;
+    if (!section || !path) return;
+    let data: ApkVersion;
+    try {
+      const response = await fetch(path, { cache: 'no-cache', headers: { Accept: 'application/json' } });
+      if (!response.ok) return;
+      data = (await response.json()) as ApkVersion;
+    } catch {
+      return;
+    }
+    if (!data || typeof data !== 'object') return;
+
+    const version = typeof data.versionName === 'string' ? data.versionName.trim() : '';
+    const size = typeof data.sizeBytes === 'number' && Number.isFinite(data.sizeBytes) && data.sizeBytes > 0 ? data.sizeBytes : 0;
+    if (version && size) {
+      const line = facts.querySelector<HTMLElement>('[data-apk-version]');
+      const separator = facts.querySelector<HTMLElement>('[data-apk-separator]');
+      if (line && separator) {
+        line.textContent = fill(facts.dataset.versionTemplate ?? '', {
+          version,
+          size: (size / 1_000_000).toFixed(1),
+        });
+        line.hidden = false;
+        separator.hidden = false;
+      }
+    }
+
+    const minAndroid = typeof data.minAndroid === 'string' ? data.minAndroid.trim() : '';
+    const android = facts.querySelector<HTMLElement>('[data-apk-android]');
+    if (android && /^\d+(\.\d+)*$/.test(minAndroid)) {
+      android.textContent = fill(facts.dataset.androidTemplate ?? '', { version: minAndroid });
+    }
+
+    const sha256 = typeof data.sha256 === 'string' ? data.sha256.trim().toLowerCase() : '';
+    const verify = section.querySelector<HTMLElement>('[data-apk-verify]');
+    const code = section.querySelector<HTMLElement>('[data-apk-sha256]');
+    if (verify && code && /^[0-9a-f]{64}$/.test(sha256)) {
+      code.textContent = sha256;
+      verify.hidden = false;
+    }
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-apk-facts]').forEach((facts) => {
+    void showApkFacts(facts);
+  });
+</script>
