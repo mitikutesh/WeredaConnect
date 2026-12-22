@@ -160,7 +160,8 @@ If ANY validation fails:
 ## Factory Mode (autonomous builds from an approved spec)
 
 The same lifecycle can run headless in GitHub Actions for a spec the owner
-approved, up to the factory's autonomy level (T1 in v1, never T3). Full
+approved, up to the factory's autonomy level (`intake.max_tier` in
+`.ai/factory/stations.conf`: T3 since 2026-12-22, so every tier). Full
 design, setup and limits: `.ai/factory.md`.
 
 | Phase | Interactive | Factory |

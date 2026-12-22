@@ -2,8 +2,9 @@
 # factory:build; the issue names the spec on a line "Spec: <id>". Then:
 #
 #   intake     scripts/factory/intake.sh: the owner labeled it, the spec is on
-#              main, approved by the owner, passes the lint, is T0 to T2 (T3 is
-#              always human-led) and has no factory branch yet. Starts the run
+#              main, approved by the owner, passes the lint, is at most
+#              intake.max_tier (.ai/factory/stations.conf, T3 since 2026-12-22)
+#              and has no factory branch yet. Starts the run
 #              record .ai/runs/<run id>/events.jsonl (artifact factory-run-<id>).
 #   implement  Claude (claude-code-action) builds the spec headless on a
 #              checkout of main, with a read-only token and the model, turns

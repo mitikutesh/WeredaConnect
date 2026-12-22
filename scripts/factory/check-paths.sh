@@ -22,6 +22,8 @@
 #
 # Input (stdin): one path per line. Give both paths of a rename.
 # Patterns are bash [[ == ]] patterns: `*` crosses `/`, as in risk-tiers.conf.
+# A guardrails line "!<pattern>" is an exception: a path it matches (exact
+# letter case) is not a guardrail, and is then judged by the spec's scope only.
 #
 # Output: one line per violation, "guardrail: <path>" or "outside scope: <path>".
 # Exit: 0 no violation, 1 violations, 2 bad usage, spec or rules (fails closed).
@@ -37,9 +39,12 @@ SPEC=""
 
 die() { echo "check-paths: $*" >&2; exit 2; }
 
-# load_guardrails: GUARD=(patterns of the guardrails file), in this shell so a
-# bad line stops the whole check.
+# load_guardrails: GUARD=(patterns of the guardrails file) and EXCEPT=(its
+# exceptions, the lines that start with "!"), in this shell so a bad line stops
+# the whole check. An exception takes a path out of the guardrails; the path
+# must still match the spec's scope.paths.
 GUARD=()
+EXCEPT=()
 load_guardrails() {
   local line
   [ -f "$GUARDRAILS" ] && [ ! -L "$GUARDRAILS" ] || die "no guardrails file at $GUARDRAILS (fails closed)"
@@ -47,7 +52,12 @@ load_guardrails() {
     line="${line%$'\r'}"
     case "$line" in ''|'#'*) continue ;; esac
     [[ "$line" == *[[:space:]]* ]] && die "$GUARDRAILS: one pattern per line, no spaces: '$line'"
-    GUARD+=("$line")
+    if [[ "$line" == '!'* ]]; then
+      [ -n "${line#!}" ] || die "$GUARDRAILS: an exception needs a pattern after '!'"
+      EXCEPT+=("${line#!}")
+    else
+      GUARD+=("$line")
+    fi
   done < "$GUARDRAILS"
   [ "${#GUARD[@]}" -gt 0 ] || die "$GUARDRAILS lists no pattern (fails closed)"
 }
@@ -63,12 +73,14 @@ matches_any() {
 }
 
 # guarded <path>: 0 when a guardrail matches, in any letter case: the owner's
-# macOS checkout does not tell CLAUDE.md from claude.md.
+# macOS checkout does not tell CLAUDE.md from claude.md. An exception is
+# matched case-sensitively, so only the exact path the owner wrote is let out.
 guarded() {
   local rc=1
   shopt -s nocasematch
   matches_any "$1" "${GUARD[@]}" && rc=0
   shopt -u nocasematch
+  if [ "$rc" = 0 ] && [ "${#EXCEPT[@]}" -gt 0 ] && matches_any "$1" "${EXCEPT[@]}"; then rc=1; fi
   return "$rc"
 }
 
@@ -115,6 +127,9 @@ EOF
   printf -- '---\nid: ZZ-EMPTY\nscope:\n  paths: []\n---\n# x\n' > "$tmp/empty.md"
   printf '# no patterns\n\n' > "$tmp/empty.conf"
   printf '.github/*\ntwo words\n' > "$tmp/bad.conf"
+  printf '.github/*\n!.github/workflows/ok.yml\n' > "$tmp/except.conf"
+  printf '.github/*\n!\n' > "$tmp/bang.conf"
+  printf -- '---\nid: ZZ-WF\nscope:\n  paths:\n    - .github/workflows/ok.yml\n---\n# x\n' > "$tmp/wf.md"
 
   # t <name> <want rc> <needle> <stdin> [args...]
   t() {
@@ -158,6 +173,14 @@ EOF
   t "bad guardrails line fails"       2 "one pattern per line"              $'x\n' --guardrails "$tmp/bad.conf"
   t "bad line after a good one fails" 2 "one pattern per line"              $'.github/x\n' --guardrails "$tmp/bad.conf"
   t "empty input passes"              0 ""                                  ''
+  t "an exception leaves the guardrails" 0 ""                               $'.github/workflows/ok.yml\n' --guardrails "$tmp/except.conf"
+  t "its neighbour stays guarded"     1 "guardrail: .github/workflows/other.yml" $'.github/workflows/other.yml\n' --guardrails "$tmp/except.conf"
+  t "an exception is case-sensitive"  1 "guardrail: .github/workflows/OK.yml" $'.github/workflows/OK.yml\n' --guardrails "$tmp/except.conf"
+  t "an exception still needs scope"  1 "outside scope: .github/workflows/ok.yml" $'.github/workflows/ok.yml\n' --guardrails "$tmp/except.conf" --spec "$tmp/spec.md"
+  t "an exception in scope passes"    0 ""                                  $'.github/workflows/ok.yml\n' --guardrails "$tmp/except.conf" --spec "$tmp/wf.md"
+  t "a bare ! fails"                  2 "needs a pattern after"             $'x\n' --guardrails "$tmp/bang.conf"
+  t "factory workflows stay guarded"  1 "guardrail: .github/workflows/factory-build.yml" $'.github/workflows/factory-build.yml\n'
+  t "website stays guarded"           1 "guardrail: website/astro.config.mjs" $'website/astro.config.mjs\n'
 
   if [ "$fail" = 0 ]; then echo "check-paths self-test passed"; else echo "check-paths self-test FAILED"; return 1; fi
 }

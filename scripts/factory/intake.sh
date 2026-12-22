@@ -9,9 +9,10 @@
 #   human gates. Intake takes the spec id from the issue ("Spec: <id>" on a
 #   line of its own), reads that spec from main and refuses unless the owner
 #   approved it, it passes the spec lint, its tier is at most the factory's
-#   autonomy level (intake.max_tier in .ai/factory/stations.conf: T1 in v1, T2
-#   at most; T3 work is always human-led) and no factory branch for it exists
-#   yet. Run from main by .github/workflows/factory-build.yml; the issue is data.
+#   autonomy level (intake.max_tier in .ai/factory/stations.conf: T1 when
+#   unset; the owner may raise it as far as T3) and no factory branch for it
+#   exists yet. Run from main by .github/workflows/factory-build.yml; the issue
+#   is data.
 #
 # Usage:
 #   GH_REPO=o/r OWNER=o bash scripts/factory/intake.sh --issue <n> [--run <id>]
@@ -54,11 +55,11 @@ api_refs() {
 }
 
 # max_tier <base>: the highest tier the factory builds (intake.max_tier in
-# stations.conf; T1 when unset). Never T3, whatever the file says.
+# stations.conf; T1 when unset). T3 only when the owner wrote it there.
 max_tier() {
   local v
   v="$(sed -n 's/^intake\.max_tier=//p' "$1/.ai/factory/stations.conf" 2>/dev/null | tr -d '\r' | tail -n1)"
-  case "$v" in T0|T1|T2) echo "$v" ;; "") echo T1 ;; *) die "intake.max_tier must be T0, T1 or T2, not '$v'" ;; esac
+  case "$v" in T0|T1|T2|T3) echo "$v" ;; "") echo T1 ;; *) die "intake.max_tier must be T0, T1, T2 or T3, not '$v'" ;; esac
 }
 
 # find_spec <base> <id>: the spec on main with that id, a regular file whose
@@ -106,11 +107,10 @@ run() {
   [ "$status" = "approved" ] && [ "$by" = "$OWNER" ] \
     || refusals+=("${spec#"$base"/} is not approved by $OWNER (status '$status', approved_by '$by')")
   case "$tier" in
-    T0|T1|T2)
+    T0|T1|T2|T3)
       if [[ "${tier#T}" -gt "${max#T}" ]]; then
         refusals+=("${spec#"$base"/} is $tier, above the factory's autonomy level $max (intake.max_tier in .ai/factory/stations.conf)")
       fi ;;
-    T3) refusals+=("${spec#"$base"/} is T3: escrow, payments, auth, role visibility, sync, cert pinning, IAM and money alarms are always human-led, never a factory build") ;;
     *)  refusals+=("${spec#"$base"/} has no valid risk_tier") ;;
   esac
   if ! lint="$(cd "$base" && bash "$SCRIPT_DIR/check-spec.sh" --owner "$OWNER" --base-dir "$base" \
@@ -187,7 +187,7 @@ self_test() {
   t "unknown id is refused"            1 "no spec on main has id"   'Spec: FAC-NOPE'
   t "draft spec is refused"            1 "is not approved by owner" 'Spec: FAC-DRAFT'
   t "approval by another is refused"   1 "approved_by 'someone'"    'Spec: FAC-OTHER'
-  t "T3 spec is refused"               1 "is T3"                    'Spec: FAC-T3'
+  t "T3 is above the default T1"       1 "is T3, above the factory's autonomy level T1" 'Spec: FAC-T3'
   t "tier below its scope is refused"  1 "fails the spec lint"      'Spec: FAC-LOW'
   t "symlinked spec is not read"       1 "no spec on main has id FAC-LINK" 'Spec: FAC-LINK'
   t "existing factory branch refused"  1 "already exists"           'Spec: FAC-OK' open '["refs/heads/factory/FAC-OK"]'
@@ -200,8 +200,11 @@ self_test() {
   mkdir -p "$tmp/base/.ai/factory"
   echo 'intake.max_tier=T2' > "$tmp/base/.ai/factory/stations.conf"
   t "T2 builds when switched on"       0 "tier=T2"                  'Spec: FAC-T2'
+  t "T3 is above T2"                   1 "is T3, above the factory's autonomy level T2" 'Spec: FAC-T3'
   echo 'intake.max_tier=T3' > "$tmp/base/.ai/factory/stations.conf"
-  t "max_tier can never be T3"         2 "must be T0, T1 or T2"     'Spec: FAC-OK'
+  t "T3 builds when switched on"       0 "tier=T3"                  'Spec: FAC-T3'
+  echo 'intake.max_tier=T4' > "$tmp/base/.ai/factory/stations.conf"
+  t "an unknown max_tier is an error"  2 "must be T0, T1, T2 or T3" 'Spec: FAC-OK'
   rm -f "$tmp/base/.ai/factory/stations.conf"
 
   # --spec-path finds a spec on main by id (the stations use it)
