@@ -40,6 +40,11 @@ Map<String, dynamic> _copy({String? tier, double? rating, int? count}) => {
       if (tier != null) 'ownerReputationAt': '2026-11-07T09:00:00.000Z',
     };
 
+/// A departure day that stays ahead of the clock. The screen marks an open
+/// trip whose day is over with its own error_outline pill, so a fixed date
+/// turns these tests red the day after it.
+final _departure = DateTime.now().toUtc().add(const Duration(days: 30));
+
 /// The trip as the phone caches it (the marketplace pull's Isar row).
 Future<Trip> _mobileTrip(Map<String, dynamic> copy) async => Trip()
   ..tripId = 'trip-001'
@@ -48,7 +53,7 @@ Future<Trip> _mobileTrip(Map<String, dynamic> copy) async => Trip()
   ..truckerPhone = ''
   ..fromWoreda = 'Adama'
   ..toWoreda = 'Addis Ababa'
-  ..departureDate = DateTime.utc(2026, 12, 20)
+  ..departureDate = _departure
   ..capacity = 50
   ..pricePerQuintal = 100
   ..ownerTier = copy['ownerTier'] as String?
@@ -74,7 +79,7 @@ Future<Trip> _webTrip(Map<String, dynamic> copy) async {
         'truckerName': 'Trucker Tesfaye',
         'fromWoreda': 'Adama',
         'toWoreda': 'Addis Ababa',
-        'departureDate': '2026-12-20T00:00:00.000Z',
+        'departureDate': _departure.toIso8601String(),
         'capacity': 50,
         'pricePerQuintal': 100,
         'status': 'open',
