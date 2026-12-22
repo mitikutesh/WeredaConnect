@@ -22,7 +22,8 @@
 #     commit. A status names its own target_url, so this checks provenance; it
 #     is not a signature. It holds because only the factory's own jobs get
 #     statuses: write (the repo's default workflow token is read-only).
-#   - the PR is not tier:T3 (T3 is always human-led)
+#   - the PR has a tier label (a tier:T3 PR gets a warning row in the summary;
+#     intake only builds T3 when intake.max_tier in stations.conf is T3)
 #   - the PR head is still the judged commit (--sha). If it moved while the
 #     stations ran, nothing is decided: READY_FOR_APPROVAL is dropped, the
 #     summary says to run the stations again, and factory/gate fails on the
@@ -201,8 +202,8 @@ run() {
   done
 
   if [ "$tier_label" = "tier:T3" ]; then
-    ready=0
-    rows+="| Tier | T3 | T3 work is always human-led: the factory never readies it |"$'\n'
+    # Informational: intake only builds T3 when the owner set intake.max_tier=T3.
+    rows+="| Tier | T3 | money, auth, role visibility, sync, IAM or CI: read every line before merging |"$'\n'
   elif [ -z "$tier_label" ]; then
     ready=0
     rows+="| Tier | missing | no tier label: factory/risk-tier did not run |"$'\n'
@@ -436,7 +437,9 @@ self_test() {
   t "pending review is not ready"        0 "PR #9 failure"                 success "[$(st_ factory/risk-tier success 2),$(st_ factory/holdouts success),$(st_ factory/review pending)]" "$t1"
   t "newest status wins (failure first)" 0 "PR #9 failure"                 success "[$(st_ factory/review failure),$items]" "$t1"
   t "newest status wins (success first)" 0 "PR #9 success"                 success "[$(st_ factory/review success),$(st_ factory/risk-tier success 2),$(st_ factory/holdouts success),$(st_ factory/review failure)]" "$t1"
-  t "T3 is never ready"                  0 "always human-led"              success "$all" '["tier:T3"]'
+  t "T3 can be ready"                    0 "PR #9 success"                 success "$all" '["tier:T3"]'
+  t "a ready T3 carries the warning"     0 "read every line before merging" success "$all" '["tier:T3"]'
+  t "T3 with a failed check is not ready" 0 "PR #9 failure"                failure "$all" '["tier:T3"]'
   t "no tier label is not ready"         0 "no tier label"                 success "$all" '[]'
   t "a PR's own workflow is untrusted"   0 "untrusted: posted by .github/workflows/evil.yml" success "[$(st_ factory/holdouts success 3),$items]" "$t1"
   t "the right file from a PR run"       0 "untrusted: posted by a pull_request run" success "[$(st_ factory/holdouts success 4),$items]" "$t1"

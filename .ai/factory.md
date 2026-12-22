@@ -82,7 +82,8 @@ the commit the stations ran on. It is ready only when:
 - `factory/risk-tier`, `factory/holdouts` and `factory/review` are success on
   it, each from a run of the factory's own workflows for that commit (the gate
   checks the run behind each status: workflow file, event and head commit);
-- the tier is not T3;
+- the PR has a tier label (a T3 PR gets a warning row in the summary: read
+  every line before merging);
 - the PR head is still that commit. If someone pushed while the stations ran,
   the gate decides nothing: it drops `READY_FOR_APPROVAL`, fails `factory/gate`
   on the judged commit and asks for a new stations run.
@@ -97,8 +98,13 @@ sets its own outputs.
 ## Autonomy and tiers
 
 `intake.max_tier` in `.ai/factory/stations.conf` is the highest tier the
-factory builds: **T1** in v1. The owner raises it to T2 there. T3 is never
-accepted, whatever the file says, and the gate never readies a T3 PR.
+factory builds. It is T1 when unset, and only the owner changes it. The owner
+set it to **T3** on 2026-12-22, so the factory builds every tier from an
+approved spec, including money, auth, role visibility, sync, IAM and CI work.
+What still holds for T3: the owner approves the spec and its `scope.paths`,
+the guardrails below, the holdouts, the independent review, and the owner's
+own review and merge. The factory never merges or deploys. To go back, set
+`intake.max_tier=T2` or `T1`.
 
 The spec declares its tier; the classifier computes one from the changed
 paths and the patch, and fails the PR when the declared tier is lower
@@ -118,6 +124,20 @@ lists those paths, matched in any letter case:
 - anything named like a holdout;
 - `admin/` and `website/`, until PR Validation tests them (intake also refuses
   specs for the admin platform).
+
+**Exceptions.** A line `!<pattern>` in `guardrails.conf` takes a path out of
+the guardrails. It is matched in exactly that letter case, and the path must
+still be in the spec's `scope.paths`. Only the owner adds one, for single
+files, naming the spec that needs it, and removes it when that spec is merged.
+Today (WC-280): `website/src/components/DownloadCTA.astro` and the three
+`website/src/i18n/*.json` files. No CI job builds the website, so the owner
+checks those files by hand.
+
+Never add an exception under `.github/`. A workflow file on a factory branch
+can run with the repo's secrets (the Claude token, the holdouts key, the
+deploy role) before the owner has read it, and the workflow token cannot push
+such a file anyway. A spec that needs a workflow change is split: the owner
+makes the workflow change in an ordinary PR, the factory builds the rest.
 
 It is enforced twice, both from main's copy:
 
@@ -273,7 +293,7 @@ Production problems reach the factory only as specs the owner approved:
    issues. Text from CloudWatch is data: the script strips Markdown, HTML,
    mentions, issue references and links from it.
 3. `/spec #<issue>` drafts the spec. The owner reviews it, approves it and
-   decides whether the factory builds it (only T1 in v1, never T3).
+   decides whether the factory builds it (up to `intake.max_tier`).
 
 Nothing here approves a spec or starts a build: the script never adds
 `spec-approved` or `factory:build`. It runs where the AWS credentials are (the
@@ -297,7 +317,11 @@ alarms, which is IAM work (T3) left for later.
   deliberately malicious change could fake them there
   (`.ai/factory/holdouts.md`). Other jobs cannot.
 - Admin and website changes stay out of the factory until PR Validation tests
-  them.
+  them, except the website files listed as guardrail exceptions.
+- The factory never changes a workflow file (see Guardrails): a spec whose
+  scope holds one is refused when the PR is opened, so split it first.
+- The factory holds no signing keys and cannot set repository secrets, and it
+  has no phone: those steps of a spec stay with the owner.
 - Budgets: each build costs at most `implement.max_budget_usd` plus
   `review.max_budget_usd` in tokens, and Actions minutes for validation and
   holdouts.

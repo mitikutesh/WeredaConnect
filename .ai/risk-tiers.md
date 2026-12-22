@@ -12,8 +12,8 @@ An agent can never lower a tier: the tier is computed from the changed paths by
 |------|----------------|--------------|
 | **T0** | Dependency bumps, docs, formatting | Dependabot minor/patch bumps merge through the existing gate (`dependabot-auto-merge.yml`). Everything else: the owner merges. |
 | **T1** | Tests, l10n strings, shared visual widgets that hold no role logic | The factory may build it from an approved spec. The owner merges. |
-| **T2** | Features in mobile, server or admin | The factory may build it once T2 autonomy is switched on (v1: T1 only). The owner merges. |
-| **T3** | Escrow and Telebirr payments, auth and Fayda eKYC, role-based visibility queries, sync protocol, cert pinning, infra IAM and secrets, money and fraud alarms, and the factory's own guardrails | Always human-led. The factory never builds it. The owner merges. |
+| **T2** | Features in mobile, server or admin | The factory may build it from an approved spec when `intake.max_tier` in `.ai/factory/stations.conf` is T2 or higher. The owner merges. |
+| **T3** | Escrow and Telebirr payments, auth and Fayda eKYC, role-based visibility queries, sync protocol, cert pinning, infra IAM and secrets, money and fraud alarms, and the factory's own guardrails | Human-led by default. The factory builds it from an approved spec only while the owner keeps `intake.max_tier=T3` (set on 2026-12-22); the guardrails still hold (`.ai/factory.md`). The owner reads every line and merges. |
 
 Nothing merges or deploys without the owner, except T0 Dependabot minor/patch
 bumps, which only the existing Dependabot gate merges.
