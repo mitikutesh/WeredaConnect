@@ -1,0 +1,961 @@
+## login
+WeredaConnect
+Works without network
+Sell your harvest and follow every order
+Welcome to WeredaConnect
+Your role
+Farmer
+Trucker
+Buyer
+LANGUAGE
+English
+አማርኛ
+Afaan Oromoo
+Phone Number
+Example: 0911234567 or +251911234567
+Password
+Forgot Password?
+Login as Farmer
+Don't have an account? Register
+
+## register: role
+Back
+Back
+Step 1 of 3
+Language
+Select Role
+Choose how you'll use WeredaConnect
+Farmer
+List crops for sale and find truckers
+Trucker
+Offer transport and deliver goods
+Buyer
+Browse and purchase crops from farmers
+Continue
+
+## register: personal info (trucker)
+Back
+Back
+Step 2 of 2
+Language
+Personal Info
+Enter your details to create an account
+Display Name
+Your marketplace nickname (visible to others)
+Phone Number
+Example: 0911234567 or +251911234567
+Wereda
+Search woreda or town
+Search places and towns, works offline
+Password
+Confirm Password
+Password must be at least 8 characters with a lowercase letter and a number
+Register
+
+## farmer: home
+Bishoftu · Oromiya
+All sent
+Notifications
+Profile
+Welcome back,
+Abebe
+ACTION NEEDED
+Answer the new request
+Meron Alemu · Teff · 100 kg
+Open
+AT A GLANCE
+My Crops
+1
+1 active, 0 reserved
+New requests
+1
+waiting for you
+Recent: Requests: Teff (Waiting for the farmer)
+0m ago
+Home
+My Crops
+Requests
+Sell Crops
+
+## farmer: notifications
+Scrim
+Notifications
+2
+Clear all
+New request
+Meron Alemu wants your crop. Accept or decline.
+Teff · 100 kg
+0m ago
+Request cancelled
+The request was cancelled.
+Teff · 500 kg
+0m ago
+
+## farmer: my crops
+Abebe Kebede · Bishoftu
+Farmer
+Profile
+My Crops
+Active · 1
+Reserved
+Sold
+Drafts
+Teff
+Bishoftu · listed today
+120 ETB/kg
+Active
+500 of 2,500 kg ordered (5 of 25 quintals) 20
+Only you see your listings here. Buyers see them in Find Crops.
+Home
+My Crops
+Requests
+Sell Crops
+
+## farmer: create listing
+Back
+Create Listing
+SELECT CROP TYPE
+Teff
+Wheat
+Barley
+Maize
+Chickpea
+Lentils
+Sorghum
+Coffee
+Sesame
+Photos of your crop
+0 of 4
+Add 2 to 4 clear photos in daylight: the whole pile and a close-up of the grain.
+Take photo
+From gallery
+Quantity (kg)
+Price (ETB/kg)
+LOCATION
+Location
+Wereda
+GPS unavailable
+Retry
+Location was not allowed. Try again and allow it, or pick your wereda from the list.
+Description
+Record Audio Note
+Maximum 30 seconds
+Save
+
+## farmer: requests
+Abebe Kebede · Bishoftu
+Requests
+Notifications
+Profile
+All
+Waiting for you
+Accepted
+Completed
+Rejected
+Cancelled
+Teff · 100 kg (1 quintal)
+Buyer: Meron Alemu
+Estimated value
+12,000 ETB
+Dec 26, 2026
+Waiting for your answer
+Reject
+Accept
+Teff · 200 kg (2 quintals)
+Buyer: Meron Alemu
+Estimated value
+24,000 ETB
+Dec 26, 2026
+Accepted
+Teff · 300 kg (3 quintals)
+Buyer: Meron Alemu
+Estimated value
+36,000 ETB
+Dec 26, 2026
+Completed
+Teff · 400 kg (4 quintals)
+Buyer: Meron Alemu
+Estimated value
+48,000 ETB
+Dec 26, 2026
+Rejected
+Teff · 500 kg (5 quintals)
+Buyer: Meron Alemu
+Estimated value
+60,000 ETB
+Dec 26, 2026
+Cancelled
+Home
+My Crops
+Requests
+Sell Crops
+
+## farmer: request (created)
+Back
+Buyer: Meron Alemu
+Waiting for your answer
+Teff · 100 kg
+A buyer wants this crop. Accept or decline. You can message first. Calling opens once you accept.
+REQUEST DETAILS
+Buyer
+Meron Alemu
+Price
+120 ETB/kg
+Estimated value
+12,000 ETB
+Request sent
+Farmer answered
+Deal completed
+MA
+Meron Alemu
+Buyer
+Message Meron Alemu
+WeredaConnect only connects people. It holds no money and checks no identity. Any deal you make is at your own risk.
+Accept
+Reject
+
+## farmer: decline reasons
+Why are you declining?
+The buyer is told that you declined.
+The date doesn't work
+The price doesn't work
+The crops are not ready
+Another reason
+Cancel
+Scrim
+
+## farmer: request (accepted)
+Back
+Buyer: Meron Alemu
+Teff · 200 kg
+Accepted
+Accepted. Agree on payment and pickup by phone or message, then mark it as completed.
+REQUEST DETAILS
+Buyer
+Meron Alemu
+Price
+120 ETB/kg
+Estimated value
+24,000 ETB
+Request sent
+Farmer answered
+Deal completed
+MA
+Meron Alemu
+Buyer
+Message Meron Alemu
+Call Meron Alemu
+WeredaConnect only connects people. It holds no money and checks no identity. Any deal you make is at your own risk.
+Mark as completed
+Cancel request
+
+## farmer: contact sheet (buyer)
+Meron Alemu
+Buyer
++251900100003
+Copy
+Call
+Send a message
+Close
+Scrim
+
+## farmer: mark completed confirm
+Dismiss
+Mark as completed
+Do this once you and the other person have finished the deal. No money moves in the app.
+Keep request
+Mark as completed
+
+## farmer: cancel confirm
+Dismiss
+Cancel request
+The other person is told. This cannot be undone.
+Keep request
+Cancel request
+
+## farmer: request (settled)
+Back
+Buyer: Meron Alemu
+Teff · 300 kg
+Completed
+This deal is marked as completed. You can rate each other.
+REQUEST DETAILS
+Buyer
+Meron Alemu
+Price
+120 ETB/kg
+Estimated value
+36,000 ETB
+Request sent
+Farmer answered
+Deal completed
+MA
+Meron Alemu
+Buyer
+Message Meron Alemu
+Call Meron Alemu
+Rate buyer
+WeredaConnect only connects people. It holds no money and checks no identity. Any deal you make is at your own risk.
+
+## farmer: rating dialog
+Dismiss
+Rate buyer
+Meron Alemu
+1 of 5 stars
+2 of 5 stars
+3 of 5 stars
+4 of 5 stars
+5 of 5 stars
+Add a comment (optional)
+500 characters remaining
+Cancel
+Submit Rating
+
+## farmer: request (rejected)
+Back
+Buyer: Meron Alemu
+Teff · 400 kg
+Rejected
+The farmer declined this request.
+REQUEST DETAILS
+Buyer
+Meron Alemu
+Price
+120 ETB/kg
+Estimated value
+48,000 ETB
+Request sent
+Farmer answered
+Deal completed
+
+## farmer: request (cancelled)
+Back
+Buyer: Meron Alemu
+Teff · 500 kg
+Cancelled
+This request was cancelled.
+REQUEST DETAILS
+Buyer
+Meron Alemu
+Price
+120 ETB/kg
+Estimated value
+60,000 ETB
+Request sent
+Farmer answered
+Deal completed
+
+## farmer: messages
+Abebe Kebede · Bishoftu
+Messages
+Meron Alemu
+Order • Teff • 400 kg
+Selam
+00:52
+1
+Meron Alemu
+Order • Teff • 200 kg
+Selam, 0911223344
+00:52
+1
+Home
+My Crops
+Requests
+
+## farmer: chat (open thread)
+Back
+Meron Alemu
+Order • Teff • 200 kg
+Contact
+Contact
+Show menu
+Selam
+00:52
+Selam, 0911223344
+00:52
+Type a message…
+Send
+
+## farmer: chat menu
+Block user
+Report user
+Dismiss menu
+
+## farmer: block confirm
+Dismiss
+Block user
+This person will not be able to call or message you about your listings.
+Cancel
+Block user
+
+## farmer: report user
+Report user
+The owner will not see who reported it. Our team reviews every report.
+Shares a phone number or other contact
+Wrong or misleading details
+Looks like a scam
+Offensive or inappropriate
+Something else
+Send report
+Cancel
+Scrim
+
+## farmer: profile
+Farmer
+Profile
+Settings
+Abebe Kebede
+Farmer
+Rating
+-
+ACCOUNT
+Edit profile
+Name and woreda
+APP
+Settings
+Language, Alerts
+Delete account
+Remove your account and personal data
+Logout
+Home
+My Crops
+Requests
+
+## farmer: settings
+Language, Alerts
+Settings
+LANGUAGE AND TIME
+Language
+English
+Clock
+Auto · 13:20
+DATA
+Data Usage
+Data Saver Mode
+Reduce data usage
+About
+WeredaConnect
+Home
+My Crops
+Requests
+
+## trucker: home
+Welcome back, Tadesse
+All sent
+Profile
+Today
+AT A GLANCE
+My Trips
+1
+Recent: My Trips: Bishoftu → Addis Ababa (Open)
+0m ago
+Home
+My Trips
+Messages
+Post Trip
+
+## trucker: my trips
+Tadesse Worku · Adama
+My Trips
+Notifications
+Profile
+From
+To
+Filter by route
+All
+Open · 1
+In Transit · 0
+Delivered
+Bishoftu → Addis Ababa
+Tue 29 Dec
+150 ETB/100 kg
+Open
+4,000 kg free (40 quintals) 0
+Cancel Trip
+Only you see your trips here. Buyers find them in the Market.
+Home
+My Trips
+Messages
+Post Trip
+
+## trucker: trip detail
+Back
+Tue 29 Dec · 150 ETB per 100 kg (quintal)
+Bishoftu → Addis Ababa
+Cancel Trip
+
+## trucker: create trip
+Back
+Create Trip
+Repeat Last Trip · Bishoftu → Addis Ababa
+From (Origin)
+Search woreda or town
+To (Destination)
+Swap origin and destination
+Swap origin and destination
+Search woreda or town
+Departure Date
+Select departure date
+Buyers can book until 24 h before you leave.
+Capacity (kg)
+Price per 100 kg (ETB)
+(per quintal)
+Vehicle Plate
+3-AA-12345
+Vehicle Description
+Isuzu FSR 5 t
+Save
+
+## trucker: messages
+Tadesse Worku · Adama
+Messages
+Meron Alemu
+Bishoftu → Addis Ababa
+Selam
+00:52
+1
+Home
+My Trips
+Messages
+Post Trip
+
+## trucker: chat (trip thread)
+Back
+Meron Alemu
+Bishoftu → Addis Ababa
+Show menu
+Selam
+00:52
+Type a message…
+Send
+
+## trucker: profile
+Trucker
+Profile
+Settings
+Tadesse Worku
+Trucker
+Rating
+-
+ACCOUNT
+Edit profile
+Name and woreda
+APP
+Settings
+Language, Alerts
+Delete account
+Remove your account and personal data
+Logout
+Home
+My Trips
+Messages
+
+## buyer: market
+Deliver to Addis Ababa
+Find Crops
+Notifications
+Profile
+Browse
+My Requests
+Search and price filters
+All
+Teff
+Wheat
+Barley
+Maize
+Chickpea
+Lentils
+Sorghum
+Coffee
+Sesame
+Teff · 2,000 kg left (20 quintals)
+Abebe Kebede, Bishoftu
+2 trips this week
+120
+ETB/kg
+Maize · 3,500 kg left (35 quintals)
+Chaltu Bekele, Adama
+2 trips this week
+45
+ETB/kg
+Every farmer's listing, sorted by the best match for Addis Ababa.
+Market
+Requests
+Messages
+New Buying Intent
+
+## buyer: crop detail
+Back
+Active
+Teff
+120
+2,000 kg left (20 quintals) · listed Dec 26
+ETB/kg
+AK
+Abebe Kebede
+Farmer Rating: No ratings yet
+Route preview from Bishoftu to Addis Ababa
+About 40 km to you
+DESCRIPTION
+White teff, this season
+Call or message to agree on price, payment and pickup.
+Call the farmer
+Send a message
+Report this listing
+Send request
+
+## buyer: reveal disclaimer
+Dismiss
+Before you call
+WeredaConnect only connects people. It holds no money and checks no identity. Any deal you make is at your own risk.
+Cancel
+Show the number
+
+## buyer: contact sheet (farmer)
+Abebe Kebede
+Farmer
++251900100001
+Copy
+Call
+Send a message
+Close
+Scrim
+
+## buyer: send request
+Back
+Send request
+Listing Summary
+Teff · 120 ETB/kg
+Abebe Kebede · Bishoftu
+Quantity (kg)
+2,000 kg available
+100 kg (1 quintal)
+Less
+More
+All 100
+PRICE BREAKDOWN
+Estimated value
+12,000 ETB
+No money moves in the app. You and the farmer agree on payment and transport yourselves.
+WeredaConnect only connects people. It holds no money and checks no identity. Any deal you make is at your own risk.
+Send request
+
+## buyer: trips
+Meron Alemu · Addis Ababa
+Trips
+Notifications
+Profile
+From
+To
+Filter by route
+Bishoftu → Addis Ababa
+Trucker: Tadesse Worku
+Tue 29 Dec
+150 ETB/100 kg
+Open
+4,000 kg free (40 quintals) 0
+Adama → Addis Ababa
+Trucker: Girma Tesfaye
+Tue 29 Dec
+130 ETB/100 kg
+Open
+6,000 kg free (60 quintals) 0
+Every open trip from every trucker.
+Market
+Requests
+Messages
+
+## buyer: trip detail
+Back
+Tue 29 Dec · 150 ETB per 100 kg (quintal)
+Bishoftu → Addis Ababa
+Tadesse Worku
+Trucker
+Call or message to agree on price, payment and pickup.
+Call the trucker
+Send a message
+Report this listing
+
+## buyer: requests
+Meron Alemu · Addis Ababa
+Requests
+Notifications
+Profile
+All
+Waiting for the farmer
+Accepted
+Completed
+Rejected
+Cancelled
+Teff · 100 kg (1 quintal)
+Farmer: Abebe Kebede
+Estimated value
+12,000 ETB
+Dec 26, 2026
+Waiting for the farmer
+Teff · 200 kg (2 quintals)
+Farmer: Abebe Kebede
+Estimated value
+24,000 ETB
+Dec 26, 2026
+Accepted
+Teff · 300 kg (3 quintals)
+Farmer: Abebe Kebede
+Estimated value
+36,000 ETB
+Dec 26, 2026
+Completed
+Teff · 400 kg (4 quintals)
+Farmer: Abebe Kebede
+Estimated value
+48,000 ETB
+Dec 26, 2026
+Rejected
+Teff · 500 kg (5 quintals)
+Farmer: Abebe Kebede
+Estimated value
+60,000 ETB
+Dec 26, 2026
+Cancelled
+Market
+Requests
+Messages
+New Buying Intent
+
+## buyer: request (created)
+Back
+From Abebe Kebede
+Waiting for the farmer
+Teff · 100 kg
+The farmer has 7 days to answer. You can call or message now.
+REQUEST DETAILS
+Farmer
+Abebe Kebede
+Price
+120 ETB/kg
+Estimated value
+12,000 ETB
+Request sent
+Farmer answered
+Deal completed
+AK
+Abebe Kebede
+Farmer
+Message Abebe Kebede
+Call Abebe Kebede
+WeredaConnect only connects people. It holds no money and checks no identity. Any deal you make is at your own risk.
+Cancel request
+
+## buyer: request (accepted)
+Back
+From Abebe Kebede
+Teff · 200 kg
+Accepted
+Accepted. Agree on payment and pickup by phone or message, then mark it as completed.
+REQUEST DETAILS
+Farmer
+Abebe Kebede
+Price
+120 ETB/kg
+Estimated value
+24,000 ETB
+Request sent
+Farmer answered
+Deal completed
+AK
+Abebe Kebede
+Farmer
+Message Abebe Kebede
+Call Abebe Kebede
+WeredaConnect only connects people. It holds no money and checks no identity. Any deal you make is at your own risk.
+Mark as completed
+Cancel request
+
+## buyer: request (settled)
+Back
+From Abebe Kebede
+Teff · 300 kg
+Completed
+This deal is marked as completed. You can rate each other.
+REQUEST DETAILS
+Farmer
+Abebe Kebede
+Price
+120 ETB/kg
+Estimated value
+36,000 ETB
+Request sent
+Farmer answered
+Deal completed
+AK
+Abebe Kebede
+Farmer
+Message Abebe Kebede
+Call Abebe Kebede
+Rate Farmer
+WeredaConnect only connects people. It holds no money and checks no identity. Any deal you make is at your own risk.
+
+## buyer: request (rejected)
+Back
+From Abebe Kebede
+Teff · 400 kg
+Rejected
+The farmer declined this request.
+REQUEST DETAILS
+Farmer
+Abebe Kebede
+Price
+120 ETB/kg
+Estimated value
+48,000 ETB
+Request sent
+Farmer answered
+Deal completed
+
+## buyer: request (cancelled)
+Back
+From Abebe Kebede
+Teff · 500 kg
+Cancelled
+This request was cancelled.
+REQUEST DETAILS
+Farmer
+Abebe Kebede
+Price
+120 ETB/kg
+Estimated value
+60,000 ETB
+Request sent
+Farmer answered
+Deal completed
+
+## buyer: notifications
+Scrim
+Notifications
+3
+Clear all
+Request accepted
+Abebe Kebede accepted your request. Call or message to agree on payment and pickup.
+Teff · 200 kg
+1m ago
+Request declined
+Abebe Kebede declined your request.
+Teff · 400 kg
+1m ago
+Deal completed
+The request is marked as completed. You can rate each other.
+Teff · 300 kg
+1m ago
+
+## buyer: intent form
+Back
+What do you need?
+Tell us what you're looking for and we'll find matches
+SELECT CROP TYPE
+Teff
+Wheat
+Barley
+Maize
+Chickpea
+Lentils
+Sorghum
+Coffee
+Sesame
+Quantity needed (kg)
+500
+Maximum price (ETB/kg)
+45
+Price is optional. Leave it empty to see all prices.
+Deliver to
+Needed by (optional)
+Select date
+We'll prefer transport that can deliver in time
+Saving this request lets us alert you when new matches arrive
+Find Matches
+
+## buyer: intent matches
+Back
+Matches for Teff
+Teff · 500 kg (5 quintals) · Any price
+Addis Ababa · 1 match found
+Updated <1 min ago
+Teff · 2,000 kg left (20 quintals)
+Abebe Kebede, Bishoftu
+120
+ETB/kg
+Covers full quantity
+Estimated value
+60,000 ETB
+View Details
+Send request
+Saved! We'll notify you of new matches
+
+## buyer: messages
+Meron Alemu · Addis Ababa
+Messages
+Tadesse Worku
+Bishoftu → Addis Ababa
+Selam
+00:52
+Abebe Kebede
+Order • Teff • 400 kg
+Selam
+00:52
+Abebe Kebede
+Order • Teff • 200 kg
+Selam, 0911223344
+00:52
+1
+Saved! We'll notify you of new matches
+Market
+Requests
+Messages
+New Buying Intent
+
+## buyer: chat (closed thread)
+Back
+Abebe Kebede
+Order • Teff • 400 kg
+Show menu
+Selam
+00:52
+Contact is closed for this conversation.
+
+## buyer: profile
+Buyer
+Profile
+Settings
+Meron Alemu
+Buyer
+Rating
+-
+ACCOUNT
+Edit profile
+Name and woreda
+APP
+Settings
+Language, Alerts
+Delete account
+Remove your account and personal data
+Logout
+Market
+Requests
+Messages
+
+## buyer: settings
+Language, Alerts
+Settings
+LANGUAGE AND TIME
+Language
+English
+Clock
+Auto · 13:20
+DATA
+Data Usage
+Data Saver Mode
+Reduce data usage
+About
+WeredaConnect
+Market
+Requests
+Messages

@@ -1,0 +1,47 @@
+# Lite app simulation (WC-281)
+
+Playwright journeys that use the Lite web app as a farmer, a trucker and a
+buyer, the way `e2e/persona-sim/2026-11-19/` did for the full app. The Lite
+server is not deployed, so every API call is answered by one in-memory fake
+that follows `specs/contracts/lite-mode.md` (1.1.0). No request leaves
+localhost: a test fails if one tries.
+
+## Run
+
+```bash
+cd e2e
+npm ci
+FLUTTER=/path/to/flutter-3.47.9/bin/flutter npm run build:lite   # two web builds, about 5 minutes
+npm run test:lite                                                 # all journeys
+LITE_E2E=1 npx playwright test --project=lite lite/04-buyer-contact.spec.ts   # one journey
+```
+
+`build:lite` runs `flutter pub get`, which may touch `mobile/pubspec.lock`.
+Put it back with `git checkout mobile/pubspec.lock`.
+
+The `lite` project only exists when `LITE_E2E` is set, so `npx playwright test`
+and the `webapp` and `admin` projects are unchanged. The config starts two
+static servers (`helpers/spa-server.cjs`): the Lite build on 8080 and the full
+build on 8081.
+
+## Pieces
+
+- `helpers/lite-fake-api.ts`: the fake. One instance per test, shared by every
+  browser context in it, so what the buyer sends the farmer sees. Rules are
+  written to be read next to the contract. Lines marked `ASSUMPTION` are
+  guesses about the server, not contract text.
+- `helpers/flutter-semantics.ts`: reads and drives the Flutter semantics tree.
+- `helpers/lite-harness.ts`: the `fake` and `openAs` fixtures, sign-in, screenshots.
+- `helpers/lite-wording.ts`: the forbidden words per language and the app's own strings.
+- `lite/NN-*.spec.ts`: one file per journey (5 and 6 share a file).
+
+## Output
+
+- `persona-sim/2026-12-25-lite/00-findings.md`: results and bugs of the run of 2026-12-25.
+- `persona-sim/2026-12-25-lite/screenshots/`: one PNG per key step (`jNN-...`).
+- `persona-sim/2026-12-25-lite/wording/`: what each screen said in each language,
+  and the forbidden words found (written by journey 12).
+- `test-results/<test>/api-log.json`: every call the app made in a test and the fake's answer.
+
+Some specs are expected to fail until the bugs in the findings are fixed: the
+failing assertion names the bug (`BUG-L03` and so on).
