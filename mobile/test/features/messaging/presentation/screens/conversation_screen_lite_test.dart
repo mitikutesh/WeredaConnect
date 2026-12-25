@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
 import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
+import 'package:wereda_connect/core/models/message.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
 import 'package:wereda_connect/core/sync/listing_report_rules.dart';
@@ -176,6 +177,74 @@ void main() {
     await tester.tap(find.byKey(const Key('conversation_menu')));
     await tester.pumpAndSettle();
   }
+
+  group('a refused message (web sends at once)', () {
+    Message message(String id, String body) => Message()
+      ..messageId = id
+      ..conversationId = 'c-1'
+      ..contextType = 'crop'
+      ..contextId = 'crop-1'
+      ..senderId = 'farmer-1'
+      ..recipientId = 'buyer-1'
+      ..body = body
+      ..createdAt = DateTime.utc(2026, 12, 20, 10)
+      ..version = 1;
+
+    void refuseWith(String refusal) {
+      when(() => repository.loadThread(any())).thenAnswer(
+        (_) async => [message('m-1', 'Still available')],
+      );
+      when(
+        () => repository.sendMessage(
+          contextType: any(named: 'contextType'),
+          contextId: any(named: 'contextId'),
+          senderId: any(named: 'senderId'),
+          senderName: any(named: 'senderName'),
+          recipientId: any(named: 'recipientId'),
+          recipientName: any(named: 'recipientName'),
+          body: any(named: 'body'),
+        ),
+      ).thenAnswer((_) async => throw SyncRejectedException(refusal));
+    }
+
+    Future<void> send(WidgetTester tester) async {
+      await tester.enterText(find.byType(TextField), 'Hello');
+      await tester.tap(find.byIcon(Icons.send));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Lite: says why in a snackbar and keeps the thread',
+        (tester) async {
+      refuseWith('MESSAGE_RATE_LIMITED: daily limit');
+      await show(tester, 'crop', 'crop-1');
+      expect(find.text('Still available'), findsOneWidget);
+
+      await send(tester);
+
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text(en.liteMessageRateLimited),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Still available'), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
+    });
+
+    testWidgets('the full app keeps its error page', (tester) async {
+      Environment.debugLiteOverride = false;
+      refuseWith('MESSAGE_CONTACT_LOCKED: closed');
+      // Only an accepted order's thread takes messages in the full app.
+      resolver.order = _request(OrderStatus.accepted)..contactOpen = true;
+      await show(tester, 'order', 'order-1');
+
+      await send(tester);
+
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.text('Still available'), findsNothing);
+    });
+  });
 
   group('threads', () {
     for (final type in ['crop', 'trip']) {

@@ -301,6 +301,10 @@ String orderStatusLabel(
           : l10n.liteRequestWaitingForFarmer;
     }
     if (status == OrderStatus.settled) return l10n.liteRequestCompleted;
+    // An order made in the full app has no Lite wording.
+    if (isLiteLegacyOrderStatus(status, lite: true)) {
+      return l10n.liteOlderOrder;
+    }
   }
   return switch (status) {
     OrderStatus.created => l10n.statusCreated,

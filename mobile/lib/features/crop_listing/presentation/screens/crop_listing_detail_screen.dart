@@ -1382,8 +1382,11 @@ class _FarmerCardState extends State<_FarmerCard> {
                       if (low) ...[
                         const SizedBox(height: 6),
                         const LowReputationPill(),
-                        const SizedBox(height: 4),
-                        Text(l10n.reputationLowInfo, style: muted),
+                        // "Paid orders" means nothing in Lite.
+                        if (!Environment.lite) ...[
+                          const SizedBox(height: 4),
+                          Text(l10n.reputationLowInfo, style: muted),
+                        ],
                       ],
                       if (_reputation.isPresent && asOf != null) ...[
                         const SizedBox(height: 2),

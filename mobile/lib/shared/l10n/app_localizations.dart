@@ -12004,6 +12004,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Saving this lets us alert you when new matches arrive'**
   String get liteWantedSaveHint;
+
+  /// Status label of an order made in the full app (paid, in delivery and so on) when it is shown in the Lite build, which has no such status. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Older order'**
+  String get liteOlderOrder;
+
+  /// Request detail note for an order made in the full app, shown in the Lite build: nothing can be done with it here. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'This is an older order. It is not available in this version of the app.'**
+  String get liteOlderOrderNote;
+
+  /// Eyebrow above the Requests tab title for a buyer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Track your requests'**
+  String get liteTrackYourRequests;
+
+  /// Eyebrow above the Requests tab title for a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Answer incoming requests'**
+  String get liteManageRequests;
+
+  /// Empty state title of the Requests tab. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'No requests yet'**
+  String get liteNoRequests;
+
+  /// Empty state line of the Requests tab. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Your requests will appear here'**
+  String get liteRequestsWillAppear;
 }
 
 class _AppLocalizationsDelegate

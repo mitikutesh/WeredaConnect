@@ -6111,5 +6111,17 @@
   "liteWantedFulfilled": "Marked as found",
   "@liteWantedFulfilled": {"description": "Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
   "liteWantedSaveHint": "Saving this lets us alert you when new matches arrive",
-  "@liteWantedSaveHint": {"description": "Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."}
+  "@liteWantedSaveHint": {"description": "Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteOlderOrder": "Older order",
+  "@liteOlderOrder": {"description": "Status label of an order made in the full app (paid, in delivery and so on) when it is shown in the Lite build, which has no such status. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteOlderOrderNote": "This is an older order. It is not available in this version of the app.",
+  "@liteOlderOrderNote": {"description": "Request detail note for an order made in the full app, shown in the Lite build: nothing can be done with it here. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteTrackYourRequests": "Track your requests",
+  "@liteTrackYourRequests": {"description": "Eyebrow above the Requests tab title for a buyer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteManageRequests": "Answer incoming requests",
+  "@liteManageRequests": {"description": "Eyebrow above the Requests tab title for a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteNoRequests": "No requests yet",
+  "@liteNoRequests": {"description": "Empty state title of the Requests tab. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteRequestsWillAppear": "Your requests will appear here",
+  "@liteRequestsWillAppear": {"description": "Empty state line of the Requests tab. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."}
 }

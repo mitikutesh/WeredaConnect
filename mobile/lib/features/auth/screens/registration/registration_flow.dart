@@ -526,7 +526,8 @@ class _RegistrationFlowState extends State<RegistrationFlow>
           // WC-281: a Lite server requires the display name and names the
           // field in its message ("displayName is required."). The name
           // field says so, not a general "server error".
-          if (state.errorCode == AuthErrorCode.internalServerError &&
+          if (_lite &&
+              state.errorCode == AuthErrorCode.internalServerError &&
               state.errorMessage.toLowerCase().startsWith('displayname')) {
             setState(
               () => _nameError = AppLocalizations.of(context)!.fieldRequired,

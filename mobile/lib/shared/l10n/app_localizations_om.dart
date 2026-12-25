@@ -7189,4 +7189,23 @@ class AppLocalizationsOm extends AppLocalizations {
   @override
   String get liteWantedSaveHint =>
       'Kana olkaa\'uun yommuu walsimannaan haaraan dhufu si beeksifna';
+
+  @override
+  String get liteOlderOrder => 'Ajaja duraanii';
+
+  @override
+  String get liteOlderOrderNote =>
+      'Kun ajaja duraaniiti. Gosa appii kanaa keessatti hin argamu.';
+
+  @override
+  String get liteTrackYourRequests => 'Gaaffiiwwan kee hordofi';
+
+  @override
+  String get liteManageRequests => 'Gaaffiiwwan dhufan deebisi';
+
+  @override
+  String get liteNoRequests => 'Hanga ammaatti gaaffiin hin jiru';
+
+  @override
+  String get liteRequestsWillAppear => 'Gaaffiiwwan kee asitti mul\'atu';
 }

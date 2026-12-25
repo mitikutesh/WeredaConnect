@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
+import 'package:wereda_connect/core/models/message.dart';
 import 'package:wereda_connect/core/sync/listing_report_rules.dart';
 import 'package:wereda_connect/core/utils/party_name.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
@@ -108,6 +109,20 @@ class _ConversationView extends StatefulWidget {
 class _ConversationViewState extends State<_ConversationView> {
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
+
+  /// The thread as last loaded: what stays on screen when a send is
+  /// refused in Lite.
+  List<Message> _shown = const [];
+
+  /// Whether [code] is a Lite refusal of a message, said in a snackbar.
+  static bool _refusedInLite(AppErrorCode code) =>
+      Environment.lite &&
+      const {
+        AppErrorCode.messageRateLimited,
+        AppErrorCode.messageBlocked,
+        AppErrorCode.messageForbidden,
+        AppErrorCode.messageListingGone,
+      }.contains(code);
 
   /// ESC-48: unknown until resolved; never cached across screens.
   ConversationContact _contact = ConversationContact.unknown;
@@ -426,7 +441,23 @@ class _ConversationViewState extends State<_ConversationView> {
               Expanded(
                 child: BlocConsumer<ConversationBloc, ConversationState>(
                   listener: (context, state) {
+                    // WC-281: a refused Lite message (web sends at once, so
+                    // the refusal lands here) is said in a snackbar; the
+                    // thread stays on screen.
+                    if (state is ConversationError &&
+                        _refusedInLite(state.code)) {
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              localizeErrorCode(state.code, l10n),
+                            ),
+                          ),
+                        );
+                    }
                     if (state is ConversationLoaded) {
+                      _shown = state.messages;
                       WidgetsBinding.instance.addPostFrameCallback((_) {
                         if (_scrollController.hasClients) {
                           _scrollController.jumpTo(
@@ -437,16 +468,22 @@ class _ConversationViewState extends State<_ConversationView> {
                     }
                   },
                   builder: (context, state) {
-                    if (state is ConversationLoaded) {
-                      if (state.messages.isEmpty) {
+                    final messages = state is ConversationLoaded
+                        ? state.messages
+                        : (state is ConversationError &&
+                                _refusedInLite(state.code))
+                            ? _shown
+                            : null;
+                    if (messages != null) {
+                      if (messages.isEmpty) {
                         return _EmptyThread(text: l10n.noMessagesInThread);
                       }
                       return ListView.builder(
                         controller: _scrollController,
                         padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-                        itemCount: state.messages.length,
+                        itemCount: messages.length,
                         itemBuilder: (context, i) {
-                          final m = state.messages[i];
+                          final m = messages[i];
                           return _MessageBubble(
                             body: m.body,
                             time: m.createdAt,
@@ -456,19 +493,7 @@ class _ConversationViewState extends State<_ConversationView> {
                       );
                     }
                     if (state is ConversationError) {
-                      // WC-281: a refused Lite message says why (web sends
-                      // at once, so the refusal lands here).
-                      const refused = {
-                        AppErrorCode.messageRateLimited,
-                        AppErrorCode.messageBlocked,
-                        AppErrorCode.messageForbidden,
-                        AppErrorCode.messageListingGone,
-                      };
-                      return _EmptyThread(
-                        text: refused.contains(state.code)
-                            ? localizeErrorCode(state.code, l10n)
-                            : state.message,
-                      );
+                      return _EmptyThread(text: state.message);
                     }
                     return const Center(child: CircularProgressIndicator());
                   },

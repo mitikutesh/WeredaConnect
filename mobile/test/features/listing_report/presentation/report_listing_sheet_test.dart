@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
 import 'package:wereda_connect/core/sync/listing_report_rules.dart';
 import 'package:wereda_connect/features/listing_report/domain/base_listing_report_repository.dart';
@@ -89,6 +90,19 @@ void main() {
       expect(find.byKey(Key('report_reason_${reason.wire}')), findsOneWidget);
     }
     expect(find.text('Shares a phone number or other contact'), findsOneWidget);
+  });
+
+  testWidgets('Lite does not offer "shares a phone number"', (tester) async {
+    Environment.debugLiteOverride = true;
+    addTearDown(() => Environment.debugLiteOverride = null);
+    await openSheet(tester);
+
+    expect(find.byKey(const Key('report_reason_contact_info')), findsNothing);
+    expect(find.text('Shares a phone number or other contact'), findsNothing);
+    for (final reason in ListingReportReason.values) {
+      if (reason == ListingReportReason.contactInfo) continue;
+      expect(find.byKey(Key('report_reason_${reason.wire}')), findsOneWidget);
+    }
   });
 
   testWidgets('Send stays off until a reason is picked', (tester) async {

@@ -79,6 +79,7 @@ void main() {
     bool lite = true,
     BuyerIntent? intent,
     BuyerIntentBloc? intents,
+    String? ownerTier,
   }) async {
     tester.view.physicalSize = const Size(1000, 4000);
     tester.view.devicePixelRatio = 1.0;
@@ -100,6 +101,7 @@ void main() {
             listing: CropListing()
               ..listingId = 'listing-001'
               ..farmerId = 'farmer-001'
+              ..ownerTier = ownerTier
               ..cropType = 'lentils'
               ..quantity = 5
               ..pricePerKg = 60
@@ -162,6 +164,29 @@ void main() {
     expect(event.commissionRate, 0);
     expect(event.dropoffNote, isNull);
     expect(event.quantity, 500);
+  });
+
+  // Its dialog speaks of paid orders, which Lite does not have.
+  testWidgets('a farmer with a low reputation is not asked about in Lite',
+      (tester) async {
+    await open(tester, ownerTier: 'low');
+
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(created, hasLength(1));
+  });
+
+  testWidgets('the full app still asks before ordering from one',
+      (tester) async {
+    await open(tester, lite: false, ownerTier: 'low');
+
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(created, isEmpty);
   });
 
   // The farmer may still decline: what the buyer looks for stays open.

@@ -375,14 +375,16 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
     // label (from the cached row, so it works offline): ask before ordering.
     // No label, no dialog. The server still refuses a restricted party when
     // the order reaches it (reputation-api.md 8.2).
+    // Not in Lite: its dialog speaks of paid orders, and Lite has none.
     _confirming = true;
     final bool confirmed;
     try {
-      confirmed = await confirmLowReputationOrder(
-        context,
-        farmerLow: OwnerReputation.ofListing(widget.listing).isLow,
-        truckerLow: trip != null && OwnerReputation.ofTrip(trip).isLow,
-      );
+      confirmed = _lite ||
+          await confirmLowReputationOrder(
+            context,
+            farmerLow: OwnerReputation.ofListing(widget.listing).isLow,
+            truckerLow: trip != null && OwnerReputation.ofTrip(trip).isLow,
+          );
     } finally {
       _confirming = false;
     }

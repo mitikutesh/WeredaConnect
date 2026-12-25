@@ -7118,4 +7118,23 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get liteWantedSaveHint =>
       'Saving this lets us alert you when new matches arrive';
+
+  @override
+  String get liteOlderOrder => 'Older order';
+
+  @override
+  String get liteOlderOrderNote =>
+      'This is an older order. It is not available in this version of the app.';
+
+  @override
+  String get liteTrackYourRequests => 'Track your requests';
+
+  @override
+  String get liteManageRequests => 'Answer incoming requests';
+
+  @override
+  String get liteNoRequests => 'No requests yet';
+
+  @override
+  String get liteRequestsWillAppear => 'Your requests will appear here';
 }

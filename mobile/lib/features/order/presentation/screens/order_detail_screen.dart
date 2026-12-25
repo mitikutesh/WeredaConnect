@@ -2956,8 +2956,12 @@ class _LiteRequestBody extends StatelessWidget {
 
   bool get _isFarmer => userId == order.farmerId;
 
+  /// An order made in the full app: shown, with nothing to do.
+  bool get _legacy => isLiteLegacyOrderStatus(order.status, lite: true);
+
   /// Where the request stands, in a sentence.
   String _note(AppLocalizations l10n) => switch (order.status) {
+        _ when _legacy => l10n.liteOlderOrderNote,
         OrderStatus.created => _isFarmer
             ? l10n.liteRequestCreatedFarmerNote
             : l10n.liteRequestCreatedBuyerNote,
@@ -3032,10 +3036,12 @@ class _LiteRequestBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final now = DateTime.now().toUtc();
-    final answering = canFarmerRespond(order, userId);
-    final mayComplete = canCompleteOrder(order, userId);
-    final mayCancel = canCancelOrder(order, userId, now);
-    final closed = order.status == OrderStatus.rejected ||
+    final legacy = _legacy;
+    final answering = !legacy && canFarmerRespond(order, userId);
+    final mayComplete = !legacy && canCompleteOrder(order, userId);
+    final mayCancel = !legacy && canCancelOrder(order, userId, now);
+    final closed = legacy ||
+        order.status == OrderStatus.rejected ||
         order.status == OrderStatus.cancelled;
     final other = _isFarmer ? order.buyerName : order.farmerName;
 
@@ -3165,8 +3171,10 @@ class _LiteRequestBody extends StatelessWidget {
                       const SizedBox(height: 12),
                       _LiteRequestTimeline(order: order),
                       const SizedBox(height: 12),
-                      // Call and Message, from the moment it is sent.
-                      _OrderContactSection(order: order, userId: userId),
+                      // Call and Message, from the moment it is sent. An
+                      // older order has neither, and no escrow note.
+                      if (!legacy)
+                        _OrderContactSection(order: order, userId: userId),
                       if (order.status == OrderStatus.settled) ...[
                         if (_isFarmer)
                           _LiteRateBuyer(order: order)

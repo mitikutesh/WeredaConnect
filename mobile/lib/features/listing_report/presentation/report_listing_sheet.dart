@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
 import 'package:wereda_connect/core/sync/listing_report_rules.dart';
@@ -124,6 +125,14 @@ class ReportListingSheet extends StatefulWidget {
 
 class _ReportListingSheetState extends State<ReportListingSheet> {
   ListingReportReason? _reason;
+
+  /// The reasons offered. Not "shares a phone number" in Lite, where the
+  /// two sides call each other.
+  static List<ListingReportReason> get _reasons => [
+        for (final reason in ListingReportReason.values)
+          if (!Environment.lite || reason != ListingReportReason.contactInfo)
+            reason,
+      ];
   bool _sending = false;
   String? _error;
 
@@ -219,7 +228,7 @@ class _ReportListingSheetState extends State<ReportListingSheet> {
               },
               child: Column(
                 children: [
-                  for (final (i, reason) in ListingReportReason.values.indexed)
+                  for (final (i, reason) in _reasons.indexed)
                     Padding(
                       padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
                       child: _ReasonRow(

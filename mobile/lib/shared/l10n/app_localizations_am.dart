@@ -6944,4 +6944,22 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get liteWantedSaveHint => 'ይህን ማስቀመጥ አዲስ ተዛማጆች ሲመጡ እንድናሳውቅዎ ያስችላል';
+
+  @override
+  String get liteOlderOrder => 'የቆየ ትዕዛዝ';
+
+  @override
+  String get liteOlderOrderNote => 'ይህ የቆየ ትዕዛዝ ነው። በዚህ የመተግበሪያ ስሪት አይገኝም።';
+
+  @override
+  String get liteTrackYourRequests => 'ጥያቄዎችዎን ይከታተሉ';
+
+  @override
+  String get liteManageRequests => 'የመጡ ጥያቄዎችን ይመልሱ';
+
+  @override
+  String get liteNoRequests => 'እስካሁን ጥያቄ የለም';
+
+  @override
+  String get liteRequestsWillAppear => 'ጥያቄዎችዎ እዚህ ይታያሉ';
 }

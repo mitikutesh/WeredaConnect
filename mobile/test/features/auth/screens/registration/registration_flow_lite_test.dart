@@ -15,15 +15,11 @@ import 'package:wereda_connect/features/auth/screens/registration/registration_f
 import 'package:wereda_connect/features/auth/screens/registration/role_details_screen.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 
+import '../../../../helpers/pump_until.dart';
+
 class _MockAuthBloc extends Mock implements AuthBloc {}
 
 class _FakeAuthEvent extends Fake implements AuthEvent {}
-
-Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 8; i++) {
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-}
 
 /// WC-281, `specs/contracts/lite-mode.md` section 1: Lite registration has
 /// no Fayda step and no driving licence scan; the SMS code screen follows
@@ -36,6 +32,7 @@ void main() {
 
   late _MockAuthBloc bloc;
   late StreamController<AuthState> states;
+  late List<AuthRegisterRequested> registrations;
 
   setUpAll(() => registerFallbackValue(_FakeAuthEvent()));
 
@@ -46,6 +43,11 @@ void main() {
     when(() => bloc.state).thenReturn(const AuthUnauthenticated());
     when(() => bloc.stream).thenAnswer((_) => states.stream);
     when(() => bloc.isClosed).thenReturn(false);
+    registrations = [];
+    when(() => bloc.add(any())).thenAnswer((inv) {
+      final event = inv.positionalArguments.first;
+      if (event is AuthRegisterRequested) registrations.add(event);
+    });
   });
 
   tearDown(() {
@@ -67,11 +69,17 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(flow());
-    await _settle(tester);
+    await pumpUntilFound(tester, find.text(role));
     await tester.tap(find.text(role));
-    await _settle(tester);
+    await pumpUntilFound(tester, find.text('Continue'));
     await tester.tap(find.text('Continue'));
-    await _settle(tester);
+    // The next step's page slides in: wait for it, not for the header.
+    await pumpUntilFound(
+      tester,
+      role == 'Buyer'
+          ? find.byType(RoleDetailsScreen)
+          : find.byKey(const Key('register_phone')),
+    );
   }
 
   Future<void> fillPersonalInfo(
@@ -95,14 +103,12 @@ void main() {
       find.byKey(const Key('register_confirm_password')),
       'secure123',
     );
-    await _settle(tester);
+    await tester.pump();
     await tester.tap(find.text('Register'));
-    await _settle(tester);
+    await pumpUntil(tester, () => registrations.isNotEmpty);
   }
 
-  AuthRegisterRequested registration() => verify(
-        () => bloc.add(captureAny(that: isA<AuthRegisterRequested>())),
-      ).captured.cast<AuthRegisterRequested>().single;
+  AuthRegisterRequested registration() => registrations.single;
 
   void expectNoFayda() {
     expect(find.byType(FayidaIdScreen), findsNothing);
@@ -135,7 +141,7 @@ void main() {
         errorMessage: 'displayName is required.',
       ),
     );
-    await _settle(tester);
+    await pumpUntilFound(tester, find.text('This field is required'));
 
     final field = find.byKey(const Key('register_display_name'));
     expect(
@@ -146,7 +152,7 @@ void main() {
 
     // Typing a name clears it.
     await tester.enterText(field, 'Abebe');
-    await _settle(tester);
+    await pumpUntilGone(tester, find.text('This field is required'));
     expect(
       find.descendant(of: field, matching: find.text('This field is required')),
       findsNothing,
@@ -165,7 +171,7 @@ void main() {
         errorMessage: 'Registration could not be completed.',
       ),
     );
-    await _settle(tester);
+    await pumpUntilFound(tester, find.byType(SnackBar));
 
     expect(find.byType(SnackBar), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -195,7 +201,7 @@ void main() {
     expectNoFayda();
 
     await tester.tap(find.text('Continue'));
-    await _settle(tester);
+    await pumpUntilFound(tester, find.byKey(const Key('register_phone')));
     expect(find.text('Step 3 of 3'), findsOneWidget);
     expect(find.byKey(const Key('register_phone')), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -219,7 +225,7 @@ void main() {
     );
     when(() => bloc.state).thenReturn(otp);
     states.add(otp);
-    await _settle(tester);
+    await pumpUntilFound(tester, find.byType(OtpVerificationScreen));
 
     expect(find.byType(OtpVerificationScreen), findsOneWidget);
     expect(find.textContaining('Fayda'), findsNothing);
@@ -232,7 +238,7 @@ void main() {
 
     states
         .add(const AuthError(errorCode: 'FAYDA_001', errorMessage: 'refused'));
-    await _settle(tester);
+    await pumpUntilFound(tester, find.byType(SnackBar));
 
     expect(find.text('Step 2 of 2'), findsOneWidget);
     expect(find.byType(SnackBar), findsOneWidget);

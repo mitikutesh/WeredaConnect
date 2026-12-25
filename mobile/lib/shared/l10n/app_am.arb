@@ -3731,5 +3731,11 @@
   "liteDeleteWantedConfirm": "ይህ የሰብል ፍላጎት ይሰረዝ? ለእሱ የተዛማጅ ማሳወቂያዎችን አያገኙም።",
   "liteWantedDeleted": "ፍላጎቱ ተሰርዟል",
   "liteWantedFulfilled": "እንደተገኘ ምልክት ተደርጓል",
-  "liteWantedSaveHint": "ይህን ማስቀመጥ አዲስ ተዛማጆች ሲመጡ እንድናሳውቅዎ ያስችላል"
+  "liteWantedSaveHint": "ይህን ማስቀመጥ አዲስ ተዛማጆች ሲመጡ እንድናሳውቅዎ ያስችላል",
+  "liteOlderOrder": "የቆየ ትዕዛዝ",
+  "liteOlderOrderNote": "ይህ የቆየ ትዕዛዝ ነው። በዚህ የመተግበሪያ ስሪት አይገኝም።",
+  "liteTrackYourRequests": "ጥያቄዎችዎን ይከታተሉ",
+  "liteManageRequests": "የመጡ ጥያቄዎችን ይመልሱ",
+  "liteNoRequests": "እስካሁን ጥያቄ የለም",
+  "liteRequestsWillAppear": "ጥያቄዎችዎ እዚህ ይታያሉ"
 }

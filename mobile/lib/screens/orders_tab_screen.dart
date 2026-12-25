@@ -243,7 +243,11 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> {
       padding: EdgeInsets.zero,
       eyebrow: fwPersonPlaceEyebrow(
         authState,
-        _isBuyer() ? l10n.trackYourOrders : l10n.manageOrders,
+        Environment.lite
+            ? (_isBuyer()
+                ? l10n.liteTrackYourRequests
+                : l10n.liteManageRequests)
+            : (_isBuyer() ? l10n.trackYourOrders : l10n.manageOrders),
       ),
       title: Environment.lite ? l10n.liteRequests : l10n.orders,
       sketchRole: authState is AuthAuthenticated ? authState.role : null,
@@ -333,9 +337,17 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> {
           // The one large drawing an empty state may carry.
           if (_role() case final role?) RoleSketch.emptyState(role: role),
           const SizedBox(height: 16),
-          Text(l10n.noOrders, style: FwText.cardTitle),
+          Text(
+            Environment.lite ? l10n.liteNoRequests : l10n.noOrders,
+            style: FwText.cardTitle,
+          ),
           const SizedBox(height: 4),
-          Text(l10n.ordersWillAppear, style: FwText.body),
+          Text(
+            Environment.lite
+                ? l10n.liteRequestsWillAppear
+                : l10n.ordersWillAppear,
+            style: FwText.body,
+          ),
         ],
       ),
     );
