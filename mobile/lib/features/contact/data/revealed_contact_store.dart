@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A listing owner's number as the server revealed it to this buyer
@@ -17,21 +18,95 @@ class RevealedContact {
   });
 }
 
+/// Where [RevealedContactStore] keeps its values: string keys and values.
+abstract class RevealedContactStorage {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+  Future<void> delete(String key);
+  Future<Iterable<String>> keys();
+}
+
+/// The phone: the platform's secure store (Keystore-backed), the one the
+/// drop-off handoff uses. A number is someone's personal data and must not
+/// sit readable in the app's preferences file.
+class SecureRevealedContactStorage implements RevealedContactStorage {
+  const SecureRevealedContactStorage([
+    this._storage = const FlutterSecureStorage(),
+  ]);
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<String?> read(String key) => _storage.read(key: key);
+
+  @override
+  Future<void> write(String key, String value) =>
+      _storage.write(key: key, value: value);
+
+  @override
+  Future<void> delete(String key) => _storage.delete(key: key);
+
+  @override
+  Future<Iterable<String>> keys() async => (await _storage.readAll()).keys;
+}
+
+/// Web: the browser's storage through the app's preferences. Tests too.
+class PreferencesRevealedContactStorage implements RevealedContactStorage {
+  const PreferencesRevealedContactStorage([
+    this._preferences = SharedPreferences.getInstance,
+  ]);
+
+  final Future<SharedPreferences> Function() _preferences;
+
+  @override
+  Future<String?> read(String key) async =>
+      (await _preferences()).getString(key);
+
+  @override
+  Future<void> write(String key, String value) async {
+    await (await _preferences()).setString(key, value);
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    await (await _preferences()).remove(key);
+  }
+
+  @override
+  Future<Iterable<String>> keys() async =>
+      (await _preferences()).getKeys().toList();
+}
+
 /// WC-281: the numbers a Lite buyer already revealed, kept on the device per
 /// user and listing so Call works offline afterwards and a second tap never
 /// counts against the daily limit. Also remembers that the user has read the
 /// disclaimer before a first reveal.
 ///
-/// Kept in the app's preferences (the browser's storage on web), not in the
-/// listing rows: no schema changes, and the same code runs on both
-/// platforms. Dropped when the user signs out on purpose or deletes the
-/// account ([forgetUser]). Never throws: a failed read is "not revealed
-/// yet", a failed write costs one more reveal.
+/// On the phone they sit in the secure store, on web in the browser's
+/// storage ([RevealedContactStorage]); not in the listing rows, so there is
+/// no schema change and one code path for both platforms. They leave with
+/// the session, however it ends (sign-out, a lapsed or refused session,
+/// account deletion: [forgetUser]), and another user's are dropped when
+/// someone else signs in ([forgetOthers]). Never throws, and never logs
+/// what it holds: a failed read is "not revealed yet", a failed write costs
+/// one more reveal.
 class RevealedContactStore {
-  RevealedContactStore({Future<SharedPreferences> Function()? preferences})
-      : _preferences = preferences ?? SharedPreferences.getInstance;
+  RevealedContactStore({RevealedContactStorage? storage})
+      : _storage = storage ?? defaultStorage();
 
-  final Future<SharedPreferences> Function() _preferences;
+  /// The secure store on the phone, the preferences on web.
+  static RevealedContactStorage defaultStorage() =>
+      debugStorageOverride ??
+      (kIsWeb
+          ? const PreferencesRevealedContactStorage()
+          : const SecureRevealedContactStorage());
+
+  /// Tests replace the platform store (the secure store has no test
+  /// channel).
+  @visibleForTesting
+  static RevealedContactStorage? debugStorageOverride;
+
+  final RevealedContactStorage _storage;
 
   static const String keyPrefix = 'lite_contact_v1:';
 
@@ -49,8 +124,7 @@ class RevealedContactStore {
     String listingId,
   ) async {
     try {
-      final prefs = await _preferences();
-      final raw = prefs.getString(_key(userId, listingType, listingId));
+      final raw = await _storage.read(_key(userId, listingType, listingId));
       if (raw == null) return null;
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) return null;
@@ -62,7 +136,7 @@ class RevealedContactStore {
         phone: phone,
       );
     } on Object catch (e) {
-      debugPrint('[RevealedContactStore] read failed: $e');
+      debugPrint('[RevealedContactStore] read failed: ${e.runtimeType}');
       return null;
     }
   }
@@ -74,8 +148,7 @@ class RevealedContactStore {
     RevealedContact contact,
   ) async {
     try {
-      final prefs = await _preferences();
-      await prefs.setString(
+      await _storage.write(
         _key(userId, listingType, listingId),
         jsonEncode({
           'ownerId': contact.ownerId,
@@ -84,15 +157,14 @@ class RevealedContactStore {
         }),
       );
     } on Object catch (e) {
-      debugPrint('[RevealedContactStore] write failed: $e');
+      debugPrint('[RevealedContactStore] write failed: ${e.runtimeType}');
     }
   }
 
   /// Whether [userId] has confirmed the disclaimer before a reveal.
   Future<bool> disclaimerSeen(String userId) async {
     try {
-      final prefs = await _preferences();
-      return prefs.getBool(_disclaimerKey(userId)) ?? false;
+      return await _storage.read(_disclaimerKey(userId)) == 'true';
     } on Object {
       return false;
     }
@@ -100,23 +172,31 @@ class RevealedContactStore {
 
   Future<void> markDisclaimerSeen(String userId) async {
     try {
-      final prefs = await _preferences();
-      await prefs.setBool(_disclaimerKey(userId), true);
+      await _storage.write(_disclaimerKey(userId), 'true');
     } on Object catch (e) {
-      debugPrint('[RevealedContactStore] disclaimer write failed: $e');
+      debugPrint(
+        '[RevealedContactStore] disclaimer write failed: ${e.runtimeType}',
+      );
     }
   }
 
   /// Drops everything kept for [userId].
-  Future<void> forgetUser(String userId) async {
+  Future<void> forgetUser(String userId) =>
+      _forgetWhere((key) => key.startsWith(_userPrefix(userId)));
+
+  /// Drops what any user other than [userId] left on this device.
+  Future<void> forgetOthers(String userId) =>
+      _forgetWhere((key) => !key.startsWith(_userPrefix(userId)));
+
+  Future<void> _forgetWhere(bool Function(String key) matches) async {
     try {
-      final prefs = await _preferences();
-      final prefix = _userPrefix(userId);
-      for (final key in prefs.getKeys().toList()) {
-        if (key.startsWith(prefix)) await prefs.remove(key);
+      for (final key in (await _storage.keys()).toList()) {
+        if (key.startsWith(keyPrefix) && matches(key)) {
+          await _storage.delete(key);
+        }
       }
     } on Object catch (e) {
-      debugPrint('[RevealedContactStore] forget failed: $e');
+      debugPrint('[RevealedContactStore] forget failed: ${e.runtimeType}');
     }
   }
 

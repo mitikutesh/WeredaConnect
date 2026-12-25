@@ -37,6 +37,7 @@ import 'package:wereda_connect/features/buyer/domain/services/matching_service.d
 import 'package:wereda_connect/features/buyer/presentation/bloc/buyer_intent_bloc.dart';
 import 'package:wereda_connect/features/conflict_resolution/data/services/conflict_notification_service.dart';
 import 'package:wereda_connect/features/conflict_resolution/presentation/bloc/conflict_bloc.dart';
+import 'package:wereda_connect/features/contact/lite_session_watcher.dart';
 import 'package:wereda_connect/features/crop_listing/data/repositories/crop_listing_repository.dart';
 import 'package:wereda_connect/features/crop_listing/data/services/crop_photo_sync_preflight.dart';
 import 'package:wereda_connect/features/delivery_verification/data/services/delivery_photo_attached.dart';
@@ -352,6 +353,13 @@ Future<void> runMobile({
   // Lifecycle observer for resource cleanup
   WidgetsBinding.instance.addObserver(
     _AppLifecycleObserver(authBloc: authBloc, syncWorker: syncWorker),
+  );
+  // WC-281: in Lite the block list is read once per session and another
+  // user's revealed numbers are dropped (no-op in the full app).
+  watchLiteSession(
+    authBloc.stream,
+    blocks: userBlockRepository,
+    initial: authBloc.state,
   );
 
   runApp(

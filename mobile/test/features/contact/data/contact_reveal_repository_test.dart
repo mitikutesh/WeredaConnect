@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,6 +18,11 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    // The phone's secure store has no test channel: the preferences one
+    // stands in.
+    RevealedContactStore.debugStorageOverride =
+        const PreferencesRevealedContactStorage();
+    addTearDown(() => RevealedContactStore.debugStorageOverride = null);
     api = _MockApiClient();
     repo = ContactRevealRepository(api: api);
   });
@@ -197,6 +203,53 @@ void main() {
     await repo.markDisclaimerSeen('buyer-1');
     expect(await repo.disclaimerSeen('buyer-1'), isTrue);
     expect(await repo.disclaimerSeen('buyer-2'), isFalse);
+  });
+
+  test('off the web the numbers go to the secure store', () {
+    RevealedContactStore.debugStorageOverride = null;
+    expect(
+      RevealedContactStore.defaultStorage(),
+      isA<SecureRevealedContactStorage>(),
+    );
+  });
+
+  test('the secure store keeps nothing in the preferences', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final store = RevealedContactStore(
+      storage: const SecureRevealedContactStorage(),
+    );
+    await store.write(
+      'buyer-1',
+      'crop',
+      'crop-1',
+      const RevealedContact(ownerId: 'f', displayName: 'K', phone: '+2519'),
+    );
+    await store.markDisclaimerSeen('buyer-1');
+
+    expect((await store.read('buyer-1', 'crop', 'crop-1'))!.phone, '+2519');
+    expect(await store.disclaimerSeen('buyer-1'), isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getKeys(), isEmpty);
+
+    await store.forgetUser('buyer-1');
+    expect(await store.read('buyer-1', 'crop', 'crop-1'), isNull);
+    expect(await store.disclaimerSeen('buyer-1'), isFalse);
+  });
+
+  test('another user signing in drops what the others left', () async {
+    final store = RevealedContactStore();
+    const contact =
+        RevealedContact(ownerId: 'f', displayName: '', phone: '+2519');
+    await store.write('buyer-1', 'crop', 'crop-1', contact);
+    await store.write('buyer-2', 'trip', 'trip-1', contact);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('something_else', 'kept');
+
+    await store.forgetOthers('buyer-2');
+
+    expect(await store.read('buyer-1', 'crop', 'crop-1'), isNull);
+    expect(await store.read('buyer-2', 'trip', 'trip-1'), isNotNull);
+    expect(prefs.getString('something_else'), 'kept');
   });
 
   test('signing out forgets that user only', () async {

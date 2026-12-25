@@ -309,12 +309,14 @@ void main() {
       expect(find.text(en.liteBlockUser), findsOneWidget);
     });
 
-    testWidgets('a user already blocked on the server reads Unblock',
-        (tester) async {
+    testWidgets(
+        'a user the device knows as blocked reads Unblock, with no '
+        'profile call', (tester) async {
       blocked = true;
       await show(tester, 'crop', 'crop-1');
 
-      verify(() => blocks.refresh('buyer-1')).called(1);
+      // The list is read from the server once per session, not here.
+      verifyNever(() => blocks.refresh(any()));
       await openMenu(tester);
       expect(find.text(en.liteUnblockUser), findsOneWidget);
     });

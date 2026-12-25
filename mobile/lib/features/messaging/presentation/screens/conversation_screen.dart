@@ -128,7 +128,8 @@ class _ConversationViewState extends State<_ConversationView> {
     if (Environment.lite) _loadBlocked();
   }
 
-  /// WC-281: what this device knows first, then the server's list.
+  /// WC-281: what this device knows. The server's list is read once per
+  /// session ([watchLiteSession]), not once per conversation.
   Future<void> _loadBlocked() async {
     final BaseUserBlockRepository blocks;
     try {
@@ -145,8 +146,6 @@ class _ConversationViewState extends State<_ConversationView> {
       if (mounted) setState(() => _blocked = blocked);
     }
 
-    await read();
-    await blocks.refresh(widget.me);
     await read();
   }
 
