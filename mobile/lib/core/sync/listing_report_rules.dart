@@ -62,6 +62,14 @@ Map<String, dynamic> listingReportData({
 /// The start of the server's refusal for a buyer over the daily limit.
 const String listingReportLimitPrefix = 'SYNC_VALIDATION: report limit reached';
 
+/// WC-281: the start of the server's refusal of a report about a user who
+/// never sent the reporter a message or a request.
+const String listingReportUserNoContactPrefix =
+    'SYNC_VALIDATION: You can only report a user';
+
+bool isListingReportUserNoContactMessage(String? message) =>
+    message != null && message.startsWith(listingReportUserNoContactPrefix);
+
 /// Whether a /sync operation error refuses a report over the daily limit.
 bool isListingReportLimitMessage(String? message) =>
     message != null && message.startsWith(listingReportLimitPrefix);

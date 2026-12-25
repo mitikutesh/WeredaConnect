@@ -6921,4 +6921,8 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get liteMessageListingGone => 'ይህ ዝርዝር ከአሁን በኋላ የለም። ይህ መልእክት አልተላከም።';
+
+  @override
+  String get liteReportUserNoContact =>
+      'ሪፖርት ማድረግ የሚችሉት መልእክት ወይም ጥያቄ የላከልዎትን ሰው ብቻ ነው። ሪፖርቱ አልተላከም።';
 }

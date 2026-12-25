@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isar/isar.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/schemas/crop_listing.dart';
 import 'package:wereda_connect/core/database/schemas/delivery.dart';
 import 'package:wereda_connect/core/database/schemas/order.dart';
@@ -249,15 +250,27 @@ void main() {
       // ESC-48: /sync rows carry no contact flag; a closed status, or an
       // admin override refund on an open status, drops the phones the last
       // pull left on the device.
-      for (final (status, overrideFlag, keepsPhones) in [
-        ('cancelled', null, false),
-        ('in_transit', null, true),
-        ('in_transit', 'refundOverrideAt', false),
-        ('in_transit', 'disputeOverrideAt', false),
+      // WC-281 (lite-mode.md 1.1.0): in Lite a request carries the numbers
+      // only once accepted, so a `created` row drops them.
+      for (final (status, overrideFlag, keepsPhones, lite) in [
+        ('cancelled', null, false, false),
+        ('in_transit', null, true, false),
+        ('in_transit', 'refundOverrideAt', false, false),
+        ('in_transit', 'disputeOverrideAt', false, false),
+        ('created', null, false, true),
+        ('accepted', null, true, true),
+        ('settled', null, true, true),
+        ('rejected', null, false, true),
+        ('cancelled', null, false, true),
       ]) {
         test(
-            'a $status server row${overrideFlag == null ? '' : ' with $overrideFlag'} '
+            '${lite ? 'Lite: ' : ''}a $status server row'
+            '${overrideFlag == null ? '' : ' with $overrideFlag'} '
             '${keepsPhones ? 'keeps' : 'drops'} the phones', () async {
+          if (lite) {
+            Environment.debugLiteOverride = true;
+            addTearDown(() => Environment.debugLiteOverride = null);
+          }
           await isar.writeTxn(() async {
             await isar.orders.put(
               Order()

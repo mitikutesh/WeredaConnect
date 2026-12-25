@@ -11962,6 +11962,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This listing is no longer available. This message was not sent.'**
   String get liteMessageListingGone;
+
+  /// A user report refused because the two never exchanged a message or a request. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'You can only report someone who has sent you a message or a request. The report was not sent.'**
+  String get liteReportUserNoContact;
 }
 
 class _AppLocalizationsDelegate

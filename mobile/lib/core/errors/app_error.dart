@@ -224,6 +224,10 @@ enum AppErrorCode {
   /// example the listing is gone); it was not sent.
   reportNotSent,
 
+  /// WC-281: a report about a user was refused: the two never exchanged a
+  /// message or a request.
+  reportUserNoContact,
+
   /// FUP-67: the buyer reached the daily report limit
   /// (`SYNC_VALIDATION: report limit reached`); the report was not sent.
   reportLimitReached,
@@ -390,6 +394,9 @@ AppErrorCode mapErrorToCode(Object error) {
     SyncRejectedException(:final message)
         when isListingReportLimitMessage(message) =>
       AppErrorCode.reportLimitReached,
+    SyncRejectedException(:final message)
+        when isListingReportUserNoContactMessage(message) =>
+      AppErrorCode.reportUserNoContact,
     SyncRejectedException(:final message)
         when isPaymentTotalOutOfRangeMessage(message) =>
       AppErrorCode.paymentTotalOutOfRange,
@@ -617,6 +624,7 @@ String localizeErrorCode(
     AppErrorCode.contactInText => l10n.errorContactInText,
     AppErrorCode.dropoffNoteLocked => l10n.errorDropoffNoteLocked,
     AppErrorCode.reportNotSent => l10n.errorReportNotSent,
+    AppErrorCode.reportUserNoContact => l10n.liteReportUserNoContact,
     AppErrorCode.reportLimitReached => l10n.errorReportLimitReached(
         listingReportDailyLimit,
       ),
@@ -697,6 +705,9 @@ AppErrorCode syncRejectionErrorCode({
   if (isFraudAccountHeldMessage(message)) return AppErrorCode.accountHeld;
   // FUP-67: a refused report says so; nothing local was changed.
   if (entityType == listingReportEntityType) {
+    if (isListingReportUserNoContactMessage(message)) {
+      return AppErrorCode.reportUserNoContact;
+    }
     return isListingReportLimitMessage(message)
         ? AppErrorCode.reportLimitReached
         : AppErrorCode.reportNotSent;

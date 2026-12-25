@@ -584,6 +584,31 @@ void main() {
       );
     });
 
+    // WC-281: a report about a user the reporter never heard from.
+    test('a refused user report says why, on the queue and on web', () async {
+      const message = 'SYNC_VALIDATION: You can only report a user who has '
+          'sent you a message or a request.';
+      expect(
+        syncRejectionErrorCode(
+          entityType: 'listing_report',
+          action: 'create',
+          message: message,
+        ),
+        AppErrorCode.reportUserNoContact,
+      );
+      expect(
+        mapErrorToCode(const SyncRejectedException(message)),
+        AppErrorCode.reportUserNoContact,
+      );
+      for (final locale in AppLocalizations.supportedLocales) {
+        final l10n = await AppLocalizations.delegate.load(locale);
+        expect(
+          localizeErrorCode(AppErrorCode.reportUserNoContact, l10n),
+          l10n.liteReportUserNoContact,
+        );
+      }
+    });
+
     test('the daily limit has its own code, on the queue and on web', () {
       const message = 'SYNC_VALIDATION: report limit reached. A buyer can '
           'send at most 10 reports a day.';

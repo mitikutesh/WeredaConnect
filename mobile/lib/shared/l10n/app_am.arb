@@ -3724,5 +3724,6 @@
   "liteOrderRateLimited": "ዛሬ የተፈቀደውን 20 ጥያቄ ልከዋል። ነገ እንደገና ይሞክሩ። ጥያቄው አልተላከም።",
   "liteContactUnavailable": "ቁጥሩን አሁን ማሳየት አልተቻለም። ከጥቂት ጊዜ በኋላ እንደገና ይሞክሩ።",
   "liteContactBusy": "አሁን ብዙ ጥያቄዎች አሉ። አንድ ደቂቃ ጠብቀው እንደገና ይሞክሩ።",
-  "liteMessageListingGone": "ይህ ዝርዝር ከአሁን በኋላ የለም። ይህ መልእክት አልተላከም።"
+  "liteMessageListingGone": "ይህ ዝርዝር ከአሁን በኋላ የለም። ይህ መልእክት አልተላከም።",
+  "liteReportUserNoContact": "ሪፖርት ማድረግ የሚችሉት መልእክት ወይም ጥያቄ የላከልዎትን ሰው ብቻ ነው። ሪፖርቱ አልተላከም።"
 }

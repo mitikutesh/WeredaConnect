@@ -7094,4 +7094,8 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get liteMessageListingGone =>
       'This listing is no longer available. This message was not sent.';
+
+  @override
+  String get liteReportUserNoContact =>
+      'You can only report someone who has sent you a message or a request. The report was not sent.';
 }

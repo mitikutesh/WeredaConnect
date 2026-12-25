@@ -124,6 +124,53 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('a name the server requires is an error on the name field',
+      (tester) async {
+    await pickRole(tester, 'Farmer');
+    await fillPersonalInfo(tester);
+
+    states.add(
+      const AuthError(
+        errorCode: 'AUTH_007',
+        errorMessage: 'displayName is required.',
+      ),
+    );
+    await _settle(tester);
+
+    final field = find.byKey(const Key('register_display_name'));
+    expect(
+      find.descendant(of: field, matching: find.text('This field is required')),
+      findsOneWidget,
+    );
+    expect(find.byType(SnackBar), findsNothing);
+
+    // Typing a name clears it.
+    await tester.enterText(field, 'Abebe');
+    await _settle(tester);
+    expect(
+      find.descendant(of: field, matching: find.text('This field is required')),
+      findsNothing,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('any other AUTH_007 is still the general message',
+      (tester) async {
+    await pickRole(tester, 'Farmer');
+    await fillPersonalInfo(tester);
+
+    states.add(
+      const AuthError(
+        errorCode: 'AUTH_007',
+        errorMessage: 'Registration could not be completed.',
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.byType(SnackBar), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('a trucker is not asked for a driving licence', (tester) async {
     await pickRole(tester, 'Trucker');
 

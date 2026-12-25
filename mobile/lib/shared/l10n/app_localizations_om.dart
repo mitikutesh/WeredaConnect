@@ -7165,4 +7165,8 @@ class AppLocalizationsOm extends AppLocalizations {
   @override
   String get liteMessageListingGone =>
       'Tarreen kun amma hin jiru. Ergaan kun hin ergamne.';
+
+  @override
+  String get liteReportUserNoContact =>
+      'Nama ergaa ykn gaaffii isiniif erge qofa gabaasuu dandeessu. Gabaasni hin ergamne.';
 }
