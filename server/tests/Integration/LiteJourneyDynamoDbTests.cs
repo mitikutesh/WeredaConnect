@@ -984,6 +984,14 @@ public sealed class LiteJourneyDynamoDbTests : IClassFixture<LiteJourneyTables>,
         Refused(await SyncAsync(_buyer, Op(_buyer, "order", cheapId, "create", RequestData(_buyer, _farmer, teff, 10, 1))), "ORDER_VALIDATION");
         (await Orders.GetByIdAsync(cheapId, consistentRead: true)).Should().BeNull();
 
+        // A request for more than the listing holds (500 quintals) is refused, as in the full app.
+        var tooMuchId = NewId("order");
+        var tooMuch = await SyncAsync(_buyer, Op(_buyer, "order", tooMuchId, "create", RequestData(_buyer, _farmer, teff, 50001, 45.5)));
+        Refused(tooMuch, "ORDER_VALIDATION");
+        MessageOf(tooMuch).Should().Contain("exceeds the listing stock");
+        (await Orders.GetByIdAsync(tooMuchId, consistentRead: true)).Should().BeNull();
+        await SendRequestAsync(_buyer, _farmer, teff, 50000);
+
         // Money fields a client injects are not stored, and the commission stays 0.
         var injectedId = NewId("order");
         var injected = RequestData(_buyer, _farmer, teff, 10, 45.5);
@@ -1497,20 +1505,15 @@ public sealed class LiteJourneyDynamoDbTests : IClassFixture<LiteJourneyTables>,
     }
 
     // ══════════════════════════════════════════════
-    // 13. Known server bug: a paid order of the full app can be closed by a Lite status write
+    // 13. An order of the full app that holds money
     // ══════════════════════════════════════════════
 
     /// <summary>
-    /// KNOWN BUG (WC-281, found by this simulation, server not fixed here), skipped until it is fixed.
-    /// <c>SyncFunction.ProcessLiteOrderUpdateAsync</c> (src/Functions/SyncFunction.Lite.cs:137) never asks
-    /// <c>LiteRequests.IsLegacyMoneyOrder</c>, so on tables shared with a deployment that took payments
-    /// the buyer or the farmer can move an <c>accepted</c> order that holds money to <c>cancelled</c> or
-    /// <c>settled</c> (and the farmer can accept a <c>created</c> one with a payment reference) with no
-    /// refund and no payout. The cron, listing deletion and account deletion all leave such rows alone.
-    /// Expected: the write is refused and the row is untouched. Actual: <c>success</c>.
-    /// Remove the <c>Skip</c> to see it fail.
+    /// Found by this simulation and fixed (WC-281): on tables shared with a deployment that took payments,
+    /// a Lite status write must not move an order that may hold money, or it is closed with no refund
+    /// and no payout. Such an order that was settled by the full app can still be rated.
     /// </summary>
-    [LocalDynamoDbFact(Skip = "Known server bug (WC-281): SyncFunction.Lite.cs:137 lets a Lite status write close a paid full-app order.")]
+    [LocalDynamoDbFact]
     public async Task S13_KnownBug_APaidOrderOfTheFullApp_IsNotClosedByALiteStatusWrite()
     {
         foreach (var (caller, status) in new[] { (_buyer, "cancelled"), (_buyer, "settled"), (_farmer, "cancelled"), (_farmer, "settled") })
@@ -1521,7 +1524,7 @@ public sealed class LiteJourneyDynamoDbTests : IClassFixture<LiteJourneyTables>,
 
             var result = await MoveRequestAsync(caller, paid, status);
 
-            StatusOf(result).Should().Be("error", $"{caller.Role} asked for {status} on an order that holds money");
+            Refused(result, "ORDER_STATUS_NOT_AVAILABLE");
             var row = await OrderRowAsync(paid);
             row["status"].ToString().Should().Be("accepted");
             row["version"].ToString().Should().Be("3");
@@ -1529,7 +1532,18 @@ public sealed class LiteJourneyDynamoDbTests : IClassFixture<LiteJourneyTables>,
 
         var submitted = NewId("legacy");
         await PutLegacyOrderAsync(submitted, "created", _buyer, _farmer, ("cbeTransactionId", "FT20261120"));
-        StatusOf(await MoveRequestAsync(_farmer, submitted, "accepted")).Should().Be("error");
+        Refused(await MoveRequestAsync(_farmer, submitted, "accepted"), "ORDER_STATUS_NOT_AVAILABLE");
+        Refused(await UpdateRequestAsync(_farmer, submitted, new Dictionary<string, object> { { "farmerResponse", "accept" } }),
+            "ORDER_STATUS_NOT_AVAILABLE");
+        Refused(await MoveRequestAsync(_buyer, submitted, "cancelled"), "ORDER_STATUS_NOT_AVAILABLE");
         (await OrderRowAsync(submitted))["status"].ToString().Should().Be("created");
+
+        // An outsider still gets the answer of an outsider.
+        Refused(await MoveRequestAsync(_buyer2, submitted, "cancelled"), "ORDER_UNAUTHORIZED");
+
+        // An order the full app settled is still rated.
+        var settled = NewId("legacy");
+        await PutLegacyOrderAsync(settled, "settled", _buyer, _farmer, ("paymentVerifiedAt", "2026-11-20T08:00:00.0000000Z"));
+        Succeeded(await SyncAsync(_buyer, RatingOp(_buyer, _farmer, settled, 5)));
     }
 }

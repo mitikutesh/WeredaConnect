@@ -160,6 +160,15 @@ public partial class SyncFunction
                 FraudDetectionService.RoleForbiddenSignal, operation, "order", authenticatedUserId, context);
         }
 
+        // An order of the full app that may hold money (tables shared with a deployment that took
+        // payments) is not a request: no Lite write moves it, as the cron and the deletions leave it alone.
+        // Closing it here would strand the money with no refund and no payout.
+        if (LiteRequests.IsLegacyMoneyOrder(existingOrder))
+        {
+            return LiteError(operation,
+                $"{LiteRequests.StatusNotAvailableCode}: This order cannot be changed here.");
+        }
+
         if (operation.Data.ContainsKey(OrderDropoffNote.Field))
         {
             var noteRefusal = await CheckDropoffNoteChangeAsync(
