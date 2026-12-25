@@ -70,4 +70,31 @@ public interface IUserRepository
     /// or no language is left out, and the caller falls back to the default language.
     /// </summary>
     Task<IReadOnlyDictionary<string, string>> GetPreferredLanguagesAsync(IReadOnlyCollection<string> userIds);
+
+    /// <summary>
+    /// WC-281 (lite-mode.md section 5): adds <paramref name="blockedUserId"/> to the user's block list
+    /// (<c>blockedUserIds</c>, a string set) in one conditional write: never on a deleting or deleted
+    /// account, and never past <paramref name="maxBlocked"/> entries. Blocking a user already on the
+    /// list succeeds and changes nothing. The profile version is not moved (the list is not profile text).
+    /// </summary>
+    Task<UserBlockResult> BlockUserAsync(string userId, string blockedUserId, int maxBlocked);
+
+    /// <summary>
+    /// WC-281: removes <paramref name="blockedUserId"/> from the user's block list. True when the row
+    /// exists (whether or not the id was on the list), false when there is no such live account.
+    /// </summary>
+    Task<bool> UnblockUserAsync(string userId, string blockedUserId);
+}
+
+/// <summary>WC-281: the outcome of <see cref="IUserRepository.BlockUserAsync"/>.</summary>
+public enum UserBlockResult
+{
+    /// <summary>The id is on the list now (it may have been there before).</summary>
+    Blocked,
+
+    /// <summary>The list already holds the maximum; nothing was written.</summary>
+    ListFull,
+
+    /// <summary>No live account row; nothing was written.</summary>
+    AccountGone
 }

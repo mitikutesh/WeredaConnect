@@ -399,6 +399,8 @@ public partial class OrderCronFunction
         {
             return action switch
             {
+                // WC-281 (lite-mode.md section 2): in Lite the action runs the two request expiries instead.
+                "auto_cancel_expired" when !PaymentsEnabled => await HandleLiteExpiriesAsync(context),
                 "auto_cancel_expired" => await HandleAutoCancelExpiredAsync(context),
                 CommitmentsAction => await HandleCommitmentDeadlinesAsync(context),
                 RepairAction => await HandleDeadlineRepairAsync(context),

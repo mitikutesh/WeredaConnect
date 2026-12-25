@@ -535,6 +535,50 @@ public sealed class AccountDeletionRepository : IAccountDeletionRepository
         }
     }
 
+    public async Task<bool> TryCancelRequestAsync(Dictionary<string, object> order, string now)
+    {
+        var version = AccountDeletionPolicy.Number(order, "version") ?? 0;
+        try
+        {
+            await _dynamoDb.UpdateItemAsync(new UpdateItemRequest
+            {
+                TableName = _tables.Orders,
+                Key = new Dictionary<string, AttributeValue>
+                {
+                    { "orderId", S(AccountDeletionPolicy.Text(order, "orderId")) },
+                    { "createdAt", S(AccountDeletionPolicy.Text(order, "createdAt")) }
+                },
+                UpdateExpression = "SET #s = :cancelled, #ca = :now, #cr = :reason, #cb = :system, #ua = :now, #v = :newVersion",
+                ConditionExpression = "#s IN (:created, :accepted) AND #v = :readVersion",
+                ExpressionAttributeNames = new Dictionary<string, string>
+                {
+                    { "#s", "status" },
+                    { "#ca", "cancelledAt" },
+                    { "#cr", "cancelReason" },
+                    { "#cb", OrderCommitment.CancelledByField },
+                    { "#ua", "updatedAt" },
+                    { "#v", "version" }
+                },
+                ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+                {
+                    { ":cancelled", S("cancelled") },
+                    { ":now", S(now) },
+                    { ":reason", S(AccountDeletionPolicy.CancelReason) },
+                    { ":system", S(OrderCommitment.Party.System) },
+                    { ":created", S("created") },
+                    { ":accepted", S("accepted") },
+                    { ":readVersion", N(version) },
+                    { ":newVersion", N(version + 1) }
+                }
+            });
+            return true;
+        }
+        catch (ConditionalCheckFailedException)
+        {
+            return false;
+        }
+    }
+
     // ── step 10: per-table policy ──
 
     public Task<bool> ScrubOrderAsync(Dictionary<string, object> order, IReadOnlyCollection<string> roles, string now)

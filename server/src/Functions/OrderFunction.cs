@@ -48,6 +48,13 @@ public class OrderFunction
     /// <summary>FUP-370: the order timings T9 is computed with; this container's SSM values (tests set others).</summary>
     internal Func<OrderTimings> OrderTimingsSource { get; init; } = static () => OrderTimings.Current;
 
+    /// <summary>
+    /// WC-281 (lite-mode.md section 3): <c>PAYMENTS_ENABLED</c>. Off, the buyer and the farmer of a
+    /// request get each other's phone from <c>created</c> on, until it is rejected or cancelled
+    /// (<see cref="LiteRequests.IsContactOpenFor"/>). Defaults to the env flag; tests set it.
+    /// </summary>
+    internal bool PaymentsEnabled { get; init; } = LiteFlags.PaymentsEnabled;
+
     /// <summary>The timings for <c>dropoffConfirmAt</c>, or null while the judgement is off.</summary>
     private Func<OrderTimings>? DropoffTimings => DropoffJudgementOn ? OrderTimingsSource : null;
 
@@ -186,8 +193,8 @@ public class OrderFunction
             var phones = await ReadPartyPhonesAsync(queryResult.Items, authenticatedUserId, context);
             var orders = queryResult.Items
                 .Select(i => IsParty(i, authenticatedUserId)
-                    ? MapToOrderDto(i, phones, authenticatedUserId, DropoffTimings)
-                    : MapToOrderDto(i, null))
+                    ? MapToOrderDto(i, phones, authenticatedUserId, DropoffTimings, lite: !PaymentsEnabled)
+                    : MapToOrderDto(i, null, lite: !PaymentsEnabled))
                 .ToList();
 
             string? nextTokenResponse = null;
@@ -252,7 +259,7 @@ public class OrderFunction
             }
 
             var phones = await ReadPartyPhonesAsync(new[] { order }, authenticatedUserId, context);
-            var orderDto = MapToOrderDto(order, phones, authenticatedUserId, DropoffTimings);
+            var orderDto = MapToOrderDto(order, phones, authenticatedUserId, DropoffTimings, lite: !PaymentsEnabled);
             var response = new GetOrderResponse { Order = orderDto };
 
             return LambdaResponse.Ok(response, AppJsonContext.Default.GetOrderResponse);
@@ -283,9 +290,10 @@ public class OrderFunction
             return NoPhones;
         }
 
+        var lite = !PaymentsEnabled;
         var userIds = orders
-            .Where(o => ContactReveal.IsOpenFor(o, callerId))
-            .SelectMany(o => ContactReveal.IsTruckerOpen(o)
+            .Where(o => lite ? LiteRequests.IsContactOpenFor(o, callerId) : ContactReveal.IsOpenFor(o, callerId))
+            .SelectMany(o => !lite && ContactReveal.IsTruckerOpen(o)
                 ? new[] { GetStringOrNull(o, "buyerId"), GetStringOrNull(o, "farmerId"), GetStringOrNull(o, "truckerId") }
                 : new[] { GetStringOrNull(o, "buyerId"), GetStringOrNull(o, "farmerId") })
             .OfType<string>()
@@ -334,10 +342,13 @@ public class OrderFunction
     /// </summary>
     internal static OrderDto MapToOrderDto(
         Dictionary<string, object> item, IReadOnlyDictionary<string, string>? phones, string? callerId = null,
-        Func<OrderTimings>? dropoffTimings = null)
+        Func<OrderTimings>? dropoffTimings = null, bool lite = false)
     {
-        var contactOpen = callerId == null ? ContactReveal.IsOpen(item) : ContactReveal.IsOpenFor(item, callerId);
-        var truckerOpen = ContactReveal.IsTruckerOpen(item);
+        // WC-281: in Lite a request's contact is open from created on, and never for a trucker.
+        var contactOpen = lite
+            ? (callerId == null ? LiteRequests.IsContactOpen(item) : LiteRequests.IsContactOpenFor(item, callerId))
+            : (callerId == null ? ContactReveal.IsOpen(item) : ContactReveal.IsOpenFor(item, callerId));
+        var truckerOpen = !lite && ContactReveal.IsTruckerOpen(item);
         string? PhoneOf(string idKey)
             => contactOpen && phones != null
                && (idKey != "truckerId" || truckerOpen)
@@ -397,6 +408,7 @@ public class OrderFunction
             TransportFailure = GetStringOrNull(item, OrderCommitment.TransportFailureField),
             DeclineReason = GetStringOrNull(item, OrderCommitment.DeclineReasonField),
             CancelledBy = GetStringOrNull(item, OrderCommitment.CancelledByField),
+            SettledAt = lite ? GetStringOrNull(item, LiteRequests.SettledAtField) : null,
             FaultParty = GetStringOrNull(item, OrderCommitment.FaultPartyField),
             PickupJudgement = GetStringOrNull(item, PickupJudgement.Field),
             PickupJudgedAt = GetStringOrNull(item, PickupJudgement.JudgedAtField),

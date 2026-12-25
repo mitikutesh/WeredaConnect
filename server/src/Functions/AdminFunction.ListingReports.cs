@@ -183,7 +183,10 @@ public partial class AdminFunction
         var isCrop = listingType == ListingReportRules.ListingCrop;
         var table = isCrop ? _cropsTable : _tripsTable;
         var notFound = new ListingReportListingDto { ListingId = listingId, ListingType = listingType, Found = false };
-        if (string.IsNullOrEmpty(table))
+
+        // WC-281 (lite-mode.md section 5): a report about a user names no listing to read; the
+        // report's ownerId is the user to open.
+        if (listingType == ListingReportRules.ListingUser || string.IsNullOrEmpty(table))
         {
             return notFound;
         }

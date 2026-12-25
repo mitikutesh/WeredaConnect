@@ -40,6 +40,12 @@ public partial class SyncFunction
     private async Task<SyncOperationResult?> CheckListingRemovalAllowedAsync(
         SyncOperationRequest operation, ILambdaContext context)
     {
+        // WC-281 (lite-mode.md section 2): no request status blocks deleting a listing.
+        if (Lite)
+        {
+            return null;
+        }
+
         List<Dictionary<string, object>> orders;
         try
         {

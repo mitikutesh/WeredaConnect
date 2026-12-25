@@ -66,7 +66,11 @@ public partial class SyncFunction
         }
 
         return LambdaResponse.Ok(
-            new UserProfileResponse { User = UserProfileDto.From(user) },
+            // WC-281 (lite-mode.md section 5): in Lite the caller reads their own block list.
+            new UserProfileResponse
+            {
+                User = Lite ? UserProfileDto.From(user) with { BlockedUserIds = user.BlockedUserIds } : UserProfileDto.From(user)
+            },
             AppJsonContext.Default.UserProfileResponse);
     }
 

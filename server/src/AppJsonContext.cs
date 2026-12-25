@@ -283,6 +283,9 @@ namespace WeredaConnect.Server;
 // FRD-19: the AI advisory reviewer's request and answer (fraud spec section 21)
 [JsonSerializable(typeof(AdvisoryReviewRequest))]
 [JsonSerializable(typeof(AdvisoryReviewReply))]
+// WC-281: Lite contact reveal (lite-mode.md section 3)
+[JsonSerializable(typeof(ContactRevealRequest))]
+[JsonSerializable(typeof(ContactRevealResponse))]
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
