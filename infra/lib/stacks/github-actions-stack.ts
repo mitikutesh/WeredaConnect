@@ -72,6 +72,21 @@ export class GithubActionsStack extends cdk.Stack {
       `arn:aws:iam::${this.account}:oidc-provider/token.actions.githubusercontent.com`,
     );
 
+    // FUP-31: only a job on main that names this GitHub environment. The repo's
+    // OIDC subject template is ["repo", "context", "ref"] (.ai/deployment.md),
+    // because environment branch rules need GitHub Pro on a private repo. A job
+    // on another ref, or without `environment:`, gets a different sub.
+    // WC-281: while dev is the Lite release (paymentsEnabled or faydaEnabled false, which
+    // is only so on the release/lite branch), the dev role also trusts that branch, which
+    // is deployed to dev by hand (workflow_dispatch). Staging and prod stay main only.
+    const devIsLite =
+      envConfig.name === "dev" &&
+      (envConfig.paymentsEnabled === false || envConfig.faydaEnabled === false);
+    const deployRefs = devIsLite ? ["main", "release/lite"] : ["main"];
+    const deploySubjects = deployRefs.map(
+      (ref) => `repo:${githubRepo}:environment:${envConfig.name}:ref:refs/heads/${ref}`,
+    );
+
     // Deploy role — assumed by GitHub Actions via OIDC
     const deployRole = new iam.Role(this, "DeployRole", {
       roleName: `${prefix}-github-deploy`,
@@ -81,11 +96,9 @@ export class GithubActionsStack extends cdk.Stack {
         {
           StringEquals: {
             "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-            // FUP-31: only a job on main that names this GitHub environment. The repo's
-            // OIDC subject template is ["repo", "context", "ref"] (.ai/deployment.md),
-            // because environment branch rules need GitHub Pro on a private repo. A job
-            // on another ref, or without `environment:`, gets a different sub.
-            "token.actions.githubusercontent.com:sub": `repo:${githubRepo}:environment:${envConfig.name}:ref:refs/heads/main`,
+            // One subject stays a string, so the staging and prod roles do not change.
+            "token.actions.githubusercontent.com:sub":
+              deploySubjects.length === 1 ? deploySubjects[0] : deploySubjects,
           },
         },
       ),

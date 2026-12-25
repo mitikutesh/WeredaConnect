@@ -7,13 +7,12 @@ import { WebStack } from "../lib/stacks/web-stack";
 import { CertificateStack } from "../lib/stacks/certificate-stack";
 import { GithubActionsStack } from "../lib/stacks/github-actions-stack";
 import { MonitoringStack } from "../lib/stacks/monitoring-stack";
-import { environments } from "../lib/config/environments";
+import { resolveEnvironment } from "../lib/config/environments";
 
 const app = new cdk.App();
 
-// Determine environment from context or default to dev
-const envName = app.node.tryGetContext("environment") || "dev";
-const envConfig = environments[envName] ?? environments["dev"];
+// Determine environment from context or default to dev. An unknown name is refused, never dev.
+const envConfig = resolveEnvironment(app.node.tryGetContext("environment"));
 
 const envProps: cdk.Environment = {
   account: process.env.CDK_DEFAULT_ACCOUNT,
@@ -70,10 +69,22 @@ apiStack.addDependency(databaseStack);
 // 2b. Monitoring stack (depends on API): CloudWatch dashboard, metric filters, alarms.
 // Skipped where envConfig.monitoringEnabled is false (dev); `-c monitoringEnabled=true|false` overrides.
 const monitoringContext = app.node.tryGetContext("monitoringEnabled");
-const monitoringEnabled =
+const monitoringAsked =
   monitoringContext === undefined
     ? envConfig.monitoringEnabled !== false
     : String(monitoringContext) === "true";
+// WC-281: no Monitoring stack in Lite. Its money alarms and metric filters watch the escrow,
+// escrow-cron and telebirr-webhook log groups, which a Lite API stack does not create, so the
+// deploy would fail. Asking for it anyway is refused, not ignored.
+const liteStack = envConfig.paymentsEnabled === false;
+if (liteStack && monitoringAsked) {
+  throw new Error(
+    `The Monitoring stack cannot be deployed while paymentsEnabled is false (environment '${envConfig.name}'): ` +
+      "its money alarms watch Lambdas that Lite does not deploy. Drop -c monitoringEnabled=true, " +
+      "or set monitoringEnabled: false in environments.ts.",
+  );
+}
+const monitoringEnabled = monitoringAsked && !liteStack;
 if (monitoringEnabled) {
   const monitoringStack = new MonitoringStack(
     app,

@@ -128,6 +128,27 @@ jobs:
         working-directory: infra
         run: npm ci --ignore-scripts
 
+      # WC-281: whether the environment being deployed runs payments (escrow) or is the Lite
+      # release, read from the CDK config (infra/lib/config/environments.ts), the one place
+      # that decides it. On release/lite, dev answers payments=false; staging and prod, and
+      # every environment on main, answer true. The steps below that need the escrow Lambdas
+      # or the admin money routes read this. A failure here stops the job before any deploy.
+      - name: Read the Lite flags of this environment
+        id: lite
+        working-directory: infra
+        env:
+          DEPLOY_ENV: ${{ github.event.inputs.environment || 'dev' }}
+        run: |
+          flags="$(npx ts-node -e '
+            import { resolveEnvironment } from "./lib/config/environments";
+            const config = resolveEnvironment(process.env.DEPLOY_ENV);
+            console.log(`payments=${config.paymentsEnabled !== false}`);
+            console.log(`fayda=${config.faydaEnabled !== false}`);
+          ')"
+          echo "$flags"
+          echo "$flags" | grep -qx 'payments=\(true\|false\)'
+          echo "$flags" >> "$GITHUB_OUTPUT"
+
       # FRD-19: the AI reviewer Lambda's asset is its folder with node_modules (the Claude
       # API SDK). Same FUP-13 rule: before the credentials, install scripts off. The synth
       # fails if this step is missing (api-stack.ts, FraudAiReviewerFunction).
@@ -215,7 +236,8 @@ jobs:
       # Dev only: log in as that admin and read every dashboard endpoint
       # (stats, users, escrows, transactions, audit, fraud signals, disputes,
       # health, compliance, analytics). Non-blocking: the deploy stays green,
-      # the functional result is in this run's log.
+      # the functional result is in this run's log. WC-281: a Lite stack has no
+      # admin money routes, so the script leaves those reads out (--lite).
       - name: Admin dashboard API e2e (dev only, non-blocking)
         if: ${{ (github.event.inputs.environment || 'dev') == 'dev' }}
         continue-on-error: true
@@ -228,7 +250,7 @@ jobs:
           python3 scripts/e2e_admin.py \
             --base-url "$(read_output ApiUrl)" \
             --client-id "$(read_output AdminClientId)" \
-            --region "$REGION"
+            --region "$REGION" ${{ steps.lite.outputs.payments != 'true' && '--lite' || '' }}
 
       # ESC-04: an escrow completed before ESC-04 with its trucker leg unpaid goes back to
       # released, with the leg in the manual payout queue as GATEWAY_OUTCOME_UNKNOWN (the old
@@ -242,8 +264,9 @@ jobs:
       # 5xx errors of the Lambda service. Any other invoke error fails at once. A failed function (a
       # FunctionError such as a timeout, or a 500 answer when a row could not be parked) fails after
       # 2 attempts (2 x 330 s plus the backoff), so the worst case stays under 15 minutes.
+      # WC-281: skipped for a Lite stack (payments off), which has no escrow-cron Lambda to invoke.
       - name: Park legacy trucker legs (ESC-04, idempotent)
-        if: ${{ !cancelled() && steps.cdk_deploy.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.cdk_deploy.outcome == 'success' && steps.lite.outputs.payments == 'true' }}
         env:
           REGION: ${{ steps.region.outputs.region }}
           FUNCTION: wereda-connect-${{ github.event.inputs.environment || 'dev' }}-escrow-cron

@@ -66,6 +66,16 @@ DETAIL_READS = [
     ("/admin/transactions", ("orderId",), "/admin/transactions/{id}"),
 ]
 
+# WC-281: a Lite stack (payments off, specs/contracts/lite-mode.md) has none of these routes.
+LITE_REMOVED_PREFIXES = ("/admin/escrows", "/admin/disputes", "/admin/payouts", "/admin/payments")
+LITE_REMOVED_PATHS = ("/admin/analytics/revenue",)
+
+
+def in_lite(path):
+    """Whether an admin path exists on a Lite stack."""
+    return path not in LITE_REMOVED_PATHS and not path.startswith(LITE_REMOVED_PREFIXES)
+
+
 _ctx = ssl.create_default_context()
 
 
@@ -199,14 +209,23 @@ def main():
     ap.add_argument("--password", default=os.environ.get("ADMIN_PASSWORD", DEFAULT_PASSWORD))
     ap.add_argument("--token", choices=["id", "access"], default="id",
                     help="which Cognito token to send as Bearer (the admin app sends the ID token)")
+    ap.add_argument("--lite", action="store_true",
+                    help="the stack is the Lite release (no payments): leave the admin money routes out")
     args = ap.parse_args()
     base = args.base_url.rstrip("/")
+    list_endpoints, detail_reads, negative_posts = LIST_ENDPOINTS, DETAIL_READS, NEGATIVE_POSTS
+    if args.lite:
+        list_endpoints = [e for e in LIST_ENDPOINTS if in_lite(e[0])]
+        detail_reads = [d for d in DETAIL_READS if in_lite(d[0]) and in_lite(d[2])]
+        negative_posts = [n for n in NEGATIVE_POSTS if in_lite(n[0])]
 
     print("=== WeredaConnect Admin API E2E ===")
     print(f"API:    {base}")
     print(f"Region: {args.region}")
     print(f"Client: {args.client_id}")
     print(f"Admin:  {args.phone}")
+    if args.lite:
+        print("Mode:   Lite (admin money routes left out)")
 
     print("\n--- Cognito login (USER_PASSWORD_AUTH + TOTP challenge)")
     token, err = cognito_login(args.region, args.client_id, args.phone, args.password, args.token)
@@ -226,7 +245,7 @@ def main():
     rows_by_path = {}
 
     print("\n--- Dashboard reads")
-    for path, _ in LIST_ENDPOINTS:
+    for path, _ in list_endpoints:
         status, body = http("GET", base + path, headers=headers)
         try:
             payload = json.loads(body) if body else {}
@@ -246,7 +265,7 @@ def main():
         failures += 0 if ok else 1
 
     print("\n--- Detail reads (first row of each list, when any)")
-    for list_path, id_fields, template in DETAIL_READS:
+    for list_path, id_fields, template in detail_reads:
         rows = rows_by_path.get(list_path) or []
         row_id = None
         for row in rows:
@@ -265,7 +284,7 @@ def main():
         failures += 0 if ok else 1
 
     print("\n--- Negative writes (must be refused, nothing written)")
-    for path, body, want_status, want_code in NEGATIVE_POSTS:
+    for path, body, want_status, want_code in negative_posts:
         status, raw = http("POST", base + path, headers=headers, body=body)
         try:
             payload = json.loads(raw) if raw else {}
