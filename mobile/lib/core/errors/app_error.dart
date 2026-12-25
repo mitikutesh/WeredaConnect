@@ -806,6 +806,12 @@ AppErrorCode syncRejectionErrorCode({
   if (isMessageRefusedMessage(message)) {
     return _messageRefusalErrorCode(message);
   }
+  // WC-281: the queue removes this one on a Lite listing thread only.
+  if (Environment.lite &&
+      entityType == 'message' &&
+      message.startsWith(messageForbiddenCode)) {
+    return AppErrorCode.messageForbidden;
+  }
   if (isContactInTextMessage(message)) {
     return AppErrorCode.contactInText;
   }

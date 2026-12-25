@@ -913,6 +913,39 @@ class SyncQueue {
     return removed;
   }
 
+  /// Remove every queued operation whose entity type is in [entityTypes],
+  /// whatever its status (WC-281: what a Lite build inherits from a full-app
+  /// install and can never send, [liteUnsupportedEntityTypes]). Removed
+  /// rather than rejected: a rejected one would count as failed forever.
+  /// Returns the number removed.
+  Future<int> dropOperationsOfTypes(Set<String> entityTypes) async {
+    if (entityTypes.isEmpty) return 0;
+    final removed = await _isar.writeTxn(
+      () => _isar.syncOperations
+          .filter()
+          .anyOf<String, SyncOperation>(
+            entityTypes,
+            (q, type) => q.entityTypeEqualTo(type),
+          )
+          .deleteAll(),
+    );
+    if (removed > 0) {
+      debugPrint('[SYNC] dropped $removed operations this build cannot send');
+    }
+    return removed;
+  }
+
+  /// Remove one operation, whatever its status. For an operation the server
+  /// will never take and the user has nothing to act on.
+  Future<void> dropOperation(String operationId) async {
+    await _isar.writeTxn(
+      () => _isar.syncOperations
+          .filter()
+          .operationIdEqualTo(operationId)
+          .deleteAll(),
+    );
+  }
+
   /// Release resources held by this queue.
   void dispose() {
     _enqueueController.close();

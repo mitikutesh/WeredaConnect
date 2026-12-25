@@ -10,6 +10,7 @@ import 'package:wereda_connect/core/database/schemas/sync_operation.dart';
 import 'package:wereda_connect/core/database/schemas/trip.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
 import 'package:wereda_connect/core/sync/isar_marketplace_sync.dart';
+import 'package:wereda_connect/core/sync/lite_queue_rules.dart';
 import 'package:wereda_connect/core/sync/sync_queue.dart';
 
 class _MockApiClient extends Mock implements ApiClient {}
@@ -71,6 +72,51 @@ void main() {
         for (final op in await isar.syncOperations.where().findAll())
           op.operationId: op.status,
       };
+
+  group('dropOperationsOfTypes (WC-281)', () {
+    test('drops what a Lite build inherits and cannot send, keeps the rest',
+        () async {
+      await putOp('delivery', entityType: 'delivery', entityId: 'del-1');
+      await putOp(
+        'delivery-failed',
+        entityType: 'delivery',
+        entityId: 'del-2',
+        status: SyncStatus.failed,
+        retryCount: SyncQueue.maxRetries,
+      );
+      await putOp('photo', entityType: 'delivery_photo', entityId: 'del-1#p');
+      await putOp('check-in', entityType: 'handoff_check_in', entityId: 'c');
+      await putOp('ping', entityType: 'location_ping', entityId: 'p');
+      await putOp('payment', entityType: 'payment_intent', entityId: 'o-1');
+      await putOp('escrow', entityType: 'escrow', entityId: 'o-1');
+      await putOp('order', entityType: 'order', entityId: 'o-2');
+      await putOp('crop', entityType: 'crop_listing', userId: 'farmer');
+      await putOp('message', entityType: 'message', entityId: 'm-1');
+
+      expect(
+        await syncQueue.dropOperationsOfTypes(liteUnsupportedEntityTypes),
+        7,
+      );
+
+      expect(await remainingOps(), {
+        'order': SyncStatus.pending,
+        'crop': SyncStatus.pending,
+        'message': SyncStatus.pending,
+      });
+      // Nothing is left counting as failed.
+      expect(await syncQueue.getFailedCount(), 0);
+      expect(await syncQueue.dropOperationsOfTypes(const {}), 0);
+    });
+
+    test('dropOperation removes one operation only', () async {
+      await putOp('a', entityType: 'delivery', entityId: 'del-1');
+      await putOp('b', entityType: 'delivery', entityId: 'del-2');
+
+      await syncQueue.dropOperation('a');
+
+      expect(await remainingOps(), {'b': SyncStatus.pending});
+    });
+  });
 
   group('dropLegacyCropListingOperations', () {
     test('drops every cropListing op, whatever its status or user', () async {
