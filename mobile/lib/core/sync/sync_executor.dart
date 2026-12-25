@@ -1429,7 +1429,7 @@ class SyncExecutor {
         message.startsWith('DELIVERY_ORDER_REQUIRED') ||
         isRevertableRejectionMessage(message) ||
         isRevertableDeliveryRejectionMessage(message) ||
-        isContactLockedMessage(message) ||
+        isMessageRefusedMessage(message) ||
         isReputationRestrictedMessage(message) ||
         isTripHasBookingsMessage(message) ||
         isTripOverMessage(message) ||
@@ -1543,7 +1543,7 @@ class SyncExecutor {
       operation.entityType == handoffCheckInEntityType ||
       isRevertableRejectionMessage(message) ||
       isRevertableDeliveryRejectionMessage(message) ||
-      isContactLockedMessage(message) ||
+      isMessageRefusedMessage(message) ||
       _isRevertableListingOrTripRejection(operation.entityType, message) ||
       _isRefusedProfileEdit(operation, message) ||
       _isRefusedRating(operation, message);
@@ -1561,7 +1561,7 @@ class SyncExecutor {
       switch (operation.entityType) {
         'delivery' => true,
         handoffCheckInEntityType => true,
-        'message' => isContactLockedMessage(message),
+        'message' => isMessageRefusedMessage(message),
         'user' => isProfileEditRefusalMessage(message),
         'rating' => isRatingRefusalMessage(message),
         _ => _isRevertableListingOrTripRejection(operation.entityType, message),

@@ -263,6 +263,28 @@ const String contactLockedCode = 'MESSAGE_CONTACT_LOCKED';
 bool isContactLockedMessage(String? message) =>
     message != null && message.startsWith(contactLockedCode);
 
+/// WC-281 (lite-mode.md sections 4 and 5): sync rejection prefixes of a
+/// message the Lite server refuses: the sender is over the daily cap, or
+/// the recipient blocked the sender.
+const String messageRateLimitedCode = 'MESSAGE_RATE_LIMITED';
+const String messageBlockedCode = 'MESSAGE_BLOCKED';
+
+/// The sender may not write in that thread: in Lite a listing's owner before
+/// the buyer wrote. Not one of the permanent refusals below: the phone keeps
+/// retrying it as it always has (the owner may write once the buyer did).
+const String messageForbiddenCode = 'MESSAGE_FORBIDDEN';
+
+/// Whether a /sync per-operation error message refuses a message for good:
+/// its thread is closed ([isContactLockedMessage]) or one of the Lite
+/// refusals above. The server never stored it, and the same message always
+/// gets the same answer, so the client removes its local copy and says why
+/// instead of retrying.
+bool isMessageRefusedMessage(String? message) =>
+    message != null &&
+    (message.startsWith(contactLockedCode) ||
+        message.startsWith(messageRateLimitedCode) ||
+        message.startsWith(messageBlockedCode));
+
 /// Sync rejection prefixes when crop or trip text that buyers read carries a
 /// phone number (FUP-49, sync-protocol.md 1.23.0), or an order's drop-off
 /// note does (LT-12, sync-protocol.md 1.36.0). Nothing was written.

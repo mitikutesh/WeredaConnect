@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
+import 'package:wereda_connect/core/errors/app_error.dart';
+import 'package:wereda_connect/core/sync/listing_report_rules.dart';
 import 'package:wereda_connect/core/utils/party_name.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/crop_listing/presentation/bloc/crop_listing_bloc.dart';
 import 'package:wereda_connect/features/crop_listing/presentation/screens/crop_listing_detail_screen.dart';
+import 'package:wereda_connect/features/listing_report/domain/base_listing_report_repository.dart';
+import 'package:wereda_connect/features/listing_report/presentation/report_listing_sheet.dart';
 import 'package:wereda_connect/features/messaging/domain/conversation_context_resolver.dart';
 import 'package:wereda_connect/features/messaging/domain/repositories/base_message_repository.dart';
 import 'package:wereda_connect/features/messaging/presentation/bloc/conversation_bloc.dart';
@@ -16,6 +21,7 @@ import 'package:wereda_connect/features/messaging/presentation/widgets/conversat
 import 'package:wereda_connect/features/messaging/presentation/widgets/message_arrival_listener.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_bloc.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/screens/trip_detail_screen.dart';
+import 'package:wereda_connect/features/user_block/domain/base_user_block_repository.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/clock_text.dart';
@@ -106,12 +112,116 @@ class _ConversationViewState extends State<_ConversationView> {
   /// ESC-48: unknown until resolved; never cached across screens.
   ConversationContact _contact = ConversationContact.unknown;
 
+  /// WC-281: the Lite block list, when the app provides one; null hides
+  /// Block and Unblock.
+  BaseUserBlockRepository? _blocks;
+
+  /// Whether the signed-in user has blocked the counterpart.
+  bool _blocked = false;
+
   @override
   void initState() {
     super.initState();
     // Suppress arrival banners for the thread the user is looking at.
     ActiveConversation.id = widget.conversationId;
     _loadContact();
+    if (Environment.lite) _loadBlocked();
+  }
+
+  /// WC-281: what this device knows first, then the server's list.
+  Future<void> _loadBlocked() async {
+    final BaseUserBlockRepository blocks;
+    try {
+      blocks = context.read<BaseUserBlockRepository>();
+    } on Object {
+      return;
+    }
+    _blocks = blocks;
+    Future<void> read() async {
+      final blocked = await blocks.isBlocked(
+        userId: widget.me,
+        otherUserId: widget.counterpartId,
+      );
+      if (mounted) setState(() => _blocked = blocked);
+    }
+
+    await read();
+    await blocks.refresh(widget.me);
+    await read();
+  }
+
+  /// WC-281: blocks the counterpart after a confirm, or unblocks them.
+  Future<void> _toggleBlock() async {
+    final blocks = _blocks;
+    if (blocks == null) return;
+    final l10n = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+    final block = !_blocked;
+    if (block) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(l10n.liteBlockUser),
+          content: Text(l10n.liteBlockUserConfirmBody),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              key: const Key('conversation_block_confirm'),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppTheme.statusError,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(0, 48),
+              ),
+              child: Text(l10n.liteBlockUser),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    try {
+      await blocks.setBlocked(
+        userId: widget.me,
+        otherUserId: widget.counterpartId,
+        blocked: block,
+      );
+    } on Object catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(localizeErrorCode(mapErrorToCode(e), l10n))),
+      );
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _blocked = block);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(block ? l10n.liteUserBlocked : l10n.liteUserUnblocked),
+      ),
+    );
+  }
+
+  /// WC-281: reports the counterpart to the admins, with a reason.
+  void _reportUser() {
+    showReportListingSheet(
+      context,
+      listingType: ReportedListingType.user,
+      listingId: widget.counterpartId,
+      reporterId: widget.me,
+    );
+  }
+
+  /// WC-281: whether the app above provides the report repository.
+  bool get _canReport {
+    try {
+      context.read<BaseListingReportRepository>();
+      return true;
+    } on Object {
+      return false;
+    }
   }
 
   Future<void> _loadContact() async {
@@ -277,6 +387,31 @@ class _ConversationViewState extends State<_ConversationView> {
               ),
             ),
           ],
+          // WC-281: Block or Unblock, and Report user.
+          if (Environment.lite && (_blocks != null || _canReport))
+            PopupMenuButton<String>(
+              key: const Key('conversation_menu'),
+              tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+              icon: const Icon(Icons.more_vert, color: AppTheme.ink),
+              onSelected: (value) =>
+                  value == 'block' ? _toggleBlock() : _reportUser(),
+              itemBuilder: (_) => [
+                if (_blocks != null)
+                  PopupMenuItem(
+                    key: const Key('conversation_menu_block'),
+                    value: 'block',
+                    child: Text(
+                      _blocked ? l10n.liteUnblockUser : l10n.liteBlockUser,
+                    ),
+                  ),
+                if (_canReport)
+                  PopupMenuItem(
+                    key: const Key('conversation_menu_report'),
+                    value: 'report',
+                    child: Text(l10n.liteReportUser),
+                  ),
+              ],
+            ),
         ],
       ),
     );
@@ -322,7 +457,18 @@ class _ConversationViewState extends State<_ConversationView> {
                       );
                     }
                     if (state is ConversationError) {
-                      return _EmptyThread(text: state.message);
+                      // WC-281: a refused Lite message says why (web sends
+                      // at once, so the refusal lands here).
+                      const refused = {
+                        AppErrorCode.messageRateLimited,
+                        AppErrorCode.messageBlocked,
+                        AppErrorCode.messageForbidden,
+                      };
+                      return _EmptyThread(
+                        text: refused.contains(state.code)
+                            ? localizeErrorCode(state.code, l10n)
+                            : state.message,
+                      );
                     }
                     return const Center(child: CircularProgressIndicator());
                   },

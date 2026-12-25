@@ -1148,6 +1148,36 @@ void main() {
       expect(rejections().single.message, message);
     });
 
+    // WC-281 (lite-mode.md sections 4 and 5): the Lite refusals are handled
+    // the same way.
+    for (final refusal in [
+      'MESSAGE_RATE_LIMITED: daily message limit reached',
+      'MESSAGE_BLOCKED: the recipient blocked the sender',
+    ]) {
+      test('${refusal.split(':').first} is permanent, undone and announced',
+          () async {
+        await enqueue(
+          'op-1',
+          entityType: 'message',
+          entityId: 'msg-1',
+          action: 'create',
+          data: '{"messageId":"msg-1","contextType":"crop"}',
+        );
+        replyWith([error('op-1', refusal)]);
+
+        await executor.executeBatch();
+        await waitFor(() => rejections().isNotEmpty);
+
+        expect(await isRejected('op-1'), isTrue);
+        expect(await syncQueue.retryFailed(), 0);
+        expect(reverts.single.$1.entityType, 'message');
+        expect(reverts.single.$2, refusal);
+        expect((await syncQueue.getOperation('op-1'))!.reverted, isTrue);
+        expect(await syncQueue.getFailedCount(), 0);
+        expect(rejections().single.message, refusal);
+      });
+    }
+
     test('MESSAGE_FORBIDDEN keeps retrying and is not undone', () async {
       await enqueue(
         'op-1',

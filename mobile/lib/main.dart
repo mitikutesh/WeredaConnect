@@ -34,6 +34,8 @@ import 'package:wereda_connect/features/live_trip/web_check_in_engine.dart';
 import 'package:wereda_connect/features/onboarding/bloc/onboarding_bloc.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_bloc.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_bloc.dart';
+import 'package:wereda_connect/features/user_block/data/web_user_block_repository.dart';
+import 'package:wereda_connect/features/user_block/domain/base_user_block_repository.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/l10n/fallback_material_localizations.dart';
 import 'package:wereda_connect/shared/providers/language_provider.dart';
@@ -217,6 +219,10 @@ Future<void> _runWeb({
         // FUP-67: a buyer's listing report goes straight to /sync on web.
         Provider<BaseListingReportRepository>.value(
           value: WebListingReportRepository(api: api),
+        ),
+        // WC-281: a block or unblock goes straight to /sync on web.
+        Provider<BaseUserBlockRepository>.value(
+          value: WebUserBlockRepository(api: api),
         ),
         // ESC-31: the signed-in farmer's or trucker's own reputation (HTTP,
         // with the last answer kept in localStorage).

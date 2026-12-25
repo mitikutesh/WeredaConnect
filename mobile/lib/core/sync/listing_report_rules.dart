@@ -12,7 +12,11 @@ const String listingReportEntityType = 'listing_report';
 /// What kind of listing is reported.
 enum ReportedListingType {
   crop('crop'),
-  trip('trip');
+  trip('trip'),
+
+  /// WC-281 (lite-mode.md section 5): a user is reported, by anyone they
+  /// sent a message or a request to. The listing id is the user's id.
+  user('user');
 
   const ReportedListingType(this.wire);
 

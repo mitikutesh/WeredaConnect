@@ -79,6 +79,8 @@ import 'package:wereda_connect/features/reputation/data/reputation_repository.da
 import 'package:wereda_connect/features/reputation/presentation/screens/my_reputation_screen.dart';
 import 'package:wereda_connect/features/trip_listing/data/repositories/trip_listing_repository.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_bloc.dart';
+import 'package:wereda_connect/features/user_block/data/user_block_repository.dart';
+import 'package:wereda_connect/features/user_block/domain/base_user_block_repository.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/l10n/fallback_material_localizations.dart';
 import 'package:wereda_connect/shared/providers/language_provider.dart';
@@ -486,6 +488,12 @@ class WeredaConnectApp extends StatelessWidget {
         // queue, so a report made offline goes out later.
         Provider<BaseListingReportRepository>(
           create: (_) => ListingReportRepository(syncQueue: syncQueue),
+        ),
+        // WC-281: a block or unblock is queued and sent by the sync queue,
+        // so one made offline goes out later.
+        Provider<BaseUserBlockRepository>(
+          create: (_) =>
+              UserBlockRepository(syncQueue: syncQueue, api: ApiClient()),
         ),
         // ESC-31: the signed-in farmer's or trucker's own reputation (HTTP,
         // with the last answer kept on the phone for offline reading).

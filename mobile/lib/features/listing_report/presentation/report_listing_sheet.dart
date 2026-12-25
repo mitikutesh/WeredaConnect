@@ -68,6 +68,8 @@ Future<void> showReportListingSheet(
   required String reporterId,
 }) async {
   final repository = context.read<BaseListingReportRepository>();
+  // WC-281: a user is reported with the same sheet and reasons.
+  final aboutUser = listingType == ReportedListingType.user;
   final messenger = ScaffoldMessenger.maybeOf(context);
   final l10n = AppLocalizations.of(context)!;
   final outcome = await showModalBottomSheet<ListingReportOutcome>(
@@ -90,7 +92,9 @@ Future<void> showReportListingSheet(
       content: Text(
         outcome == ListingReportOutcome.alreadyReported
             ? l10n.reportListingAlreadySent
-            : l10n.reportListingSent,
+            : aboutUser
+                ? l10n.liteReportUserSent
+                : l10n.reportListingSent,
       ),
     ),
   );
@@ -183,7 +187,9 @@ class _ReportListingSheetState extends State<ReportListingSheet> {
             Semantics(
               header: true,
               child: Text(
-                l10n.reportListingTitle,
+                widget.listingType == ReportedListingType.user
+                    ? l10n.liteReportUser
+                    : l10n.reportListingTitle,
                 // The pause sheet's title.
                 style: const TextStyle(
                   fontSize: 30,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
@@ -920,6 +921,73 @@ void main() {
         expect(text, l10n.contactClosedNote, reason: locale);
         expect(text, isNot(l10n.contactAfterEscrowNote), reason: locale);
         expect(text, isNot(l10n.errorChangeNotSaved), reason: locale);
+      }
+    });
+  });
+
+  // WC-281 (lite-mode.md sections 4 and 5): the Lite message refusals.
+  group('Lite message refusals', () {
+    const limited = 'MESSAGE_RATE_LIMITED: daily message limit reached';
+    const blocked = 'MESSAGE_BLOCKED: the recipient blocked the sender';
+    const forbidden = 'MESSAGE_FORBIDDEN: the buyer has not written yet';
+
+    test('web: the refused send has its own code', () {
+      expect(
+        mapErrorToCode(const SyncRejectedException(limited)),
+        AppErrorCode.messageRateLimited,
+      );
+      expect(
+        mapErrorToCode(const SyncRejectedException(blocked)),
+        AppErrorCode.messageBlocked,
+      );
+    });
+
+    test('mobile: the rejection snackbar has its own code', () {
+      expect(
+        syncRejectionErrorCode(
+          entityType: 'message',
+          action: 'create',
+          message: limited,
+        ),
+        AppErrorCode.messageRateLimited,
+      );
+      expect(
+        syncRejectionErrorCode(
+          entityType: 'message',
+          action: 'create',
+          message: blocked,
+        ),
+        AppErrorCode.messageBlocked,
+      );
+    });
+
+    test('MESSAGE_FORBIDDEN is explained on web in Lite only', () {
+      final before = mapErrorToCode(const SyncRejectedException(forbidden));
+      expect(before, isNot(AppErrorCode.messageForbidden));
+
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      expect(
+        mapErrorToCode(const SyncRejectedException(forbidden)),
+        AppErrorCode.messageForbidden,
+      );
+    });
+
+    test('each says why in all three languages', () async {
+      for (final locale in ['en', 'am', 'om']) {
+        final l10n = await AppLocalizations.delegate.load(Locale(locale));
+        expect(
+          localizeErrorCode(AppErrorCode.messageRateLimited, l10n),
+          l10n.liteMessageRateLimited,
+        );
+        expect(
+          localizeErrorCode(AppErrorCode.messageBlocked, l10n),
+          l10n.liteMessageBlocked,
+        );
+        expect(
+          localizeErrorCode(AppErrorCode.messageForbidden, l10n),
+          l10n.liteChatOwnerRepliesOnly,
+        );
       }
     });
   });

@@ -1,3 +1,4 @@
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
 import 'package:wereda_connect/core/security/security_events.dart';
 import 'package:wereda_connect/core/sync/handoff_check_in_rules.dart';
@@ -139,6 +140,14 @@ enum AppErrorCode {
   /// ESC-48: a message went into a thread whose contact is not open
   /// (`MESSAGE_CONTACT_LOCKED`); it was not sent.
   contactLocked,
+
+  /// WC-281: a Lite message was refused and not sent: the sender is over the
+  /// daily cap (`MESSAGE_RATE_LIMITED`), the recipient blocked the sender
+  /// (`MESSAGE_BLOCKED`), or, on web, the sender may not write in that
+  /// thread yet (`MESSAGE_FORBIDDEN`).
+  messageRateLimited,
+  messageBlocked,
+  messageForbidden,
 
   /// A response to an order came after its deadline
   /// (`ORDER_DEADLINE_PASSED`); nothing changed, or the local change was
@@ -460,8 +469,13 @@ AppErrorCode mapErrorToCode(Object error) {
         when isDeliveryGpsProximityMessage(message) =>
       _deliveryGpsErrorCode(message),
     SyncRejectedException(:final message)
-        when isContactLockedMessage(message) =>
-      AppErrorCode.contactLocked,
+        when isMessageRefusedMessage(message) =>
+      _messageRefusalErrorCode(message),
+    // WC-281: only a Lite listing thread has this refusal to explain (web
+    // sends at once and shows it).
+    SyncRejectedException(:final message)
+        when Environment.lite && message.startsWith(messageForbiddenCode) =>
+      AppErrorCode.messageForbidden,
     OrderCancelNotAllowedException() => AppErrorCode.orderCancelNotAllowed,
     CheckInNotAllowedException(:final code) => code,
     OrderActionNotAllowedException() => AppErrorCode.orderRefused,
@@ -566,6 +580,9 @@ String localizeErrorCode(
     AppErrorCode.orderCancelPaymentBusy => l10n.errorOrderCancelPaymentBusy,
     AppErrorCode.orderCancelPaymentHeld => l10n.errorOrderCancelPaymentHeld,
     AppErrorCode.contactLocked => l10n.contactClosedNote,
+    AppErrorCode.messageRateLimited => l10n.liteMessageRateLimited,
+    AppErrorCode.messageBlocked => l10n.liteMessageBlocked,
+    AppErrorCode.messageForbidden => l10n.liteChatOwnerRepliesOnly,
     AppErrorCode.deadlinePassed => l10n.errorDeadlinePassed,
     AppErrorCode.responseNotPending => l10n.errorResponseNotPending,
     AppErrorCode.tripNotEligible => l10n.errorTripNotEligible,
@@ -753,8 +770,8 @@ AppErrorCode syncRejectionErrorCode({
   if (isDeliveryGpsProximityMessage(message)) {
     return _deliveryGpsErrorCode(message);
   }
-  if (isContactLockedMessage(message)) {
-    return AppErrorCode.contactLocked;
+  if (isMessageRefusedMessage(message)) {
+    return _messageRefusalErrorCode(message);
   }
   if (isContactInTextMessage(message)) {
     return AppErrorCode.contactInText;
@@ -871,4 +888,14 @@ String localizeLoadError(AppErrorCode code, AppLocalizations l10n) {
     AppErrorCode.network || AppErrorCode.timeout => l10n.dataWillSyncWhenOnline,
     _ => localizeErrorCode(code, l10n),
   };
+}
+
+/// The code of a refused message ([isMessageRefusedMessage]).
+AppErrorCode _messageRefusalErrorCode(String? message) {
+  final text = message ?? '';
+  if (text.startsWith(messageRateLimitedCode)) {
+    return AppErrorCode.messageRateLimited;
+  }
+  if (text.startsWith(messageBlockedCode)) return AppErrorCode.messageBlocked;
+  return AppErrorCode.contactLocked;
 }
