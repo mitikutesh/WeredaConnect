@@ -126,7 +126,8 @@ void main() {
       expect(opened, [
         (
           Uri.parse(
-              'https://dev.weredaconnect.com/downloads/weredaconnect.apk'),
+            'https://dev.weredaconnect.com/downloads/weredaconnect.apk',
+          ),
           LaunchMode.externalApplication,
         ),
       ]);
