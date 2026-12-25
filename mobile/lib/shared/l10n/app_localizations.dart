@@ -12040,6 +12040,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your requests will appear here'**
   String get liteRequestsWillAppear;
+
+  /// Trucker My Trips tab and trip status label in Lite for a trip that is no longer open. Lite has no booking, transit or delivery state. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed'**
+  String get liteTripsClosed;
+
+  /// Label of the place field on the wanted crop form in Lite, where the full app says Deliver to. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Your area'**
+  String get liteYourArea;
+
+  /// Buyer browse line before the place name in Lite, where the full app says Deliver to. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Your area:'**
+  String get liteYourAreaLine;
+
+  /// Helper under the needed-by date on the wanted crop form in Lite. No transport or delivery is promised. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'We use this to find crops that fit your date'**
+  String get liteNeededByDateHint;
+
+  /// Role card line for a trucker in Lite: the platform does not deliver. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'List your trips so buyers can call you'**
+  String get liteTruckerDescription;
+
+  /// Role card line for a farmer in Lite: a farmer does not see trips or truckers. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'List crops for sale and hear from buyers'**
+  String get liteFarmerDescription;
+
+  /// My Crops card in Lite: a listing nobody has sent a request on; a number. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'{quantity} quintals, no requests yet'**
+  String liteMyCropsNoRequestsYet(String quantity);
+
+  /// My Crops card in Lite, short form after the quantity. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'no requests yet'**
+  String get liteMyCropsNoRequestsShort;
 }
 
 class _AppLocalizationsDelegate

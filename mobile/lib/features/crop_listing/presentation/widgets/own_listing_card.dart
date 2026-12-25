@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/trip_capacity.dart';
 import 'package:wereda_connect/core/utils/etb_format.dart';
 import 'package:wereda_connect/core/models/user.dart';
@@ -92,7 +93,10 @@ class OwnListingCard extends StatelessWidget {
             text: ' ${quintalsCountInParens(freeQuintals, l10n)}',
             style: _quintals,
           ),
-          TextSpan(text: ' · ${l10n.myCropsNoOrdersShort}'),
+          TextSpan(
+            text: ' · '
+                '${Environment.lite ? l10n.liteMyCropsNoRequestsShort : l10n.myCropsNoOrdersShort}',
+          ),
         ],
       );
     }

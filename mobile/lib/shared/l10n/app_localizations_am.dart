@@ -6962,4 +6962,30 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get liteRequestsWillAppear => 'ጥያቄዎችዎ እዚህ ይታያሉ';
+
+  @override
+  String get liteTripsClosed => 'ተዘግቷል';
+
+  @override
+  String get liteYourArea => 'አካባቢዎ';
+
+  @override
+  String get liteYourAreaLine => 'አካባቢዎ፦';
+
+  @override
+  String get liteNeededByDateHint => 'ከቀንዎ ጋር የሚስማሙ ሰብሎችን ለማግኘት እንጠቀምበታለን';
+
+  @override
+  String get liteTruckerDescription => 'ገዢዎች እንዲደውሉልዎ ጉዞዎችዎን ይዘርዝሩ';
+
+  @override
+  String get liteFarmerDescription => 'ሰብሎችን ለሽያጭ ይዘርዝሩ፣ ገዢዎች ያገኙዎታል';
+
+  @override
+  String liteMyCropsNoRequestsYet(String quantity) {
+    return '$quantity ኩንታል፣ እስካሁን ጥያቄ የለም';
+  }
+
+  @override
+  String get liteMyCropsNoRequestsShort => 'እስካሁን ጥያቄ የለም';
 }

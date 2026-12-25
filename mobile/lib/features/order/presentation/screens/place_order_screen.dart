@@ -337,8 +337,13 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
   /// ESC-31: the confirm is open. Place Order does nothing meanwhile.
   bool _confirming = false;
 
+  /// WC-281: why the last Send request failed (no internet, a refusal),
+  /// shown over the button until the next try.
+  String? _sendError;
+
   Future<void> _placeOrder() async {
     if (_placed || _confirming) return;
+    if (_sendError != null) setState(() => _sendError = null);
     final authState = context.read<AuthBloc>().state;
     if (authState is! AuthAuthenticated) return;
 
@@ -507,8 +512,16 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
               ),
             );
           } else if (state is OrderError) {
+            final text = localizeErrorCode(state.code, l10n);
+            if (_lite) {
+              // WC-281: said over the button, not in a snackbar. Inside a
+              // shell the snackbar is drawn by the outer scaffold, on top
+              // of Send request, and a screen reader got no label for it.
+              setState(() => _sendError = text);
+              return;
+            }
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(localizeErrorCode(state.code, l10n))),
+              SnackBar(content: Text(text)),
             );
           }
         },
@@ -827,8 +840,42 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
       bottomNavigationBar: BlocBuilder<OrderBloc, OrderState>(
         builder: (context, state) {
           final isLoading = state is OrderLoading || _placed;
+          final sendError = isLoading ? null : _sendError;
           return FwBottomActions(
             children: [
+              if (sendError != null) ...[
+                Semantics(
+                  key: const Key('place_order_send_error'),
+                  container: true,
+                  liveRegion: true,
+                  label: sendError,
+                  child: ExcludeSemantics(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.error_outline,
+                          size: 18,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            sendError,
+                            style: TextStyle(
+                              fontSize: 14,
+                              height: 1.4,
+                              fontWeight: FontWeight.w600,
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
               FilledButton(
                 onPressed: isLoading ||
                         _quantity <= 0 ||

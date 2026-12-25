@@ -477,7 +477,10 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
   String _orderedDetail(CropListing listing, AppLocalizations l10n) {
     final ordered = _orderedByListing[listing.listingId] ?? 0;
     if (ordered <= 0) {
-      return l10n.myCropsNoOrdersYet(formatQuintals(listing.quantity));
+      final quintals = formatQuintals(listing.quantity);
+      return Environment.lite
+          ? l10n.liteMyCropsNoRequestsYet(quintals)
+          : l10n.myCropsNoOrdersYet(quintals);
     }
     return l10n.myCropsOrderedOf(
       formatQuintals(ordered),

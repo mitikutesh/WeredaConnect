@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/schemas/trip.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
@@ -267,6 +268,42 @@ void main() {
       verifyNever(
         () => tripListingBloc.add(any(that: isA<FilterTrips>())),
       );
+    });
+
+    // WC-281: a Lite trip is never booked, on the road or delivered.
+    testWidgets('Lite trucker: the pills are All, Open and Closed',
+        (tester) async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      tester.view.physicalSize = const Size(500, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final trips = [
+        ownTrip('t1', 'Meki'),
+        ownTrip('t2', 'Ziway', inDays: 3),
+        ownTrip('t3', 'Adama')..status = TripStatus.inTransit,
+        ownTrip('t4', 'Mojo')..status = TripStatus.cancelled,
+      ];
+      when(() => tripListingBloc.state).thenReturn(TripsLoaded(trips: trips));
+      when(() => tripListingBloc.stream)
+          .thenAnswer((_) => Stream.value(TripsLoaded(trips: trips)));
+
+      await tester.pumpWidget(buildTestWidget());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Open · 2'), findsOneWidget);
+      expect(find.textContaining('In Transit'), findsNothing);
+      expect(find.textContaining('Delivered'), findsNothing);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('my_trips_status_switch')),
+          matching: find.text('Closed'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(TripCard), findsNWidgets(2));
+      expect(find.textContaining('In Transit'), findsNothing);
     });
 
     testWidgets('buyer: every open trip, in the buyer colour, no status pills',

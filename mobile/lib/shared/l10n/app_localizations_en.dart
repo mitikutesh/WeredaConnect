@@ -7137,4 +7137,32 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get liteRequestsWillAppear => 'Your requests will appear here';
+
+  @override
+  String get liteTripsClosed => 'Closed';
+
+  @override
+  String get liteYourArea => 'Your area';
+
+  @override
+  String get liteYourAreaLine => 'Your area:';
+
+  @override
+  String get liteNeededByDateHint =>
+      'We use this to find crops that fit your date';
+
+  @override
+  String get liteTruckerDescription => 'List your trips so buyers can call you';
+
+  @override
+  String get liteFarmerDescription =>
+      'List crops for sale and hear from buyers';
+
+  @override
+  String liteMyCropsNoRequestsYet(String quantity) {
+    return '$quantity quintals, no requests yet';
+  }
+
+  @override
+  String get liteMyCropsNoRequestsShort => 'no requests yet';
 }

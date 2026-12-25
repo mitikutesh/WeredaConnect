@@ -83,8 +83,8 @@ const _tokens = AuthTokens(
 /// allowed: the Lite notes tell the two people to agree on it themselves.
 /// So is "deliver goods", what a trucker does, in the role picker.
 final _fullAppOnly = RegExp(
-  r'fayda|escrow|wallet|deliver(y|ies|ed)|\bqr\b|commission|refund|dispute|'
-  r'payout|'
+  r'fayda|escrow|wallet|deliver|\bqr\b|commission|refund|dispute|'
+  r'payout|find truckers|can book|no orders|\breject\b|'
   r'\bpay\b|pay now|payments|payment history|under review|national id|'
   r'licen[cs]e|place order|in transit',
   caseSensitive: false,

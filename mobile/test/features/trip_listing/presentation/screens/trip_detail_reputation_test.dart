@@ -175,8 +175,8 @@ void main() {
         expect(find.text(_lowInfo), findsOneWidget);
       });
 
-      // WC-281: the line speaks of paid orders, which Lite does not have.
-      testWidgets('Lite keeps the label and drops its line', (tester) async {
+      // WC-281: reputation is silent in Lite.
+      testWidgets('Lite shows neither the label nor its line', (tester) async {
         Environment.debugLiteOverride = true;
         addTearDown(() => Environment.debugLiteOverride = null);
         signIn('buyer-001', UserRole.buyer);
@@ -186,7 +186,8 @@ void main() {
 
         await open(tester, trip!);
 
-        expect(find.text('Low reputation'), findsOneWidget);
+        expect(find.text('Low reputation'), findsNothing);
+        expect(find.byType(LowReputationPill), findsNothing);
         expect(find.text(_lowInfo), findsNothing);
         expect(find.textContaining('paid'), findsNothing);
       });

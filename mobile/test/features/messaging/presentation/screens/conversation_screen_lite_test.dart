@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
 import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
+import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/message.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
@@ -17,6 +18,7 @@ import 'package:wereda_connect/features/listing_report/domain/base_listing_repor
 import 'package:wereda_connect/features/messaging/domain/conversation_context_resolver.dart';
 import 'package:wereda_connect/features/messaging/domain/repositories/base_message_repository.dart';
 import 'package:wereda_connect/features/messaging/presentation/bloc/inbox_bloc.dart';
+import 'package:wereda_connect/features/messaging/presentation/bloc/inbox_event.dart';
 import 'package:wereda_connect/features/messaging/presentation/bloc/inbox_state.dart';
 import 'package:wereda_connect/features/messaging/presentation/screens/conversation_screen.dart';
 import 'package:wereda_connect/features/user_block/domain/base_user_block_repository.dart';
@@ -82,6 +84,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(ReportedListingType.user);
     registerFallbackValue(ListingReportReason.scam);
+    registerFallbackValue(const InboxPollRequested());
   });
 
   setUp(() {
@@ -213,23 +216,70 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('Lite: says why in a snackbar and keeps the thread',
-        (tester) async {
-      refuseWith('MESSAGE_RATE_LIMITED: daily limit');
-      await show(tester, 'crop', 'crop-1');
-      expect(find.text('Still available'), findsOneWidget);
+    // Every refusal the Lite server can answer a message with, and one the
+    // app does not know: the app's own words, never an exception's text,
+    // and the loaded thread stays.
+    for (final refusal in [
+      'MESSAGE_CONTACT_LOCKED: This request is closed.',
+      'MESSAGE_BLOCKED: The recipient is not accepting messages.',
+      'MESSAGE_RATE_LIMITED: daily limit',
+      'MESSAGE_FORBIDDEN: the owner replies only',
+      'MESSAGE_VALIDATION: This listing is no longer available.',
+      'SOMETHING_NEW: a refusal this build has never heard of',
+    ]) {
+      final code = refusal.split(':').first;
+      testWidgets('Lite, $code: a localized snackbar, the thread stays',
+          (tester) async {
+        refuseWith(refusal);
+        await show(tester, 'crop', 'crop-1');
+        expect(find.text('Still available'), findsOneWidget);
 
-      await send(tester);
+        await send(tester);
 
+        final expected = localizeErrorCode(
+          mapErrorToCode(SyncRejectedException(refusal)),
+          en,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(SnackBar),
+            matching: find.text(expected),
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Exception'), findsNothing);
+        expect(find.textContaining(code), findsNothing);
+        expect(find.text('Still available'), findsOneWidget);
+        expect(find.byType(TextField), findsOneWidget);
+      });
+    }
+
+    testWidgets('Lite: each known refusal has its own text', (tester) async {
+      String text(String refusal) => localizeErrorCode(
+            mapErrorToCode(SyncRejectedException(refusal)),
+            en,
+          );
+
+      expect(text('MESSAGE_CONTACT_LOCKED: x'), en.contactClosedNote);
+      expect(text('MESSAGE_BLOCKED: x'), en.liteMessageBlocked);
+      expect(text('MESSAGE_RATE_LIMITED: x'), en.liteMessageRateLimited);
+      expect(text('MESSAGE_FORBIDDEN: x'), en.liteChatOwnerRepliesOnly);
       expect(
-        find.descendant(
-          of: find.byType(SnackBar),
-          matching: find.text(en.liteMessageRateLimited),
-        ),
-        findsOneWidget,
+        text('MESSAGE_VALIDATION: Listing not found.'),
+        en.liteMessageListingGone,
       );
-      expect(find.text('Still available'), findsOneWidget);
-      expect(find.byType(TextField), findsOneWidget);
+    });
+
+    testWidgets('Lite: a thread that never loaded shows no raw error',
+        (tester) async {
+      when(() => repository.loadThread(any())).thenAnswer(
+        (_) async => throw const NetworkException('SocketException: boom'),
+      );
+
+      await show(tester, 'crop', 'crop-1');
+
+      expect(find.text(en.noInternetConnection), findsOneWidget);
+      expect(find.textContaining('Exception'), findsNothing);
     });
 
     testWidgets('the full app keeps its error page', (tester) async {
@@ -243,6 +293,102 @@ void main() {
 
       expect(find.byType(SnackBar), findsNothing);
       expect(find.text('Still available'), findsNothing);
+    });
+  });
+
+  // Chat is the product in Lite: no waiting for the app's one-minute poll.
+  group('refreshing an open thread', () {
+    int polls() => verify(
+          () => inboxBloc.add(any(that: isA<InboxPollRequested>())),
+        ).callCount;
+
+    setUp(() {
+      when(
+        () => repository.sendMessage(
+          contextType: any(named: 'contextType'),
+          contextId: any(named: 'contextId'),
+          senderId: any(named: 'senderId'),
+          senderName: any(named: 'senderName'),
+          recipientId: any(named: 'recipientId'),
+          recipientName: any(named: 'recipientName'),
+          body: any(named: 'body'),
+        ),
+      ).thenAnswer((_) async => Message());
+    });
+
+    testWidgets('asks the server right after a message is sent',
+        (tester) async {
+      await show(tester, 'crop', 'crop-1');
+      verifyNever(() => inboxBloc.add(any()));
+
+      await tester.enterText(find.byType(TextField), 'Hello');
+      await tester.tap(find.byIcon(Icons.send));
+      await tester.pumpAndSettle();
+
+      expect(polls(), 1);
+    });
+
+    testWidgets('asks every 20 seconds while open, and stops when closed',
+        (tester) async {
+      await show(tester, 'crop', 'crop-1');
+
+      await tester.pump(const Duration(seconds: 19));
+      verifyNever(() => inboxBloc.add(any()));
+      await tester.pump(const Duration(seconds: 1));
+      expect(polls(), 1);
+      await tester.pump(const Duration(seconds: 20));
+      expect(polls(), 1);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(minutes: 2));
+      verifyNever(() => inboxBloc.add(any()));
+    });
+
+    testWidgets('stops in the background and catches up on return',
+        (tester) async {
+      await show(tester, 'crop', 'crop-1');
+
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump(const Duration(minutes: 2));
+      verifyNever(() => inboxBloc.add(any()));
+
+      for (final state in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      expect(polls(), 1);
+      await tester.pump(const Duration(seconds: 20));
+      expect(polls(), 1);
+    });
+
+    testWidgets('the full app leaves it to the inbox poll', (tester) async {
+      Environment.debugLiteOverride = false;
+      resolver.order = _request(OrderStatus.accepted)..contactOpen = true;
+      await show(tester, 'order', 'order-1');
+
+      await tester.enterText(find.byType(TextField), 'Hello');
+      await tester.tap(find.byIcon(Icons.send));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(minutes: 2));
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+
+      verifyNever(() => inboxBloc.add(any()));
     });
   });
 

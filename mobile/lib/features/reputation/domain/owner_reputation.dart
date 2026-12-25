@@ -1,3 +1,4 @@
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/crop_listing.dart';
 import 'package:wereda_connect/core/models/trip.dart';
 
@@ -53,7 +54,11 @@ class OwnerReputation {
   /// Whether buyers are shown the "Low reputation" label. The public tier is
   /// `good` or `low`; a `restricted` that ever reached a client reads as low
   /// too, as the contract's public tier does. No other tier name is shown.
-  bool get isLow => tier == 'low' || tier == 'restricted';
+  ///
+  /// Never in Lite (WC-281): reputation is silent there, so no label, line
+  /// or dialog is shown from a tier an older row may still carry.
+  bool get isLow =>
+      !Environment.lite && (tier == 'low' || tier == 'restricted');
 
   /// The rating to show: the effective rating, only with ratings behind it.
   double? get rating => effectiveRating != null && (ratingCount ?? 0) > 0
