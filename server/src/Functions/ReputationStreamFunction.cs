@@ -37,7 +37,17 @@ public class ReputationStreamFunction
     public const string ParkedToken = "REPUTATION_PARKED";
     public const string ParkFailedToken = "REPUTATION_PARK_FAILED";
 
+    public const string LiteToken = "REPUTATION_STREAM_LITE";
+
     private static bool _disabledLogged;
+    private static bool _liteLogged;
+
+    /// <summary>
+    /// WC-281 (lite-mode.md 1.1.0 section 7): <c>PAYMENTS_ENABLED</c>. Off, the stream writes nothing
+    /// at all, neither an event nor a conduct stamp: a <c>settled</c> request moved no money, and two
+    /// accounts could trade completions for credit. Defaults to the env flag; tests set it.
+    /// </summary>
+    public bool PaymentsEnabled { get; init; } = LiteFlags.PaymentsEnabled;
 
     private readonly ReputationRecordProcessor? _processor;
     private readonly IAmazonSQS? _sqs;
@@ -117,6 +127,17 @@ public class ReputationStreamFunction
     /// </summary>
     public async Task<StreamBatchResponse> ProcessBatchAsync(Stream input, ILambdaContext context)
     {
+        if (!PaymentsEnabled)
+        {
+            if (!_liteLogged)
+            {
+                context.Logger.LogInformation($"{LiteToken}: payments are off; records are acknowledged without a write.");
+                _liteLogged = true;
+            }
+
+            return new StreamBatchResponse();
+        }
+
         var failures = new List<StreamBatchItemFailure>();
         var penalties = _penaltiesEnabled && _processor != null;
         if (!penalties && _conduct == null)

@@ -28,6 +28,19 @@ public class RegisterFunction
     private const int VerificationTokenJtiTtlSeconds = 45 * 60;
     internal const int IpMaxPerHour = 10;
 
+    /// <summary>WC-281: the per-IP cap without Fayda (mobile carriers put many phones behind one address).</summary>
+    internal const int LiteIpMaxPerHour = 30;
+
+    /// <summary>
+    /// WC-281 (lite-mode.md section 1): <c>FAYDA_REQUIRED</c>. Off, a Fayda token is neither asked for nor
+    /// read (not validated, not burned, no Fayda field written) and the phone is always proven by the SMS
+    /// code. Defaults to the env flag; tests set it.
+    /// </summary>
+    internal bool FaydaRequired { get; init; } = LiteFlags.FaydaRequired;
+
+    /// <summary>WC-281 (lite-mode.md section 4): <c>PAYMENTS_ENABLED</c>. Off, profile text may hold a phone number.</summary>
+    internal bool PaymentsEnabled { get; init; } = LiteFlags.PaymentsEnabled;
+
     private readonly ICognitoAuthService _authService;
     private readonly IFaydaOidcService _faydaService;
     private readonly IUserRepository _userRepository;
@@ -133,18 +146,26 @@ public class RegisterFunction
         }
 
         // Validate
-        var validation = RequestValidator.ValidateRegisterRequest(registerRequest);
+        var validation = RequestValidator.ValidateRegisterRequest(
+            registerRequest, faydaRequired: FaydaRequired, screenContactInText: PaymentsEnabled);
         if (!validation.IsValid)
         {
             return LambdaResponse.ValidationError(validation);
+        }
+
+        // WC-281: without Fayda a token that is sent is ignored, so nothing below reads it.
+        if (!FaydaRequired && registerRequest!.FaydaVerificationToken != null)
+        {
+            registerRequest = registerRequest with { FaydaVerificationToken = null };
         }
 
         var correlationId = AuditLogger.GetCorrelationId(request);
         var sourceIp = AuditLogger.GetSourceIp(request);
         var phone = registerRequest!.PhoneNumber;
 
-        // Per-IP cap: bulk account creation from one address (10 per hour).
-        var ipCheck = await _rateLimitService.CheckIpAllowedAsync(sourceIp, "register", IpMaxPerHour, 3600);
+        // Per-IP cap: bulk account creation from one address (10 per hour; 30 without Fayda, WC-281).
+        var ipCheck = await _rateLimitService.CheckIpAllowedAsync(
+            sourceIp, "register", FaydaRequired ? IpMaxPerHour : LiteIpMaxPerHour, 3600);
         if (!ipCheck.IsSuccess)
         {
             AuditLogger.LogSecurity("REGISTER_IP_RATE_LIMITED", correlationId: correlationId,

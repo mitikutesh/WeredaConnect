@@ -316,8 +316,13 @@ public static partial class RequestValidator
 
     /// <summary>
     /// Combined validation for POST /auth/register request.
+    /// WC-281 (lite-mode.md section 1): with <paramref name="faydaRequired"/> off no Fayda token is
+    /// asked for (no <c>AUTH_021</c>) and a non-empty display name is required instead, since no Fayda
+    /// name will be there. With <paramref name="screenContactInText"/> off (Lite, section 4) the
+    /// <c>AUTH_027</c> phone screen of the profile text does not run. Both default to the full app.
     /// </summary>
-    public static ValidationResult ValidateRegisterRequest(RegisterRequest? request)
+    public static ValidationResult ValidateRegisterRequest(
+        RegisterRequest? request, bool faydaRequired = true, bool screenContactInText = true)
     {
         if (request is null)
         {
@@ -459,7 +464,7 @@ public static partial class RequestValidator
                 ("woreda", request.Woreda),
                 ("companyName", request.CompanyName),
             }
-            .Where(f => ContactInText.ContainsPhoneNumber(f.Text))
+            .Where(f => screenContactInText && ContactInText.ContainsPhoneNumber(f.Text))
             .Select(f => f.Field)
             .ToList();
         if (contactFields.Count > 0)
@@ -475,13 +480,25 @@ public static partial class RequestValidator
 
         // Registration goes through Fayda only (auth-api 2.2.0). Checked last so a
         // malformed form still reports its own field first.
-        if (string.IsNullOrWhiteSpace(request.FaydaVerificationToken))
+        if (faydaRequired && string.IsNullOrWhiteSpace(request.FaydaVerificationToken))
         {
             errors.Add(new ValidationError
             {
                 Field = "faydaVerificationToken",
                 Code = "AUTH_021",
                 Message = "Fayda verification is required to register."
+            });
+        }
+
+        // WC-281: without Fayda the display name is the only name the account will have, and crop,
+        // trip and request creation refuse a profile without one.
+        if (!faydaRequired && string.IsNullOrWhiteSpace(request.DisplayName))
+        {
+            errors.Add(new ValidationError
+            {
+                Field = "displayName",
+                Code = "AUTH_007",
+                Message = "displayName is required."
             });
         }
 

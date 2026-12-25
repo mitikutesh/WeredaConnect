@@ -18,6 +18,9 @@ public static class ListingReportRules
     public const string ListingCrop = "crop";
     public const string ListingTrip = "trip";
 
+    /// <summary>WC-281 (lite-mode.md section 5): a report about a user, taken only in Lite; <c>listingId</c> is the user's id.</summary>
+    public const string ListingUser = "user";
+
     /// <summary>Reports a buyer may send per UTC day; more are refused (the duplicate of one already sent is not counted).</summary>
     public const int DailyLimit = 10;
 
@@ -68,7 +71,8 @@ public static class ListingReportRules
     /// Reads and checks the payload. Returns the problems found (empty when valid); <paramref name="input"/>
     /// is set only when there are none.
     /// </summary>
-    public static List<string> Parse(string entityId, Dictionary<string, object> data, out ListingReportInput? input)
+    public static List<string> Parse(
+        string entityId, Dictionary<string, object> data, out ListingReportInput? input, bool allowUser = false)
     {
         input = null;
         var errors = new List<string>();
@@ -80,9 +84,9 @@ public static class ListingReportRules
         }
 
         var listingType = ReadString(data, "listingType");
-        if (listingType is not (ListingCrop or ListingTrip))
+        if (listingType is not (ListingCrop or ListingTrip) && !(allowUser && listingType == ListingUser))
         {
-            errors.Add("listingType must be crop or trip.");
+            errors.Add(allowUser ? "listingType must be crop, trip or user." : "listingType must be crop or trip.");
             listingType = null;
         }
 
