@@ -1,7 +1,7 @@
 # Lite Mode Contract (no Fayda, no escrow, meet-and-talk marketplace)
 
 ## Version
-1.1.0
+1.1.1
 
 ## Parties
 - **Mobile / Web** (client): built with the compile-time define `LITE=true`. Mobile and web are a platform pair and ship together.
@@ -75,6 +75,8 @@ accepted → settled | cancelled
 - Deliveries: a `delivery` create or update through `/sync` is refused with `DELIVERY_NOT_AVAILABLE`. No QR, no live trip, no dispute.
 - Ratings: allowed on a `settled` request, buyer and farmer rate each other. Truckers are not part of a request and cannot be rated in Lite.
 - Money fields on the order row (`commission`, payment and escrow fields) stay in the shape of the full app, empty or 0.
+- Orders of the full app (1.1.1): Lite runs on tables that may hold orders the full app took money for (a money status, `paymentVerifiedAt`, `paymentSubmittedAt`, `cbeTransactionId`, or any Telebirr or escrow field). Lite never moves such a row: a status write on it is refused with `ORDER_STATUS_NOT_AVAILABLE`, the expiry cron skips it, and it still blocks listing and account deletion as in the full app. A `settled` one can still be rated. Clients show it read-only with a neutral note.
+- A request cannot ask for more than the listing holds (`ORDER_VALIDATION`), as in the full app.
 
 ## 3. Contact reveal (new)
 
@@ -141,5 +143,6 @@ KYC and Fayda step-up checks, payer and payment fraud rules, clean-delivery cred
 
 ## Changelog
 
+- 1.1.1 (2026-12-25): after the journey simulation. Orders of the full app are never moved by Lite.
 - 1.1.0 (2026-12-25): after the server review. Request phones only at `accepted` and `settled`, none when blocked; a blocked buyer cannot send a request; 20 requests per buyer per day; the reveal route is rate limited per minute; a buyer's first listing message needs an active listing; the reputation stream is silent; the message caps fail closed.
 - 1.0.0 (2026-12-25): first version.
