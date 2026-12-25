@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/core/security/app_lock_service.dart';
 import 'package:wereda_connect/core/security/local_auth_gate.dart';
@@ -88,6 +89,19 @@ void main() {
     'phone': Size(400, 3000),
     'wide': Size(1280, 3000),
   };
+
+  // WC-281: the manual describes the full app; Lite hides its entry.
+  for (final role in UserRole.values) {
+    testWidgets('Lite, ${role.name}: no Help entry', (tester) async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      when(() => bloc.state).thenReturn(_signedIn(role));
+      await pump(tester, layouts['phone']!);
+
+      expect(entry, findsNothing);
+      expect(find.byKey(const Key('profile_delete_account')), findsOneWidget);
+    });
+  }
 
   for (final role in UserRole.values) {
     for (final MapEntry(key: layout, value: size) in layouts.entries) {

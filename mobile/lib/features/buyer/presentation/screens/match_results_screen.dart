@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/utils/etb_format.dart';
 import 'package:wereda_connect/core/models/trip_capacity.dart';
 import 'package:wereda_connect/core/database/isar_service.dart'
@@ -319,7 +320,10 @@ class _MatchResultsBody extends StatelessWidget {
                         );
                         // ESC-15: the trip's trucker is asked to commit,
                         // so with several trucks the buyer picks one.
-                        final trips = match.suggestedTrips;
+                        // WC-281: a Lite request carries no transport.
+                        final trips = Environment.lite
+                            ? const <Trip>[]
+                            : match.suggestedTrips;
                         final Trip? trip;
                         if (trips.length > 1) {
                           trip = await showChooseTripSheet(context, trips);

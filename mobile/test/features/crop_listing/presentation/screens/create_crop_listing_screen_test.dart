@@ -7,6 +7,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
 import 'package:wereda_connect/core/models/crop_listing.dart';
 import 'package:wereda_connect/core/models/place.dart';
@@ -103,6 +104,17 @@ void main() {
   }
 
   group('CreateCropListingScreen', () {
+    // WC-281: Lite has no escrow to wait for before contact opens.
+    testWidgets('Lite: no escrow note under the description', (tester) async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      await tester.pumpWidget(buildTestWidget());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Description'), findsOneWidget);
+      expect(find.textContaining('escrow'), findsNothing);
+    });
+
     testWidgets('renders form fields', (tester) async {
       await tester.pumpWidget(buildTestWidget());
       await tester.pumpAndSettle();

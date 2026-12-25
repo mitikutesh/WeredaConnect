@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
 import 'package:wereda_connect/core/sync/listing_report_rules.dart';
@@ -68,6 +69,8 @@ Future<void> showReportListingSheet(
   required String reporterId,
 }) async {
   final repository = context.read<BaseListingReportRepository>();
+  // WC-281: a user is reported with the same sheet and reasons.
+  final aboutUser = listingType == ReportedListingType.user;
   final messenger = ScaffoldMessenger.maybeOf(context);
   final l10n = AppLocalizations.of(context)!;
   final outcome = await showModalBottomSheet<ListingReportOutcome>(
@@ -90,7 +93,9 @@ Future<void> showReportListingSheet(
       content: Text(
         outcome == ListingReportOutcome.alreadyReported
             ? l10n.reportListingAlreadySent
-            : l10n.reportListingSent,
+            : aboutUser
+                ? l10n.liteReportUserSent
+                : l10n.reportListingSent,
       ),
     ),
   );
@@ -120,6 +125,14 @@ class ReportListingSheet extends StatefulWidget {
 
 class _ReportListingSheetState extends State<ReportListingSheet> {
   ListingReportReason? _reason;
+
+  /// The reasons offered. Not "shares a phone number" in Lite, where the
+  /// two sides call each other.
+  static List<ListingReportReason> get _reasons => [
+        for (final reason in ListingReportReason.values)
+          if (!Environment.lite || reason != ListingReportReason.contactInfo)
+            reason,
+      ];
   bool _sending = false;
   String? _error;
 
@@ -183,7 +196,9 @@ class _ReportListingSheetState extends State<ReportListingSheet> {
             Semantics(
               header: true,
               child: Text(
-                l10n.reportListingTitle,
+                widget.listingType == ReportedListingType.user
+                    ? l10n.liteReportUser
+                    : l10n.reportListingTitle,
                 // The pause sheet's title.
                 style: const TextStyle(
                   fontSize: 30,
@@ -213,7 +228,7 @@ class _ReportListingSheetState extends State<ReportListingSheet> {
               },
               child: Column(
                 children: [
-                  for (final (i, reason) in ListingReportReason.values.indexed)
+                  for (final (i, reason) in _reasons.indexed)
                     Padding(
                       padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
                       child: _ReasonRow(

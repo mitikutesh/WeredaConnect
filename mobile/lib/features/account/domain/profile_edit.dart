@@ -164,7 +164,7 @@ ProfileFieldError? profileFieldError(String? value, {bool isName = false}) {
     return ProfileFieldError.nameUnavailable;
   }
   // FUP-52: the same detector as the server.
-  if (containsPhoneNumber(text)) return ProfileFieldError.contactInText;
+  if (refusesContactInText(text)) return ProfileFieldError.contactInText;
   return null;
 }
 

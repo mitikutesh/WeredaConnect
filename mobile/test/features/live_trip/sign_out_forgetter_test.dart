@@ -3,17 +3,24 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:wereda_connect/core/auth/auth_service.dart';
 import 'package:wereda_connect/core/auth/models/auth_result.dart';
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
 import 'package:wereda_connect/core/auth/offline_auth_cache.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
+import 'package:wereda_connect/features/contact/data/revealed_contact_store.dart';
+import 'package:wereda_connect/features/contact/lite_session_watcher.dart';
 import 'package:wereda_connect/features/delivery_verification/data/services/dropoff_handoff_store.dart';
 import 'package:wereda_connect/features/live_trip/sign_out_forgetter.dart';
+import 'package:wereda_connect/features/user_block/domain/base_user_block_repository.dart';
+
+import '../../helpers/wait_for.dart' as wait;
 
 class _MockAuthService extends Mock implements AuthService {}
 
@@ -33,6 +40,8 @@ final Map<String, String> _storage = {};
 /// a deleted account only. A session that lapsed (the 48 h offline window
 /// at start, a refresh token the server refused) keeps them: nothing can
 /// renew the drop-off code after pickup.
+class _MockBlocks extends Mock implements BaseUserBlockRepository {}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -196,6 +205,168 @@ void main() {
 
     expect(await handoffs.read(_trucker, 'd-1'), isNotNull);
     expect(tracksForgotten, isEmpty);
+  });
+
+  test(
+      'WC-281: the numbers a Lite buyer revealed are dropped too, even '
+      'when the reputation clear fails', () async {
+    final forgotten = <String>[];
+    final forget = signOutForgetter(
+      handoffs,
+      forgetTrackSnapshots: (_) async {},
+      forgetReputation: (_) async => throw StateError('reputation broken'),
+      forgetRevealedContacts: (userId) async => forgotten.add(userId),
+    );
+
+    await expectLater(forget(_trucker), throwsStateError);
+
+    expect(forgotten, [_trucker]);
+  });
+
+  test(
+      'WC-281: the blocked users list is dropped too, even when the '
+      'revealed numbers clear fails', () async {
+    final forgotten = <String>[];
+    final forget = signOutForgetter(
+      handoffs,
+      forgetTrackSnapshots: (_) async {},
+      forgetReputation: (_) async {},
+      forgetRevealedContacts: (_) async => throw StateError('store broken'),
+      forgetBlockedUsers: (userId) async => forgotten.add(userId),
+    );
+
+    await expectLater(forget(_trucker), throwsStateError);
+
+    expect(forgotten, [_trucker]);
+  });
+
+  test(
+      'WC-281: a logout through the AuthBloc wipes the revealed numbers '
+      'and the blocked users list from the device', () async {
+    SharedPreferences.setMockInitialValues({
+      '${BaseUserBlockRepository.keyPrefix}$_trucker': ['user-9'],
+      '${BaseUserBlockRepository.keyPrefix}other': ['user-8'],
+    });
+    RevealedContactStore.debugStorageOverride =
+        const PreferencesRevealedContactStorage();
+    addTearDown(() => RevealedContactStore.debugStorageOverride = null);
+    const contact =
+        RevealedContact(ownerId: 'f', displayName: 'K', phone: '+2519');
+    final store = RevealedContactStore();
+    await store.write(_trucker, 'crop', 'crop-1', contact);
+    await store.markDisclaimerSeen(_trucker);
+    await store.write('other', 'crop', 'crop-1', contact);
+    // The app's own forgetter, with the real contact and block stores.
+    final bloc = AuthBloc(
+      authService: service,
+      offlineCache: cache,
+      sessionExpired: sessionExpired.stream,
+      forgetTrackSnapshots: signOutForgetter(
+        handoffs,
+        forgetTrackSnapshots: (_) async {},
+        forgetReputation: (_) async {},
+      ),
+    );
+    addTearDown(bloc.close);
+    bloc.add(
+      const AuthLoginRequested(phoneNumber: _phone, password: 'Secret123'),
+    );
+    await waitFor(bloc, (s) => s is AuthAuthenticated);
+
+    bloc.add(const AuthLogoutRequested());
+    await waitFor(bloc, (s) => s is AuthUnauthenticated);
+
+    expect(await store.read(_trucker, 'crop', 'crop-1'), isNull);
+    expect(await store.disclaimerSeen(_trucker), isFalse);
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getStringList('${BaseUserBlockRepository.keyPrefix}$_trucker'),
+      isNull,
+    );
+    // Another user of the same phone keeps theirs.
+    expect(await store.read('other', 'crop', 'crop-1'), isNotNull);
+    expect(
+      prefs.getStringList('${BaseUserBlockRepository.keyPrefix}other'),
+      ['user-8'],
+    );
+  });
+
+  // Web keeps the numbers in the browser's storage (the preferences) and
+  // has the same session watcher as the phone.
+  group('WC-281: the Lite session watcher on the AuthBloc (web storage)', () {
+    const contact =
+        RevealedContact(ownerId: 'f', displayName: 'K', phone: '+2519');
+    late RevealedContactStore store;
+    late _MockBlocks blocks;
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      Environment.debugLiteOverride = true;
+      store = RevealedContactStore(
+        storage: const PreferencesRevealedContactStorage(),
+      );
+      blocks = _MockBlocks();
+      when(() => blocks.refresh(any())).thenAnswer((_) async {});
+    });
+
+    tearDown(() => Environment.debugLiteOverride = null);
+
+    Future<AuthBloc> watched() async {
+      final bloc = build();
+      final sub = watchLiteSession(
+        bloc.stream,
+        blocks: blocks,
+        contacts: store,
+        initial: bloc.state,
+      );
+      addTearDown(() => sub?.cancel());
+      bloc.add(
+        const AuthLoginRequested(phoneNumber: _phone, password: 'Secret123'),
+      );
+      await waitFor(bloc, (s) => s is AuthAuthenticated);
+      return bloc;
+    }
+
+    Future<void> gone() => wait.waitFor(
+          () async => await store.read(_trucker, 'crop', 'crop-1') == null,
+        );
+
+    test('a sign-in drops what another user left and reads the block list',
+        () async {
+      await store.write('someone-else', 'crop', 'crop-1', contact);
+
+      await watched();
+      await wait.waitFor(
+        () async => await store.read('someone-else', 'crop', 'crop-1') == null,
+      );
+
+      expect(await store.read('someone-else', 'crop', 'crop-1'), isNull);
+      verify(() => blocks.refresh(_trucker)).called(1);
+    });
+
+    test('a logout drops the numbers that user revealed', () async {
+      final bloc = await watched();
+      await store.write(_trucker, 'crop', 'crop-1', contact);
+
+      bloc.add(const AuthLogoutRequested());
+      await waitFor(bloc, (s) => s is AuthUnauthenticated);
+      await gone();
+
+      expect(await store.read(_trucker, 'crop', 'crop-1'), isNull);
+    });
+
+    test('a session the server ended drops them too', () async {
+      final bloc = await watched();
+      await store.write(_trucker, 'crop', 'crop-1', contact);
+
+      sessionExpired.add(null);
+      await waitFor(bloc, (s) => s is AuthUnauthenticated);
+      await gone();
+
+      expect(await store.read(_trucker, 'crop', 'crop-1'), isNull);
+      // A lapsed session still keeps the trucker's drop-off handoff.
+      expect(await handoffs.read(_trucker, 'd-1'), isNotNull);
+    });
   });
 
   test('a failing snapshot clear still drops the handoffs', () async {

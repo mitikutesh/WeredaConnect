@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
 import 'package:wereda_connect/core/routing/app_router.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
@@ -116,6 +117,25 @@ void main() {
     // (Find Trips) is how they get there.
     test('a buyer may always open `/trips`', () {
       expect(webRedirect(_signedIn(UserRole.buyer), '/trips'), isNull);
+    });
+
+    // WC-281: a Lite trucker has no part in any request.
+    test('Lite: an order page sends a trucker home, not the two parties', () {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+
+      expect(
+        webRedirect(_signedIn(UserRole.trucker), '/orders/ord-7f3a'),
+        landingRouteForRole(UserRole.trucker),
+      );
+      for (final role in [UserRole.buyer, UserRole.farmer]) {
+        expect(webRedirect(_signedIn(role), '/orders/ord-7f3a'), isNull);
+      }
+      for (final role in UserRole.values) {
+        final landing = landingRouteForRole(role);
+        expect(webRedirect(_signedIn(role), '/deliveries'), landing);
+        expect(webRedirect(_signedIn(role), '/payments'), landing);
+      }
     });
 
     test('ESC-21: an order page opens for every role, nothing deeper', () {

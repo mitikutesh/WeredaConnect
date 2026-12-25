@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/crop_listing/data/services/crop_photo_picker.dart';
@@ -490,7 +491,7 @@ class _CreateCropListingScreenState extends State<CreateCropListingScreen> {
                         return l10n.locationRequired;
                       }
                       // FUP-49: buyers read it before any order.
-                      if (containsPhoneNumber(value)) {
+                      if (refusesContactInText(value)) {
                         return l10n.errorContactInText;
                       }
                       return null;
@@ -513,14 +514,19 @@ class _CreateCropListingScreenState extends State<CreateCropListingScreen> {
                 decoration: labeledFieldDecoration(),
                 maxLines: 3,
                 keyboardType: TextInputType.multiline,
-                validator: (value) =>
-                    containsPhoneNumber(value) ? l10n.errorContactInText : null,
+                validator: (value) => refusesContactInText(value)
+                    ? l10n.errorContactInText
+                    : null,
               ),
-              const SizedBox(height: 6),
-              Text(
-                l10n.detailNoPhoneNumbersNote,
-                style: LabeledField.helperStyle,
-              ),
+              // WC-281: Lite has no escrow to wait for, and a number in the
+              // text is allowed.
+              if (!Environment.lite) ...[
+                const SizedBox(height: 6),
+                Text(
+                  l10n.detailNoPhoneNumbersNote,
+                  style: LabeledField.helperStyle,
+                ),
+              ],
             ],
           ),
         ),

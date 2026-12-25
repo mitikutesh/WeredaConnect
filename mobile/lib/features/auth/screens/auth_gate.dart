@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/features/account/presentation/widgets/finish_deletion_listener.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
@@ -64,10 +65,14 @@ class _AuthGateState extends State<AuthGate> {
           // LT-09: a trucker's first pickup scan of a trip asks whether to
           // share where the truck is. FUP-104: a write refused while the
           // account's deletion is unfinished offers "Finish deleting".
-          return const SecurityPromptListener(
+          // Lite (WC-281) has no payment, so no Telebirr return link to
+          // take.
+          return SecurityPromptListener(
             child: FinishDeletionListener(
               child: ShareConsentListener(
-                child: PaymentReturnListener(child: MainNavigation()),
+                child: Environment.lite
+                    ? const MainNavigation()
+                    : const PaymentReturnListener(child: MainNavigation()),
               ),
             ),
           );

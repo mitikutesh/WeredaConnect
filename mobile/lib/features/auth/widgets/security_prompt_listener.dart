@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
 import 'package:wereda_connect/core/security/security_events.dart';
@@ -108,6 +109,13 @@ class _SecurityPromptListenerState extends State<SecurityPromptListener> {
     }
     if (_showing || !mounted) return;
     if (context.read<AuthBloc>().state is! AuthAuthenticated) return;
+    // Lite (WC-281) has no Fayda and no payment: a KYC prompt or a Fayda
+    // step-up has nothing to open. The password step-up (AUTH_040) stays.
+    if (Environment.lite &&
+        (event is KycRequired ||
+            (event is StepUpRequired && event.withFayda))) {
+      return;
+    }
     _showing = true;
     try {
       switch (event) {

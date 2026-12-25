@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/buyer_intent.dart';
 import 'package:wereda_connect/core/models/crop_listing.dart';
@@ -26,6 +27,7 @@ import 'package:wereda_connect/features/crop_listing/domain/models/crop_type.dar
 import 'package:wereda_connect/features/order/presentation/bloc/order_bloc.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_event.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_state.dart';
+import 'package:wereda_connect/features/order/presentation/screens/order_detail_screen.dart';
 import 'package:wereda_connect/features/order/presentation/screens/payment_instructions_screen.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/delivery_place.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/dropoff_note.dart';
@@ -80,12 +82,17 @@ class PlaceOrderScreen extends StatefulWidget {
   /// null. Tests pass a loaded one.
   final PlaceRepository? placeRepository;
 
+  /// WC-281: the Lite build sends a request with no money and no transport.
+  /// Null reads [Environment.lite]; tests pass it.
+  final bool? lite;
+
   const PlaceOrderScreen({
     required this.listing,
     required this.farmerName,
     this.selectedTrip,
     this.intent,
     this.placeRepository,
+    this.lite,
     super.key,
   });
 
@@ -95,6 +102,12 @@ class PlaceOrderScreen extends StatefulWidget {
 
 class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
   late final TextEditingController _quantityController;
+
+  bool get _lite => widget.lite ?? Environment.lite;
+
+  /// The chosen truck. Lite has none: a request carries no transport
+  /// (`ORDER_TRIP_NOT_ALLOWED`), whatever the caller passed.
+  Trip? get _trip => _lite ? null : widget.selectedTrip;
 
   /// LT-12: the optional drop-off landmark (trip orders only).
   final TextEditingController _dropoffNoteController = TextEditingController();
@@ -124,7 +137,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
     // what the buyer said they NEED (quintals there, kg here), capped by
     // what can be ordered.
     final intent = widget.intent;
-    final trip = widget.selectedTrip;
+    final trip = _trip;
     _quantityController = TextEditingController(
       text: intent == null
           ? ''
@@ -183,8 +196,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
 
   /// The landmark holds a phone number (or is too long): Place Order waits.
   bool get _dropoffNoteBlocks =>
-      widget.selectedTrip != null &&
-      dropoffNoteProblem(_dropoffNoteController.text) != null;
+      _trip != null && dropoffNoteProblem(_dropoffNoteController.text) != null;
 
   double get _quantity => parseGroupedNumber(_quantityController.text) ?? 0;
 
@@ -193,11 +205,11 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
   double? _truckerRating;
 
   Future<void> _loadTruckerRating() async {
-    final truckerId = widget.selectedTrip?.truckerId;
+    final truckerId = _trip?.truckerId;
     if (truckerId == null || truckerId.isEmpty) return;
     // ESC-31: a trip that carries the trucker's reputation copy shows it
     // from the row, with no call.
-    final reputation = OwnerReputation.ofTrip(widget.selectedTrip!);
+    final reputation = OwnerReputation.ofTrip(_trip!);
     if (reputation.isPresent) {
       _truckerRating = reputation.rating;
       return;
@@ -223,7 +235,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
   /// What one order can take, in kg: the listing's stock, and with a chosen
   /// truck no more than it has room for (B-2).
   double get _availableKg {
-    final trip = widget.selectedTrip;
+    final trip = _trip;
     final roomKg = trip == null ? 0.0 : tripRoomLeft(trip) * 100;
     return roomKg > 0 && roomKg < _stockKg ? roomKg : _stockKg;
   }
@@ -239,7 +251,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
   /// destination. Place Order waits until the buyer picks a place or clears
   /// the field (an empty field means the truck's destination, LT-14).
   bool get _deliveryPlaceBlocks =>
-      widget.selectedTrip != null &&
+      _trip != null &&
       _deliveryPlace == null &&
       _deliveryPlaceController.text.trim().isNotEmpty;
 
@@ -250,10 +262,10 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
   double get _cropCost => _quantity * widget.listing.pricePerKg;
 
   double get _transportCost {
-    if (widget.selectedTrip == null) return 0;
+    if (_trip == null) return 0;
     // Convert kg quantity to quintals for transport cost
     final quintals = _quantity / 100;
-    return quintals * widget.selectedTrip!.pricePerQuintal;
+    return quintals * _trip!.pricePerQuintal;
   }
 
   /// The server's formula: commission on the crop cost only (SIM-53), so the
@@ -265,7 +277,8 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
 
   double get _commission => _pricing.commissionAmount;
 
-  double get _total => _pricing.orderTotal;
+  /// Lite: the crop's value only, an estimate the two agree on themselves.
+  double get _total => _lite ? _pricing.cropCostEtb : _pricing.orderTotal;
 
   void _step(double delta) {
     final next = (_quantity + delta).clamp(0, _stockKg).toDouble();
@@ -305,6 +318,22 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
         );
   }
 
+  /// WC-281: the request was sent, or it waits on the phone for the network.
+  Future<void> _showRequestSavedOrSent(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final waits = await writeWaitsForNetwork(context);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          waits ? l10n.liteRequestSavedOffline : l10n.liteRequestSent,
+        ),
+      ),
+    );
+  }
+
   /// ESC-31: the confirm is open. Place Order does nothing meanwhile.
   bool _confirming = false;
 
@@ -323,7 +352,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
 
     // B-2: the truck again, at the moment the order is placed: it may have
     // left, filled up or closed since it was chosen (a cached trip offline).
-    final trip = widget.selectedTrip;
+    final trip = _trip;
     if (trip != null) {
       final problem = tripBookingProblem(
         trip,
@@ -346,14 +375,16 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
     // label (from the cached row, so it works offline): ask before ordering.
     // No label, no dialog. The server still refuses a restricted party when
     // the order reaches it (reputation-api.md 8.2).
+    // Not in Lite: its dialog speaks of paid orders, and Lite has none.
     _confirming = true;
     final bool confirmed;
     try {
-      confirmed = await confirmLowReputationOrder(
-        context,
-        farmerLow: OwnerReputation.ofListing(widget.listing).isLow,
-        truckerLow: trip != null && OwnerReputation.ofTrip(trip).isLow,
-      );
+      confirmed = _lite ||
+          await confirmLowReputationOrder(
+            context,
+            farmerLow: OwnerReputation.ofListing(widget.listing).isLow,
+            truckerLow: trip != null && OwnerReputation.ofTrip(trip).isLow,
+          );
     } finally {
       _confirming = false;
     }
@@ -369,11 +400,11 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
             cropType: widget.listing.cropType,
             quantity: quantity,
             pricePerUnit: widget.listing.pricePerKg,
-            tripId: widget.selectedTrip?.tripId,
-            truckerId: widget.selectedTrip?.truckerId,
-            truckerName: widget.selectedTrip?.truckerName,
+            tripId: _trip?.tripId,
+            truckerId: _trip?.truckerId,
+            truckerName: _trip?.truckerName,
             transportCost: _transportCost > 0 ? _transportCost : null,
-            commissionRate: _commissionRate,
+            commissionRate: _lite ? 0 : _commissionRate,
             dropoffNote: trip == null ? null : _dropoffNoteController.text,
             deliveryPoint:
                 trip == null ? null : deliveryPointOfPlace(_deliveryPlace),
@@ -389,7 +420,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
     const muted = TextStyle(color: AppTheme.slate);
     // No-break spaces: the parentheses wrap whole.
     String nb(String text) => text.replaceAll(' ', '\u00A0');
-    final trip = widget.selectedTrip;
+    final trip = _trip;
     final spans = <InlineSpan>[
       TextSpan(text: kgQuantityText(_quantity, l10n)),
       TextSpan(
@@ -432,7 +463,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final trip = widget.selectedTrip;
+    final trip = _trip;
 
     return Scaffold(
       body: BlocListener<OrderBloc, OrderState>(
@@ -441,10 +472,30 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
             setState(() => _placed = true);
             // E-5: placed (sent), or saved on the phone to send later. Its
             // snackbar goes before the request's.
-            await showSavedOrSent(context, sent: l10n.orderPlacedSuccess);
+            if (_lite) {
+              await _showRequestSavedOrSent(context, l10n);
+            } else {
+              await showSavedOrSent(context, sent: l10n.orderPlacedSuccess);
+            }
             if (!context.mounted) return;
             _logOrderCreated(context);
-            _fulfillIntentIfCovered(context, l10n);
+            // WC-281: a request is only asked for, the farmer may decline:
+            // the buyer's wanted crop stays open until they close it.
+            if (!_lite) _fulfillIntentIfCovered(context, l10n);
+            if (_lite) {
+              // WC-281: no payment in Lite. The request's own page is next.
+              final repository = context.read<OrderBloc>().repository;
+              pushReplacementIfCurrent(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => BlocProvider<OrderBloc>(
+                    create: (_) => OrderBloc(repository: repository),
+                    child: OrderDetailScreen(orderId: state.order.orderId),
+                  ),
+                ),
+              );
+              return;
+            }
             // FUP-624: a role change may have closed this screen during the
             // wait; a replace then would put the payment in the shell's place.
             pushReplacementIfCurrent(
@@ -480,7 +531,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
                           child: Semantics(
                             header: true,
                             child: Text(
-                              l10n.placeOrder,
+                              _lite ? l10n.liteSendRequest : l10n.placeOrder,
                               style: FwText.detailTitle,
                             ),
                           ),
@@ -649,39 +700,44 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 12),
-                              FwMoneyRow(
-                                label: l10n.cropCost,
-                                amount: l10n.etbCurrency(
-                                  formatEtbAmount(_pricing.cropCostEtb),
-                                ),
-                              ),
-                              if (trip != null) ...[
-                                const SizedBox(height: 9),
+                              if (!_lite) ...[
+                                const SizedBox(height: 12),
                                 FwMoneyRow(
-                                  label: l10n.transportCost,
+                                  label: l10n.cropCost,
                                   amount: l10n.etbCurrency(
-                                    formatEtbAmount(_pricing.transportCostEtb),
+                                    formatEtbAmount(_pricing.cropCostEtb),
                                   ),
                                 ),
-                              ],
-                              const SizedBox(height: 9),
-                              FwMoneyRow(
-                                // The standard rate before the order exists;
-                                // the order then carries its own.
-                                label: commissionLabelFor(
-                                  l10n,
-                                  _commissionRate,
+                                if (trip != null) ...[
+                                  const SizedBox(height: 9),
+                                  FwMoneyRow(
+                                    label: l10n.transportCost,
+                                    amount: l10n.etbCurrency(
+                                      formatEtbAmount(
+                                        _pricing.transportCostEtb,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 9),
+                                FwMoneyRow(
+                                  // The standard rate before the order exists;
+                                  // the order then carries its own.
+                                  label: commissionLabelFor(
+                                    l10n,
+                                    _commissionRate,
+                                  ),
+                                  amount: l10n.etbCurrency(
+                                    formatEtbAmount(_commission),
+                                  ),
                                 ),
-                                amount: l10n
-                                    .etbCurrency(formatEtbAmount(_commission)),
-                              ),
-                              const SizedBox(height: 11),
-                              const Divider(
-                                height: 1,
-                                thickness: 1,
-                                color: AppTheme.sketch,
-                              ),
+                                const SizedBox(height: 11),
+                                const Divider(
+                                  height: 1,
+                                  thickness: 1,
+                                  color: AppTheme.sketch,
+                                ),
+                              ],
                               const SizedBox(height: 9),
                               // The total large in the role colour.
                               Row(
@@ -690,7 +746,9 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      l10n.orderTotal,
+                                      _lite
+                                          ? l10n.liteEstimatedValue
+                                          : l10n.orderTotal,
                                       style: const TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w800,
@@ -731,7 +789,10 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                l10n.placeOrderEscrowNote,
+                                _lite
+                                    ? l10n.liteSendRequestNote
+                                    : l10n.placeOrderEscrowNote,
+                                key: const Key('place_order_note'),
                                 style: const TextStyle(
                                   fontSize: 13,
                                   height: 1.5,
@@ -741,6 +802,18 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
                             ),
                           ],
                         ),
+                        if (_lite) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            l10n.liteDisclaimer,
+                            key: const Key('lite_disclaimer'),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              height: 1.5,
+                              color: AppTheme.slate,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -773,7 +846,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
                           color: AppTheme.ink,
                         ),
                       )
-                    : Text(l10n.placeOrder),
+                    : Text(_lite ? l10n.liteSendRequest : l10n.placeOrder),
               ),
             ],
           );

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:isar/isar.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/delivery.dart';
 import 'package:wereda_connect/core/models/order.dart';
@@ -274,7 +275,16 @@ class OrderRepository extends BaseOrderRepository {
     final note = normalizeDropoffNote(dropoffNote);
     final point = _boxed(deliveryPoint);
     final totalPrice = quantity * pricePerUnit;
-    final effectiveCommissionRate = commissionRate ?? 0.05;
+    // Lite: a request carries no trip and no commission (the server refuses
+    // a trip with ORDER_TRIP_NOT_ALLOWED and stores commission 0).
+    final lite = Environment.lite;
+    if (lite) {
+      tripId = null;
+      truckerId = null;
+      truckerName = null;
+      transportCost = null;
+    }
+    final effectiveCommissionRate = lite ? 0.0 : commissionRate ?? 0.05;
     // SIM-30: the server's money, each leg to the santim, so the local copy
     // shows what the server stores until the sync brings its row back.
     final pricing = OrderPricing(
@@ -559,6 +569,50 @@ class OrderRepository extends BaseOrderRepository {
           'orderId': orderId,
           'farmerResponse': CommitmentCommand.accept,
           'respondedAt': now.toIso8601String(),
+          'updatedAt': now.toIso8601String(),
+          'version': baseVersion,
+        }),
+        operationId: _uuid.v4(),
+      ),
+    );
+  }
+
+  /// Lite: the buyer or the farmer marks an accepted request as completed.
+  /// Written to the phone first, then queued, like every other order change.
+  @override
+  Future<void> completeOrder(String orderId, String userId) async {
+    final order = await _findOrder(orderId);
+    if (order.buyerId != userId && order.farmerId != userId) {
+      throw const OrderActionNotAllowedException(
+        'Only the buyer or the farmer can complete this request.',
+      );
+    }
+    if (order.status == OrderStatus.settled) return;
+    if (!canCompleteOrder(order, userId)) {
+      throw OrderActionNotAllowedException(
+        'The request is ${order.status.name}; only an accepted request can '
+        'be marked as completed.',
+      );
+    }
+
+    final now = DateTime.now().toUtc();
+    final baseVersion = order.version;
+
+    await _writeThenEnqueue(
+      order,
+      (o) {
+        o.status = OrderStatus.settled;
+        o.updatedAt = now;
+        o.version = baseVersion + 1;
+      },
+      () => _syncQueue.enqueue(
+        userId: userId,
+        entityType: 'order',
+        entityId: orderId,
+        action: 'update',
+        data: jsonEncode({
+          'orderId': orderId,
+          'status': orderStatusToWire(OrderStatus.settled.name),
           'updatedAt': now.toIso8601String(),
           'version': baseVersion,
         }),
@@ -978,12 +1032,14 @@ class OrderRepository extends BaseOrderRepository {
     }
   }
 
-  /// The farmer responds to a paid order only.
+  /// The farmer responds to a paid order only (Lite: to a new request,
+  /// [farmerAnswerableOrderStatus]).
   static void _checkFunded(Order order) {
-    if (order.status != OrderStatus.funded) {
+    final answerable = farmerAnswerableOrderStatus();
+    if (order.status != answerable) {
       throw OrderActionNotAllowedException(
-        'The order is ${order.status.name}; only a funded order can be '
-        'accepted or rejected.',
+        'The order is ${order.status.name}; only a ${answerable.name} order '
+        'can be accepted or rejected.',
       );
     }
   }

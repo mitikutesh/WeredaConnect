@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:wereda_connect/core/auth/offline_auth_cache.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/contact_phone_purge.dart';
 import 'package:wereda_connect/core/database/isar_service.dart';
 import 'package:wereda_connect/core/models/user.dart';
@@ -20,11 +21,13 @@ import 'package:wereda_connect/core/sync/connectivity_monitor.dart';
 import 'package:wereda_connect/core/sync/conflict_resolver.dart';
 import 'package:wereda_connect/core/sync/dropoff_check_in_preflight.dart';
 import 'package:wereda_connect/core/sync/isar_marketplace_sync.dart';
+import 'package:wereda_connect/core/sync/lite_queue_rules.dart';
 import 'package:wereda_connect/core/sync/marketplace_sync.dart';
 import 'package:wereda_connect/core/sync/sync_executor.dart';
 import 'package:wereda_connect/core/sync/sync_queue.dart';
 import 'package:wereda_connect/core/sync/sync_worker.dart';
 import 'package:wereda_connect/core/notifications/push_notification_service.dart';
+import 'package:wereda_connect/core/sync/user_block_rules.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
@@ -35,6 +38,7 @@ import 'package:wereda_connect/features/buyer/domain/services/matching_service.d
 import 'package:wereda_connect/features/buyer/presentation/bloc/buyer_intent_bloc.dart';
 import 'package:wereda_connect/features/conflict_resolution/data/services/conflict_notification_service.dart';
 import 'package:wereda_connect/features/conflict_resolution/presentation/bloc/conflict_bloc.dart';
+import 'package:wereda_connect/features/contact/lite_session_watcher.dart';
 import 'package:wereda_connect/features/crop_listing/data/repositories/crop_listing_repository.dart';
 import 'package:wereda_connect/features/crop_listing/data/services/crop_photo_sync_preflight.dart';
 import 'package:wereda_connect/features/delivery_verification/data/services/delivery_photo_attached.dart';
@@ -78,6 +82,8 @@ import 'package:wereda_connect/features/reputation/data/reputation_repository.da
 import 'package:wereda_connect/features/reputation/presentation/screens/my_reputation_screen.dart';
 import 'package:wereda_connect/features/trip_listing/data/repositories/trip_listing_repository.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_bloc.dart';
+import 'package:wereda_connect/features/user_block/data/user_block_repository.dart';
+import 'package:wereda_connect/features/user_block/domain/base_user_block_repository.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/l10n/fallback_material_localizations.dart';
 import 'package:wereda_connect/shared/providers/language_provider.dart';
@@ -118,7 +124,10 @@ Future<void> runMobile({
     apiClient: ApiClient(),
     connectivityMonitor: connectivityMonitor,
   );
-  escrowSyncService.startListening();
+  // Lite (WC-281) has no escrow: the service is built, because the app's
+  // providers hand it out, but it never listens and so never posts to
+  // `/escrow/*`.
+  if (!Environment.lite) escrowSyncService.startListening();
 
   // Conflict notification service
   final conflictNotificationService = ConflictNotificationService();
@@ -140,7 +149,10 @@ Future<void> runMobile({
     debugPrint('[SYNC] legacy cropListing cleanup failed (non-fatal): $e');
   }
 
-  // ESC-48: drop counterpart phone numbers cached by earlier versions.
+  // ESC-48: drop counterpart phone numbers cached by earlier versions. In
+  // Lite too: a number the buyer revealed is kept in its own store
+  // (RevealedContactStore), never in the listing, trip or message rows this
+  // clears.
   try {
     await ContactPhonePurge.run(
       IsarService.instance.db,
@@ -148,6 +160,17 @@ Future<void> runMobile({
     );
   } on Object catch (e) {
     debugPrint('[DB] contact phone purge failed (non-fatal): $e');
+  }
+
+  // WC-281: Lite installs over the full app (same application id), so the
+  // queue may hold deliveries, handoffs, check-ins and payments the Lite
+  // server has no route for. They are removed before the first sync.
+  if (Environment.lite) {
+    try {
+      await syncQueue.dropOperationsOfTypes(liteUnsupportedEntityTypes);
+    } on Object catch (e) {
+      debugPrint('[SYNC] Lite queue cleanup failed (non-fatal): $e');
+    }
   }
 
   // Download side of sync: pulls the shared marketplace (all active crops +
@@ -209,6 +232,11 @@ Future<void> runMobile({
   final profileRepository =
       ProfileRepository(syncQueue: syncQueue, api: ApiClient());
   late final AuthBloc authBloc;
+  // WC-281: the executor undoes a block or unblock the server refuses. The
+  // list lives in the device's preferences, so this instance and the one
+  // the screens read share it.
+  final userBlockRepository =
+      UserBlockRepository(syncQueue: syncQueue, api: ApiClient());
   final syncExecutor = SyncExecutor(
     syncQueue: syncQueue,
     connectivityMonitor: connectivityMonitor,
@@ -241,6 +269,17 @@ Future<void> runMobile({
           operation.entityId,
           apply: (values) =>
               _showServerProfile(authBloc, operation.entityId, values),
+        );
+        return;
+      }
+      // WC-281: a refused block or unblock is undone on the device.
+      if (operation.entityType == userBlockEntityType) {
+        final userId = await secureStorage.read(key: AuthBloc.currentUserIdKey);
+        if (userId == null || userId.isEmpty) return;
+        await userBlockRepository.revertRefused(
+          userId: userId,
+          otherUserId: operation.entityId,
+          blocked: operation.action == 'create',
         );
         return;
       }
@@ -325,6 +364,13 @@ Future<void> runMobile({
   // Lifecycle observer for resource cleanup
   WidgetsBinding.instance.addObserver(
     _AppLifecycleObserver(authBloc: authBloc, syncWorker: syncWorker),
+  );
+  // WC-281: in Lite the block list is read once per session and another
+  // user's revealed numbers are dropped (no-op in the full app).
+  watchLiteSession(
+    authBloc.stream,
+    blocks: userBlockRepository,
+    initial: authBloc.state,
   );
 
   runApp(
@@ -478,6 +524,12 @@ class WeredaConnectApp extends StatelessWidget {
         // queue, so a report made offline goes out later.
         Provider<BaseListingReportRepository>(
           create: (_) => ListingReportRepository(syncQueue: syncQueue),
+        ),
+        // WC-281: a block or unblock is queued and sent by the sync queue,
+        // so one made offline goes out later.
+        Provider<BaseUserBlockRepository>(
+          create: (_) =>
+              UserBlockRepository(syncQueue: syncQueue, api: ApiClient()),
         ),
         // ESC-31: the signed-in farmer's or trucker's own reputation (HTTP,
         // with the last answer kept on the phone for offline reading).

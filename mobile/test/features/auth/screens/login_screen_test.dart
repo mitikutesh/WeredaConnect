@@ -9,6 +9,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
@@ -145,6 +146,20 @@ void main() {
         find.text('Payments held safely in escrow · Telebirr Payment'),
         findsOneWidget,
       );
+    });
+
+    // WC-281: a Lite build holds no payments and promises none.
+    testWidgets('Lite: no escrow or Telebirr line under the form',
+        (tester) async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      setMobileSize(tester);
+      await tester.pumpWidget(buildTestWidget());
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('escrow'), findsNothing);
+      expect(find.textContaining('Telebirr'), findsNothing);
+      expect(find.textContaining('Fayda'), findsNothing);
     });
 
     for (final size in const [

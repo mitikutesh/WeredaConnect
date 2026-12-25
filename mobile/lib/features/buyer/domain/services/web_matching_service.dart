@@ -1,3 +1,4 @@
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/buyer_intent.dart';
 import 'package:wereda_connect/core/models/crop_listing.dart';
 import 'package:wereda_connect/core/models/crop_status_wire.dart';
@@ -108,8 +109,11 @@ class WebMatchingService extends BaseMatchingService {
         final transportCost = trips.isNotEmpty
             ? intent.quantityNeeded * trips.first.pricePerQuintal
             : 0.0;
-        final estimatedTotal =
-            OrderPricing(cropCost: cropCost, transportCost: transportCost)
+        // WC-281: a Lite request has no commission and no transport; the
+        // estimate is the crop's value.
+        final estimatedTotal = Environment.lite
+            ? OrderPricing(cropCost: cropCost).cropCostEtb
+            : OrderPricing(cropCost: cropCost, transportCost: transportCost)
                 .orderTotal;
 
         results.add(

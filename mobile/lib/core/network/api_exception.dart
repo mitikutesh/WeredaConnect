@@ -1,8 +1,11 @@
 /// Network and API exceptions for error handling
 library;
 
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/network/json_body.dart';
 import 'package:wereda_connect/core/security/security_events.dart';
 
@@ -263,6 +266,82 @@ const String contactLockedCode = 'MESSAGE_CONTACT_LOCKED';
 bool isContactLockedMessage(String? message) =>
     message != null && message.startsWith(contactLockedCode);
 
+/// WC-281 (lite-mode.md sections 4 and 5): sync rejection prefixes of a
+/// message the Lite server refuses: the sender is over the daily cap, or
+/// the recipient blocked the sender.
+const String messageRateLimitedCode = 'MESSAGE_RATE_LIMITED';
+const String messageBlockedCode = 'MESSAGE_BLOCKED';
+
+/// The sender may not write in that thread: in Lite a listing's owner before
+/// the buyer wrote. In the full app, and on a Lite order thread, the phone
+/// keeps retrying it as it always has.
+const String messageForbiddenCode = 'MESSAGE_FORBIDDEN';
+
+/// WC-281: in Lite a `MESSAGE_FORBIDDEN` on a crop or trip thread
+/// ([contextType] `crop` or `trip`) is for good: the same message gets the
+/// same answer, so it is removed and explained (the owner replies only)
+/// instead of being resent on every reconnect.
+bool isLiteListingMessageForbidden(String? message, String? contextType) =>
+    Environment.lite &&
+    message != null &&
+    message.startsWith(messageForbiddenCode) &&
+    (contextType == 'crop' || contextType == 'trip');
+
+/// The `contextType` of a queued message operation's payload, or null.
+String? messageContextTypeOf(String operationData) {
+  try {
+    final data = jsonDecode(operationData);
+    return data is Map ? data['contextType'] as String? : null;
+  } on Object {
+    return null;
+  }
+}
+
+/// WC-281: the Lite server's answer to a delivery, handoff or check-in
+/// operation (a queue inherited from a full-app install). For good in a
+/// Lite build: the operation is removed, not retried and not counted.
+const String deliveryNotAvailableCode = 'DELIVERY_NOT_AVAILABLE';
+
+bool isLiteDeliveryNotAvailableMessage(String? message) =>
+    Environment.lite &&
+    message != null &&
+    message.startsWith(deliveryNotAvailableCode);
+
+/// Whether a /sync per-operation error message refuses a message for good:
+/// its thread is closed ([isContactLockedMessage]) or one of the Lite
+/// refusals above. The server never stored it, and the same message always
+/// gets the same answer, so the client removes its local copy and says why
+/// instead of retrying.
+bool isMessageRefusedMessage(String? message) =>
+    message != null &&
+    (message.startsWith(contactLockedCode) ||
+        message.startsWith(messageRateLimitedCode) ||
+        message.startsWith(messageBlockedCode) ||
+        isLiteMessageValidationMessage(message));
+
+/// WC-281: in Lite a buyer's first message on a listing that is sold, closed
+/// or deleted is refused with `MESSAGE_VALIDATION`, for good. Only a Lite
+/// build treats the code this way: the full app keeps its handling.
+const String messageValidationCode = 'MESSAGE_VALIDATION';
+
+/// The server's sentences under [messageValidationCode] that mean the
+/// listing is gone. The code has other uses (`Order not found.` for a
+/// message sent before its request's create went up, unknown fields, a
+/// missing user): those are not this refusal and keep the queue's ordinary
+/// retries, so a message written offline on a new request still goes once
+/// the request is up.
+const List<String> _listingGoneSentences = [
+  'This listing is no longer available',
+  'Listing not found',
+  'Trip not found',
+];
+
+bool isLiteMessageValidationMessage(String? message) {
+  if (!Environment.lite || message == null) return false;
+  if (!message.startsWith(messageValidationCode)) return false;
+  return _listingGoneSentences.any(message.contains);
+}
+
 /// Sync rejection prefixes when crop or trip text that buyers read carries a
 /// phone number (FUP-49, sync-protocol.md 1.23.0), or an order's drop-off
 /// note does (LT-12, sync-protocol.md 1.36.0). Nothing was written.
@@ -454,6 +533,21 @@ bool isRevertableDeliveryRejectionMessage(String? message) =>
     isDeliveryCodeRejectionMessage(message) ||
     isDeliveryNonceMissingMessage(message) ||
     isDeliveryGpsProximityMessage(message);
+
+/// WC-281 (lite-mode.md 1.1.0): a Lite request create the farmer's block
+/// refuses. Permanent under the `ORDER_*` rule; has its own text.
+const String orderBlockedCode = 'ORDER_BLOCKED';
+
+/// WC-281 (lite-mode.md 1.1.0): a Lite request create over the buyer's
+/// daily limit (20 requests). Permanent under the `ORDER_*` rule: the
+/// request is removed and the buyer sends it again another day.
+const String orderRateLimitedCode = 'ORDER_RATE_LIMITED';
+
+bool isOrderBlockedMessage(String? message) =>
+    message != null && message.startsWith(orderBlockedCode);
+
+bool isOrderRateLimitedMessage(String? message) =>
+    message != null && message.startsWith(orderRateLimitedCode);
 
 /// Sync rejection prefix when a farmer's or trucker's response to an order
 /// comes after its deadline (three-party commitments, spec section 8).

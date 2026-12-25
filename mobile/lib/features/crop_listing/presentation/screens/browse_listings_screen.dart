@@ -8,6 +8,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/crop_listing.dart';
 import 'package:wereda_connect/core/models/order_status_sets.dart';
@@ -675,7 +676,10 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
                         )
                       else
                         FwPageHeader(
-                          eyebrow: l10n.browseVerifiedFarmers,
+                          // Lite verifies no identity.
+                          eyebrow: Environment.lite
+                              ? l10n.liteBrowseFarmers
+                              : l10n.browseVerifiedFarmers,
                           title: l10n.market,
                           trailing: FwSquareButton(
                             semanticLabel: l10n.marketSearchToggle,

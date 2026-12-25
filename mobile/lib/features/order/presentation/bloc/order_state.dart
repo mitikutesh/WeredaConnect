@@ -95,6 +95,11 @@ class OrderCancelled extends OrderState {
   const OrderCancelled();
 }
 
+/// Lite: state after a request was marked as completed.
+class OrderCompleted extends OrderState {
+  const OrderCompleted();
+}
+
 /// LT-12: state after the buyer's drop-off landmark was saved (sent, or
 /// queued on the phone).
 class DropoffNoteSaved extends OrderState {

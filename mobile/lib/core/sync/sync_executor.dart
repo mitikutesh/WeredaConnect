@@ -16,6 +16,7 @@ import 'package:wereda_connect/core/sync/delivery_photo_rules.dart';
 import 'package:wereda_connect/core/sync/handoff_check_in_rules.dart';
 import 'package:wereda_connect/core/sync/location_ping_rules.dart';
 import 'package:wereda_connect/core/sync/sync_queue.dart';
+import 'package:wereda_connect/core/sync/user_block_rules.dart';
 import 'package:wereda_connect/features/conflict_resolution/data/models/conflict_event.dart';
 import 'package:wereda_connect/features/conflict_resolution/data/services/conflict_notification_service.dart';
 
@@ -1147,10 +1148,19 @@ class SyncExecutor {
             failed++;
             continue;
           }
+          // WC-281: a delivery, handoff or check-in a Lite build inherited
+          // from a full-app install. The Lite server never takes it and the
+          // user has nothing to act on: removed, not counted, not announced.
+          if (isLiteDeliveryNotAvailableMessage(message)) {
+            await _syncQueue.dropOperation(operationId);
+            failed++;
+            continue;
+          }
           // Permanent server rejections (fraud, validation, ORDER_*) will
           // never succeed on retry, so mark them rejected (retryFailed()
           // skips them); they are settled after the batch.
           if (_isPermanentRejection(message) ||
+              _isForbiddenListingMessage(operation, message) ||
               _isRefusedProfileEdit(operation, message) ||
               await _isRatingRefusedForGood(operation, message)) {
             await _syncQueue.markAsRejected(operationId);
@@ -1429,7 +1439,7 @@ class SyncExecutor {
         message.startsWith('DELIVERY_ORDER_REQUIRED') ||
         isRevertableRejectionMessage(message) ||
         isRevertableDeliveryRejectionMessage(message) ||
-        isContactLockedMessage(message) ||
+        isMessageRefusedMessage(message) ||
         isReputationRestrictedMessage(message) ||
         isTripHasBookingsMessage(message) ||
         isTripOverMessage(message) ||
@@ -1538,12 +1548,28 @@ class SyncExecutor {
   /// the order again, which shows a late one kept for review), a profile
   /// edit refused for its values (FUP-315: the handler puts the server's
   /// profile back), and a refused rating (FUP-546: the handler removes it).
+  /// WC-281: a Lite message on a crop or trip thread refused with
+  /// `MESSAGE_FORBIDDEN` ([isLiteListingMessageForbidden]).
+  static bool _isForbiddenListingMessage(
+    SyncOperation operation,
+    String? message,
+  ) =>
+      operation.entityType == 'message' &&
+      isLiteListingMessageForbidden(
+        message,
+        messageContextTypeOf(operation.data),
+      );
+
   static bool _revertsLocalChange(SyncOperation operation, String? message) =>
       operation.entityType == 'order' ||
+      _isForbiddenListingMessage(operation, message) ||
       operation.entityType == handoffCheckInEntityType ||
+      // WC-281: a refused block or unblock leaves the device's list as it
+      // was before.
+      operation.entityType == userBlockEntityType ||
       isRevertableRejectionMessage(message) ||
       isRevertableDeliveryRejectionMessage(message) ||
-      isContactLockedMessage(message) ||
+      isMessageRefusedMessage(message) ||
       _isRevertableListingOrTripRejection(operation.entityType, message) ||
       _isRefusedProfileEdit(operation, message) ||
       _isRefusedRating(operation, message);
@@ -1561,7 +1587,9 @@ class SyncExecutor {
       switch (operation.entityType) {
         'delivery' => true,
         handoffCheckInEntityType => true,
-        'message' => isContactLockedMessage(message),
+        userBlockEntityType => true,
+        'message' => isMessageRefusedMessage(message) ||
+            _isForbiddenListingMessage(operation, message),
         'user' => isProfileEditRefusalMessage(message),
         'rating' => isRatingRefusalMessage(message),
         _ => _isRevertableListingOrTripRejection(operation.entityType, message),

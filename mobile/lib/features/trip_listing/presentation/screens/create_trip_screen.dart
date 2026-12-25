@@ -510,7 +510,7 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
                         return l10n.fromWoredaRequired;
                       }
                       // FUP-49: buyers read the route before any order.
-                      if (containsPhoneNumber(value)) {
+                      if (refusesContactInText(value)) {
                         return l10n.errorContactInText;
                       }
                       return null;
@@ -537,7 +537,7 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
                       if (value.trim() == _fromWoredaController.text.trim()) {
                         return l10n.sameOriginDestination;
                       }
-                      if (containsPhoneNumber(value)) {
+                      if (refusesContactInText(value)) {
                         return l10n.errorContactInText;
                       }
                       return null;
@@ -696,7 +696,7 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
               textCapitalization: TextCapitalization.characters,
               // FUP-49: the vehicle fields reach every buyer with the trip.
               validator: (value) =>
-                  containsPhoneNumber(value) ? l10n.errorContactInText : null,
+                  refusesContactInText(value) ? l10n.errorContactInText : null,
             ),
           ),
           second: LabeledField(
@@ -708,7 +708,7 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
               keyboardType: TextInputType.text,
               textCapitalization: TextCapitalization.words,
               validator: (value) =>
-                  containsPhoneNumber(value) ? l10n.errorContactInText : null,
+                  refusesContactInText(value) ? l10n.errorContactInText : null,
             ),
           ),
         ),

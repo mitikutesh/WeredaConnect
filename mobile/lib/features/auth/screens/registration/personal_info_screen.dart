@@ -28,6 +28,10 @@ class PersonalInfoScreen extends StatefulWidget {
   final bool faydaVerified;
   final String? faydaVerifiedName;
 
+  /// The server's refusal of the display name (WC-281: `AUTH_007`, field
+  /// `displayName`), shown on the name field until the name changes.
+  final String? nameError;
+
   const PersonalInfoScreen({
     required this.phone,
     required this.name,
@@ -42,6 +46,7 @@ class PersonalInfoScreen extends StatefulWidget {
     required this.formKey,
     this.faydaVerified = false,
     this.faydaVerifiedName,
+    this.nameError,
     super.key,
   });
 
@@ -140,6 +145,7 @@ class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
               field: TextFormField(
                 key: const Key('register_display_name'),
                 controller: _nameController,
+                forceErrorText: widget.nameError,
                 decoration: labeledFieldDecoration().copyWith(
                   helperText: l10n.displayNameHelper,
                   errorMaxLines: 3,
@@ -153,7 +159,7 @@ class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
                     return l10n.fieldRequired;
                   }
                   // FUP-52: listings show this name to every buyer.
-                  if (containsPhoneNumber(value)) {
+                  if (refusesContactInText(value)) {
                     return l10n.errorContactInText;
                   }
                   return null;
@@ -213,7 +219,7 @@ class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
                         return l10n.fieldRequired;
                       }
                       // FUP-52: crop listings carry it to every buyer.
-                      if (containsPhoneNumber(value)) {
+                      if (refusesContactInText(value)) {
                         return l10n.errorContactInText;
                       }
                       return null;

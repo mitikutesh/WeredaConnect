@@ -59,7 +59,7 @@ DropoffNoteProblem? dropoffNoteProblem(String? text) {
   if (dropoffNoteLength(note) > dropoffNoteMaxLength) {
     return DropoffNoteProblem.tooLong;
   }
-  return containsPhoneNumber(note) ? DropoffNoteProblem.phoneNumber : null;
+  return refusesContactInText(note) ? DropoffNoteProblem.phoneNumber : null;
 }
 
 /// What is wrong with a drop-off note.

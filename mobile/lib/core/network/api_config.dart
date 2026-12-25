@@ -115,6 +115,10 @@ class ApiConfig {
   /// POST /escrow/initiate - Buyer initiates escrow payment
   static const String escrowInitiate = '/escrow/initiate';
 
+  /// WC-281 (lite-mode.md section 3): a Lite buyer reveals the phone number
+  /// behind a crop listing or a trip. POST `{listingType, listingId}`.
+  static const String contactRevealEndpoint = '/contact/reveal';
+
   /// POST /escrow/dispute - Raise dispute on escrowed payment
   static const String escrowDispute = '/escrow/dispute';
 

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:isar/isar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/schemas/buyer_intent.dart';
 import 'package:wereda_connect/core/database/schemas/crop_listing.dart';
 import 'package:wereda_connect/core/database/schemas/trip.dart';
@@ -397,6 +398,11 @@ void main() {
       final listing = results.single.listing;
       final trip = results.single.suggestedTrips.single;
       expect(service.computeEstimatedTotal(listing, trip, 5), 53000);
+      // WC-281: a Lite request has no commission and no transport.
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      expect(service.computeEstimatedTotal(listing, trip, 5), 50000);
+      Environment.debugLiteOverride = null;
       expect(
         service.computeEstimatedTotal(listing, null, 5),
         52500,

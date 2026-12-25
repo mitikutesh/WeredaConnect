@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/order_card.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
@@ -58,6 +59,69 @@ Future<void> _pumpCard(
 }
 
 void main() {
+  // WC-281: in Lite the card is a request with no money state.
+  group('Lite', () {
+    setUp(() => Environment.debugLiteOverride = true);
+    tearDown(() => Environment.debugLiteOverride = null);
+
+    for (final farmer in [true, false]) {
+      final who = farmer ? 'farmer' : 'buyer';
+      testWidgets('$who: a new request shows its estimated value',
+          (tester) async {
+        await _pumpCard(
+          tester,
+          status: OrderStatus.created,
+          isFarmerView: farmer,
+        );
+        final l10n = lookupAppLocalizations(const Locale('en'));
+
+        expect(find.text(l10n.liteEstimatedValue), findsOneWidget);
+        expect(find.textContaining('5,000'), findsOneWidget);
+        expect(
+          find.text(
+            farmer
+                ? l10n.liteRequestWaitingForYourAnswer
+                : l10n.liteRequestWaitingForFarmer,
+          ),
+          findsOneWidget,
+        );
+        expect(find.text(l10n.orderYouReceive), findsNothing);
+        for (final word in ['escrow', 'Pay', 'refund', 'Deliver']) {
+          expect(find.textContaining(word), findsNothing, reason: word);
+        }
+      });
+    }
+
+    for (final status in [
+      OrderStatus.pendingPayment,
+      OrderStatus.funded,
+      OrderStatus.delivered,
+    ]) {
+      testWidgets(
+          'an order made in the full app (${status.name}) reads '
+          'Older order', (tester) async {
+        await _pumpCard(tester, status: status, isFarmerView: true);
+        final l10n = lookupAppLocalizations(const Locale('en'));
+
+        expect(find.text(l10n.liteOlderOrder), findsOneWidget);
+        for (final word in ['scrow', 'Pay', 'Paid', 'Deliver', 'Accept']) {
+          expect(find.textContaining(word), findsNothing, reason: word);
+        }
+      });
+    }
+
+    testWidgets('a settled request reads Completed', (tester) async {
+      await _pumpCard(
+        tester,
+        status: OrderStatus.settled,
+        isFarmerView: false,
+      );
+      final l10n = lookupAppLocalizations(const Locale('en'));
+
+      expect(find.text(l10n.liteRequestCompleted), findsOneWidget);
+    });
+  });
+
   AppLocalizations l10nOf(WidgetTester tester) =>
       AppLocalizations.of(tester.element(find.byType(OrderCard)))!;
 

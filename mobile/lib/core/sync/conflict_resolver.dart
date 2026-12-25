@@ -1,5 +1,6 @@
 import 'package:isar/isar.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/crop_listing.dart';
 import 'package:wereda_connect/core/models/crop_status_wire.dart';
 import 'package:wereda_connect/core/models/owner_reputation_wire.dart';
@@ -530,8 +531,12 @@ class ConflictResolver {
             _hasValue(serverData['disputeOverrideAt']);
         order!.contactOpen =
             refundedByOverride ? false : serverData['contactOpen'] as bool?;
+        // Lite: a request carries numbers only once accepted.
         if (refundedByOverride ||
-            !contactOpenOrderStatuses.contains(order!.status)) {
+            !(Environment.lite
+                    ? litePhoneOpenOrderStatuses
+                    : contactOpenOrderStatuses)
+                .contains(order!.status)) {
           order!
             ..buyerPhone = null
             ..farmerPhone = null

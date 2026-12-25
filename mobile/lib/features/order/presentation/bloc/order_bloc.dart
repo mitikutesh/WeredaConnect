@@ -48,6 +48,7 @@ class OrderBloc extends Bloc<OrderEvent, OrderState> {
     on<CreateOrder>(_onCreateOrder);
     on<SubmitPayment>(_onSubmitPayment);
     on<CancelOrder>(_onCancelOrder);
+    on<CompleteOrder>(_onCompleteOrder);
     on<UpdateDropoffNote>(_onUpdateDropoffNote);
     on<UpdateDeliveryLocation>(_onUpdateDeliveryLocation);
     on<CheckInAtPickup>(_onCheckInAtPickup);
@@ -83,7 +84,8 @@ class OrderBloc extends Bloc<OrderEvent, OrderState> {
       final orders = await _repository.getOrdersByUser(
         event.userId,
         role: event.role,
-        statusFilter: yourTurn ? 'funded' : event.statusFilter,
+        statusFilter:
+            yourTurn ? farmerAnswerableOrderStatus().name : event.statusFilter,
       );
       emit(
         OrdersLoaded(
@@ -236,6 +238,19 @@ class OrderBloc extends Bloc<OrderEvent, OrderState> {
         paymentMethod: event.paymentMethod,
       );
       emit(const PaymentSubmitted());
+    } on Object catch (e) {
+      emit(OrderError(message: e.toString(), code: mapErrorToCode(e)));
+    }
+  }
+
+  Future<void> _onCompleteOrder(
+    CompleteOrder event,
+    Emitter<OrderState> emit,
+  ) async {
+    emit(const OrderLoading());
+    try {
+      await _repository.completeOrder(event.orderId, event.userId);
+      emit(const OrderCompleted());
     } on Object catch (e) {
       emit(OrderError(message: e.toString(), code: mapErrorToCode(e)));
     }
