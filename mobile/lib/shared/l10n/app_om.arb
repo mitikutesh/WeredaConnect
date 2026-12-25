@@ -3694,5 +3694,15 @@
   "liteRequestAcceptedSent": "Gaafficha fudhattaniittu.",
   "liteRequestDeclinedSent": "Gaafficha hin fudhanne.",
   "liteKeepRequest": "Gaafficha tursi",
-  "liteRequestDetails": "Bal'ina gaaffii"
+  "liteRequestDetails": "Bal'ina gaaffii",
+  "liteNotifRequestTitle": "Gaaffii haaraa",
+  "liteNotifRequestBody": "{buyer} midhaan keessan barbaada. Fudhadhaa ykn didaa.",
+  "liteNotifAcceptedTitle": "Gaaffiin fudhatameera",
+  "liteNotifAcceptedBody": "{farmer} gaaffii keessan fudhateera. Kaffaltii fi fudhannaa walii galuuf bilbilaa ykn ergaa ergaa.",
+  "liteNotifRejectedTitle": "Gaaffiin didameera",
+  "liteNotifRejectedBody": "{farmer} gaaffii keessan dideera.",
+  "liteNotifCancelledTitle": "Gaaffiin haqameera",
+  "liteNotifCancelledBody": "Gaaffichi haqameera.",
+  "liteNotifCompletedTitle": "Waliigalteen xumurameera",
+  "liteNotifCompletedBody": "Gaaffichi akka xumurametti galmaa'eera. Wal sadarkeessuu dandeessu."
 }

@@ -11872,6 +11872,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Request details'**
   String get liteRequestDetails;
+
+  /// Inbox title in Lite for order_request. No money is mentioned. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'New request'**
+  String get liteNotifRequestTitle;
+
+  /// Inbox body in Lite for order_request; {buyer} is a display name. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'{buyer} wants your crop. Accept or decline.'**
+  String liteNotifRequestBody(String buyer);
+
+  /// Inbox title in Lite for farmer_accepted and order_confirmed. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Request accepted'**
+  String get liteNotifAcceptedTitle;
+
+  /// Inbox body in Lite for farmer_accepted; {farmer} is a display name. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'{farmer} accepted your request. Call or message to agree on payment and pickup.'**
+  String liteNotifAcceptedBody(String farmer);
+
+  /// Inbox title in Lite for order_rejected. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Request declined'**
+  String get liteNotifRejectedTitle;
+
+  /// Inbox body in Lite for order_rejected; {farmer} is a display name. No refund is mentioned. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'{farmer} declined your request.'**
+  String liteNotifRejectedBody(String farmer);
+
+  /// Inbox title in Lite for order_cancelled. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Request cancelled'**
+  String get liteNotifCancelledTitle;
+
+  /// Inbox body in Lite for order_cancelled. No money is mentioned. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'The request was cancelled.'**
+  String get liteNotifCancelledBody;
+
+  /// Inbox title in Lite for order_settled. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Deal completed'**
+  String get liteNotifCompletedTitle;
+
+  /// Inbox body in Lite for order_settled. No payout is mentioned. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'The request is marked as completed. You can rate each other.'**
+  String get liteNotifCompletedBody;
 }
 
 class _AppLocalizationsDelegate

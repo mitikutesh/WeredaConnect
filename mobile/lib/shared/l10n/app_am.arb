@@ -3709,5 +3709,15 @@
   "liteRequestAcceptedSent": "ጥያቄውን ተቀብለዋል።",
   "liteRequestDeclinedSent": "ጥያቄውን አልተቀበሉም።",
   "liteKeepRequest": "ጥያቄውን አቆይ",
-  "liteRequestDetails": "የጥያቄ ዝርዝር"
+  "liteRequestDetails": "የጥያቄ ዝርዝር",
+  "liteNotifRequestTitle": "አዲስ ጥያቄ",
+  "liteNotifRequestBody": "{buyer} ሰብልዎን ይፈልጋል። ይቀበሉ ወይም አይቀበሉ።",
+  "liteNotifAcceptedTitle": "ጥያቄው ተቀባይነት አግኝቷል",
+  "liteNotifAcceptedBody": "{farmer} ጥያቄዎን ተቀብሏል። ክፍያውንና ርክክቡን ለመስማማት ይደውሉ ወይም መልእክት ይላኩ።",
+  "liteNotifRejectedTitle": "ጥያቄው ተቀባይነት አላገኘም",
+  "liteNotifRejectedBody": "{farmer} ጥያቄዎን አልተቀበለም።",
+  "liteNotifCancelledTitle": "ጥያቄው ተሰርዟል",
+  "liteNotifCancelledBody": "ጥያቄው ተሰርዟል።",
+  "liteNotifCompletedTitle": "ስምምነቱ ተጠናቋል",
+  "liteNotifCompletedBody": "ጥያቄው እንደተጠናቀቀ ተመዝግቧል። እርስ በርስ ደረጃ መስጠት ትችላላችሁ።"
 }

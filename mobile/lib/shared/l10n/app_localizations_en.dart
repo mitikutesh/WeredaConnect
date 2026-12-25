@@ -7037,4 +7037,41 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get liteRequestDetails => 'Request details';
+
+  @override
+  String get liteNotifRequestTitle => 'New request';
+
+  @override
+  String liteNotifRequestBody(String buyer) {
+    return '$buyer wants your crop. Accept or decline.';
+  }
+
+  @override
+  String get liteNotifAcceptedTitle => 'Request accepted';
+
+  @override
+  String liteNotifAcceptedBody(String farmer) {
+    return '$farmer accepted your request. Call or message to agree on payment and pickup.';
+  }
+
+  @override
+  String get liteNotifRejectedTitle => 'Request declined';
+
+  @override
+  String liteNotifRejectedBody(String farmer) {
+    return '$farmer declined your request.';
+  }
+
+  @override
+  String get liteNotifCancelledTitle => 'Request cancelled';
+
+  @override
+  String get liteNotifCancelledBody => 'The request was cancelled.';
+
+  @override
+  String get liteNotifCompletedTitle => 'Deal completed';
+
+  @override
+  String get liteNotifCompletedBody =>
+      'The request is marked as completed. You can rate each other.';
 }

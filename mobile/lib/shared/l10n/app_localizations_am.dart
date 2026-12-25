@@ -6867,4 +6867,41 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get liteRequestDetails => 'የጥያቄ ዝርዝር';
+
+  @override
+  String get liteNotifRequestTitle => 'አዲስ ጥያቄ';
+
+  @override
+  String liteNotifRequestBody(String buyer) {
+    return '$buyer ሰብልዎን ይፈልጋል። ይቀበሉ ወይም አይቀበሉ።';
+  }
+
+  @override
+  String get liteNotifAcceptedTitle => 'ጥያቄው ተቀባይነት አግኝቷል';
+
+  @override
+  String liteNotifAcceptedBody(String farmer) {
+    return '$farmer ጥያቄዎን ተቀብሏል። ክፍያውንና ርክክቡን ለመስማማት ይደውሉ ወይም መልእክት ይላኩ።';
+  }
+
+  @override
+  String get liteNotifRejectedTitle => 'ጥያቄው ተቀባይነት አላገኘም';
+
+  @override
+  String liteNotifRejectedBody(String farmer) {
+    return '$farmer ጥያቄዎን አልተቀበለም።';
+  }
+
+  @override
+  String get liteNotifCancelledTitle => 'ጥያቄው ተሰርዟል';
+
+  @override
+  String get liteNotifCancelledBody => 'ጥያቄው ተሰርዟል።';
+
+  @override
+  String get liteNotifCompletedTitle => 'ስምምነቱ ተጠናቋል';
+
+  @override
+  String get liteNotifCompletedBody =>
+      'ጥያቄው እንደተጠናቀቀ ተመዝግቧል። እርስ በርስ ደረጃ መስጠት ትችላላችሁ።';
 }

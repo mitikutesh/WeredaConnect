@@ -568,6 +568,7 @@ class _RegistrationFlowState extends State<RegistrationFlow>
                       children: [
                         // Step 0: Role selection
                         RoleSelectionScreen(
+                          lite: _lite,
                           selectedRole: _selectedRole,
                           onRoleSelected: (role) {
                             setState(() {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/buyer_intent.dart';
 import 'package:wereda_connect/core/models/trip_capacity.dart';
 import 'package:wereda_connect/core/utils/etb_format.dart';
@@ -121,7 +122,9 @@ class MatchResultCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final listing = result.listing;
     final cropType = CropType.fromKey(listing.cropType);
-    final hasTrips = result.suggestedTrips.isNotEmpty;
+    // WC-281: a Lite request carries no transport and no money.
+    final lite = Environment.lite;
+    final hasTrips = !lite && result.suggestedTrips.isNotEmpty;
     final reasonChips = _reasonChips(l10n);
     // ESC-31: the farmer's rating and "Low reputation" label, only when the
     // listing carries the server's copy (no call per card).
@@ -152,9 +155,11 @@ class MatchResultCard extends StatelessWidget {
         lowReputation: reputation.isLow,
         cropKey: listing.cropType,
         onTap: onTap,
-        detail: hasTrips
-            ? l10n.tripsAvailable(result.suggestedTrips.length)
-            : l10n.noTripsYet,
+        detail: lite
+            ? null
+            : hasTrips
+                ? l10n.tripsAvailable(result.suggestedTrips.length)
+                : l10n.noTripsYet,
         detailAsPill: true,
         detailHighlighted: hasTrips,
         footer: Column(
@@ -166,7 +171,7 @@ class MatchResultCard extends StatelessWidget {
               const SizedBox(height: 10),
             ],
             FwMoneyRow(
-              label: l10n.estimatedTotal,
+              label: lite ? l10n.liteEstimatedValue : l10n.estimatedTotal,
               amount: l10n.etbCurrency(
                 wholeNumber(result.estimatedTotalMin.round()),
               ),
@@ -196,7 +201,7 @@ class MatchResultCard extends StatelessWidget {
                         minimumSize: const Size.fromHeight(44),
                       ),
                       child: Text(
-                        l10n.placeOrder,
+                        lite ? l10n.liteSendRequest : l10n.placeOrder,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

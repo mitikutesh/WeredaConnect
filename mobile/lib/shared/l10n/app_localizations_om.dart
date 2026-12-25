@@ -7108,4 +7108,41 @@ class AppLocalizationsOm extends AppLocalizations {
 
   @override
   String get liteRequestDetails => 'Bal\'ina gaaffii';
+
+  @override
+  String get liteNotifRequestTitle => 'Gaaffii haaraa';
+
+  @override
+  String liteNotifRequestBody(String buyer) {
+    return '$buyer midhaan keessan barbaada. Fudhadhaa ykn didaa.';
+  }
+
+  @override
+  String get liteNotifAcceptedTitle => 'Gaaffiin fudhatameera';
+
+  @override
+  String liteNotifAcceptedBody(String farmer) {
+    return '$farmer gaaffii keessan fudhateera. Kaffaltii fi fudhannaa walii galuuf bilbilaa ykn ergaa ergaa.';
+  }
+
+  @override
+  String get liteNotifRejectedTitle => 'Gaaffiin didameera';
+
+  @override
+  String liteNotifRejectedBody(String farmer) {
+    return '$farmer gaaffii keessan dideera.';
+  }
+
+  @override
+  String get liteNotifCancelledTitle => 'Gaaffiin haqameera';
+
+  @override
+  String get liteNotifCancelledBody => 'Gaaffichi haqameera.';
+
+  @override
+  String get liteNotifCompletedTitle => 'Waliigalteen xumurameera';
+
+  @override
+  String get liteNotifCompletedBody =>
+      'Gaaffichi akka xumurametti galmaa\'eera. Wal sadarkeessuu dandeessu.';
 }

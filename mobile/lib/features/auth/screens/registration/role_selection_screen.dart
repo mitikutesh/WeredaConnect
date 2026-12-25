@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
@@ -12,10 +13,15 @@ class RoleSelectionScreen extends StatelessWidget {
   final UserRole? selectedRole;
   final ValueChanged<UserRole> onRoleSelected;
 
+  /// WC-281: Lite registration has no Fayda step, so the note under the
+  /// roles does not announce one. Null reads [Environment.lite].
+  final bool? lite;
+
   const RoleSelectionScreen({
     required this.onRoleSelected,
     super.key,
     this.selectedRole,
+    this.lite,
   });
 
   @override
@@ -36,8 +42,10 @@ class RoleSelectionScreen extends StatelessWidget {
             if (role != UserRole.values.first) const SizedBox(height: 12),
             _roleCard(context, l10n, role),
           ],
-          const SizedBox(height: 20),
-          JoinNote.plain(text: l10n.registrationRoleNextNote),
+          if (!(lite ?? Environment.lite)) ...[
+            const SizedBox(height: 20),
+            JoinNote.plain(text: l10n.registrationRoleNextNote),
+          ],
         ],
       ),
     );
