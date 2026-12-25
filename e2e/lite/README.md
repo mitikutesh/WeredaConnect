@@ -3,7 +3,7 @@
 Playwright journeys that use the Lite web app as a farmer, a trucker and a
 buyer, the way `e2e/persona-sim/2026-11-19/` did for the full app. The Lite
 server is not deployed, so every API call is answered by one in-memory fake
-that follows `specs/contracts/lite-mode.md` (1.1.0). No request leaves
+that follows `specs/contracts/lite-mode.md` (1.1.1). No request leaves
 localhost: a test fails if one tries.
 
 ## Run
@@ -33,7 +33,7 @@ build on 8081.
 - `helpers/flutter-semantics.ts`: reads and drives the Flutter semantics tree.
 - `helpers/lite-harness.ts`: the `fake` and `openAs` fixtures, sign-in, screenshots.
 - `helpers/lite-wording.ts`: the forbidden words per language and the app's own strings.
-- `lite/NN-*.spec.ts`: one file per journey (5 and 6 share a file).
+- `lite/NN-*.spec.ts`: one file per journey (5 and 6 share a file; 15 is the older-orders check of contract 1.1.1).
 
 ## Output
 
@@ -43,5 +43,5 @@ build on 8081.
   and the forbidden words found (written by journey 12).
 - `test-results/<test>/api-log.json`: every call the app made in a test and the fake's answer.
 
-Some specs are expected to fail until the bugs in the findings are fixed: the
-failing assertion names the bug (`BUG-L03` and so on).
+A spec that fails names the bug in its failing assertion or in the findings: the
+wording sweep fails until the last forbidden string is gone (`BUG-L05`).

@@ -98,6 +98,9 @@ export interface FakeOrder {
   farmerResponse?: string;
 }
 
+/** The statuses a Lite request can have; any other is an order of the full app. */
+export const LITE_STATUSES = ["created", "accepted", "rejected", "cancelled", "settled"];
+
 export interface FakeMessage {
   messageId: string;
   conversationId: string;
@@ -993,6 +996,7 @@ export class LiteFakeApi {
       (o.status === "accepted" || o.status === "settled") &&
       !this.blockedEitherWay(o.buyerId, o.farmerId);
     const total = o.quantity * o.pricePerUnit;
+    const legacy = !LITE_STATUSES.includes(o.status);
     return {
       orderId: o.orderId,
       listingId: o.listingId,
@@ -1013,9 +1017,10 @@ export class LiteFakeApi {
       commissionRate: 0,
       commissionAmount: 0,
       orderTotal: total,
-      paymentMethod: null,
+      // An order of the full app (1.1.1) keeps what the full app wrote.
+      paymentMethod: legacy ? "telebirr" : null,
       cbeTransactionId: null,
-      paymentVerifiedAt: null,
+      paymentVerifiedAt: legacy ? o.createdAt : null,
       status: o.status,
       createdAt: o.createdAt,
       updatedAt: o.updatedAt,
@@ -1133,6 +1138,12 @@ export class LiteFakeApi {
       if (!crop || crop.status !== "available") {
         return fail("ORDER_VALIDATION: This listing is no longer available.");
       }
+      // 1.1.1: a request cannot ask for more than the listing holds.
+      // ASSUMPTION: the request's quantity is in kg and the listing's
+      // `quantityKg` is in quintals, as the app sends and shows them.
+      if (Number(data.quantity ?? 0) > crop.quantityKg * 100) {
+        return fail("ORDER_VALIDATION: The listing does not hold that much.");
+      }
       const farmer = this.users.get(crop.farmerId)!;
       if (farmer.blockedUserIds.includes(caller.userId)) {
         return fail(
@@ -1191,6 +1202,13 @@ export class LiteFakeApi {
         message: "ORDER_CONFLICT: The request changed. Reload and try again.",
         serverVersion: order.version,
       };
+    }
+
+    // 1.1.1: an order the full app took money for is never moved by Lite.
+    if (!LITE_STATUSES.includes(order.status)) {
+      return fail(
+        "ORDER_STATUS_NOT_AVAILABLE: This order is not available in this version of the app.",
+      );
     }
 
     // `farmerResponse` commands are translated to the plain status write.

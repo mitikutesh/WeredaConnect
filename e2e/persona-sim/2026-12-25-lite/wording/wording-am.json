@@ -58,33 +58,9 @@
  "forbidden": [
   {
    "lang": "am",
-   "screen": "register: role",
-   "word": "delivery (truckerDescription)",
-   "line": "ትራንስፖርት ያቅርቡ እና ዕቃዎችን ያድርሱ"
-  },
-  {
-   "lang": "am",
-   "screen": "trucker: my trips",
-   "word": "delivery (ማድረሻ, ደርሷል)",
-   "line": "ደርሷል"
-  },
-  {
-   "lang": "am",
-   "screen": "buyer: market",
-   "word": "delivery (ማድረሻ, ደርሷል)",
-   "line": "ማድረሻ Addis Ababa"
-  },
-  {
-   "lang": "am",
-   "screen": "buyer: intent form",
-   "word": "delivery (ማድረሻ, ደርሷል)",
-   "line": "ማድረሻ"
-  },
-  {
-   "lang": "am",
-   "screen": "buyer: intent form",
-   "word": "delivery (neededByDateHint)",
-   "line": "በጊዜው ማድረስ የሚችል መጓጓዣን እናስቀድማለን"
+   "screen": "login",
+   "word": "order (loginTaglineFarmer)",
+   "line": "ምርትዎን ይሽጡ፣ እያንዳንዱን ትዕዛዝ ይከታተሉ"
   }
  ],
  "leftInEnglish": []

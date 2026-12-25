@@ -26,9 +26,9 @@ Language
 Select Role
 Choose how you'll use WeredaConnect
 Farmer
-List crops for sale and find truckers
+List crops for sale and hear from buyers
 Trucker
-Offer transport and deliver goods
+List your trips so buyers can call you
 Buyer
 Browse and purchase crops from farmers
 Continue
@@ -159,7 +159,7 @@ Estimated value
 12,000 ETB
 Dec 26, 2026
 Waiting for your answer
-Reject
+Decline
 Accept
 Teff · 200 kg (2 quintals)
 Buyer: Meron Alemu
@@ -212,7 +212,7 @@ Buyer
 Message Meron Alemu
 WeredaConnect only connects people. It holds no money and checks no identity. Any deal you make is at your own risk.
 Accept
-Reject
+Decline
 
 ## farmer: decline reasons
 Why are you declining?
@@ -349,14 +349,14 @@ Deal completed
 Abebe Kebede · Bishoftu
 Messages
 Meron Alemu
-Order • Teff • 400 kg
+Request • Teff • 400 kg
 Selam
-00:52
+01:21
 1
 Meron Alemu
-Order • Teff • 200 kg
+Request • Teff • 200 kg
 Selam, 0911223344
-00:52
+01:21
 1
 Home
 My Crops
@@ -365,14 +365,14 @@ Requests
 ## farmer: chat (open thread)
 Back
 Meron Alemu
-Order • Teff • 200 kg
+Request • Teff • 200 kg
 Contact
 Contact
 Show menu
 Selam
-00:52
+01:21
 Selam, 0911223344
-00:52
+01:21
 Type a message…
 Send
 
@@ -391,7 +391,6 @@ Block user
 ## farmer: report user
 Report user
 The owner will not see who reported it. Our team reviews every report.
-Shares a phone number or other contact
 Wrong or misleading details
 Looks like a scam
 Offensive or inappropriate
@@ -448,7 +447,7 @@ AT A GLANCE
 My Trips
 1
 Recent: My Trips: Bishoftu → Addis Ababa (Open)
-0m ago
+1m ago
 Home
 My Trips
 Messages
@@ -464,8 +463,7 @@ To
 Filter by route
 All
 Open · 1
-In Transit · 0
-Delivered
+Closed
 Bishoftu → Addis Ababa
 Tue 29 Dec
 150 ETB/100 kg
@@ -496,7 +494,6 @@ Swap origin and destination
 Search woreda or town
 Departure Date
 Select departure date
-Buyers can book until 24 h before you leave.
 Capacity (kg)
 Price per 100 kg (ETB)
 (per quintal)
@@ -512,7 +509,7 @@ Messages
 Meron Alemu
 Bishoftu → Addis Ababa
 Selam
-00:52
+01:21
 1
 Home
 My Trips
@@ -525,7 +522,7 @@ Meron Alemu
 Bishoftu → Addis Ababa
 Show menu
 Selam
-00:52
+01:21
 Type a message…
 Send
 
@@ -551,12 +548,12 @@ My Trips
 Messages
 
 ## buyer: market
-Deliver to Addis Ababa
+Your area: Addis Ababa
 Find Crops
 Notifications
 Profile
 Browse
-My Requests
+My wanted crops
 Search and price filters
 All
 Teff
@@ -568,15 +565,15 @@ Lentils
 Sorghum
 Coffee
 Sesame
-Teff · 2,000 kg left (20 quintals)
-Abebe Kebede, Bishoftu
-2 trips this week
-120
-ETB/kg
 Maize · 3,500 kg left (35 quintals)
 Chaltu Bekele, Adama
 2 trips this week
 45
+ETB/kg
+Teff · 2,000 kg left (20 quintals)
+Abebe Kebede, Bishoftu
+2 trips this week
+120
 ETB/kg
 Every farmer's listing, sorted by the best match for Addis Ababa.
 Market
@@ -866,11 +863,11 @@ Quantity needed (kg)
 Maximum price (ETB/kg)
 45
 Price is optional. Leave it empty to see all prices.
-Deliver to
+Your area
 Needed by (optional)
 Select date
-We'll prefer transport that can deliver in time
-Saving this request lets us alert you when new matches arrive
+We use this to find crops that fit your date
+Saving this lets us alert you when new matches arrive
 Find Matches
 
 ## buyer: intent matches
@@ -896,15 +893,15 @@ Messages
 Tadesse Worku
 Bishoftu → Addis Ababa
 Selam
-00:52
+01:21
 Abebe Kebede
-Order • Teff • 400 kg
+Request • Teff • 400 kg
 Selam
-00:52
+01:21
 Abebe Kebede
-Order • Teff • 200 kg
+Request • Teff • 200 kg
 Selam, 0911223344
-00:52
+01:21
 1
 Saved! We'll notify you of new matches
 Market
@@ -915,10 +912,10 @@ New Buying Intent
 ## buyer: chat (closed thread)
 Back
 Abebe Kebede
-Order • Teff • 400 kg
+Request • Teff • 400 kg
 Show menu
 Selam
-00:52
+01:21
 Contact is closed for this conversation.
 
 ## buyer: profile

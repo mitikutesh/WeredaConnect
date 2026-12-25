@@ -60,4 +60,13 @@ test("J11 intent matching: matches, no commission, request with no trip", async 
     expect(sent[0].op.data?.tripId ?? null).toBeNull();
     expect(detail).not.toMatch(/commission|escrow|\bPay\b/i);
   });
+
+  await test.step("sending a request does not mark the wanted crop as found", async () => {
+    await buyer.waitForTimeout(2500);
+    const writes = fake.syncOps("buyer_intent", fake.buyer.displayName);
+    expect(writes.map((w) => w.op.data?.status ?? "active").filter((st) => st === "fulfilled")).toEqual([]);
+    const intent = [...fake.intents.values()][0];
+    expect(intent.status ?? "active").not.toBe("fulfilled");
+    console.log("INTENT WRITES " + JSON.stringify(writes.map((w) => [w.op.action, w.op.data?.status])));
+  });
 });

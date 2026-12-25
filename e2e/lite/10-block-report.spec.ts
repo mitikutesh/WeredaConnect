@@ -53,7 +53,8 @@ test("J10 block, unblock and report", async ({ fake, openAs }) => {
     await shot(buyer, "j10-4-buyer-message-blocked");
     expect(text).not.toMatch(/ApiException|MESSAGE_BLOCKED/);
     expect(text).not.toMatch(/Are you there\?\n\d\d:\d\d/);
-    expect.soft(text, "BUG-L03: the earlier messages stay on screen after a refusal").toContain("Selam, I want your teff");
+    // BUG-L03 (fixed): the earlier messages stay on screen after a refusal.
+    expect(text).toContain("Selam, I want your teff");
     await tap(buyer, /^Back$/, { role: "button" });
     await tap(buyer, /^Back$/, { role: "button" });
   });

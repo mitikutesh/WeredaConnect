@@ -125,4 +125,34 @@ test("J4 buyer: all crops, all trips, call through the reveal", async ({ fake, o
     expect(reveals().at(-1)).toMatchObject({ status: 404, response: { error: { code: "CONTACT_NOT_FOUND" } } });
     expect(await screenText(page)).not.toMatch(/\+2519001000004/);
   });
+
+  await test.step("revealed numbers are wiped when the session ends: after sign out and sign in, Call reveals again", async () => {
+    const maize = fake.crops.get("c0000002-0000-4000-8000-000000000002")!;
+    maize.status = "available";
+    await tap(page, /^Back$/, { role: "button" });
+    await goTo(page, "/profile");
+    await tap(page, /^Logout$/, { role: "button" });
+    await page.waitForTimeout(800);
+    // A confirm step, if the app asks for one.
+    if (!/Login as/.test(await screenText(page))) {
+      await tap(page, /^(Logout|Log out|Yes|Confirm)$/, { role: "button", nth: -1 });
+    }
+    await waitForText(page, /Login as/);
+    await shot(page, "j04-buyer-11-signed-out");
+    await loginThroughForm(page, fake.buyer);
+    await waitForText(page, /^Teff ·/m);
+    const before = reveals().length;
+    await tap(page, /^Teff ·/, { role: "button" });
+    await tap(page, /^Call the farmer$/, { role: "button" });
+    await page.waitForTimeout(1000);
+    // The disclaimer may or may not show again; the number must be asked for again.
+    if ((await screenText(page)).includes("Before you call")) {
+      await tap(page, /^Show the number$/, { role: "button" });
+    }
+    await waitForText(page, "+251900100001");
+    await shot(page, "j04-buyer-12-revealed-again");
+    expect(reveals().length, "the number kept on the device was wiped at sign out").toBe(before + 1);
+    expect(reveals().at(-1)).toMatchObject({ status: 200 });
+    await closeContactSheet(page);
+  });
 });

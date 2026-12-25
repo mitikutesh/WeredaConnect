@@ -58,21 +58,9 @@
  "forbidden": [
   {
    "lang": "om",
-   "screen": "register: role",
-   "word": "delivery (truckerDescription)",
-   "line": "Geejjiba dhiyeessi meeshaalee geejjibsi"
-  },
-  {
-   "lang": "om",
-   "screen": "trucker: my trips",
-   "word": "delivery (tripStatusDelivered)",
-   "line": "Ga'e"
-  },
-  {
-   "lang": "om",
-   "screen": "buyer: intent form",
-   "word": "delivery (deliveryStatusActivity)",
-   "line": "Geejjiba yeroodhaan geessuu danda'u ni filanna"
+   "screen": "login",
+   "word": "order (loginTaglineFarmer)",
+   "line": "Oomisha kee gurguri, ajaja hunda hordofi"
   }
  ],
  "leftInEnglish": []

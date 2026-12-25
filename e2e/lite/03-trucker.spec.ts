@@ -65,6 +65,9 @@ test("J3 trucker: create a trip, own trips only, no crops, no bookings", async (
     expect((trips.match(/Bishoftu → Addis Ababa/g) ?? []).length).toBeGreaterThanOrEqual(2);
     expect(trips).not.toMatch(/Girma|Adama → Addis Ababa/);
     expect(trips).not.toMatch(/booking/i);
+    // The tabs are All, Open, Closed: no state a Lite trip cannot reach.
+    expect(trips).toMatch(/^Closed/m);
+    expect(trips).not.toMatch(/In Transit|Delivered/);
     // Open the first trip: the detail has no bookings section either.
     await tap(page, /Bishoftu → Addis Ababa/, { nth: 0 });
     await page.waitForTimeout(2000);

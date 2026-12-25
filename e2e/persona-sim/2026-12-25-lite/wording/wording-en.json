@@ -58,33 +58,9 @@
  "forbidden": [
   {
    "lang": "en",
-   "screen": "register: role",
-   "word": "delivery",
-   "line": "Offer transport and deliver goods"
-  },
-  {
-   "lang": "en",
-   "screen": "trucker: my trips",
-   "word": "delivery",
-   "line": "Delivered"
-  },
-  {
-   "lang": "en",
-   "screen": "buyer: market",
-   "word": "delivery",
-   "line": "Deliver to Addis Ababa"
-  },
-  {
-   "lang": "en",
-   "screen": "buyer: intent form",
-   "word": "delivery",
-   "line": "Deliver to"
-  },
-  {
-   "lang": "en",
-   "screen": "buyer: intent form",
-   "word": "delivery",
-   "line": "We'll prefer transport that can deliver in time"
+   "screen": "login",
+   "word": "order",
+   "line": "Sell your harvest and follow every order"
   }
  ],
  "leftInEnglish": []

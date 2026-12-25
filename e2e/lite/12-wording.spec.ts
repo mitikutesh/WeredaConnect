@@ -168,7 +168,7 @@ async function sweepLanguage(
       });
       if (status === "created") {
         await visit(page, "farmer: decline reasons", async () => {
-          await tap(page, tr(lang, "Reject"), { role: "button" });
+          await tap(page, tr(lang, "Decline"), { role: "button" });
           await page.waitForTimeout(1000);
         }, async () => { await page.keyboard.press("Escape"); await page.waitForTimeout(500); });
       }

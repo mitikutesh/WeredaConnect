@@ -1,5 +1,5 @@
 import { test, expect, shot, goTo, TALL } from "../helpers/lite-harness";
-import { tap, typeInto, waitForText, screenText, hasText } from "../helpers/flutter-semantics";
+import { tap, typeInto, waitForText, screenText } from "../helpers/flutter-semantics";
 import { recordWording } from "../helpers/lite-wording";
 import type { Page } from "@playwright/test";
 
@@ -12,19 +12,12 @@ async function send(page: Page, text: string): Promise<void> {
 }
 
 /**
- * Waits for a message from the other side. The open thread refreshes on its
- * own timer; if it has not within 20 s the thread is reopened, and the test
- * notes which of the two happened.
+ * Waits for a message from the other side on the thread that is already
+ * open. The open thread refreshes every 20 seconds (and right after a send),
+ * so the reply must show within 30 s with no tap at all.
  */
-async function seeIncoming(page: Page, text: string, reopen: () => Promise<void>): Promise<"live" | "after reopen"> {
-  const deadline = Date.now() + 20_000;
-  while (Date.now() < deadline) {
-    if (await hasText(page, text)) return "live";
-    await page.waitForTimeout(1000);
-  }
-  await reopen();
-  await waitForText(page, text);
-  return "after reopen";
+async function seeIncoming(page: Page, text: string): Promise<void> {
+  await waitForText(page, text, 30_000);
 }
 
 /**
@@ -37,7 +30,6 @@ test("J7 chat: request thread, trip thread, phone numbers go through", async ({ 
   const buyer = await openAs(fake.buyer, { viewport: TALL });
   const farmer = await openAs(fake.farmer, { viewport: TALL });
   const trucker = await openAs(fake.trucker, { viewport: TALL });
-  const live: Record<string, string> = {};
 
   await test.step("buyer writes on the request thread", async () => {
     await goTo(buyer, `/orders/${order.orderId}`);
@@ -70,10 +62,7 @@ test("J7 chat: request thread, trip thread, phone numbers go through", async ({ 
   });
 
   await test.step("both sides see both messages", async () => {
-    live.buyerSeesFarmerReply = await seeIncoming(buyer, "Call my brother on 0911223344", async () => {
-      await tap(buyer, /^Back$/, { role: "button" });
-      await tap(buyer, /^Message Abebe Kebede$/, { role: "button" });
-    });
+    await seeIncoming(buyer, "Call my brother on 0911223344");
     const b = await screenText(buyer);
     expect(b).toContain("Selam Abebe, is the teff still there?");
     expect(b).toContain("Yes it is. Call my brother on 0911223344");
@@ -110,16 +99,10 @@ test("J7 chat: request thread, trip thread, phone numbers go through", async ({ 
     await send(trucker, "Yes, 140 birr per quintal. I leave at 6.");
     await recordWording(trucker, "chat (trip thread)");
     await shot(trucker, "j07-7-trucker-replies");
-    live.buyerSeesTruckerReply = await seeIncoming(buyer, "I leave at 6.", async () => {
-      await tap(buyer, /^Back$/, { role: "button" });
-      await tap(buyer, /^Send a message$/, { role: "button" });
-    });
+    await seeIncoming(buyer, "I leave at 6.");
     await shot(buyer, "j07-8-buyer-sees-trucker-reply");
     // The trucker's reads never touch crops, the farmer's never touch trips.
     expect(fake.log.filter((c) => c.who === fake.trucker.displayName && c.path.startsWith("/crops"))).toEqual([]);
     expect(fake.log.filter((c) => c.who === fake.farmer.displayName && c.path.startsWith("/trips"))).toEqual([]);
   });
-
-  test.info().annotations.push({ type: "chat refresh", description: JSON.stringify(live) });
-  console.log("CHAT REFRESH " + JSON.stringify(live));
 });

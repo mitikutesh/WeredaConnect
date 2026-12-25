@@ -24,7 +24,7 @@ test("J9 farmer declines: closed request has no Call and refuses a message", asy
 
   await test.step("farmer declines with a reason", async () => {
     await goTo(farmer, `/orders/${order.orderId}`);
-    await tap(farmer, /^Reject$/, { role: "button" });
+    await tap(farmer, /^Decline$/, { role: "button" });
     await waitForText(farmer, "Why are you declining?");
     await recordWording(farmer, "decline reasons");
     await shot(farmer, "j09-1-decline-reasons");
@@ -42,15 +42,14 @@ test("J9 farmer declines: closed request has no Call and refuses a message", asy
     await expect
       .poll(() => fake.syncOps("message", fake.buyer.displayName).at(-1)?.result.message ?? "", { timeout: 20_000 })
       .toContain("MESSAGE_CONTACT_LOCKED");
-    await buyer.waitForTimeout(2000);
-    const text = await screenText(buyer);
+    // A snackbar says why (it goes after a few seconds), the history stays.
+    const text = await waitForText(buyer, /closed/i);
     await recordWording(buyer, "closed thread refusal (server)");
     await shot(buyer, "j09-3-message-refused-by-server");
-    expect(text).toMatch(/closed/i);
     expect(text).not.toMatch(/Please think again\n\d\d:\d\d/);
-    // BUG-L03: the raw exception text is shown and the thread's history is gone.
-    expect.soft(text, "BUG-L03: the refusal reads as plain words, not an exception").not.toMatch(/ApiException|MESSAGE_CONTACT_LOCKED/);
-    expect.soft(text, "BUG-L03: the earlier messages stay on screen").toContain("Can you do 110 birr?");
+    // BUG-L03 (fixed): plain words, and the earlier messages stay.
+    expect(text).not.toMatch(/ApiException|MESSAGE_CONTACT_LOCKED/);
+    expect(text).toContain("Can you do 110 birr?");
     expect(text).not.toMatch(/delivery|escrow|payment/i);
     await tap(buyer, /^Back$/, { role: "button" });
     await tap(buyer, /^Back$/, { role: "button" });

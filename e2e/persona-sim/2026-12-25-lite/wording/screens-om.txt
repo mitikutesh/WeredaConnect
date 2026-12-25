@@ -26,9 +26,9 @@ Afaan
 Ga'ee Filadhu
 WeredaConnect akkamitti fayyadamtu filadhu
 Qotee Bulaa
-Midhaan gabaa'f tarreessi konkolaachiftoota argadhu
+Midhaan gurgurtaaf galmeessi, bittoonni si qunnamu
 Konkolaataa Fe'aa
-Geejjiba dhiyeessi meeshaalee geejjibsi
+Bittoonni akka siif bilbilaniif imala kee galmeessi
 Bitaa
 Qonnaan bultoota irraa midhaan ilaali bitadhu
 Itti fufi
@@ -70,7 +70,7 @@ Midhaan Koo
 Gaaffiiwwan haaraa
 1
 isin eegaa jira
-Dhiyoo: Gaaffiiwwan: Xaafii (Qonnaan bulaa eegaa jira)
+Dhiyoo: Gaaffiiwwan: Xaafii (Fudhatame)
 Daqiiqaa 0 dura
 Mana
 Midhaan Koo
@@ -153,14 +153,6 @@ Fudhatame
 Xumurameera
 Didame
 Haqame
-Xaafii · 100 kg (kuntaala 1)
-Bitaa: Meron Alemu
-Gatii tilmaamame
-Birrii 12,000
-Mudde 17, 2019 (Mud 26)
-Deebii keessan eegaa jira
-Diduu
-Fudhuu
 Xaafii · 200 kg (kuntaala 2)
 Bitaa: Meron Alemu
 Gatii tilmaamame
@@ -185,6 +177,14 @@ Gatii tilmaamame
 Birrii 60,000
 Mudde 17, 2019 (Mud 26)
 Haqame
+Xaafii · 100 kg (kuntaala 1)
+Bitaa: Meron Alemu
+Gatii tilmaamame
+Birrii 12,000
+Mudde 17, 2019 (Mud 26)
+Deebii keessan eegaa jira
+Didi
+Fudhuu
 Mana
 Midhaan Koo
 Gaaffiiwwan
@@ -212,7 +212,7 @@ Bitaa
 Meron Alemuf ergaa ergi
 WeredaConnect namoota qofa wal quunnamsiisa. Maallaqa hin qabatu, eenyummaas hin mirkaneessu. Waliigalteen gootan kamiyyuu itti gaafatamummaa keessaniin.
 Fudhuu
-Diduu
+Didi
 
 ## farmer: decline reasons
 Maaliif diddu?
@@ -349,14 +349,14 @@ Waliigalteen xumurameera
 Abebe Kebede · Bishoftu
 Ergaawwan
 Meron Alemu
-Ajaja • Xaafii • 400 kg
+Gaaffii • Xaafii • 400 kg
 Selam
-6:52 halkan
+7:21 halkan
 1
 Meron Alemu
-Ajaja • Xaafii • 200 kg
+Gaaffii • Xaafii • 200 kg
 Selam, 0911223344
-6:52 halkan
+7:21 halkan
 1
 Mana
 Midhaan Koo
@@ -365,14 +365,14 @@ Gaaffiiwwan
 ## farmer: chat (open thread)
 Deebi'i
 Meron Alemu
-Ajaja • Xaafii • 200 kg
+Gaaffii • Xaafii • 200 kg
 Quunnamtii
 Quunnamtii
 Show menu
 Selam
-6:52 halkan
+7:21 halkan
 Selam, 0911223344
-6:52 halkan
+7:21 halkan
 Ergaa barreessi…
 Ergi
 
@@ -391,7 +391,6 @@ Fayyadamaa ugguri
 ## farmer: report user
 Fayyadamaa gabaasi
 Abbaan tarree kanaa eenyu akka gabaase hin argu. Gareen keenya gabaasa hunda ni ilaala.
-Lakkoofsa bilbilaa ykn quunnamtii biraa qooda
 Odeeffannoo dogoggoraa ykn kan nama dogoggorsu
 Shira fakkaata
 Kan nama arrabsu ykn kan hin malle
@@ -464,8 +463,7 @@ Gara
 Karaan cali
 Hundaa
 Banaa · 1
-Karaa Irra · 0
-Ga'e
+Cufame
 Bishoftu → Addis Ababa
 Kib Mudde 20 (Mud 29)
 150 Birrii/kg 100
@@ -496,7 +494,6 @@ Ka'umsaa fi bakka gahumsaa wal jijjiiri
 Aanaa ykn magaalaa barbaadi
 Guyyaa Ka'umsaa
 Guyyaa ka'umsaa filadhu
-Bitoonni hanga sa'aatii 24 osoo hin ka'iin dura qabachuu danda'u.
 Dandeettii (kg)
 Gatii kg 100 (Birrii)
 (kuntaala tokkoof)
@@ -512,7 +509,7 @@ Ergaawwan
 Meron Alemu
 Bishoftu → Addis Ababa
 Selam
-6:52 halkan
+7:21 halkan
 1
 Mana
 Imala Koo
@@ -525,7 +522,7 @@ Meron Alemu
 Bishoftu → Addis Ababa
 Show menu
 Selam
-6:52 halkan
+7:21 halkan
 Ergaa barreessi…
 Ergi
 
@@ -551,12 +548,12 @@ Imala Koo
 Ergaawwan
 
 ## buyer: market
-Bakka geejjibaa Addis Ababa
+Naannoo kee: Addis Ababa
 Midhaan Barbaadi
 Beeksisa
 Ibsa
 Barbaadi
-Gaaffii Koo
+Midhaan Ani Barbaadu
 Barbaacha fi gingilchaa gatii
 Hunda
 Xaafii
@@ -687,12 +684,6 @@ Fudhatame
 Xumurameera
 Didame
 Haqame
-Xaafii · 100 kg (kuntaala 1)
-Qotee Bulaa: Abebe Kebede
-Gatii tilmaamame
-Birrii 12,000
-Mudde 17, 2019 (Mud 26)
-Qonnaan bulaa eegaa jira
 Xaafii · 200 kg (kuntaala 2)
 Qotee Bulaa: Abebe Kebede
 Gatii tilmaamame
@@ -717,6 +708,12 @@ Gatii tilmaamame
 Birrii 60,000
 Mudde 17, 2019 (Mud 26)
 Haqame
+Xaafii · 100 kg (kuntaala 1)
+Qotee Bulaa: Abebe Kebede
+Gatii tilmaamame
+Birrii 12,000
+Mudde 17, 2019 (Mud 26)
+Qonnaan bulaa eegaa jira
 Gabaa
 Gaaffiiwwan
 Ergaawwan
@@ -866,11 +863,11 @@ Baay'ina barbaadamu (kg)
 Gatii ol'aanaa (Birrii/kg)
 45
 Filannoo — gatii hunda arguuf duwwaa dhiisi
-Bakka geejjibaa
+Naannoo kee
 Guyyaa barbaachisu (filannoo)
 Guyyaa filadhu
-Geejjiba yeroodhaan geessuu danda'u ni filanna
-Gaaffii kana olkaa'uun yommuu walsimannaan haaraan dhufu si beeksifna
+Midhaan guyyaa keetiin walsimu argachuuf itti fayyadamna
+Kana olkaa'uun yommuu walsimannaan haaraan dhufu si beeksifna
 Walsimatu Barbaadi
 
 ## buyer: intent matches
@@ -896,15 +893,15 @@ Ergaawwan
 Tadesse Worku
 Bishoftu → Addis Ababa
 Selam
-6:52 halkan
+7:21 halkan
 Abebe Kebede
-Ajaja • Xaafii • 400 kg
+Gaaffii • Xaafii • 400 kg
 Selam
-6:52 halkan
+7:21 halkan
 Abebe Kebede
-Ajaja • Xaafii • 200 kg
+Gaaffii • Xaafii • 200 kg
 Selam, 0911223344
-6:52 halkan
+7:21 halkan
 1
 Kuufame! Yoo walsimatu haaraan jiraate isin beeksifna
 Gabaa
@@ -915,10 +912,10 @@ Fedhii Bittaa Haaraa
 ## buyer: chat (closed thread)
 Deebi'i
 Abebe Kebede
-Ajaja • Xaafii • 400 kg
+Gaaffii • Xaafii • 400 kg
 Show menu
 Selam
-6:52 halkan
+7:21 halkan
 Quunnamtiin haasaa kanaaf cufameera.
 
 ## buyer: profile

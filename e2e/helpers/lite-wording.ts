@@ -30,7 +30,12 @@ export const FORBIDDEN: Record<Lang, ForbiddenTerm[]> = {
     { word: "commission", re: /commission/i },
     { word: "verified", re: /verified/i },
     { word: "QR", re: /\bQR\b/ },
-    { word: "delivery", re: /deliver/i },
+    { word: "deliver", re: /deliver/i },
+    { word: "book", re: /\bbook(s|ed|ing|ings)?\b/i },
+    // "order" as a noun for a request. "Older order" is the one allowed
+    // phrase: the read-only note on an order of the full app (1.1.1).
+    { word: "order", re: /\borders?\b(?<!\bolder orders?)/i },
+    { word: "find truckers", re: /find truckers/i },
   ],
   am: [
     { word: "escrow (ኢስክሮ)", re: /ኢስክሮ/ },
@@ -103,7 +108,9 @@ function arbTerms(lang: Lang): ArbTerm[] {
     if (key.startsWith("@") || typeof english !== "string") continue;
     const value = tr[key];
     if (typeof value !== "string" || value.trim().length < 3) continue;
-    const term = FORBIDDEN.en.find((t) => t.re.test(english));
+    // Placeholder names ({booked}, {orderId}) are not words on the screen.
+    const words = english.replace(/\{\w+\}/g, " ");
+    const term = FORBIDDEN.en.find((t) => t.re.test(words));
     if (!term) {
       clean.add(value);
       continue;

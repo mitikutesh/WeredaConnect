@@ -85,6 +85,7 @@ for (const p of people) {
         ? "SMS code field kept focus after 4 digits"
         : "BUG-L01 SMS code field lost focus after the 4th digit (semantics on)",
     });
+    console.log(`BUG-L01 ${slug}: focus kept after 4 digits = ${focusKept}`);
     if (!focusKept) await tap(page, /Enter Verification Code/, { role: "textbox" });
     await page.keyboard.type(OTP_CODE.slice(4), { delay: 80 });
     // All six digits in: the screen submits by itself.

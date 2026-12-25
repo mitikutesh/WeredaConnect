@@ -99,7 +99,7 @@ test("J5 + J6 buyer sends a request, farmer accepts, phones open on accept", asy
     await recordWording(farmer, "farmer request detail (waiting)");
     await shot(farmer, "j06-4-farmer-request-waiting");
     expect(detail).toMatch(/^Accept$/m);
-    expect(detail).toMatch(/^(Reject|Decline)$/m);
+    expect(detail).toMatch(/^Decline$/m);
     expect(detail).toMatch(/Message Meron Alemu/);
     expect(detail).not.toMatch(/Call Meron Alemu/);
     expect(detail).not.toMatch(/\+2519/);

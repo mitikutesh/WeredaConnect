@@ -2,6 +2,51 @@
 
 The Lite web app used as a farmer, a trucker and a buyer with Playwright. Branch `lite/e2e-app-sim`, cut from `lite/mobile-lite-mode`. Nothing under `mobile/`, `server/`, `infra/`, `admin/` or `website/` was changed: bugs are recorded here, not fixed.
 
+## Rerun 2026-12-26 (after the fixes)
+
+Same journeys on `release/lite` merged into this branch (contract 1.1.1), both web builds rebuilt, the fake and the specs updated for the new behaviour. Everything below this section is the first run, kept as it was.
+
+- 22 tests. 19 pass, 3 fail. The 3 are the wording sweep, on one string (see BUG-L05).
+- Critical: none. Role visibility held again on every screen and every API call. No request left localhost.
+
+Result per journey now:
+
+- Journey 1, registration without Fayda: PASS (BUG-L01 still worked around).
+- Journey 2, farmer: PASS.
+- Journey 3, trucker: PASS. My Trips tabs are All, Open, Closed.
+- Journey 4, buyer contact: PASS. New check passes: after sign out and sign in, Call asks the server for the number again (the saved number was wiped).
+- Journeys 5 and 6, request and accept: PASS. The farmer's button now says Decline.
+- Journey 7, chat: PASS. The other side's reply now appears on the open thread without leaving the screen (asserted within 30 s, no tap).
+- Journey 8, completion and rating: PASS.
+- Journey 9, other endings: PASS. A refused message shows "closed" in plain words and the earlier messages stay.
+- Journey 10, block and report: PASS. Same for the blocked message.
+- Journey 11, intent matching: PASS. New check passes: sending a request writes nothing to the wanted crop, it stays active.
+- Journey 12, wording sweep, 52 screens per language, stricter list (deliver, book, order as a noun, find truckers added): FAIL on one string in all three languages, the farmer's login tagline.
+- Journey 13, offline: PASS. Send request now shows an inline error above the button, readable through the semantics tree. The pixel check is gone.
+- Journey 14, full build sanity: PASS.
+- Journey 15 (new), older orders, contract 1.1.1: PASS for the buyer and the farmer. A `funded` and a `delivered` order show as "Older order" on the card and "This is an older order. It is not available in this version of the app." on the page. No action button, no Message or Call, no phone, no money wording, no write sent.
+
+Earlier bugs:
+
+- BUG-L03 (refused message shows a raw exception and wipes the thread): fixed. Screenshots `j09-3-message-refused-by-server.png`, `j10-4-buyer-message-blocked.png`.
+- BUG-L04 (offline bar unreadable and covering the button): fixed. Screenshot `j13-2-request-offline.png`.
+- BUG-L05 (wording): fixed except two lines.
+  - Still open, fails journey 12: the farmer's login tagline "Sell your harvest and follow every order" (key `loginTaglineFarmer`; am "ምርትዎን ይሽጡ፣ እያንዳንዱን ትዕዛዝ ይከታተሉ", om "Oomisha kee gurguri, ajaja hunda hordofi"). Screenshots `j12-am-login.png`, `j12-om-login.png`.
+  - Still open, not failed by the sweep (a verb, not the noun): farmer My Crops card "500 of 2,500 kg ordered (5 of 25 quintals)", shown once a request exists on the listing. `mobile/lib/features/crop_listing/presentation/widgets/own_listing_card.dart`.
+  - Fixed: My Trips tabs, "Your area", the intent date hint, the role cards, the booking line on Create Trip, "Request" in the chat tag, the Requests empty state, Decline, the phone number reason in the report sheet.
+  - Small leftovers, not on the forbidden list: "Rate buyer" next to "Rate Farmer"; the Report user sheet still says "The owner will not see who reported it"; the buyer's role card says "Browse and purchase crops from farmers".
+- BUG-L02 (wereda suggestion list does not open with semantics on): still open. Same workarounds in the specs, same things not automated.
+- BUG-L01 (SMS code field loses focus after the 4th digit with semantics on): still open, seen again for all three roles.
+- BUG-L06 (Flutter's own labels in English in Afan Oromo): still open.
+
+New bugs: none.
+
+Fake, changed for 1.1.1:
+
+- A status write on an order with a status outside the five Lite ones is refused with `ORDER_STATUS_NOT_AVAILABLE`. Such an order's response carries `paymentVerifiedAt` and a payment method, as a full app order would.
+- A request for more than the listing holds is refused with `ORDER_VALIDATION`. Assumption: the request's quantity is kg and the listing's is quintals, as the app sends them.
+- Not modelled: the server's refusal of a user report when the two never had contact (the app has a text for it, no journey reaches it).
+
 ## How it was run
 
 - Two local web builds of the same code: Lite (`--dart-define=LITE=true`, served on localhost:8080) and full (no define, localhost:8081, journey 14 only).
