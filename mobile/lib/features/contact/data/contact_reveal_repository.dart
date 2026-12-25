@@ -22,6 +22,10 @@ enum ContactRevealFailure {
   /// `CONTACT_FORBIDDEN` (403): the caller is not a buyer.
   forbidden,
 
+  /// Any other 429: the shared per-minute limiter, not the daily limit.
+  /// A minute later the same call passes.
+  busy,
+
   /// `CONTACT_UNAVAILABLE` (503): the server cannot answer now; later it
   /// can.
   unavailable,
@@ -114,7 +118,7 @@ class ContactRevealRepository {
         'CONTACT_VALIDATION' => ContactRevealFailure.failed,
         // The status alone, should the body carry no code.
         _ => switch (e.statusCode) {
-            429 => ContactRevealFailure.rateLimited,
+            429 => ContactRevealFailure.busy,
             404 => ContactRevealFailure.notFound,
             503 => ContactRevealFailure.unavailable,
             _ => ContactRevealFailure.failed,

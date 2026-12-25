@@ -415,13 +415,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
             subtitle: l10n.languageAndAlerts,
             onTap: () => _openSettings(context),
           ),
-          _ProfileRow(
-            key: const Key('profile_help'),
-            icon: Icons.help_outline,
-            title: l10n.help,
-            subtitle: l10n.faqAndSupport,
-            onTap: () => _openHelp(context, role),
-          ),
+          // WC-281: the bundled manual describes the full app (escrow, Fayda,
+          // deliveries). Hidden in Lite until a Lite manual exists.
+          if (!Environment.lite)
+            _ProfileRow(
+              key: const Key('profile_help'),
+              icon: Icons.help_outline,
+              title: l10n.help,
+              subtitle: l10n.faqAndSupport,
+              onTap: () => _openHelp(context, role),
+            ),
           if (kDebugMode)
             _ProfileRow(
               icon: Icons.delete_sweep,

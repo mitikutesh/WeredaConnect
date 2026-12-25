@@ -3707,5 +3707,7 @@
   "liteNotifCompletedBody": "Gaaffichi akka xumurametti galmaa'eera. Wal sadarkeessuu dandeessu.",
   "liteOrderBlocked": "Qonnaan bulaan kun gaaffii isin irraa hin fudhatu. Gaaffichi hin ergamne.",
   "liteOrderRateLimited": "Har'a gaaffii 20 ergitaniittu, kan hayyamame hunda. Boru irra deebi'aa yaalaa. Gaaffichi hin ergamne.",
-  "liteContactUnavailable": "Lakkoofsi amma agarsiifamuu hin danda'u. Yeroo muraasa booda irra deebi'aa yaalaa."
+  "liteContactUnavailable": "Lakkoofsi amma agarsiifamuu hin danda'u. Yeroo muraasa booda irra deebi'aa yaalaa.",
+  "liteContactBusy": "Amma gaaffiin baay'eetu jira. Daqiiqaa tokko eegaatii irra deebi'aa yaalaa.",
+  "liteMessageListingGone": "Tarreen kun amma hin jiru. Ergaan kun hin ergamne."
 }

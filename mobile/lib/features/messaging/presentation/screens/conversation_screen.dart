@@ -463,6 +463,7 @@ class _ConversationViewState extends State<_ConversationView> {
                         AppErrorCode.messageRateLimited,
                         AppErrorCode.messageBlocked,
                         AppErrorCode.messageForbidden,
+                        AppErrorCode.messageListingGone,
                       };
                       return _EmptyThread(
                         text: refused.contains(state.code)

@@ -51,6 +51,22 @@ abstract class BaseUserBlockRepository {
     await _write(userId, ids);
   }
 
+  /// The server refused a queued block ([blocked] true) or unblock for
+  /// good: the device's list goes back to what it was before that change.
+  Future<void> revertRefused({
+    required String userId,
+    required String otherUserId,
+    required bool blocked,
+  }) async {
+    final ids = await _read(userId);
+    if (blocked) {
+      ids.remove(otherUserId);
+    } else {
+      ids.add(otherUserId);
+    }
+    await _write(userId, ids);
+  }
+
   /// Whether [userId] has blocked [otherUserId], as this device knows it.
   Future<bool> isBlocked({
     required String userId,

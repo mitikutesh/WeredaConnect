@@ -962,6 +962,28 @@ void main() {
     const blocked = 'MESSAGE_BLOCKED: the recipient blocked the sender';
     const forbidden = 'MESSAGE_FORBIDDEN: the buyer has not written yet';
 
+    test('a first message on a listing that is gone has its own code in Lite',
+        () {
+      const gone = 'MESSAGE_VALIDATION: This listing is no longer available.';
+      expect(isMessageRefusedMessage(gone), isFalse, reason: 'full app');
+
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      expect(isMessageRefusedMessage(gone), isTrue);
+      expect(
+        mapErrorToCode(const SyncRejectedException(gone)),
+        AppErrorCode.messageListingGone,
+      );
+      expect(
+        syncRejectionErrorCode(
+          entityType: 'message',
+          action: 'create',
+          message: gone,
+        ),
+        AppErrorCode.messageListingGone,
+      );
+    });
+
     test('web: the refused send has its own code', () {
       expect(
         mapErrorToCode(const SyncRejectedException(limited)),

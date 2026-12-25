@@ -8,6 +8,7 @@ import 'package:http_mock_adapter/http_mock_adapter.dart';
 import 'package:isar/isar.dart';
 import 'package:mocktail/mocktail.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/schemas/delivery.dart';
 import 'package:wereda_connect/core/database/schemas/order.dart';
 import 'package:wereda_connect/core/database/schemas/rating.dart';
@@ -1177,6 +1178,51 @@ void main() {
         expect(rejections().single.message, refusal);
       });
     }
+
+    test('a refused user_block is undone and leaves no failed count', () async {
+      await enqueue(
+        'op-1',
+        entityType: 'user_block',
+        entityId: 'buyer-9',
+        action: 'create',
+        data: '{}',
+      );
+      const refusal = 'SYNC_VALIDATION: block list is full';
+      replyWith([error('op-1', refusal)]);
+
+      await executor.executeBatch();
+      await waitFor(() => rejections().isNotEmpty);
+
+      expect(await isRejected('op-1'), isTrue);
+      expect(reverts.single.$1.entityType, 'user_block');
+      expect(reverts.single.$1.entityId, 'buyer-9');
+      expect(reverts.single.$1.action, 'create');
+      expect(await syncQueue.getFailedCount(), 0);
+    });
+
+    test('Lite: MESSAGE_VALIDATION is permanent, undone and announced',
+        () async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      await enqueue(
+        'op-1',
+        entityType: 'message',
+        entityId: 'msg-1',
+        action: 'create',
+        data: '{"messageId":"msg-1","contextType":"crop"}',
+      );
+      const refusal =
+          'MESSAGE_VALIDATION: This listing is no longer available.';
+      replyWith([error('op-1', refusal)]);
+
+      await executor.executeBatch();
+      await waitFor(() => rejections().isNotEmpty);
+
+      expect(await isRejected('op-1'), isTrue);
+      expect(reverts.single.$1.entityType, 'message');
+      expect((await syncQueue.getOperation('op-1'))!.reverted, isTrue);
+      expect(await syncQueue.getFailedCount(), 0);
+    });
 
     test('MESSAGE_FORBIDDEN keeps retrying and is not undone', () async {
       await enqueue(

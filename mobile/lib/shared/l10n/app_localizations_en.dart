@@ -7086,4 +7086,12 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get liteContactUnavailable =>
       'The number cannot be shown right now. Try again in a little while.';
+
+  @override
+  String get liteContactBusy =>
+      'Too many requests right now. Wait a minute and try again.';
+
+  @override
+  String get liteMessageListingGone =>
+      'This listing is no longer available. This message was not sent.';
 }

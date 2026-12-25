@@ -26,6 +26,7 @@ import 'package:wereda_connect/core/sync/sync_executor.dart';
 import 'package:wereda_connect/core/sync/sync_queue.dart';
 import 'package:wereda_connect/core/sync/sync_worker.dart';
 import 'package:wereda_connect/core/notifications/push_notification_service.dart';
+import 'package:wereda_connect/core/sync/user_block_rules.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
@@ -219,6 +220,11 @@ Future<void> runMobile({
   final profileRepository =
       ProfileRepository(syncQueue: syncQueue, api: ApiClient());
   late final AuthBloc authBloc;
+  // WC-281: the executor undoes a block or unblock the server refuses. The
+  // list lives in the device's preferences, so this instance and the one
+  // the screens read share it.
+  final userBlockRepository =
+      UserBlockRepository(syncQueue: syncQueue, api: ApiClient());
   final syncExecutor = SyncExecutor(
     syncQueue: syncQueue,
     connectivityMonitor: connectivityMonitor,
@@ -251,6 +257,17 @@ Future<void> runMobile({
           operation.entityId,
           apply: (values) =>
               _showServerProfile(authBloc, operation.entityId, values),
+        );
+        return;
+      }
+      // WC-281: a refused block or unblock is undone on the device.
+      if (operation.entityType == userBlockEntityType) {
+        final userId = await secureStorage.read(key: AuthBloc.currentUserIdKey);
+        if (userId == null || userId.isEmpty) return;
+        await userBlockRepository.revertRefused(
+          userId: userId,
+          otherUserId: operation.entityId,
+          blocked: operation.action == 'create',
         );
         return;
       }

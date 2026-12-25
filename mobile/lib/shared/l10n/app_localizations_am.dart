@@ -6915,4 +6915,10 @@ class AppLocalizationsAm extends AppLocalizations {
   @override
   String get liteContactUnavailable =>
       'ቁጥሩን አሁን ማሳየት አልተቻለም። ከጥቂት ጊዜ በኋላ እንደገና ይሞክሩ።';
+
+  @override
+  String get liteContactBusy => 'አሁን ብዙ ጥያቄዎች አሉ። አንድ ደቂቃ ጠብቀው እንደገና ይሞክሩ።';
+
+  @override
+  String get liteMessageListingGone => 'ይህ ዝርዝር ከአሁን በኋላ የለም። ይህ መልእክት አልተላከም።';
 }

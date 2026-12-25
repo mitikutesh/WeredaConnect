@@ -96,6 +96,34 @@ void main() {
       );
     });
 
+    test('a refused block or unblock puts the list back', () async {
+      await repo.setBlocked(
+        userId: 'farmer-1',
+        otherUserId: 'buyer-9',
+        blocked: true,
+      );
+      await repo.revertRefused(
+        userId: 'farmer-1',
+        otherUserId: 'buyer-9',
+        blocked: true,
+      );
+      expect(
+        await repo.isBlocked(userId: 'farmer-1', otherUserId: 'buyer-9'),
+        isFalse,
+      );
+
+      // A refused unblock: the user is still blocked.
+      await repo.revertRefused(
+        userId: 'farmer-1',
+        otherUserId: 'buyer-9',
+        blocked: false,
+      );
+      expect(
+        await repo.isBlocked(userId: 'farmer-1', otherUserId: 'buyer-9'),
+        isTrue,
+      );
+    });
+
     test('the server list replaces what the phone holds', () async {
       await repo.setBlocked(
         userId: 'farmer-1',

@@ -3,6 +3,7 @@ library;
 
 import 'package:dio/dio.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/network/json_body.dart';
 import 'package:wereda_connect/core/security/security_events.dart';
 
@@ -283,7 +284,18 @@ bool isMessageRefusedMessage(String? message) =>
     message != null &&
     (message.startsWith(contactLockedCode) ||
         message.startsWith(messageRateLimitedCode) ||
-        message.startsWith(messageBlockedCode));
+        message.startsWith(messageBlockedCode) ||
+        isLiteMessageValidationMessage(message));
+
+/// WC-281: in Lite a buyer's first message on a listing that is sold, closed
+/// or deleted is refused with `MESSAGE_VALIDATION`, for good. Only a Lite
+/// build treats the code this way: the full app keeps its handling.
+const String messageValidationCode = 'MESSAGE_VALIDATION';
+
+bool isLiteMessageValidationMessage(String? message) =>
+    Environment.lite &&
+    message != null &&
+    message.startsWith(messageValidationCode);
 
 /// Sync rejection prefixes when crop or trip text that buyers read carries a
 /// phone number (FUP-49, sync-protocol.md 1.23.0), or an order's drop-off

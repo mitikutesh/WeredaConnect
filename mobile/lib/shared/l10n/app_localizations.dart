@@ -11950,6 +11950,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The number cannot be shown right now. Try again in a little while.'**
   String get liteContactUnavailable;
+
+  /// A 429 on the phone number request that is not the daily limit (per-minute limiter). Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many requests right now. Wait a minute and try again.'**
+  String get liteContactBusy;
+
+  /// MESSAGE_VALIDATION on a first message to a listing that is sold, closed or deleted. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'This listing is no longer available. This message was not sent.'**
+  String get liteMessageListingGone;
 }
 
 class _AppLocalizationsDelegate

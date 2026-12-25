@@ -155,6 +155,10 @@ enum AppErrorCode {
   orderBlocked,
   orderRateLimited,
 
+  /// WC-281: a Lite buyer's first message on a listing that is no longer
+  /// available (`MESSAGE_VALIDATION`); it was not sent.
+  messageListingGone,
+
   /// A response to an order came after its deadline
   /// (`ORDER_DEADLINE_PASSED`); nothing changed, or the local change was
   /// undone.
@@ -597,6 +601,7 @@ String localizeErrorCode(
     AppErrorCode.deadlinePassed => l10n.errorDeadlinePassed,
     AppErrorCode.responseNotPending => l10n.errorResponseNotPending,
     AppErrorCode.tripNotEligible => l10n.errorTripNotEligible,
+    AppErrorCode.messageListingGone => l10n.liteMessageListingGone,
     AppErrorCode.orderBlocked => l10n.liteOrderBlocked,
     AppErrorCode.orderRateLimited => l10n.liteOrderRateLimited,
     AppErrorCode.transportAttemptsExceeded =>
@@ -914,5 +919,8 @@ AppErrorCode _messageRefusalErrorCode(String? message) {
     return AppErrorCode.messageRateLimited;
   }
   if (text.startsWith(messageBlockedCode)) return AppErrorCode.messageBlocked;
+  if (isLiteMessageValidationMessage(text)) {
+    return AppErrorCode.messageListingGone;
+  }
   return AppErrorCode.contactLocked;
 }

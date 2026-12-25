@@ -16,6 +16,7 @@ import 'package:wereda_connect/core/sync/delivery_photo_rules.dart';
 import 'package:wereda_connect/core/sync/handoff_check_in_rules.dart';
 import 'package:wereda_connect/core/sync/location_ping_rules.dart';
 import 'package:wereda_connect/core/sync/sync_queue.dart';
+import 'package:wereda_connect/core/sync/user_block_rules.dart';
 import 'package:wereda_connect/features/conflict_resolution/data/models/conflict_event.dart';
 import 'package:wereda_connect/features/conflict_resolution/data/services/conflict_notification_service.dart';
 
@@ -1541,6 +1542,9 @@ class SyncExecutor {
   static bool _revertsLocalChange(SyncOperation operation, String? message) =>
       operation.entityType == 'order' ||
       operation.entityType == handoffCheckInEntityType ||
+      // WC-281: a refused block or unblock leaves the device's list as it
+      // was before.
+      operation.entityType == userBlockEntityType ||
       isRevertableRejectionMessage(message) ||
       isRevertableDeliveryRejectionMessage(message) ||
       isMessageRefusedMessage(message) ||
@@ -1561,6 +1565,7 @@ class SyncExecutor {
       switch (operation.entityType) {
         'delivery' => true,
         handoffCheckInEntityType => true,
+        userBlockEntityType => true,
         'message' => isMessageRefusedMessage(message),
         'user' => isProfileEditRefusalMessage(message),
         'rating' => isRatingRefusalMessage(message),

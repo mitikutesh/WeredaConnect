@@ -7157,4 +7157,12 @@ class AppLocalizationsOm extends AppLocalizations {
   @override
   String get liteContactUnavailable =>
       'Lakkoofsi amma agarsiifamuu hin danda\'u. Yeroo muraasa booda irra deebi\'aa yaalaa.';
+
+  @override
+  String get liteContactBusy =>
+      'Amma gaaffiin baay\'eetu jira. Daqiiqaa tokko eegaatii irra deebi\'aa yaalaa.';
+
+  @override
+  String get liteMessageListingGone =>
+      'Tarreen kun amma hin jiru. Ergaan kun hin ergamne.';
 }

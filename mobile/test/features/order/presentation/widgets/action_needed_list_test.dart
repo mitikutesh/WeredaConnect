@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/delivery.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/user.dart';
@@ -88,6 +89,46 @@ void main() {
     _order('arrived', OrderStatus.delivered),
     _order('settled', OrderStatus.settled),
   ];
+
+  // WC-281: in Lite only a farmer's unanswered request waits.
+  group('Lite', () {
+    setUp(() => Environment.debugLiteOverride = true);
+    tearDown(() => Environment.debugLiteOverride = null);
+
+    test('the farmer answers a new request, and nothing else waits', () {
+      expect(
+        _kinds(
+          actionNeededItems(
+            orders: orders,
+            userId: 'farmer-1',
+            role: UserRole.farmer,
+          ),
+        ),
+        [('unpaid', ActionNeededKind.answerOrder)],
+      );
+    });
+
+    test('a buyer and a trucker have no card', () {
+      for (final (userId, role) in [
+        ('buyer-1', UserRole.buyer),
+        ('trucker-1', UserRole.trucker),
+      ]) {
+        expect(
+          actionNeededItems(orders: orders, userId: userId, role: role),
+          isEmpty,
+          reason: role.name,
+        );
+      }
+    });
+
+    test('the card says request, not order', () async {
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      expect(
+        actionNeededLabel(l10n, ActionNeededKind.answerOrder),
+        l10n.liteActionAnswerRequest,
+      );
+    });
+  });
 
   test('the farmer answers new orders and keeps the crops of a failed trip',
       () {

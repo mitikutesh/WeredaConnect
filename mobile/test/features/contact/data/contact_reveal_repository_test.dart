@@ -151,7 +151,12 @@ void main() {
       const ValidationException('bad', 400, 'CONTACT_VALIDATION'),
       ContactRevealFailure.failed,
     ),
-    (const RateLimitException('slow down'), ContactRevealFailure.rateLimited),
+    // The per-minute limiter, not the daily limit.
+    (const RateLimitException('slow down'), ContactRevealFailure.busy),
+    (
+      const RateLimitException('daily', 429, 'CONTACT_RATE_LIMITED'),
+      ContactRevealFailure.rateLimited,
+    ),
   ];
   for (final (error, failure) in refusals) {
     test('${error.runtimeType} (${failure.name}) keeps nothing', () async {
