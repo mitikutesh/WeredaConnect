@@ -11,6 +11,7 @@ import 'package:wereda_connect/core/auth/fayda_callback_links.dart';
 import 'package:wereda_connect/core/auth/fayda_oidc_service.dart';
 import 'package:wereda_connect/core/auth/models/auth_error.dart';
 import 'package:wereda_connect/core/auth/presentation/auth_error_l10n.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/core/utils/contact_in_text.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
@@ -50,6 +51,11 @@ import 'package:wereda_connect/shared/widgets/language_selection_dialog.dart';
 /// → Dispatches AuthRegisterRequested with Fayda verification token
 /// → When Fayda's phone differs from the entered one the server asks for an SMS OTP
 ///   (AuthOtpVerificationRequired) and the OTP screen is pushed on top.
+///
+/// Lite (WC-281, `specs/contracts/lite-mode.md` section 1) has no Fayda step
+/// and no driving licence scan: role, the buyer's details (a company buyer
+/// still names the company), then personal info. The phone is always proven
+/// by the SMS code, so the OTP screen always follows.
 class RegistrationFlow extends StatefulWidget {
   const RegistrationFlow({
     super.key,
@@ -57,7 +63,12 @@ class RegistrationFlow extends StatefulWidget {
     this.faydaLinks,
     this.launcher,
     this.imagePicker,
+    this.lite,
   });
+
+  /// Whether this is the Lite build. Null (the app) reads
+  /// [Environment.lite]; tests set it.
+  final bool? lite;
 
   /// Test seams: the Fayda client, the callback stream, the URL launcher
   /// and the trucker's license camera.
@@ -75,6 +86,7 @@ class _RegistrationFlowState extends State<RegistrationFlow>
   final _pageController = PageController();
   final _personalInfoFormKey = GlobalKey<FormState>();
   late final _faydaService = widget.faydaService ?? FaydaOidcService();
+  late final bool _lite = widget.lite ?? Environment.lite;
   int _currentStep = 0;
 
   // Collected data across steps
@@ -116,7 +128,8 @@ class _RegistrationFlowState extends State<RegistrationFlow>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _listenForDeepLinks();
+    // Lite has no Fayda step, so nothing listens for its callback.
+    if (!_lite) _listenForDeepLinks();
   }
 
   @override
@@ -155,42 +168,46 @@ class _RegistrationFlowState extends State<RegistrationFlow>
         .listen(_handleFaydaCallback);
   }
 
-  int get _totalSteps {
-    if (_selectedRole == UserRole.farmer) return 3; // skip role details
-    return 4;
-  }
+  /// Whether the picked role has a details step. Farmers never do; in Lite
+  /// truckers do not either (the step was only the licence scan). Before a
+  /// role is picked the header counts it in, as it always has.
+  bool get _hasDetailsStep =>
+      _selectedRole != UserRole.farmer &&
+      !(_lite && _selectedRole == UserRole.trucker);
 
-  int _adjustedPageIndex(int step) {
-    // For farmers, skip step 2 (role details)
-    if (_selectedRole == UserRole.farmer && step >= 2) {
-      return step + 1; // jump over role details page
-    }
-    return step;
-  }
+  /// The steps this registration walks through, in order.
+  List<_RegistrationStep> get _steps => [
+        _RegistrationStep.role,
+        if (!_lite) _RegistrationStep.fayda,
+        if (_hasDetailsStep) _RegistrationStep.details,
+        _RegistrationStep.personal,
+      ];
+
+  int get _totalSteps => _steps.length;
+
+  _RegistrationStep get _step => _steps[_currentStep];
+
+  /// The PageView holds one page per [_RegistrationStep], in enum order; a
+  /// step the flow skips keeps its (empty) page and is jumped over.
+  int _adjustedPageIndex(int step) => _steps[step].index;
 
   bool get _canContinue {
-    switch (_currentStep) {
-      case 0:
+    switch (_step) {
+      case _RegistrationStep.role:
         return _selectedRole != null;
-      case 1:
+      case _RegistrationStep.fayda:
         return _faydaVerified; // Registration goes through Fayda only
-      case 2:
-        if (_selectedRole == UserRole.farmer) {
-          // Farmer sees personal info as step 2
-          return true;
-        }
+      case _RegistrationStep.details:
         if (_selectedRole == UserRole.trucker) {
           // Truckers must scan their driving license to register.
           return _drivingLicensePath != null;
         }
         // Company buyers must name their company (server rejects blank or a
-        // phone number in it, FUP-52).
+        // phone number in it, FUP-52; Lite allows the number).
         return _buyerType != 'company' ||
             (_companyName.trim().isNotEmpty &&
-                !containsPhoneNumber(_companyName));
-      case 3:
-        return true;
-      default:
+                !refusesContactInText(_companyName, lite: _lite));
+      case _RegistrationStep.personal:
         return true;
     }
   }
@@ -198,8 +215,9 @@ class _RegistrationFlowState extends State<RegistrationFlow>
   /// Whether the current step puts its own action at the foot of the screen
   /// (the board's Verify with Fayda, Scan License) in place of Continue.
   bool get _stepOwnsAction {
-    if (_currentStep == 1) return !_faydaVerified;
-    if (_currentStep == 2 && _selectedRole == UserRole.trucker) {
+    if (_step == _RegistrationStep.fayda) return !_faydaVerified;
+    if (_step == _RegistrationStep.details &&
+        _selectedRole == UserRole.trucker) {
       return _drivingLicensePath == null;
     }
     return false;
@@ -300,8 +318,8 @@ class _RegistrationFlowState extends State<RegistrationFlow>
     _faydaVerifiedName = null;
     _faydaVerified = false;
     _faydaError = message;
-    _currentStep = 1;
-    _pageController.jumpToPage(_adjustedPageIndex(1));
+    _currentStep = _steps.indexOf(_RegistrationStep.fayda);
+    _pageController.jumpToPage(_RegistrationStep.fayda.index);
   }
 
   Future<void> _handleFaydaVerify() async {
@@ -430,6 +448,7 @@ class _RegistrationFlowState extends State<RegistrationFlow>
         builder: (_) => OtpVerificationScreen(
           phoneNumber: state.phoneNumber,
           expiresAt: state.expiresAt,
+          lite: _lite,
         ),
       ),
     );
@@ -483,9 +502,12 @@ class _RegistrationFlowState extends State<RegistrationFlow>
             state.errorCode,
             retryAfterSeconds: state.retryAfterSeconds,
           );
-          if (state.errorCode == AuthErrorCode.invalidFaydaToken ||
-              state.errorCode == AuthErrorCode.faydaVerificationFailed ||
-              state.errorCode == AuthErrorCode.faydaTokenExpired) {
+          // Lite has no Fayda step to go back to: a Fayda code there is
+          // shown like any other error.
+          if (!_lite &&
+              (state.errorCode == AuthErrorCode.invalidFaydaToken ||
+                  state.errorCode == AuthErrorCode.faydaVerificationFailed ||
+                  state.errorCode == AuthErrorCode.faydaTokenExpired)) {
             final message =
                 AppLocalizations.of(context)!.faydaRequiredToRegister;
             setState(() => _returnToFaydaStep(message));
@@ -493,7 +515,7 @@ class _RegistrationFlowState extends State<RegistrationFlow>
           }
           // The Fayda ID belongs to a live account: the token is useless, so
           // the user goes back to the Fayda step with that explanation.
-          if (state.errorCode == AuthErrorCode.faydaAlreadyLinked) {
+          if (!_lite && state.errorCode == AuthErrorCode.faydaAlreadyLinked) {
             setState(() => _returnToFaydaStep(msg));
             return;
           }
@@ -534,7 +556,7 @@ class _RegistrationFlowState extends State<RegistrationFlow>
                   _StepHeader(
                     current: _currentStep,
                     total: _totalSteps,
-                    verified: _faydaVerified && _currentStep >= 2,
+                    verified: !_lite && _faydaVerified && _currentStep >= 2,
                     onBack: _back,
                   ),
 
@@ -554,20 +576,23 @@ class _RegistrationFlowState extends State<RegistrationFlow>
                             });
                           },
                         ),
-                        // Step 1: Fayda OIDC verification
-                        FayidaIdScreen(
-                          onFaydaVerifyRequested: _handleFaydaVerify,
-                          onCancelVerification:
-                              _faydaVerifying ? _cancelFaydaVerification : null,
-                          isVerifying: _faydaVerifying,
-                          verifyingMessage: _faydaProgressMessage,
-                          isVerified: _faydaVerified,
-                          verifiedName: _faydaVerifiedName,
-                          errorMessage: _faydaError,
-                        ),
+                        // Step 1: Fayda OIDC verification (no page in Lite)
+                        if (_lite)
+                          const SizedBox.shrink()
+                        else
+                          FayidaIdScreen(
+                            onFaydaVerifyRequested: _handleFaydaVerify,
+                            onCancelVerification: _faydaVerifying
+                                ? _cancelFaydaVerification
+                                : null,
+                            isVerifying: _faydaVerifying,
+                            verifyingMessage: _faydaProgressMessage,
+                            isVerified: _faydaVerified,
+                            verifiedName: _faydaVerifiedName,
+                            errorMessage: _faydaError,
+                          ),
                         // Step 2: Role-specific details
-                        if (_selectedRole != null &&
-                            _selectedRole != UserRole.farmer)
+                        if (_selectedRole != null && _hasDetailsStep)
                           RoleDetailsScreen(
                             role: _selectedRole!,
                             drivingLicensePath: _drivingLicensePath,
@@ -591,7 +616,7 @@ class _RegistrationFlowState extends State<RegistrationFlow>
                           password: _password,
                           confirmPassword: _confirmPassword,
                           formKey: _personalInfoFormKey,
-                          faydaVerified: _faydaVerified,
+                          faydaVerified: !_lite && _faydaVerified,
                           faydaVerifiedName: _faydaVerifiedName,
                           onPhoneChanged: (v) => _phone = v,
                           onNameChanged: (v) => _name = v,
@@ -663,6 +688,9 @@ class _RegistrationFlowState extends State<RegistrationFlow>
     );
   }
 }
+
+/// The steps of the flow, in the order of their pages in the PageView.
+enum _RegistrationStep { role, fayda, details, personal }
 
 /// The boards' step header: back, "Step n of m", the language switch (and
 /// the Identity Verified pill once Fayda has answered), then the bars.

@@ -310,8 +310,9 @@ class _EditCropListingScreenState extends State<EditCropListingScreen> {
                 maxLength: 500,
                 keyboardType: TextInputType.multiline,
                 // FUP-49: buyers read it before any order.
-                validator: (value) =>
-                    containsPhoneNumber(value) ? l10n.errorContactInText : null,
+                validator: (value) => refusesContactInText(value)
+                    ? l10n.errorContactInText
+                    : null,
               ),
               const SizedBox(height: 6),
               Text(

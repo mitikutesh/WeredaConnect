@@ -153,7 +153,7 @@ class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
                     return l10n.fieldRequired;
                   }
                   // FUP-52: listings show this name to every buyer.
-                  if (containsPhoneNumber(value)) {
+                  if (refusesContactInText(value)) {
                     return l10n.errorContactInText;
                   }
                   return null;
@@ -213,7 +213,7 @@ class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
                         return l10n.fieldRequired;
                       }
                       // FUP-52: crop listings carry it to every buyer.
-                      if (containsPhoneNumber(value)) {
+                      if (refusesContactInText(value)) {
                         return l10n.errorContactInText;
                       }
                       return null;

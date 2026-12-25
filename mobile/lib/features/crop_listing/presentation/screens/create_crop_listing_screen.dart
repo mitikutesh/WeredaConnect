@@ -490,7 +490,7 @@ class _CreateCropListingScreenState extends State<CreateCropListingScreen> {
                         return l10n.locationRequired;
                       }
                       // FUP-49: buyers read it before any order.
-                      if (containsPhoneNumber(value)) {
+                      if (refusesContactInText(value)) {
                         return l10n.errorContactInText;
                       }
                       return null;
@@ -513,8 +513,9 @@ class _CreateCropListingScreenState extends State<CreateCropListingScreen> {
                 decoration: labeledFieldDecoration(),
                 maxLines: 3,
                 keyboardType: TextInputType.multiline,
-                validator: (value) =>
-                    containsPhoneNumber(value) ? l10n.errorContactInText : null,
+                validator: (value) => refusesContactInText(value)
+                    ? l10n.errorContactInText
+                    : null,
               ),
               const SizedBox(height: 6),
               Text(
