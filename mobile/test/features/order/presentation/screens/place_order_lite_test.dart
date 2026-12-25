@@ -8,6 +8,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
 import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
+import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/buyer_intent.dart';
 import 'package:wereda_connect/core/models/crop_listing.dart';
 import 'package:wereda_connect/core/models/order.dart';
@@ -164,6 +165,56 @@ void main() {
     expect(event.commissionRate, 0);
     expect(event.dropoffNote, isNull);
     expect(event.quantity, 500);
+  });
+
+  // On web inside the shell a snackbar is drawn by the outer scaffold, on
+  // top of Send request, and it had no label for a screen reader.
+  testWidgets('a send that failed is said over the button, with a label',
+      (tester) async {
+    final states = StreamController<OrderState>.broadcast();
+    addTearDown(states.close);
+    when(() => orderBloc.stream).thenAnswer((_) => states.stream);
+    final handle = tester.ensureSemantics();
+    await open(tester);
+
+    states.add(
+      const OrderError(message: 'offline', code: AppErrorCode.network),
+    );
+    await tester.pumpAndSettle();
+
+    final error = find.byKey(const Key('place_order_send_error'));
+    expect(error, findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(
+      tester.getSemantics(error),
+      matchesSemantics(label: en.noInternetConnection, isLiveRegion: true),
+    );
+    // The button is under it, not covered, and can be tapped again.
+    final button = find.byType(FilledButton);
+    expect(
+      tester.getRect(error).bottom,
+      lessThanOrEqualTo(tester.getRect(button).top),
+    );
+    await tester.tap(button);
+    await tester.pump();
+    expect(created, hasLength(1));
+    expect(error, findsNothing);
+    handle.dispose();
+  });
+
+  testWidgets('the full app keeps the snackbar', (tester) async {
+    final states = StreamController<OrderState>.broadcast();
+    addTearDown(states.close);
+    when(() => orderBloc.stream).thenAnswer((_) => states.stream);
+    await open(tester, lite: false);
+
+    states.add(
+      const OrderError(message: 'offline', code: AppErrorCode.network),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('place_order_send_error')), findsNothing);
+    expect(find.byType(SnackBar), findsOneWidget);
   });
 
   // Its dialog speaks of paid orders, which Lite does not have.
