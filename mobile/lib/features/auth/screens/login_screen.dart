@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_error.dart';
 import 'package:wereda_connect/core/auth/presentation/auth_error_l10n.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/core/utils/phone_utils.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
@@ -562,7 +563,10 @@ class _LoginHeader extends StatelessWidget {
     final colors = context.roleColors;
     final tagline = switch (role) {
       UserRole.farmer => l10n.loginTaglineFarmer,
-      UserRole.trucker => l10n.loginTaglineTrucker,
+      // Lite holds no money: no "get paid on delivery".
+      UserRole.trucker => Environment.lite
+          ? l10n.liteLoginTaglineTrucker
+          : l10n.loginTaglineTrucker,
       UserRole.buyer => l10n.loginTaglineBuyer,
     };
     final boardWidth = _sketchWidth(role);

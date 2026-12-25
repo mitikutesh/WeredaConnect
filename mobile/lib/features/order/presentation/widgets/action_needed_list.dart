@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/delivery.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_check_in.dart';
@@ -84,7 +85,16 @@ List<ActionNeededItem> actionNeededItems({
   if (userId.isEmpty) return const [];
   final at = (now ?? DateTime.now()).toUtc();
   final items = <ActionNeededItem>[];
+  // Lite (WC-281): the only thing that waits is a farmer's unanswered
+  // request. No payment, transport, delivery or check-in card exists.
+  final lite = Environment.lite;
   for (final order in orders) {
+    if (lite) {
+      if (role == UserRole.farmer && canFarmerRespond(order, userId)) {
+        items.add(ActionNeededItem(order, ActionNeededKind.answerOrder));
+      }
+      continue;
+    }
     final delivery = liveDeliveries[order.orderId];
     final item = switch (role) {
       UserRole.farmer => _farmerItem(order, userId, delivery, at),
@@ -241,7 +251,9 @@ ActionNeededItem? _confirmDeliveryItem(
 /// The card title of [kind].
 String actionNeededLabel(AppLocalizations l10n, ActionNeededKind kind) =>
     switch (kind) {
-      ActionNeededKind.answerOrder => l10n.actionAnswerOrder,
+      ActionNeededKind.answerOrder => Environment.lite
+          ? l10n.liteActionAnswerRequest
+          : l10n.actionAnswerOrder,
       ActionNeededKind.answerTransport => l10n.actionAnswerTransport,
       ActionNeededKind.keepCrops => l10n.actionKeepCrops,
       ActionNeededKind.setUpDelivery => l10n.actionSetUpDelivery,
@@ -344,6 +356,11 @@ class _ActionNeededListState extends State<ActionNeededList> {
     final read = ++_reads;
     _edge?.cancel();
     if (widget.userId.isEmpty) return _nothingRead;
+    // Lite: only a farmer has something to answer; nothing is read for the
+    // other roles.
+    if (Environment.lite && widget.role != UserRole.farmer) {
+      return _nothingRead;
+    }
     await _pullOrders();
     if (!mounted) return _nothingRead;
     final BaseOrderRepository repository;
@@ -360,7 +377,7 @@ class _ActionNeededListState extends State<ActionNeededList> {
     );
     orders = await _withQueuedCheckIns(repository, orders);
     var deliveries = const <String, DeliveryStatus>{};
-    if (mounted && _readsDeliveries(orders)) {
+    if (mounted && !Environment.lite && _readsDeliveries(orders)) {
       deliveries = await _liveDeliveries();
     }
     if (mounted && read == _reads) _scheduleEdge(orders);

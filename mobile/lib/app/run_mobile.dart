@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:wereda_connect/core/auth/offline_auth_cache.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/contact_phone_purge.dart';
 import 'package:wereda_connect/core/database/isar_service.dart';
 import 'package:wereda_connect/core/models/user.dart';
@@ -118,7 +119,10 @@ Future<void> runMobile({
     apiClient: ApiClient(),
     connectivityMonitor: connectivityMonitor,
   );
-  escrowSyncService.startListening();
+  // Lite (WC-281) has no escrow: the service is built, because the app's
+  // providers hand it out, but it never listens and so never posts to
+  // `/escrow/*`.
+  if (!Environment.lite) escrowSyncService.startListening();
 
   // Conflict notification service
   final conflictNotificationService = ConflictNotificationService();
@@ -140,14 +144,18 @@ Future<void> runMobile({
     debugPrint('[SYNC] legacy cropListing cleanup failed (non-fatal): $e');
   }
 
-  // ESC-48: drop counterpart phone numbers cached by earlier versions.
-  try {
-    await ContactPhonePurge.run(
-      IsarService.instance.db,
-      currentUserId: await secureStorage.read(key: AuthBloc.currentUserIdKey),
-    );
-  } on Object catch (e) {
-    debugPrint('[DB] contact phone purge failed (non-fatal): $e');
+  // ESC-48: drop counterpart phone numbers cached by earlier versions. Not
+  // in Lite: a number the buyer revealed is kept on the phone for that
+  // listing so Call works offline (`specs/contracts/lite-mode.md` section 3).
+  if (!Environment.lite) {
+    try {
+      await ContactPhonePurge.run(
+        IsarService.instance.db,
+        currentUserId: await secureStorage.read(key: AuthBloc.currentUserIdKey),
+      );
+    } on Object catch (e) {
+      debugPrint('[DB] contact phone purge failed (non-fatal): $e');
+    }
   }
 
   // Download side of sync: pulls the shared marketplace (all active crops +

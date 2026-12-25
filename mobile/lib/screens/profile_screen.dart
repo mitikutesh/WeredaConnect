@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/isar_service.dart'
     if (dart.library.html) 'package:wereda_connect/core/database/isar_service_web.dart';
 import 'package:intl/intl.dart';
@@ -99,8 +100,14 @@ class ProfileScreen extends StatefulWidget {
     this.loadUnsentWork,
     this.syncUnsentWork,
     this.isOnline,
+    this.lite,
     super.key,
   });
+
+  /// Whether this is the Lite build (WC-281): no Fayda row or Verified
+  /// chip, no Money section, no trades and escrow tiles. Null (the app)
+  /// reads [Environment.lite]; tests set it.
+  final bool? lite;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -117,6 +124,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   OwnRating? _ownRating;
 
   static const _fallbackStats = {'trades': '0', 'rating': '-', 'escrow': '0'};
+
+  bool get _lite => widget.lite ?? Environment.lite;
 
   /// The app's reputation repository, looked up once outside a build; null
   /// where none is provided (a test that does not need it).
@@ -223,7 +232,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         final name = user?.name ?? authState.userName;
         final role = user?.role ?? authState.role;
         final initials = accountInitials(name);
-        final isVerified = user?.isVerified ?? false;
+        // Lite verifies no identity: never a Verified chip.
+        final isVerified = !_lite && (user?.isVerified ?? false);
 
         return Scaffold(
           body: SafeArea(
@@ -267,7 +277,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         isVerified: isVerified,
                       ),
                       const SizedBox(height: 12),
-                      _StatsRow(stats: stats, rating: _ratingText(l10n)),
+                      _StatsRow(
+                        stats: stats,
+                        rating: _ratingText(l10n),
+                        lite: _lite,
+                      ),
                       const SizedBox(height: 22),
                       ..._menuSections(
                         context,
@@ -338,8 +352,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             subtitle: l10n.profileEditSubtitle,
             onTap: () => _openEditProfile(context),
           ),
-          // Link-later Fayda: needed for payments above 10,000 ETB.
-          if (!isVerified)
+          // Link-later Fayda: needed for payments above 10,000 ETB. Lite
+          // has no Fayda.
+          if (!isVerified && !_lite)
             _ProfileRow(
               key: const Key('profile_verify_fayda'),
               icon: Icons.verified_user_outlined,
@@ -358,34 +373,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
               subtitle: l10n.reputationMySubtitle,
               onTap: () => _openMyReputation(context, myReputationUserId),
             ),
-          _ProfileRow(
-            icon: Icons.description_outlined,
-            title: l10n.documents,
-            subtitle: l10n.idAndCerts,
-            onTap: () => _showComingSoon(context, l10n),
-          ),
+          // Lite checks no documents and holds no money.
+          if (!_lite)
+            _ProfileRow(
+              icon: Icons.description_outlined,
+              title: l10n.documents,
+              subtitle: l10n.idAndCerts,
+              onTap: () => _showComingSoon(context, l10n),
+            ),
         ],
       ),
       const SizedBox(height: 20),
-      FwSectionLabel(l10n.profileSectionMoney),
-      const SizedBox(height: 8),
-      _RowGroup(
-        children: [
-          _ProfileRow(
-            icon: Icons.account_balance_wallet_outlined,
-            title: l10n.wallet,
-            subtitle: '$trades ${l10n.trades}',
-            onTap: () => _openPaymentHistory(context),
-          ),
-          _ProfileRow(
-            icon: Icons.history,
-            title: l10n.escrowHistory,
-            subtitle: l10n.etbCurrency(stats['escrow'] ?? '0'),
-            onTap: () => _openPaymentHistory(context),
-          ),
-        ],
-      ),
-      const SizedBox(height: 20),
+      if (!_lite) ...[
+        FwSectionLabel(l10n.profileSectionMoney),
+        const SizedBox(height: 8),
+        _RowGroup(
+          children: [
+            _ProfileRow(
+              icon: Icons.account_balance_wallet_outlined,
+              title: l10n.wallet,
+              subtitle: '$trades ${l10n.trades}',
+              onTap: () => _openPaymentHistory(context),
+            ),
+            _ProfileRow(
+              icon: Icons.history,
+              title: l10n.escrowHistory,
+              subtitle: l10n.etbCurrency(stats['escrow'] ?? '0'),
+              onTap: () => _openPaymentHistory(context),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+      ],
       FwSectionLabel(l10n.profileSectionApp),
       const SizedBox(height: 8),
       _RowGroup(
@@ -567,6 +586,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     String userId,
     UserRole role,
   ) async {
+    // Lite shows neither trades nor escrow: nothing to read.
+    if (_lite) return _fallbackStats;
     if (kIsWeb) return _loadWebProfileStats(userId, role);
     try {
       final isar = IsarService.instance.db;
@@ -937,7 +958,15 @@ class _StatsRow extends StatelessWidget {
   final Map<String, String> stats;
   final String rating;
 
-  const _StatsRow({required this.stats, required this.rating});
+  /// Lite: the rating alone (no deliveries or payments to count as trades,
+  /// no money in escrow).
+  final bool lite;
+
+  const _StatsRow({
+    required this.stats,
+    required this.rating,
+    this.lite = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -946,19 +975,23 @@ class _StatsRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _StatTile(value: stats['trades'] ?? '0', label: l10n.trades),
-          const SizedBox(width: 10),
+          if (!lite) ...[
+            _StatTile(value: stats['trades'] ?? '0', label: l10n.trades),
+            const SizedBox(width: 10),
+          ],
           _StatTile(
             key: const Key('profile_rating'),
             value: rating,
             label: l10n.rating,
           ),
-          const SizedBox(width: 10),
-          _StatTile(
-            value: stats['escrow'] ?? '0',
-            label: l10n.inEscrowEtb,
-            valueColor: context.roleColors.primary,
-          ),
+          if (!lite) ...[
+            const SizedBox(width: 10),
+            _StatTile(
+              value: stats['escrow'] ?? '0',
+              label: l10n.inEscrowEtb,
+              valueColor: context.roleColors.primary,
+            ),
+          ],
         ],
       ),
     );
@@ -1275,7 +1308,9 @@ class _LogoutDialogState extends State<_LogoutDialog> {
     final lines = [
       if (!_unsent) l10n.logoutConfirmation,
       if (_work.changes > 0) l10n.logoutUnsentChanges(_work.changes),
-      if (_work.payments > 0) l10n.logoutUnpaidPayments(_work.payments),
+      // Lite queues no payment.
+      if (_work.payments > 0 && !Environment.lite)
+        l10n.logoutUnpaidPayments(_work.payments),
       if (_unsent && !_online) l10n.logoutOfflineNeedsInternet,
     ];
     return AlertDialog(

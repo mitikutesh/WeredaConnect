@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/order_commitment.dart';
 import 'package:wereda_connect/core/models/user.dart';
@@ -165,6 +166,11 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> {
   /// not on every filter tap. A failed read, or no escrow side above this
   /// screen, flags none.
   Future<void> _loadHeldOrders() async {
+    // Lite has no escrow to hold: nothing is asked, nothing is under review.
+    if (Environment.lite) {
+      if (!_heldChecked && mounted) setState(() => _heldChecked = true);
+      return;
+    }
     final read = ++_heldRead;
     final userId = _getUserId();
     final role = _userRole;
@@ -239,7 +245,7 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> {
         authState,
         _isBuyer() ? l10n.trackYourOrders : l10n.manageOrders,
       ),
-      title: l10n.orders,
+      title: Environment.lite ? l10n.liteRequests : l10n.orders,
       sketchRole: authState is AuthAuthenticated ? authState.role : null,
       trailing: const HeaderActions(),
     );
@@ -270,6 +276,30 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> {
   }
 
   Widget _buildFilters(AppLocalizations l10n) {
+    if (Environment.lite) {
+      // A request has five statuses (lite-mode.md section 2).
+      return FwFilterPillRow<String?>(
+        options: [
+          FwFilterOption(value: null, label: l10n.deliveryFilterAll),
+          if (_isFarmer())
+            FwFilterOption(
+              value: ordersFilterYourTurn,
+              label: l10n.ordersFilterWaitingForYou,
+            )
+          else
+            FwFilterOption(
+              value: 'created',
+              label: l10n.liteRequestWaitingForFarmer,
+            ),
+          FwFilterOption(value: 'accepted', label: l10n.orderAccepted),
+          FwFilterOption(value: 'settled', label: l10n.liteRequestCompleted),
+          FwFilterOption(value: 'rejected', label: l10n.orderRejected),
+          FwFilterOption(value: 'cancelled', label: l10n.orderCancelled),
+        ],
+        selected: _selectedStatus,
+        onSelected: _applyFilter,
+      );
+    }
     return FwFilterPillRow<String?>(
       options: [
         FwFilterOption(value: null, label: l10n.deliveryFilterAll),
@@ -436,7 +466,10 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> {
                     final bloc = context.read<OrderBloc>();
                     final reason = await showDeclineReasonSheet(
                       context,
-                      warning: l10n.farmerRejectRefundNote,
+                      // Lite has no money to refund.
+                      warning: Environment.lite
+                          ? l10n.liteDeclineRequestNote
+                          : l10n.farmerRejectRefundNote,
                       reasons: farmerDeclineReasons,
                     );
                     if (reason == null || !context.mounted) return;
@@ -493,6 +526,7 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> {
             state is OrderRejected ||
             state is OrderCreated ||
             state is PaymentSubmitted ||
+            state is OrderCompleted ||
             state is OrderCancelled) {
           _loadOrders();
         }

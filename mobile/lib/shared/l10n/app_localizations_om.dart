@@ -6893,4 +6893,204 @@ class AppLocalizationsOm extends AppLocalizations {
   @override
   String get errorRatingNotDelivered =>
       'Sadarkeen hin olkaa\'amne: ajajni kun akka geejjibame hin galmoofne.';
+
+  @override
+  String get liteRequests => 'Gaaffiiwwan';
+
+  @override
+  String get liteRequest => 'Gaaffii';
+
+  @override
+  String get liteRequestCompleted => 'Xumurameera';
+
+  @override
+  String get liteRequestWaitingForFarmer => 'Qonnaan bulaa eegaa jira';
+
+  @override
+  String get liteRequestWaitingForYourAnswer => 'Deebii keessan eegaa jira';
+
+  @override
+  String get liteDeclineRequestNote => 'Akka diddan bitataatti ni himama.';
+
+  @override
+  String get liteHomeTileNewRequests => 'Gaaffiiwwan haaraa';
+
+  @override
+  String get liteHomeTileMyRequests => 'Gaaffiiwwan koo';
+
+  @override
+  String get liteLoginTaglineTrucker =>
+      'Imala keessan maxxansaa, bitattoonni isin haa argatan';
+
+  @override
+  String get liteBrowseFarmers => 'Midhaan qonnaan bultootaa ilaali';
+
+  @override
+  String get liteDisclaimer =>
+      'WeredaConnect namoota qofa wal quunnamsiisa. Maallaqa hin qabatu, eenyummaas hin mirkaneessu. Waliigalteen gootan kamiyyuu itti gaafatamummaa keessaniin.';
+
+  @override
+  String get liteSendRequest => 'Gaaffii ergi';
+
+  @override
+  String get liteSendRequestNote =>
+      'Appii keessatti maallaqni hin socho\'u. Kaffaltii fi geejjiba isinii fi qonnaan bulaan walii galtu.';
+
+  @override
+  String get liteRequestSent =>
+      'Gaaffiin ergameera. Qonnaan bulaan ni deebisa.';
+
+  @override
+  String get liteRequestSavedOffline =>
+      'Gaaffiin bilbila keessan irratti kuufameera. Yeroo networkiin deebi\'u ni ergama.';
+
+  @override
+  String get liteEstimatedValue => 'Gatii tilmaamame';
+
+  @override
+  String get liteRequestCreatedBuyerNote =>
+      'Qonnaan bulaan deebisuuf guyyaa 7 qaba. Amma bilbiluu ykn ergaa erguu dandeessu.';
+
+  @override
+  String get liteRequestCreatedFarmerNote =>
+      'Bitataan tokko midhaan kana barbaada. Fudhadhaa ykn didaa. Dura bilbiluu ykn ergaa erguu dandeessu.';
+
+  @override
+  String get liteRequestAcceptedNote =>
+      'Fudhatameera. Kaffaltii fi fudhannaa bilbilaan ykn ergaadhaan walii galaa, sana booda akka xumurametti mallatteessaa.';
+
+  @override
+  String get liteRequestRejectedNote => 'Qonnaan bulaan gaaffii kana dideera.';
+
+  @override
+  String get liteRequestCancelledNote => 'Gaaffiin kun haqameera.';
+
+  @override
+  String get liteRequestExpiredNote =>
+      'Qonnaan bulaan guyyaa 7 keessatti waan hin deebisneef gaaffiin kun xumurameera.';
+
+  @override
+  String get liteRequestClosedUnconfirmedNote =>
+      'Guyyaa 14 keessatti namni tokkollee akka xumurametti waan hin mallatteessineef gaaffiin kun cufameera.';
+
+  @override
+  String get liteRequestAccountDeletedNote =>
+      'Namni kaan akkaawuntii isaa waan haqeef gaaffiin kun xumurameera.';
+
+  @override
+  String get liteRequestCompletedNote =>
+      'Waliigalteen kun akka xumurametti galmaa\'eera. Wal sadarkeessuu dandeessu.';
+
+  @override
+  String get liteMarkCompleted => 'Akka xumurametti mallatteessi';
+
+  @override
+  String get liteMarkCompletedConfirmBody =>
+      'Kana kan gootan erga isinii fi namni kaan waliigaltee xumurtanii booda. Appii keessatti maallaqni hin socho\'u.';
+
+  @override
+  String get liteRequestMarkedCompleted => 'Akka xumurametti galmaa\'eera';
+
+  @override
+  String get liteCancelRequest => 'Gaaffii haqi';
+
+  @override
+  String get liteCancelRequestConfirmBody =>
+      'Nama kaanitti ni himama. Kun deebi\'uu hin danda\'u.';
+
+  @override
+  String get liteRequestCancelled => 'Gaaffiin haqameera';
+
+  @override
+  String get liteTimelineSent => 'Gaaffiin ergameera';
+
+  @override
+  String get liteTimelineAnswered => 'Qonnaan bulaan deebiseera';
+
+  @override
+  String get liteTimelineCompleted => 'Waliigalteen xumurameera';
+
+  @override
+  String get liteCallFarmer => 'Qonnaan bulaatti bilbili';
+
+  @override
+  String get liteCallTrucker => 'Konkolaachisaatti bilbili';
+
+  @override
+  String get liteContactListingNote =>
+      'Gatii, kaffaltii fi fudhannaa irratti walii galuuf bilbilaa ykn ergaa ergaa.';
+
+  @override
+  String get liteShowNumber => 'Lakkoofsa agarsiisi';
+
+  @override
+  String get liteContactRevealTitle => 'Osoo hin bilbilin dura';
+
+  @override
+  String get liteContactOfflineFirst =>
+      'Lakkoofsa kana yeroo jalqabaaf arguuf networkiin barbaachisa. Sana booda bilbila keessan irra tura.';
+
+  @override
+  String get liteContactRateLimited =>
+      'Lakkoofsa bilbilaa har\'aaf hayyamame hunda argitaniirtu. Bor irra deebi\'aa yaalaa, ykn ergaa ergaa.';
+
+  @override
+  String get liteContactBlocked =>
+      'Namni kun bilbila ykn ergaa isin irraa hin fudhatu.';
+
+  @override
+  String get liteContactNotFound => 'Tarreen kun amma hin jiru.';
+
+  @override
+  String get liteContactFailed =>
+      'Lakkoofsa argachuun hin danda\'amne. Irra deebi\'aa yaalaa.';
+
+  @override
+  String get liteMessageRateLimited =>
+      'Ergaa har\'aaf hayyamame hunda ergitaniirtu. Ergaan kun hin ergamne.';
+
+  @override
+  String get liteMessageBlocked =>
+      'Namni kun ergaa isin irraa hin fudhatu. Ergaan kun hin ergamne.';
+
+  @override
+  String get liteChatOwnerRepliesOnly =>
+      'Erga bitataan ergaa jalqabaa ergee booda asitti barreessuu dandeessu.';
+
+  @override
+  String get liteChatBuyersOnly =>
+      'Waa\'ee tarree haasaa jalqabuu kan danda\'u bitataa qofa.';
+
+  @override
+  String get liteBlockUser => 'Fayyadamaa ugguri';
+
+  @override
+  String get liteUnblockUser => 'Uggura kaasi';
+
+  @override
+  String get liteBlockUserConfirmBody =>
+      'Namni kun waa\'ee tarree keessanii isinitti bilbiluu ykn ergaa erguu hin danda\'u.';
+
+  @override
+  String get liteUserBlocked => 'Fayyadamaan uggurameera';
+
+  @override
+  String get liteUserUnblocked => 'Ugguri ka\'eera';
+
+  @override
+  String get liteReportUser => 'Fayyadamaa gabaasi';
+
+  @override
+  String get liteReportUserSent =>
+      'Galatoomaa. Gareen keenya gabaasa kana ni ilaala.';
+
+  @override
+  String get liteDeleteAccountKeptRecords => 'Gaaffiiwwan keessan';
+
+  @override
+  String get liteDeleteAccountKeptReason =>
+      'Gaaffiiwwan banaa ni haqamu. Gaaffiiwwan darban nama kaaniif ni turu, maqaan keessan isaan irratti jirus Fayyadamaa haqame jedhamee bakka bu\'a.';
+
+  @override
+  String get liteActionAnswerRequest => 'Gaaffii haaraa deebisaa';
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 
@@ -15,6 +16,17 @@ import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 /// What left the bar stays one tap away ([sidebarExtrasForRole]): the web
 /// sidebar lists it, and on a phone the account sheet and Home's tiles
 /// open it.
+///
+/// Lite (WC-281, `specs/contracts/lite-mode.md`) has no deliveries and no
+/// payments, so those two destinations exist for no role there:
+///
+///   Farmer:  Home   · My Crops   · Orders   · [Sell]
+///   Trucker: Home   · My Trips   · Messages · [Post trip]
+///   Buyer:   Market · Orders   · Messages · [Buy]
+///
+/// A trucker is not part of a request in Lite, so Messages (where buyers
+/// write to them) takes the Deliveries slot. A buyer lands on the Market,
+/// whose Transport segment lists every trucker's trips.
 ///
 /// This file is the single source of truth for which destination sits at
 /// which index — the mobile shell, the web shell, and every "jump to tab"
@@ -63,7 +75,8 @@ extension RoleTabVisual on RoleTab {
         RoleTab.myCrops => l10n.myCrops,
         RoleTab.myTrips => l10n.myTrips,
         RoleTab.market => l10n.market,
-        RoleTab.orders => l10n.orders,
+        // Lite: an order is a request (no money).
+        RoleTab.orders => Environment.lite ? l10n.liteRequests : l10n.orders,
         RoleTab.deliveries => l10n.deliveries,
         RoleTab.payments => l10n.payments,
         RoleTab.messages => l10n.messages,
@@ -85,8 +98,30 @@ extension RoleTabVisual on RoleTab {
 }
 
 /// The three bar destinations for [role] (the create button ends the bar).
-/// The first one is where the role lands after sign-in.
-List<RoleTab> tabsForRole(UserRole role) {
+/// The first one is where the role lands after sign-in. [lite] defaults to
+/// [Environment.lite]; tests set it.
+List<RoleTab> tabsForRole(UserRole role, {bool? lite}) {
+  if (lite ?? Environment.lite) {
+    return switch (role) {
+      UserRole.farmer => const [
+          RoleTab.home,
+          RoleTab.myCrops,
+          RoleTab.orders,
+        ],
+      UserRole.trucker => const [
+          RoleTab.home,
+          RoleTab.myTrips,
+          RoleTab.messages,
+        ],
+      // A buyer must always be able to browse ALL crops and ALL trips: the
+      // Market holds both, and Find trips stays a sidebar extra.
+      UserRole.buyer => const [
+          RoleTab.market,
+          RoleTab.orders,
+          RoleTab.messages,
+        ],
+    };
+  }
   return switch (role) {
     UserRole.farmer => const [
         RoleTab.home,
@@ -107,12 +142,21 @@ List<RoleTab> tabsForRole(UserRole role) {
 }
 
 /// The web route [role] lands on: its first bar tab.
-String landingRouteForRole(UserRole role) => tabsForRole(role).first.route;
+String landingRouteForRole(UserRole role, {bool? lite}) =>
+    tabsForRole(role, lite: lite).first.route;
 
 /// Destinations that didn't earn a bar slot for [role] but stay reachable
 /// from the web sidebar (desktop/tablet has room) and, without a sidebar,
 /// from the header's account button (account_menu.dart).
-List<RoleTab> sidebarExtrasForRole(UserRole role) {
+List<RoleTab> sidebarExtrasForRole(UserRole role, {bool? lite}) {
+  if (lite ?? Environment.lite) {
+    return switch (role) {
+      UserRole.farmer => const [RoleTab.messages],
+      // Messages is a bar tab for a trucker in Lite.
+      UserRole.trucker => const [],
+      UserRole.buyer => const [RoleTab.findTrips],
+    };
+  }
   return switch (role) {
     UserRole.farmer => const [
         RoleTab.deliveries,
@@ -140,10 +184,13 @@ List<RoleTab> sidebarExtrasForRole(UserRole role) {
 /// aliases stay for old bookmarks; buyers may browse ALL trips, farmers and
 /// truckers may not. `/` is Home: a buyer, who has none, is sent on to
 /// their first tab.
-Set<String> webRoutesForRole(UserRole role) {
+///
+/// In Lite `/deliveries` and `/payments` are in no role's set, so a typed or
+/// bookmarked URL never mounts those screens.
+Set<String> webRoutesForRole(UserRole role, {bool? lite}) {
   final routes = <String>{
-    for (final tab in tabsForRole(role)) tab.route,
-    for (final tab in sidebarExtrasForRole(role)) tab.route,
+    for (final tab in tabsForRole(role, lite: lite)) tab.route,
+    for (final tab in sidebarExtrasForRole(role, lite: lite)) tab.route,
     '/profile',
     '/settings',
   };
@@ -160,7 +207,7 @@ Set<String> webRoutesForRole(UserRole role) {
 
 /// Index of [tab] in [role]'s bar, or null when it isn't a tab for this
 /// role — callers must then push the destination as a screen instead.
-int? roleTabIndex(UserRole role, RoleTab tab) {
-  final index = tabsForRole(role).indexOf(tab);
+int? roleTabIndex(UserRole role, RoleTab tab, {bool? lite}) {
+  final index = tabsForRole(role, lite: lite).indexOf(tab);
   return index == -1 ? null : index;
 }

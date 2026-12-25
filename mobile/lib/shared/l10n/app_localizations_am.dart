@@ -6662,4 +6662,194 @@ class AppLocalizationsAm extends AppLocalizations {
   @override
   String get errorRatingNotDelivered =>
       'ደረጃው አልተቀመጠም፤ ይህ ትዕዛዝ እንደደረሰ አልተመዘገበም።';
+
+  @override
+  String get liteRequests => 'ጥያቄዎች';
+
+  @override
+  String get liteRequest => 'ጥያቄ';
+
+  @override
+  String get liteRequestCompleted => 'ተጠናቋል';
+
+  @override
+  String get liteRequestWaitingForFarmer => 'ገበሬውን በመጠበቅ ላይ';
+
+  @override
+  String get liteRequestWaitingForYourAnswer => 'መልስዎን በመጠበቅ ላይ';
+
+  @override
+  String get liteDeclineRequestNote => 'እንዳልተቀበሉት ለገዢው ይነገረዋል።';
+
+  @override
+  String get liteHomeTileNewRequests => 'አዲስ ጥያቄዎች';
+
+  @override
+  String get liteHomeTileMyRequests => 'የእኔ ጥያቄዎች';
+
+  @override
+  String get liteLoginTaglineTrucker => 'ጉዞዎን ይለጥፉ፣ ገዢዎች ያግኙዎት';
+
+  @override
+  String get liteBrowseFarmers => 'የገበሬዎችን ሰብሎች ያስሱ';
+
+  @override
+  String get liteDisclaimer =>
+      'WeredaConnect ሰዎችን ብቻ ያገናኛል። ገንዘብ አይይዝም፣ ማንነትም አያረጋግጥም። የሚያደርጉት ማንኛውም ስምምነት በራስዎ ኃላፊነት ነው።';
+
+  @override
+  String get liteSendRequest => 'ጥያቄ ላክ';
+
+  @override
+  String get liteSendRequestNote =>
+      'በመተግበሪያው ውስጥ ገንዘብ አይንቀሳቀስም። ክፍያውንና ማጓጓዣውን እርስዎና ገበሬው ትስማማላችሁ።';
+
+  @override
+  String get liteRequestSent => 'ጥያቄው ተልኳል። ገበሬው ይመልሳል።';
+
+  @override
+  String get liteRequestSavedOffline => 'ጥያቄው በስልክዎ ላይ ተቀምጧል። ኔትወርክ ሲመለስ ይላካል።';
+
+  @override
+  String get liteEstimatedValue => 'የተገመተ ዋጋ';
+
+  @override
+  String get liteRequestCreatedBuyerNote =>
+      'ገበሬው ለመመለስ 7 ቀን አለው። አሁን መደወል ወይም መልእክት መላክ ይችላሉ።';
+
+  @override
+  String get liteRequestCreatedFarmerNote =>
+      'አንድ ገዢ ይህን ሰብል ይፈልጋል። ይቀበሉ ወይም አይቀበሉ። አስቀድመው መደወል ወይም መልእክት መላክ ይችላሉ።';
+
+  @override
+  String get liteRequestAcceptedNote =>
+      'ተቀባይነት አግኝቷል። ክፍያውንና ርክክቡን በስልክ ወይም በመልእክት ተስማሙ፣ ከዚያ እንደተጠናቀቀ ምልክት ያድርጉ።';
+
+  @override
+  String get liteRequestRejectedNote => 'ገበሬው ይህን ጥያቄ አልተቀበለውም።';
+
+  @override
+  String get liteRequestCancelledNote => 'ይህ ጥያቄ ተሰርዟል።';
+
+  @override
+  String get liteRequestExpiredNote => 'ገበሬው በ7 ቀን ውስጥ ስላልመለሰ ይህ ጥያቄ አብቅቷል።';
+
+  @override
+  String get liteRequestClosedUnconfirmedNote =>
+      'በ14 ቀን ውስጥ ማንም እንደተጠናቀቀ ስላላመለከተ ይህ ጥያቄ ተዘግቷል።';
+
+  @override
+  String get liteRequestAccountDeletedNote =>
+      'ሌላኛው ሰው መለያውን ስለሰረዘ ይህ ጥያቄ አብቅቷል።';
+
+  @override
+  String get liteRequestCompletedNote =>
+      'ይህ ስምምነት እንደተጠናቀቀ ተመዝግቧል። እርስ በርስ ደረጃ መስጠት ትችላላችሁ።';
+
+  @override
+  String get liteMarkCompleted => 'እንደተጠናቀቀ ምልክት አድርግ';
+
+  @override
+  String get liteMarkCompletedConfirmBody =>
+      'ይህን የሚያደርጉት እርስዎና ሌላኛው ሰው ስምምነቱን ከጨረሳችሁ በኋላ ነው። በመተግበሪያው ውስጥ ገንዘብ አይንቀሳቀስም።';
+
+  @override
+  String get liteRequestMarkedCompleted => 'እንደተጠናቀቀ ተመዝግቧል';
+
+  @override
+  String get liteCancelRequest => 'ጥያቄውን ሰርዝ';
+
+  @override
+  String get liteCancelRequestConfirmBody => 'ለሌላኛው ሰው ይነገረዋል። ይህ ሊመለስ አይችልም።';
+
+  @override
+  String get liteRequestCancelled => 'ጥያቄው ተሰርዟል';
+
+  @override
+  String get liteTimelineSent => 'ጥያቄ ተልኳል';
+
+  @override
+  String get liteTimelineAnswered => 'ገበሬው መልሷል';
+
+  @override
+  String get liteTimelineCompleted => 'ስምምነቱ ተጠናቋል';
+
+  @override
+  String get liteCallFarmer => 'ለገበሬው ደውል';
+
+  @override
+  String get liteCallTrucker => 'ለሹፌሩ ደውል';
+
+  @override
+  String get liteContactListingNote =>
+      'በዋጋ፣ በክፍያና በርክክብ ለመስማማት ይደውሉ ወይም መልእክት ይላኩ።';
+
+  @override
+  String get liteShowNumber => 'ቁጥሩን አሳይ';
+
+  @override
+  String get liteContactRevealTitle => 'ከመደወልዎ በፊት';
+
+  @override
+  String get liteContactOfflineFirst =>
+      'ይህን ቁጥር ለመጀመሪያ ጊዜ ለማየት ኔትወርክ ያስፈልጋል። ከዚያ በኋላ በስልክዎ ላይ ይቆያል።';
+
+  @override
+  String get liteContactRateLimited =>
+      'ለዛሬ የተፈቀደውን የስልክ ቁጥር ብዛት አይተዋል። ነገ እንደገና ይሞክሩ፣ ወይም መልእክት ይላኩ።';
+
+  @override
+  String get liteContactBlocked => 'ይህ ሰው ከእርስዎ ጥሪ ወይም መልእክት አይቀበልም።';
+
+  @override
+  String get liteContactNotFound => 'ይህ ዝርዝር ከአሁን በኋላ የለም።';
+
+  @override
+  String get liteContactFailed => 'ቁጥሩን ማግኘት አልተቻለም። እንደገና ይሞክሩ።';
+
+  @override
+  String get liteMessageRateLimited =>
+      'ለዛሬ የተፈቀደውን የመልእክት ብዛት ልከዋል። ይህ መልእክት አልተላከም።';
+
+  @override
+  String get liteMessageBlocked => 'ይህ ሰው ከእርስዎ መልእክት አይቀበልም። ይህ መልእክት አልተላከም።';
+
+  @override
+  String get liteChatOwnerRepliesOnly =>
+      'ገዢው የመጀመሪያውን መልእክት ከላከ በኋላ እዚህ መጻፍ ይችላሉ።';
+
+  @override
+  String get liteChatBuyersOnly => 'ስለ ዝርዝር ውይይት መጀመር የሚችለው ገዢ ብቻ ነው።';
+
+  @override
+  String get liteBlockUser => 'ተጠቃሚውን አግድ';
+
+  @override
+  String get liteUnblockUser => 'እገዳውን አንሳ';
+
+  @override
+  String get liteBlockUserConfirmBody =>
+      'ይህ ሰው ስለ ዝርዝሮችዎ ሊደውልልዎ ወይም መልእክት ሊልክልዎ አይችልም።';
+
+  @override
+  String get liteUserBlocked => 'ተጠቃሚው ታግዷል';
+
+  @override
+  String get liteUserUnblocked => 'እገዳው ተነስቷል';
+
+  @override
+  String get liteReportUser => 'ተጠቃሚውን ሪፖርት አድርግ';
+
+  @override
+  String get liteReportUserSent => 'እናመሰግናለን። ቡድናችን ይህን ሪፖርት ይመለከታል።';
+
+  @override
+  String get liteDeleteAccountKeptRecords => 'ጥያቄዎችዎ';
+
+  @override
+  String get liteDeleteAccountKeptReason =>
+      'ክፍት ጥያቄዎች ይሰረዛሉ። ያለፉ ጥያቄዎች ለሌላኛው ሰው ይቆያሉ፣ በእነሱ ላይ ያለው ስምዎም የተሰረዘ ተጠቃሚ በሚል ይተካል።';
+
+  @override
+  String get liteActionAnswerRequest => 'አዲሱን ጥያቄ ይመልሱ';
 }
