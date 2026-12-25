@@ -12,8 +12,8 @@ import 'package:wereda_connect/shared/widgets/app_update_banner.dart';
 
 const _message = 'Please update the app to place or change orders. '
     'Everything else still works.';
-const _storeHint = 'If the store does not open or does not show the app, '
-    'get the latest WeredaConnect from where you got it.';
+const _storeHint = 'Update downloads the latest WeredaConnect from the '
+    'WeredaConnect website. Open the downloaded file to install it.';
 
 // Not the running build's number, so the tests hold after a bump.
 const oldBuild = 7;
@@ -58,7 +58,7 @@ void main() {
     SecurityEvents events, {
     Widget child = const _Counter(),
     bool isWeb = false,
-    AppUpdateAction? openStore,
+    AppUpdateAction? openDownload,
     AppUpdateAction? reloadWeb,
     Locale locale = const Locale('en'),
   }) =>
@@ -75,7 +75,7 @@ void main() {
           body: AppUpdateBanner(
             events: events,
             isWeb: isWeb,
-            openStore: openStore ?? () async => true,
+            openDownload: openDownload ?? () async => true,
             reloadWeb: reloadWeb ?? () async => true,
             child: child,
           ),
@@ -185,14 +185,15 @@ void main() {
     );
   });
 
-  testWidgets('phone: the button opens the store page', (tester) async {
+  // WC-280 AC-5.
+  testWidgets('phone: the button opens the APK download', (tester) async {
     var opened = 0;
     var reloaded = 0;
     await _pump(
       tester,
       host(
         SecurityEvents.forTesting()..emit(_tooOld),
-        openStore: () async {
+        openDownload: () async {
           opened++;
           return true;
         },
@@ -213,24 +214,37 @@ void main() {
     expect(find.text(_message), findsOneWidget);
   });
 
-  // FUP-242: the Play listing is not live, so a launch that "worked" may
-  // land on a page without the app. The second line says what to do.
-  testWidgets('phone: a second line says where else to get the app',
-      (tester) async {
+  // WC-280 AC-8: nothing can open the address; the banner stays and the
+  // screen under it keeps its state and stays usable.
+  testWidgets(
+      'phone: a second line says how to install; a download that cannot '
+      'open changes nothing', (tester) async {
+    var opened = 0;
     await _pump(
       tester,
       host(
         SecurityEvents.forTesting()..emit(_tooOld),
-        openStore: () async => false,
+        openDownload: () async {
+          opened++;
+          return false;
+        },
       ),
     );
     expect(find.text(_storeHint), findsOneWidget);
+    await tester.tap(find.text('taps 0'));
+    await tester.pump();
 
     await tester.tap(find.text('Update'));
     await tester.pumpAndSettle();
 
+    expect(opened, 1);
     expect(find.byType(SnackBar), findsNothing);
+    expect(find.text(_message), findsOneWidget);
     expect(find.text(_storeHint), findsOneWidget);
+    expect(find.text('taps 1'), findsOneWidget);
+    await tester.tap(find.text('taps 1'));
+    await tester.pump();
+    expect(find.text('taps 2'), findsOneWidget);
   });
 
   testWidgets('web: the button reloads the latest app', (tester) async {
@@ -241,7 +255,7 @@ void main() {
       host(
         SecurityEvents.forTesting()..emit(_tooOld),
         isWeb: true,
-        openStore: () async {
+        openDownload: () async {
           opened++;
           return true;
         },
