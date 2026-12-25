@@ -1224,6 +1224,92 @@ void main() {
       expect(await syncQueue.getFailedCount(), 0);
     });
 
+    test('Lite: MESSAGE_VALIDATION "Order not found" is retried, not undone',
+        () async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      await enqueue(
+        'op-1',
+        entityType: 'message',
+        entityId: 'msg-1',
+        action: 'create',
+        data: '{"messageId":"msg-1","contextType":"order"}',
+      );
+      replyWith([error('op-1', 'MESSAGE_VALIDATION: Order not found.')]);
+
+      await executor.executeBatch();
+
+      expect(await isRejected('op-1'), isFalse);
+      expect(reverts, isEmpty);
+    });
+
+    for (final context in ['crop', 'trip']) {
+      test(
+          'Lite: MESSAGE_FORBIDDEN on a $context thread is refused for '
+          'good, undone and not counted', () async {
+        Environment.debugLiteOverride = true;
+        addTearDown(() => Environment.debugLiteOverride = null);
+        await enqueue(
+          'op-1',
+          entityType: 'message',
+          entityId: 'msg-1',
+          action: 'create',
+          data: '{"messageId":"msg-1","contextType":"$context"}',
+        );
+        const refusal = 'MESSAGE_FORBIDDEN: the owner replies only';
+        replyWith([error('op-1', refusal)]);
+
+        await executor.executeBatch();
+        await waitFor(() => rejections().isNotEmpty);
+
+        expect(await isRejected('op-1'), isTrue);
+        expect(reverts.single.$1.entityId, 'msg-1');
+        expect(await syncQueue.getFailedCount(), 0);
+        expect(
+          syncRejectionErrorCode(
+            entityType: 'message',
+            action: 'create',
+            message: refusal,
+          ),
+          AppErrorCode.messageForbidden,
+        );
+      });
+    }
+
+    test('Lite: MESSAGE_FORBIDDEN on an order thread keeps retrying', () async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      await enqueue(
+        'op-1',
+        entityType: 'message',
+        entityId: 'msg-1',
+        action: 'create',
+        data: '{"messageId":"msg-1","contextType":"order"}',
+      );
+      replyWith([error('op-1', 'MESSAGE_FORBIDDEN: not a participant')]);
+
+      await executor.executeBatch();
+
+      expect(await isRejected('op-1'), isFalse);
+      expect(reverts, isEmpty);
+    });
+
+    test('the full app retries MESSAGE_FORBIDDEN on a crop thread', () async {
+      await enqueue(
+        'op-1',
+        entityType: 'message',
+        entityId: 'msg-1',
+        action: 'create',
+        data: '{"messageId":"msg-1","contextType":"crop"}',
+      );
+      replyWith([error('op-1', 'MESSAGE_FORBIDDEN: the owner replies only')]);
+
+      await executor.executeBatch();
+
+      expect(await isRejected('op-1'), isFalse);
+      expect(reverts, isEmpty);
+    });
+
     test('MESSAGE_FORBIDDEN keeps retrying and is not undone', () async {
       await enqueue(
         'op-1',
@@ -1240,6 +1326,73 @@ void main() {
       expect(op!.status, SyncStatus.pending);
       expect(op.retryCount, 1);
       expect(reverts, isEmpty);
+    });
+  });
+
+  group('a queue inherited from a full-app install (WC-281)', () {
+    test('Lite: DELIVERY_NOT_AVAILABLE removes the operation, silently',
+        () async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      await enqueue(
+        'op-1',
+        entityType: 'delivery',
+        entityId: 'del-1',
+        data: '{"status":"picked_up","version":2}',
+      );
+      await enqueue('op-2');
+      replyWith([
+        error('op-1', 'DELIVERY_NOT_AVAILABLE: deliveries are not available'),
+        {'operationId': 'op-2', 'status': 'success'},
+      ]);
+
+      await executor.executeBatch();
+
+      expect(await syncQueue.getOperation('op-1'), isNull);
+      // The rest of the queue went through.
+      expect(
+        (await syncQueue.getOperation('op-2'))!.status,
+        SyncStatus.synced,
+      );
+      expect(await syncQueue.getFailedCount(), 0);
+      expect(rejections(), isEmpty);
+      expect(reverts, isEmpty);
+    });
+
+    for (final code in [
+      'ORDER_STATUS_NOT_AVAILABLE',
+      'ORDER_TRIP_NOT_ALLOWED',
+    ]) {
+      test('Lite: $code is refused for good and the order is put back',
+          () async {
+        Environment.debugLiteOverride = true;
+        addTearDown(() => Environment.debugLiteOverride = null);
+        await enqueue('op-1', data: '{"status":"funded","version":2}');
+        replyWith([error('op-1', '$code: not in this version')]);
+
+        await executor.executeBatch();
+        await waitFor(() => rejections().isNotEmpty);
+
+        expect(await isRejected('op-1'), isTrue);
+        expect(reverts.single.$1.operationId, 'op-1');
+        expect(await syncQueue.getFailedCount(), 0);
+      });
+    }
+
+    test('the full app keeps retrying DELIVERY_NOT_AVAILABLE', () async {
+      await enqueue(
+        'op-1',
+        entityType: 'delivery',
+        entityId: 'del-1',
+        data: '{"status":"picked_up","version":2}',
+      );
+      replyWith([error('op-1', 'DELIVERY_NOT_AVAILABLE: x')]);
+
+      await executor.executeBatch();
+
+      final op = await syncQueue.getOperation('op-1');
+      expect(op!.status, SyncStatus.pending);
+      expect(op.retryCount, 1);
     });
   });
 

@@ -7165,4 +7165,76 @@ class AppLocalizationsOm extends AppLocalizations {
   @override
   String get liteMessageListingGone =>
       'Tarreen kun amma hin jiru. Ergaan kun hin ergamne.';
+
+  @override
+  String get liteReportUserNoContact =>
+      'Nama ergaa ykn gaaffii isiniif erge qofa gabaasuu dandeessu. Gabaasni hin ergamne.';
+
+  @override
+  String get liteMyWantedCrops => 'Midhaan Ani Barbaadu';
+
+  @override
+  String get liteDeleteWanted => 'Fedhii Haqi';
+
+  @override
+  String get liteDeleteWantedConfirm =>
+      'Fedhii midhaanii kana haquu? Beeksisa walsimannaa isaaf hin argattu.';
+
+  @override
+  String get liteWantedDeleted => 'Fedhiin haqameera';
+
+  @override
+  String get liteWantedFulfilled => 'Akka argametti mallatteeffameera';
+
+  @override
+  String get liteWantedSaveHint =>
+      'Kana olkaa\'uun yommuu walsimannaan haaraan dhufu si beeksifna';
+
+  @override
+  String get liteOlderOrder => 'Ajaja duraanii';
+
+  @override
+  String get liteOlderOrderNote =>
+      'Kun ajaja duraaniiti. Gosa appii kanaa keessatti hin argamu.';
+
+  @override
+  String get liteTrackYourRequests => 'Gaaffiiwwan kee hordofi';
+
+  @override
+  String get liteManageRequests => 'Gaaffiiwwan dhufan deebisi';
+
+  @override
+  String get liteNoRequests => 'Hanga ammaatti gaaffiin hin jiru';
+
+  @override
+  String get liteRequestsWillAppear => 'Gaaffiiwwan kee asitti mul\'atu';
+
+  @override
+  String get liteTripsClosed => 'Cufame';
+
+  @override
+  String get liteYourArea => 'Naannoo kee';
+
+  @override
+  String get liteYourAreaLine => 'Naannoo kee:';
+
+  @override
+  String get liteNeededByDateHint =>
+      'Midhaan guyyaa keetiin walsimu argachuuf itti fayyadamna';
+
+  @override
+  String get liteTruckerDescription =>
+      'Bittoonni akka siif bilbilaniif imala kee galmeessi';
+
+  @override
+  String get liteFarmerDescription =>
+      'Midhaan gurgurtaaf galmeessi, bittoonni si qunnamu';
+
+  @override
+  String liteMyCropsNoRequestsYet(String quantity) {
+    return 'Kuntaala $quantity, hanga ammaatti gaaffiin hin jiru';
+  }
+
+  @override
+  String get liteMyCropsNoRequestsShort => 'hanga ammaatti gaaffiin hin jiru';
 }

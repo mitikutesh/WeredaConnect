@@ -23,6 +23,7 @@ import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
 import 'package:wereda_connect/features/buyer/presentation/bloc/buyer_intent_bloc.dart';
 import 'package:wereda_connect/features/conflict_resolution/data/services/conflict_notification_service.dart';
 import 'package:wereda_connect/features/conflict_resolution/presentation/bloc/conflict_bloc.dart';
+import 'package:wereda_connect/features/contact/lite_session_watcher.dart';
 import 'package:wereda_connect/features/crop_listing/presentation/bloc/crop_listing_bloc.dart';
 import 'package:wereda_connect/features/delivery_verification/presentation/bloc/delivery_bloc.dart';
 import 'package:wereda_connect/features/escrow_payment/presentation/bloc/escrow_bloc.dart';
@@ -184,6 +185,14 @@ Future<void> _runWeb({
   registerWebTestAuthSeam(authBloc);
   bindDataUsageToAuth(dataUsageTracker, authBloc);
   final api = ApiClient();
+  // WC-281: in Lite the block list is read once per session and another
+  // user's revealed numbers are dropped (no-op in the full app).
+  final userBlocks = WebUserBlockRepository(api: api);
+  watchLiteSession(
+    authBloc.stream,
+    blocks: userBlocks,
+    initial: authBloc.state,
+  );
   // LT-08: a trucker on web checks in while the page is visible.
   final checkInEngine = buildWebCheckInEngine(
     api: api,
@@ -222,7 +231,7 @@ Future<void> _runWeb({
         ),
         // WC-281: a block or unblock goes straight to /sync on web.
         Provider<BaseUserBlockRepository>.value(
-          value: WebUserBlockRepository(api: api),
+          value: userBlocks,
         ),
         // ESC-31: the signed-in farmer's or trucker's own reputation (HTTP,
         // with the last answer kept in localStorage).

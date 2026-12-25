@@ -6921,4 +6921,71 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get liteMessageListingGone => 'ይህ ዝርዝር ከአሁን በኋላ የለም። ይህ መልእክት አልተላከም።';
+
+  @override
+  String get liteReportUserNoContact =>
+      'ሪፖርት ማድረግ የሚችሉት መልእክት ወይም ጥያቄ የላከልዎትን ሰው ብቻ ነው። ሪፖርቱ አልተላከም።';
+
+  @override
+  String get liteMyWantedCrops => 'የምፈልጋቸው ሰብሎች';
+
+  @override
+  String get liteDeleteWanted => 'ፍላጎቱን ሰርዝ';
+
+  @override
+  String get liteDeleteWantedConfirm =>
+      'ይህ የሰብል ፍላጎት ይሰረዝ? ለእሱ የተዛማጅ ማሳወቂያዎችን አያገኙም።';
+
+  @override
+  String get liteWantedDeleted => 'ፍላጎቱ ተሰርዟል';
+
+  @override
+  String get liteWantedFulfilled => 'እንደተገኘ ምልክት ተደርጓል';
+
+  @override
+  String get liteWantedSaveHint => 'ይህን ማስቀመጥ አዲስ ተዛማጆች ሲመጡ እንድናሳውቅዎ ያስችላል';
+
+  @override
+  String get liteOlderOrder => 'የቆየ ትዕዛዝ';
+
+  @override
+  String get liteOlderOrderNote => 'ይህ የቆየ ትዕዛዝ ነው። በዚህ የመተግበሪያ ስሪት አይገኝም።';
+
+  @override
+  String get liteTrackYourRequests => 'ጥያቄዎችዎን ይከታተሉ';
+
+  @override
+  String get liteManageRequests => 'የመጡ ጥያቄዎችን ይመልሱ';
+
+  @override
+  String get liteNoRequests => 'እስካሁን ጥያቄ የለም';
+
+  @override
+  String get liteRequestsWillAppear => 'ጥያቄዎችዎ እዚህ ይታያሉ';
+
+  @override
+  String get liteTripsClosed => 'ተዘግቷል';
+
+  @override
+  String get liteYourArea => 'አካባቢዎ';
+
+  @override
+  String get liteYourAreaLine => 'አካባቢዎ፦';
+
+  @override
+  String get liteNeededByDateHint => 'ከቀንዎ ጋር የሚስማሙ ሰብሎችን ለማግኘት እንጠቀምበታለን';
+
+  @override
+  String get liteTruckerDescription => 'ገዢዎች እንዲደውሉልዎ ጉዞዎችዎን ይዘርዝሩ';
+
+  @override
+  String get liteFarmerDescription => 'ሰብሎችን ለሽያጭ ይዘርዝሩ፣ ገዢዎች ያገኙዎታል';
+
+  @override
+  String liteMyCropsNoRequestsYet(String quantity) {
+    return '$quantity ኩንታል፣ እስካሁን ጥያቄ የለም';
+  }
+
+  @override
+  String get liteMyCropsNoRequestsShort => 'እስካሁን ጥያቄ የለም';
 }

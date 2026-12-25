@@ -113,6 +113,10 @@ class SyncQueue {
   /// No queue on web, so no legacy operation to drop.
   Future<int> dropLegacyCropListingOperations() async => 0;
 
+  Future<int> dropOperationsOfTypes(Set<String> entityTypes) async => 0;
+
+  Future<void> dropOperation(String operationId) async {}
+
   /// No queue on web, so nothing is ever rejected.
   static bool isRejected(SyncOperation op) => false;
 

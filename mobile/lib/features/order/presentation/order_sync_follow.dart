@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_check_in.dart';
 import 'package:wereda_connect/core/sync/marketplace_sync.dart';
@@ -62,11 +63,45 @@ mixin OrderSyncFollow<T extends StatefulWidget> on State<T> {
   /// server's copy, with its receipt time, is read too.
   void _onSyncResult(SyncBatchResult result) {
     final order = shownOrder;
-    if (!mounted || order == null || !hasCheckInAwaitingServer(order)) return;
+    if (!mounted || order == null) return;
+    // WC-281: a Lite request follows every sync that sent or settled
+    // something, whatever it was. A refused create removed the request
+    // ([onFollowedOrderGone]); a refused change put it back; an accept that
+    // uploaded opens the numbers, which only the server's copy carries.
+    if (Environment.lite) {
+      if (result.total > 0) {
+        _followLiteSync(readServer: result.succeeded > 0).ignore();
+      }
+      return;
+    }
+    if (!hasCheckInAwaitingServer(order)) return;
     final bloc = context.read<OrderBloc>();
     if (bloc.isClosed) return;
     bloc.add(LoadOrderById(orderId: followedOrderId, quiet: true));
     if (result.succeeded > 0) readOrderFromServer().ignore();
+  }
+
+  /// The followed order is no longer on the phone: the server refused its
+  /// create and the queue removed it. The screen leaves.
+  @protected
+  void onFollowedOrderGone() {}
+
+  Future<void> _followLiteSync({required bool readServer}) async {
+    final bloc = context.read<OrderBloc>();
+    final Order? stored;
+    try {
+      stored = await bloc.repository.getOrderById(followedOrderId);
+    } on Object {
+      // The read failed: what is on screen stays.
+      return;
+    }
+    if (!mounted || bloc.isClosed) return;
+    if (stored == null) {
+      onFollowedOrderGone();
+      return;
+    }
+    bloc.add(LoadOrderById(orderId: followedOrderId, quiet: true));
+    if (readServer) await readOrderFromServer();
   }
 
   /// ESC-23: reads this order from the server into the phone

@@ -11962,6 +11962,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This listing is no longer available. This message was not sent.'**
   String get liteMessageListingGone;
+
+  /// A user report refused because the two never exchanged a message or a request. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'You can only report someone who has sent you a message or a request. The report was not sent.'**
+  String get liteReportUserNoContact;
+
+  /// Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'My wanted crops'**
+  String get liteMyWantedCrops;
+
+  /// Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete wanted crop'**
+  String get liteDeleteWanted;
+
+  /// Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this wanted crop? You will stop receiving match alerts for it.'**
+  String get liteDeleteWantedConfirm;
+
+  /// Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Wanted crop deleted'**
+  String get liteWantedDeleted;
+
+  /// Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Marked as found'**
+  String get liteWantedFulfilled;
+
+  /// Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving this lets us alert you when new matches arrive'**
+  String get liteWantedSaveHint;
+
+  /// Status label of an order made in the full app (paid, in delivery and so on) when it is shown in the Lite build, which has no such status. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Older order'**
+  String get liteOlderOrder;
+
+  /// Request detail note for an order made in the full app, shown in the Lite build: nothing can be done with it here. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'This is an older order. It is not available in this version of the app.'**
+  String get liteOlderOrderNote;
+
+  /// Eyebrow above the Requests tab title for a buyer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Track your requests'**
+  String get liteTrackYourRequests;
+
+  /// Eyebrow above the Requests tab title for a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Answer incoming requests'**
+  String get liteManageRequests;
+
+  /// Empty state title of the Requests tab. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'No requests yet'**
+  String get liteNoRequests;
+
+  /// Empty state line of the Requests tab. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Your requests will appear here'**
+  String get liteRequestsWillAppear;
+
+  /// Trucker My Trips tab and trip status label in Lite for a trip that is no longer open. Lite has no booking, transit or delivery state. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed'**
+  String get liteTripsClosed;
+
+  /// Label of the place field on the wanted crop form in Lite, where the full app says Deliver to. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Your area'**
+  String get liteYourArea;
+
+  /// Buyer browse line before the place name in Lite, where the full app says Deliver to. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Your area:'**
+  String get liteYourAreaLine;
+
+  /// Helper under the needed-by date on the wanted crop form in Lite. No transport or delivery is promised. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'We use this to find crops that fit your date'**
+  String get liteNeededByDateHint;
+
+  /// Role card line for a trucker in Lite: the platform does not deliver. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'List your trips so buyers can call you'**
+  String get liteTruckerDescription;
+
+  /// Role card line for a farmer in Lite: a farmer does not see trips or truckers. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'List crops for sale and hear from buyers'**
+  String get liteFarmerDescription;
+
+  /// My Crops card in Lite: a listing nobody has sent a request on; a number. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'{quantity} quintals, no requests yet'**
+  String liteMyCropsNoRequestsYet(String quantity);
+
+  /// My Crops card in Lite, short form after the quantity. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'no requests yet'**
+  String get liteMyCropsNoRequestsShort;
 }
 
 class _AppLocalizationsDelegate

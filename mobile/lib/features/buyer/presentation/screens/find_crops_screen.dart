@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/buyer_intent.dart';
 import 'package:wereda_connect/core/models/user.dart';
@@ -146,7 +147,9 @@ class _FindCropsScreenState extends State<FindCropsScreen> {
                         FwSegment(value: 0, label: l10n.browseAll),
                         FwSegment(
                           value: 1,
-                          label: l10n.myRequests,
+                          label: Environment.lite
+                              ? l10n.liteMyWantedCrops
+                              : l10n.myRequests,
                           count: intentCount > 0 ? intentCount : null,
                         ),
                       ],
@@ -232,7 +235,11 @@ class _MyRequestsTab extends StatelessWidget {
           FulfillIntent(intentId: intent.intentId, buyerId: intent.buyerId),
         );
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(l10n.requestFulfilled)),
+      SnackBar(
+        content: Text(
+          Environment.lite ? l10n.liteWantedFulfilled : l10n.requestFulfilled,
+        ),
+      ),
     );
   }
 
@@ -243,8 +250,14 @@ class _MyRequestsTab extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.deleteRequest),
-        content: Text(l10n.deleteRequestConfirm),
+        title: Text(
+          Environment.lite ? l10n.liteDeleteWanted : l10n.deleteRequest,
+        ),
+        content: Text(
+          Environment.lite
+              ? l10n.liteDeleteWantedConfirm
+              : l10n.deleteRequestConfirm,
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -264,7 +277,13 @@ class _MyRequestsTab extends StatelessWidget {
     bloc.add(
       DeleteIntent(intentId: intent.intentId, buyerId: intent.buyerId),
     );
-    messenger.showSnackBar(SnackBar(content: Text(l10n.requestDeleted)));
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          Environment.lite ? l10n.liteWantedDeleted : l10n.requestDeleted,
+        ),
+      ),
+    );
   }
 
   @override

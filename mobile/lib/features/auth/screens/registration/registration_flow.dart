@@ -99,6 +99,10 @@ class _RegistrationFlowState extends State<RegistrationFlow>
   String _companyName = '';
   String _phone = '';
   String _name = '';
+
+  /// WC-281: the server refused the registration for its display name
+  /// (`AUTH_007` naming `displayName`). Shown on the name field.
+  String? _nameError;
   String _woreda = '';
   String _password = '';
   String _confirmPassword = '';
@@ -519,6 +523,17 @@ class _RegistrationFlowState extends State<RegistrationFlow>
             setState(() => _returnToFaydaStep(msg));
             return;
           }
+          // WC-281: a Lite server requires the display name and names the
+          // field in its message ("displayName is required."). The name
+          // field says so, not a general "server error".
+          if (_lite &&
+              state.errorCode == AuthErrorCode.internalServerError &&
+              state.errorMessage.toLowerCase().startsWith('displayname')) {
+            setState(
+              () => _nameError = AppLocalizations.of(context)!.fieldRequired,
+            );
+            return;
+          }
           ScaffoldMessenger.of(context)
             ..hideCurrentSnackBar()
             ..showSnackBar(
@@ -619,8 +634,14 @@ class _RegistrationFlowState extends State<RegistrationFlow>
                           formKey: _personalInfoFormKey,
                           faydaVerified: !_lite && _faydaVerified,
                           faydaVerifiedName: _faydaVerifiedName,
+                          nameError: _nameError,
                           onPhoneChanged: (v) => _phone = v,
-                          onNameChanged: (v) => _name = v,
+                          onNameChanged: (v) {
+                            _name = v;
+                            if (_nameError != null) {
+                              setState(() => _nameError = null);
+                            }
+                          },
                           onWeredaChanged: (v) => _woreda = v,
                           onPasswordChanged: (v) => _password = v,
                           onConfirmPasswordChanged: (v) => _confirmPassword = v,

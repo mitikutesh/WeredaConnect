@@ -86,7 +86,31 @@ void main() {
           findsOneWidget,
         );
         expect(find.text(l10n.orderYouReceive), findsNothing);
+        // The farmer answers with Accept or Decline, never "Reject".
+        expect(find.text(l10n.rejectOrder), findsNothing);
+        expect(
+          find.text(l10n.truckerDeclineRequest),
+          farmer ? findsOneWidget : findsNothing,
+        );
         for (final word in ['escrow', 'Pay', 'refund', 'Deliver']) {
+          expect(find.textContaining(word), findsNothing, reason: word);
+        }
+      });
+    }
+
+    for (final status in [
+      OrderStatus.pendingPayment,
+      OrderStatus.funded,
+      OrderStatus.delivered,
+    ]) {
+      testWidgets(
+          'an order made in the full app (${status.name}) reads '
+          'Older order', (tester) async {
+        await _pumpCard(tester, status: status, isFarmerView: true);
+        final l10n = lookupAppLocalizations(const Locale('en'));
+
+        expect(find.text(l10n.liteOlderOrder), findsOneWidget);
+        for (final word in ['scrow', 'Pay', 'Paid', 'Deliver', 'Accept']) {
           expect(find.textContaining(word), findsNothing, reason: word);
         }
       });

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/buyer_intent.dart';
 import 'package:wereda_connect/core/models/trip_capacity.dart';
 import 'package:wereda_connect/core/utils/etb_format.dart';
@@ -158,7 +159,9 @@ class IntentCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          l10n.deleteRequest,
+                          Environment.lite
+                              ? l10n.liteDeleteWanted
+                              : l10n.deleteRequest,
                           style: TextStyle(
                             color: Theme.of(context).colorScheme.error,
                           ),

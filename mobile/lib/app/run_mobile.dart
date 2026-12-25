@@ -21,6 +21,7 @@ import 'package:wereda_connect/core/sync/connectivity_monitor.dart';
 import 'package:wereda_connect/core/sync/conflict_resolver.dart';
 import 'package:wereda_connect/core/sync/dropoff_check_in_preflight.dart';
 import 'package:wereda_connect/core/sync/isar_marketplace_sync.dart';
+import 'package:wereda_connect/core/sync/lite_queue_rules.dart';
 import 'package:wereda_connect/core/sync/marketplace_sync.dart';
 import 'package:wereda_connect/core/sync/sync_executor.dart';
 import 'package:wereda_connect/core/sync/sync_queue.dart';
@@ -37,6 +38,7 @@ import 'package:wereda_connect/features/buyer/domain/services/matching_service.d
 import 'package:wereda_connect/features/buyer/presentation/bloc/buyer_intent_bloc.dart';
 import 'package:wereda_connect/features/conflict_resolution/data/services/conflict_notification_service.dart';
 import 'package:wereda_connect/features/conflict_resolution/presentation/bloc/conflict_bloc.dart';
+import 'package:wereda_connect/features/contact/lite_session_watcher.dart';
 import 'package:wereda_connect/features/crop_listing/data/repositories/crop_listing_repository.dart';
 import 'package:wereda_connect/features/crop_listing/data/services/crop_photo_sync_preflight.dart';
 import 'package:wereda_connect/features/delivery_verification/data/services/delivery_photo_attached.dart';
@@ -147,17 +149,27 @@ Future<void> runMobile({
     debugPrint('[SYNC] legacy cropListing cleanup failed (non-fatal): $e');
   }
 
-  // ESC-48: drop counterpart phone numbers cached by earlier versions. Not
-  // in Lite: a number the buyer revealed is kept on the phone for that
-  // listing so Call works offline (`specs/contracts/lite-mode.md` section 3).
-  if (!Environment.lite) {
+  // ESC-48: drop counterpart phone numbers cached by earlier versions. In
+  // Lite too: a number the buyer revealed is kept in its own store
+  // (RevealedContactStore), never in the listing, trip or message rows this
+  // clears.
+  try {
+    await ContactPhonePurge.run(
+      IsarService.instance.db,
+      currentUserId: await secureStorage.read(key: AuthBloc.currentUserIdKey),
+    );
+  } on Object catch (e) {
+    debugPrint('[DB] contact phone purge failed (non-fatal): $e');
+  }
+
+  // WC-281: Lite installs over the full app (same application id), so the
+  // queue may hold deliveries, handoffs, check-ins and payments the Lite
+  // server has no route for. They are removed before the first sync.
+  if (Environment.lite) {
     try {
-      await ContactPhonePurge.run(
-        IsarService.instance.db,
-        currentUserId: await secureStorage.read(key: AuthBloc.currentUserIdKey),
-      );
+      await syncQueue.dropOperationsOfTypes(liteUnsupportedEntityTypes);
     } on Object catch (e) {
-      debugPrint('[DB] contact phone purge failed (non-fatal): $e');
+      debugPrint('[SYNC] Lite queue cleanup failed (non-fatal): $e');
     }
   }
 
@@ -352,6 +364,13 @@ Future<void> runMobile({
   // Lifecycle observer for resource cleanup
   WidgetsBinding.instance.addObserver(
     _AppLifecycleObserver(authBloc: authBloc, syncWorker: syncWorker),
+  );
+  // WC-281: in Lite the block list is read once per session and another
+  // user's revealed numbers are dropped (no-op in the full app).
+  watchLiteSession(
+    authBloc.stream,
+    blocks: userBlockRepository,
+    initial: authBloc.state,
   );
 
   runApp(

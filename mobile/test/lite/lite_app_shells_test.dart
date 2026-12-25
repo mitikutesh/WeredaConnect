@@ -49,6 +49,7 @@ import 'package:wereda_connect/shared/providers/settings_provider.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 
 import '../features/live_trip/live_trip_harness.dart';
+import '../helpers/pump_until.dart';
 
 class _MockAuthBloc extends Mock implements AuthBloc {}
 
@@ -82,8 +83,8 @@ const _tokens = AuthTokens(
 /// allowed: the Lite notes tell the two people to agree on it themselves.
 /// So is "deliver goods", what a trucker does, in the role picker.
 final _fullAppOnly = RegExp(
-  r'fayda|escrow|wallet|deliver(y|ies|ed)|\bqr\b|commission|refund|dispute|'
-  r'payout|'
+  r'fayda|escrow|wallet|deliver|\bqr\b|commission|refund|dispute|'
+  r'payout|find truckers|can book|no orders|\breject\b|'
   r'\bpay\b|pay now|payments|payment history|under review|national id|'
   r'licen[cs]e|place order|in transit',
   caseSensitive: false,
@@ -109,12 +110,6 @@ void _expectLiteOnly(WidgetTester tester, String where) {
       isNull,
       reason: '$where shows "${hit?.group(0)}" in "$text"',
     );
-  }
-}
-
-Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 8; i++) {
-    await tester.pump(const Duration(milliseconds: 100));
   }
 }
 
@@ -212,13 +207,13 @@ void main() {
 
   tearDown(() => Environment.debugLiteOverride = null);
 
-  void signIn(UserRole role) {
+  void signIn(UserRole role, {String userName = 'Almaz Bekele'}) {
     when(() => auth.state).thenReturn(
       AuthAuthenticated(
         userId: _userIdOf(role),
         tokens: _tokens,
         role: role,
-        userName: 'Almaz Bekele',
+        userName: userName,
         phoneNumber: '+251911234567',
         woreda: 'Adama',
       ),
@@ -288,13 +283,19 @@ void main() {
             ),
           ),
         );
-        await _settle(tester);
+        await pumpUntilFound(tester, find.text(role));
         _expectLiteOnly(tester, 'registration, role step');
 
         await tester.tap(find.text(role));
-        await _settle(tester);
+        await pumpUntilFound(tester, find.text('Continue'));
         await tester.tap(find.text('Continue'));
-        await _settle(tester);
+        // The next step's page slides in: wait for it, not for the header.
+        await pumpUntilFound(
+          tester,
+          role == 'Buyer'
+              ? find.byType(RoleDetailsScreen)
+              : find.byKey(const Key('register_phone')),
+        );
 
         expect(find.byType(FayidaIdScreen), findsNothing);
         // A buyer says who they buy for first; the others go straight to
@@ -320,7 +321,7 @@ void main() {
           app(Scaffold(body: HomeScreen(onNavigateToTab: (_) {})), role),
         );
         await settleReads(tester);
-        await tester.pump(const Duration(milliseconds: 50));
+        await pumpUntilGone(tester, find.byType(CircularProgressIndicator));
 
         expect(find.byType(TruckerHeroCard), findsNothing);
         expect(find.byType(OnTheRoadCard), findsNothing);
@@ -383,6 +384,36 @@ void main() {
         expect(find.text('Estimated value'), findsWidgets);
         _expectLiteOnly(tester, '${role.name} requests tab');
         verifyZeroInteractions(deps.escrowRepository);
+      });
+    }
+  });
+
+  group('requests tab eyebrow', () {
+    // Shown when the session has no name to put there.
+    for (final (role, text) in [
+      (UserRole.buyer, 'Track your requests'),
+      (UserRole.farmer, 'Answer incoming requests'),
+    ]) {
+      testWidgets('${role.name}: speaks of requests, not orders',
+          (tester) async {
+        tallView(tester);
+        signIn(role, userName: '');
+        when(() => deps.orderBloc.state)
+            .thenReturn(const OrdersLoaded(orders: []));
+
+        await tester.pumpWidget(
+          app(const Scaffold(body: OrdersTabScreen()), role),
+        );
+        await settleReads(tester);
+
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Text && (w.data ?? '').toLowerCase() == text.toLowerCase(),
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('rders'), findsNothing);
       });
     }
   });

@@ -90,6 +90,23 @@ const Set<OrderStatus> liteContactOpenOrderStatuses = {
   OrderStatus.settled,
 };
 
+/// Lite: every status a request can have. A Lite client can still hold an
+/// order in another one (paid, in delivery, disputed: made in the full app
+/// before Lite was installed over it, or old data on the server). Such an
+/// order is shown as an older order, with nothing to do
+/// ([isLiteLegacyOrderStatus]).
+const Set<OrderStatus> liteOrderStatuses = {
+  OrderStatus.created,
+  OrderStatus.accepted,
+  OrderStatus.rejected,
+  OrderStatus.cancelled,
+  OrderStatus.settled,
+};
+
+/// Whether this is a Lite build looking at a full-app [status].
+bool isLiteLegacyOrderStatus(OrderStatus status, {bool? lite}) =>
+    (lite ?? Environment.lite) && !liteOrderStatuses.contains(status);
+
 /// Lite (lite-mode.md 1.1.0): the statuses at which a request carries the
 /// two phone numbers. Not `created`: until the farmer accepts, the buyer
 /// reveals the number from the crop listing and the farmer has no Call.
