@@ -76,6 +76,7 @@ Each contract file follows this structure:
 | Data Models | `data-models.md` | 1.32.0 | Mobile, Backend |
 | Listing Reports (`listing_report` sync entity, admin queue) | `listing-report-api.md` | 1.0.0 | Mobile, Web, Backend, Admin, Infrastructure |
 | Admin Manual (`GET /admin/manual/{slug}`, the administrator manual in the admin console) | `admin-manual-api.md` | 1.0.0 | Admin, Backend, Infrastructure, Docs |
+| Lite Mode (`release/lite` only: registration without Fayda, requests without money, `POST /contact/reveal`, open listing chat, block and report user; overrides the contracts above when its flags are set) | `lite-mode.md` | 1.0.0 | Mobile, Web, Backend, Infrastructure, Admin |
 
 ---
 
