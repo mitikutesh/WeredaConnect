@@ -3689,5 +3689,10 @@
   "liteReportUserSent": "Galatoomaa. Gareen keenya gabaasa kana ni ilaala.",
   "liteDeleteAccountKeptRecords": "Gaaffiiwwan keessan",
   "liteDeleteAccountKeptReason": "Gaaffiiwwan banaa ni haqamu. Gaaffiiwwan darban nama kaaniif ni turu, maqaan keessan isaan irratti jirus Fayyadamaa haqame jedhamee bakka bu'a.",
-  "liteActionAnswerRequest": "Gaaffii haaraa deebisaa"
+  "liteActionAnswerRequest": "Gaaffii haaraa deebisaa",
+  "liteRateBuyer": "Bitataa madaalaa",
+  "liteRequestAcceptedSent": "Gaafficha fudhattaniittu.",
+  "liteRequestDeclinedSent": "Gaafficha hin fudhanne.",
+  "liteKeepRequest": "Gaafficha tursi",
+  "liteRequestDetails": "Bal'ina gaaffii"
 }

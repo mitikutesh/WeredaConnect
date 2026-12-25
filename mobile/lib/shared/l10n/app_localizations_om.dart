@@ -7093,4 +7093,19 @@ class AppLocalizationsOm extends AppLocalizations {
 
   @override
   String get liteActionAnswerRequest => 'Gaaffii haaraa deebisaa';
+
+  @override
+  String get liteRateBuyer => 'Bitataa madaalaa';
+
+  @override
+  String get liteRequestAcceptedSent => 'Gaafficha fudhattaniittu.';
+
+  @override
+  String get liteRequestDeclinedSent => 'Gaafficha hin fudhanne.';
+
+  @override
+  String get liteKeepRequest => 'Gaafficha tursi';
+
+  @override
+  String get liteRequestDetails => 'Bal\'ina gaaffii';
 }

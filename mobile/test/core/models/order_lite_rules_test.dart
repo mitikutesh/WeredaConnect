@@ -67,7 +67,9 @@ void main() {
     test('the buyer cancels created and accepted, the farmer accepted only',
         () {
       expect(
-          canCancelOrder(_request(OrderStatus.created), 'buyer-1', now), true);
+        canCancelOrder(_request(OrderStatus.created), 'buyer-1', now),
+        true,
+      );
       expect(
         canCancelOrder(_request(OrderStatus.accepted), 'buyer-1', now),
         true,

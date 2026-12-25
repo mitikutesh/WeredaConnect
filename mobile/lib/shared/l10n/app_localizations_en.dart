@@ -7022,4 +7022,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get liteActionAnswerRequest => 'Answer the new request';
+
+  @override
+  String get liteRateBuyer => 'Rate buyer';
+
+  @override
+  String get liteRequestAcceptedSent => 'You accepted the request.';
+
+  @override
+  String get liteRequestDeclinedSent => 'You declined the request.';
+
+  @override
+  String get liteKeepRequest => 'Keep request';
+
+  @override
+  String get liteRequestDetails => 'Request details';
 }

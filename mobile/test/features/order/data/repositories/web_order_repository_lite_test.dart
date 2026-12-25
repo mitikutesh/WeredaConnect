@@ -24,7 +24,10 @@ void main() {
       securityEvents: SecurityEvents.forTesting(),
     );
     when(
-      () => api.post<Map<String, dynamic>>('/sync', data: any(named: 'data')),
+      () => api.post<Map<String, dynamic>>(
+        '/sync',
+        data: any<dynamic>(named: 'data'),
+      ),
     ).thenAnswer(
       (_) async => {
         'results': [
@@ -62,7 +65,7 @@ void main() {
     final body = verify(
       () => api.post<Map<String, dynamic>>(
         '/sync',
-        data: captureAny(named: 'data'),
+        data: captureAny<dynamic>(named: 'data'),
       ),
     ).captured.single as Map<String, dynamic>;
     return (body['operations'] as List).single as Map<String, dynamic>;
@@ -115,7 +118,10 @@ void main() {
       throwsA(isA<OrderActionNotAllowedException>()),
     );
     verifyNever(
-      () => api.post<Map<String, dynamic>>('/sync', data: any(named: 'data')),
+      () => api.post<Map<String, dynamic>>(
+        '/sync',
+        data: any<dynamic>(named: 'data'),
+      ),
     );
   });
 
@@ -125,7 +131,10 @@ void main() {
     await repo.completeOrder('ord-1', 'buyer-1');
 
     verifyNever(
-      () => api.post<Map<String, dynamic>>('/sync', data: any(named: 'data')),
+      () => api.post<Map<String, dynamic>>(
+        '/sync',
+        data: any<dynamic>(named: 'data'),
+      ),
     );
   });
 

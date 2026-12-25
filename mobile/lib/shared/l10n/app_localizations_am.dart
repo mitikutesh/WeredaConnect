@@ -6852,4 +6852,19 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get liteActionAnswerRequest => 'አዲሱን ጥያቄ ይመልሱ';
+
+  @override
+  String get liteRateBuyer => 'ገዢውን ይመዝኑ';
+
+  @override
+  String get liteRequestAcceptedSent => 'ጥያቄውን ተቀብለዋል።';
+
+  @override
+  String get liteRequestDeclinedSent => 'ጥያቄውን አልተቀበሉም።';
+
+  @override
+  String get liteKeepRequest => 'ጥያቄውን አቆይ';
+
+  @override
+  String get liteRequestDetails => 'የጥያቄ ዝርዝር';
 }

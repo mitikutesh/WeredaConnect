@@ -3704,5 +3704,10 @@
   "liteReportUserSent": "እናመሰግናለን። ቡድናችን ይህን ሪፖርት ይመለከታል።",
   "liteDeleteAccountKeptRecords": "ጥያቄዎችዎ",
   "liteDeleteAccountKeptReason": "ክፍት ጥያቄዎች ይሰረዛሉ። ያለፉ ጥያቄዎች ለሌላኛው ሰው ይቆያሉ፣ በእነሱ ላይ ያለው ስምዎም የተሰረዘ ተጠቃሚ በሚል ይተካል።",
-  "liteActionAnswerRequest": "አዲሱን ጥያቄ ይመልሱ"
+  "liteActionAnswerRequest": "አዲሱን ጥያቄ ይመልሱ",
+  "liteRateBuyer": "ገዢውን ይመዝኑ",
+  "liteRequestAcceptedSent": "ጥያቄውን ተቀብለዋል።",
+  "liteRequestDeclinedSent": "ጥያቄውን አልተቀበሉም።",
+  "liteKeepRequest": "ጥያቄውን አቆይ",
+  "liteRequestDetails": "የጥያቄ ዝርዝር"
 }

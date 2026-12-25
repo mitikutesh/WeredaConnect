@@ -11842,6 +11842,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Answer the new request'**
   String get liteActionAnswerRequest;
+
+  /// Request detail of a completed request, farmer side: opens the rating dialog for the buyer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Rate buyer'**
+  String get liteRateBuyer;
+
+  /// Snackbar after the farmer accepts a request. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'You accepted the request.'**
+  String get liteRequestAcceptedSent;
+
+  /// Snackbar after the farmer declines a request. No money is mentioned. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'You declined the request.'**
+  String get liteRequestDeclinedSent;
+
+  /// Confirm dialogs of a request: the button that leaves it as it is. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep request'**
+  String get liteKeepRequest;
+
+  /// Request detail: label of the facts card. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Request details'**
+  String get liteRequestDetails;
 }
 
 class _AppLocalizationsDelegate

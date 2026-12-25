@@ -6057,5 +6057,15 @@
   "liteDeleteAccountKeptReason": "Open requests are cancelled. Past requests stay for the other person, and your name on them is replaced with Deleted user.",
   "@liteDeleteAccountKeptReason": {"description": "Delete account screen: why requests are kept. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
   "liteActionAnswerRequest": "Answer the new request",
-  "@liteActionAnswerRequest": {"description": "Home Action needed card of a farmer with an unanswered request. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."}
+  "@liteActionAnswerRequest": {"description": "Home Action needed card of a farmer with an unanswered request. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteRateBuyer": "Rate buyer",
+  "@liteRateBuyer": {"description": "Request detail of a completed request, farmer side: opens the rating dialog for the buyer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteRequestAcceptedSent": "You accepted the request.",
+  "@liteRequestAcceptedSent": {"description": "Snackbar after the farmer accepts a request. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteRequestDeclinedSent": "You declined the request.",
+  "@liteRequestDeclinedSent": {"description": "Snackbar after the farmer declines a request. No money is mentioned. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteKeepRequest": "Keep request",
+  "@liteKeepRequest": {"description": "Confirm dialogs of a request: the button that leaves it as it is. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteRequestDetails": "Request details",
+  "@liteRequestDetails": {"description": "Request detail: label of the facts card. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."}
 }

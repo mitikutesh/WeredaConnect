@@ -89,7 +89,9 @@ void main() {
       Environment.debugLiteOverride = true;
       addTearDown(() => Environment.debugLiteOverride = null);
       expect(
-          tabsForRole(UserRole.buyer), tabsForRole(UserRole.buyer, lite: true));
+        tabsForRole(UserRole.buyer),
+        tabsForRole(UserRole.buyer, lite: true),
+      );
       expect(roleTabIndex(UserRole.trucker, RoleTab.messages), 2);
       expect(roleTabIndex(UserRole.trucker, RoleTab.deliveries), isNull);
     });
