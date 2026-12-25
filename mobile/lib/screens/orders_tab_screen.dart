@@ -517,9 +517,14 @@ class _OrdersTabScreenState extends State<OrdersTabScreen> {
           // E-5: sent, or saved on the phone to send later.
           showSavedOrSent(
             context,
-            sent: state is OrderAccepted
-                ? l10n.orderAcceptedSent
-                : l10n.orderRejectedSent,
+            // WC-281: a Lite request has no money to give back.
+            sent: Environment.lite
+                ? (state is OrderAccepted
+                    ? l10n.liteRequestAcceptedSent
+                    : l10n.liteRequestDeclinedSent)
+                : (state is OrderAccepted
+                    ? l10n.orderAcceptedSent
+                    : l10n.orderRejectedSent),
           ).ignore();
         }
         if (state is OrderAccepted ||

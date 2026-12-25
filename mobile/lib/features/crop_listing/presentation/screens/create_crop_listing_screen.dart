@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/crop_listing/data/services/crop_photo_picker.dart';
@@ -517,11 +518,15 @@ class _CreateCropListingScreenState extends State<CreateCropListingScreen> {
                     ? l10n.errorContactInText
                     : null,
               ),
-              const SizedBox(height: 6),
-              Text(
-                l10n.detailNoPhoneNumbersNote,
-                style: LabeledField.helperStyle,
-              ),
+              // WC-281: Lite has no escrow to wait for, and a number in the
+              // text is allowed.
+              if (!Environment.lite) ...[
+                const SizedBox(height: 6),
+                Text(
+                  l10n.detailNoPhoneNumbersNote,
+                  style: LabeledField.helperStyle,
+                ),
+              ],
             ],
           ),
         ),

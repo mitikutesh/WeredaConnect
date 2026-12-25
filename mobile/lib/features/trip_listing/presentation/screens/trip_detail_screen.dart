@@ -88,7 +88,8 @@ class TripDetailScreen extends StatelessWidget {
                           ),
                           if (notSent case final change?)
                             _NotSentNote(change: change),
-                          if (trip.capacity > 0)
+                          // WC-281: nothing is booked through a Lite app.
+                          if (trip.capacity > 0 && !Environment.lite)
                             Padding(
                               padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
                               child: _BookedBox(trip: trip),

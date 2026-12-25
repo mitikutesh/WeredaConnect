@@ -508,6 +508,7 @@ void main() {
       expect(find.byType(ListingContactActions), findsNothing);
       expect(find.byType(TripBookingsSection), findsNothing);
       expect(find.text('Start Trip'), findsNothing);
+      expect(find.text('Booked'), findsNothing);
       expect(find.text('Cancel Trip'), findsOneWidget);
       _expectLiteOnly(tester, 'trucker trip detail');
     });

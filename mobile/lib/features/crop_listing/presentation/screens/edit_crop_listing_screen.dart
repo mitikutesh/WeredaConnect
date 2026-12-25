@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/crop_listing.dart';
 import 'package:wereda_connect/core/utils/contact_in_text.dart';
@@ -314,11 +315,15 @@ class _EditCropListingScreenState extends State<EditCropListingScreen> {
                     ? l10n.errorContactInText
                     : null,
               ),
-              const SizedBox(height: 6),
-              Text(
-                l10n.detailNoPhoneNumbersNote,
-                style: LabeledField.helperStyle,
-              ),
+              // WC-281: Lite has no escrow to wait for, and a number in the
+              // text is allowed.
+              if (!Environment.lite) ...[
+                const SizedBox(height: 6),
+                Text(
+                  l10n.detailNoPhoneNumbersNote,
+                  style: LabeledField.helperStyle,
+                ),
+              ],
             ],
           ),
         ),

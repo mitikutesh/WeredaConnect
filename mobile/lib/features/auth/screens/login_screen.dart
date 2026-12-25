@@ -304,15 +304,18 @@ class _LoginScreenState extends State<LoginScreen> {
                 textAlign: TextAlign.center,
               ),
             ),
-            const SizedBox(height: 12),
-            Text(
-              '${l10n.loginEscrowFooter} · ${l10n.telebirrPayment}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 13,
-                color: AppTheme.slate,
+            // WC-281: Lite holds no payments, so it promises none.
+            if (!Environment.lite) ...[
+              const SizedBox(height: 12),
+              Text(
+                '${l10n.loginEscrowFooter} · ${l10n.telebirrPayment}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppTheme.slate,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
