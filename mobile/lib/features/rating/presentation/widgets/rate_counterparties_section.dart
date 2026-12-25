@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/utils/party_name.dart';
 import 'package:wereda_connect/features/rating/presentation/bloc/rating_bloc.dart';
 import 'package:wereda_connect/features/rating/presentation/widgets/rate_counterparty_dialog.dart';
@@ -140,7 +141,9 @@ class _RateCounterpartiesSectionState extends State<RateCounterpartiesSection> {
               partyDisplayName(widget.farmerName, l10n),
             ),
             icon: const Icon(Icons.star_outline),
-            label: Text(l10n.rateFarmer),
+            label: Text(
+              Environment.lite ? l10n.liteRateFarmer : l10n.rateFarmer,
+            ),
           ),
           const SizedBox(height: 12),
         ],

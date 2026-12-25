@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'package:wereda_connect/core/config/app_update.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/security/security_events.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
@@ -194,7 +195,9 @@ class _UpdateNotice extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            l10n.appUpdateBannerMessage,
+            Environment.lite
+                ? l10n.liteAppUpdateBannerMessage
+                : l10n.appUpdateBannerMessage,
             style: const TextStyle(color: ink, fontWeight: FontWeight.w700),
           ),
           if (!isWeb) ...[

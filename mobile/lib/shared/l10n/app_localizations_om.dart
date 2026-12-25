@@ -7095,7 +7095,7 @@ class AppLocalizationsOm extends AppLocalizations {
   String get liteActionAnswerRequest => 'Gaaffii haaraa deebisaa';
 
   @override
-  String get liteRateBuyer => 'Bitataa madaalaa';
+  String get liteRateBuyer => 'Bitataa sadarkeessi';
 
   @override
   String get liteRequestAcceptedSent => 'Gaafficha fudhattaniittu.';
@@ -7237,4 +7237,105 @@ class AppLocalizationsOm extends AppLocalizations {
 
   @override
   String get liteMyCropsNoRequestsShort => 'hanga ammaatti gaaffiin hin jiru';
+
+  @override
+  String get liteLoginTaglineFarmer =>
+      'Oomisha kee galmeessi, bittoonni si qunnamu';
+
+  @override
+  String liteMyCropsRequestedOf(String ordered, String total) {
+    return 'Kuntaala $total keessaa $ordered gaafatameera';
+  }
+
+  @override
+  String liteMyCropsRequestedOfKg(String ordered, String total) {
+    return 'kg $total keessaa $ordered gaafatameera';
+  }
+
+  @override
+  String get liteBuyerDescription =>
+      'Midhaanii fi imala argadhu, ergasii bilbili ykn ergaa ergi';
+
+  @override
+  String get liteReportUserPrivacyNote =>
+      'Namni kun eenyu akka isa gabaase hin argu. Gareen keenya gabaasa hunda ni ilaala.';
+
+  @override
+  String get liteRateFarmer => 'Qonnaan bulaa sadarkeessi';
+
+  @override
+  String get liteEditListingChanged =>
+      'Tarreen kun erga banattee jijjiirameera. Ilaaliitii irra deebi\'ii gulaali.';
+
+  @override
+  String get liteErrorCropHasOpenRequests =>
+      'Tarreen kun gaaffiiwwan banaa qaba. Dura isaaniif deebii kenni.';
+
+  @override
+  String get liteActionNeededLoadFailed =>
+      'Gaaffiiwwan isin eeggatan mirkaneessuun hin danda\'amne.';
+
+  @override
+  String get liteMyCropsEmptyBody =>
+      'Bitoonni akka argataniifi gaaffii akka isiniif erganiif midhaan keessan isa jalqabaa tarreessaa.';
+
+  @override
+  String get liteProfileEditNote =>
+      'Tarreeffamni, imalli fi gaaffiin amma booda uumtan maqaa fi aanaa keessan haaraa agarsiisu. Kanneen duraan uumtan odeeffannoo duraanii qabatu.';
+
+  @override
+  String liteDeleteAccountBlockerRequest(int count) {
+    return 'Gaaffiiwwan banaa: $count';
+  }
+
+  @override
+  String liteRequestShort(String id) {
+    return 'Gaaffii #$id';
+  }
+
+  @override
+  String get liteErrorRequestRefused =>
+      'Kun gaaffii kana irratti amma hin hayyamamu, kanaaf wanti jijjiirame hin jiru.';
+
+  @override
+  String get liteErrorRequestNotSent =>
+      'Gaaffiin kun ergamuu hin dandeenye, kanaaf haqameera. Maaloo irra deebi\'aa ergaa.';
+
+  @override
+  String get liteErrorRequestCancelNotAllowed =>
+      'Gaaffiin kun amma haqamuu hin danda\'u.';
+
+  @override
+  String get liteErrorRatingNotCompleted =>
+      'Sadarkeen hin olkaa\'amne: gaaffiin kun akka xumurametti hin galmoofne.';
+
+  @override
+  String get liteAppUpdateBannerMessage =>
+      'Gaaffii erguuf ykn jijjiiruuf maaloo appii haaromsaa. Wantoonni biroo hundi akkuma duraatti hojjetu.';
+
+  @override
+  String get liteUnauthorizedRequest =>
+      'Gaaffii kana ilaaluuf hayyamni hin jiru.';
+
+  @override
+  String liteReputationReliability(String pct) {
+    return 'Gaaffiiwwan keessaa $pct% xumurameera';
+  }
+
+  @override
+  String get liteNotifReminderBody => 'Gaaffiin kun deebii keessan eegaa jira.';
+
+  @override
+  String get liteNotifRateReminderTitle => 'Walii galtee keessan sadarkeessaa';
+
+  @override
+  String get liteNotifRateReminderBody =>
+      'Akkam akka ture warra kaaniif himaa.';
+
+  @override
+  String get liteNotifGenericTitle => 'Haalli gaaffii jijjiirameera';
+
+  @override
+  String get liteNotifGenericBody =>
+      'Maal akka jijjiirame ilaaluuf gaaffii banaa.';
 }

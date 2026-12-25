@@ -565,7 +565,10 @@ class _LoginHeader extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final colors = context.roleColors;
     final tagline = switch (role) {
-      UserRole.farmer => l10n.loginTaglineFarmer,
+      // Lite follows no order.
+      UserRole.farmer => Environment.lite
+          ? l10n.liteLoginTaglineFarmer
+          : l10n.loginTaglineFarmer,
       // Lite holds no money: no "get paid on delivery".
       UserRole.trucker => Environment.lite
           ? l10n.liteLoginTaglineTrucker

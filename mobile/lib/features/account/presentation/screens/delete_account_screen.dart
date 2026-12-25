@@ -357,7 +357,9 @@ class _BlockersCard extends StatelessWidget {
 
   static String _line(String type, int count, AppLocalizations l10n) =>
       switch (type) {
-        'order' => l10n.deleteAccountBlockerOrder(count),
+        'order' => Environment.lite
+            ? l10n.liteDeleteAccountBlockerRequest(count)
+            : l10n.deleteAccountBlockerOrder(count),
         'escrow' => l10n.deleteAccountBlockerEscrow(count),
         'delivery' => l10n.deleteAccountBlockerDelivery(count),
         'dispute' => l10n.deleteAccountBlockerDispute(count),
@@ -376,7 +378,9 @@ class _BlockersCard extends StatelessWidget {
     final id = target.id;
     final short = id.length > 8 ? id.substring(0, 8) : id;
     return switch (target.kind) {
-      DeletionBlockerKind.order => l10n.escrowOrderShort(short),
+      DeletionBlockerKind.order => Environment.lite
+          ? l10n.liteRequestShort(short)
+          : l10n.escrowOrderShort(short),
       DeletionBlockerKind.delivery => l10n.deliveryIdLabel(short),
     };
   }

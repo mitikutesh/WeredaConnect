@@ -578,10 +578,13 @@ String localizeErrorCode(
     AppErrorCode.kycFarmerRequired => l10n.kycFarmerNotVerifiedMessage,
     AppErrorCode.kycUnavailable => l10n.kycUnavailableMessage,
     AppErrorCode.accountHeld => l10n.fraudAccountHeld,
-    AppErrorCode.orderRefused => l10n.errorOrderRefused,
+    AppErrorCode.orderRefused =>
+      Environment.lite ? l10n.liteErrorRequestRefused : l10n.errorOrderRefused,
     AppErrorCode.paymentTotalOutOfRange => l10n.paymentTotalOutOfRange,
     AppErrorCode.paymentMethodUnavailable => l10n.paymentMethodUnavailable,
-    AppErrorCode.orderNotPlaced => l10n.errorOrderNotPlaced,
+    AppErrorCode.orderNotPlaced => Environment.lite
+        ? l10n.liteErrorRequestNotSent
+        : l10n.errorOrderNotPlaced,
     AppErrorCode.alreadyRated => l10n.alreadyRated,
     AppErrorCode.deliveryCancelNotAllowed => l10n.deliveryErrorCancelNotAllowed,
     AppErrorCode.deliveryDisputeRefused => l10n.deliveryErrorDisputeRefused,
@@ -598,7 +601,9 @@ String localizeErrorCode(
       l10n.deliveryErrorGpsSelfPickupNoFarmPoint,
     AppErrorCode.deliveryGpsSelfPickupFar => l10n.deliveryErrorGpsSelfPickupFar,
     AppErrorCode.deliveryGpsDropoffFar => l10n.deliveryErrorGpsDropoffFar,
-    AppErrorCode.orderCancelNotAllowed => l10n.errorOrderCancelNotAllowed,
+    AppErrorCode.orderCancelNotAllowed => Environment.lite
+        ? l10n.liteErrorRequestCancelNotAllowed
+        : l10n.errorOrderCancelNotAllowed,
     AppErrorCode.orderCancelPaymentBusy => l10n.errorOrderCancelPaymentBusy,
     AppErrorCode.orderCancelPaymentHeld => l10n.errorOrderCancelPaymentHeld,
     AppErrorCode.contactLocked => l10n.contactClosedNote,
@@ -618,7 +623,9 @@ String localizeErrorCode(
     AppErrorCode.counterpartyRestricted => l10n.errorCounterpartyRestricted,
     AppErrorCode.tripHasBookings => l10n.errorTripHasBookings,
     AppErrorCode.duplicateTrip => l10n.errorDuplicateTrip,
-    AppErrorCode.cropHasActiveOrders => l10n.errorCropHasActiveOrders,
+    AppErrorCode.cropHasActiveOrders => Environment.lite
+        ? l10n.liteErrorCropHasOpenRequests
+        : l10n.errorCropHasActiveOrders,
     AppErrorCode.appUpdateRequired => l10n.errorAppUpdateRequired,
     AppErrorCode.appUpdateRequiredKept => l10n.errorAppUpdateRequiredKept,
     AppErrorCode.contactInText => l10n.errorContactInText,
@@ -655,7 +662,9 @@ String localizeErrorCode(
     AppErrorCode.deliveryPartyNameMissingKept =>
       l10n.errorDeliveryPartyNameMissingKept,
     AppErrorCode.ratingInDispute => l10n.errorRatingInDispute,
-    AppErrorCode.ratingNotDelivered => l10n.errorRatingNotDelivered,
+    AppErrorCode.ratingNotDelivered => Environment.lite
+        ? l10n.liteErrorRatingNotCompleted
+        : l10n.errorRatingNotDelivered,
     AppErrorCode.validation ||
     AppErrorCode.notFound ||
     AppErrorCode.server ||
