@@ -6953,7 +6953,7 @@ class AppLocalizationsOm extends AppLocalizations {
 
   @override
   String get liteRequestCreatedFarmerNote =>
-      'Bitataan tokko midhaan kana barbaada. Fudhadhaa ykn didaa. Dura bilbiluu ykn ergaa erguu dandeessu.';
+      'Bitataan tokko midhaan kana barbaada. Fudhadhaa ykn didaa. Dura ergaa erguu dandeessu. Erga fudhattanii booda bilbiluu dandeessu.';
 
   @override
   String get liteRequestAcceptedNote =>
@@ -7145,4 +7145,16 @@ class AppLocalizationsOm extends AppLocalizations {
   @override
   String get liteNotifCompletedBody =>
       'Gaaffichi akka xumurametti galmaa\'eera. Wal sadarkeessuu dandeessu.';
+
+  @override
+  String get liteOrderBlocked =>
+      'Qonnaan bulaan kun gaaffii isin irraa hin fudhatu. Gaaffichi hin ergamne.';
+
+  @override
+  String get liteOrderRateLimited =>
+      'Har\'a gaaffii 20 ergitaniittu, kan hayyamame hunda. Boru irra deebi\'aa yaalaa. Gaaffichi hin ergamne.';
+
+  @override
+  String get liteContactUnavailable =>
+      'Lakkoofsi amma agarsiifamuu hin danda\'u. Yeroo muraasa booda irra deebi\'aa yaalaa.';
 }

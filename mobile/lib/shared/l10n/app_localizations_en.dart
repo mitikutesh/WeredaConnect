@@ -6883,7 +6883,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get liteRequestCreatedFarmerNote =>
-      'A buyer wants this crop. Accept or decline. You can call or message first.';
+      'A buyer wants this crop. Accept or decline. You can message first. Calling opens once you accept.';
 
   @override
   String get liteRequestAcceptedNote =>
@@ -7074,4 +7074,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get liteNotifCompletedBody =>
       'The request is marked as completed. You can rate each other.';
+
+  @override
+  String get liteOrderBlocked =>
+      'This farmer is not accepting requests from you. The request was not sent.';
+
+  @override
+  String get liteOrderRateLimited =>
+      'You have sent 20 requests today, the most allowed. Try again tomorrow. The request was not sent.';
+
+  @override
+  String get liteContactUnavailable =>
+      'The number cannot be shown right now. Try again in a little while.';
 }

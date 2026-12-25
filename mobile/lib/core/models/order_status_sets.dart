@@ -82,10 +82,18 @@ const Set<OrderStatus> contactOpenOrderStatuses = {
 };
 
 /// Lite (WC-281, `specs/contracts/lite-mode.md` sections 3 and 4): the buyer
-/// and the farmer of a request reach each other from `created` on, until it
-/// is rejected or cancelled. A completed (`settled`) request stays open.
+/// and the farmer of a request write to each other from `created` on, until
+/// it is rejected or cancelled. A completed (`settled`) request stays open.
 const Set<OrderStatus> liteContactOpenOrderStatuses = {
   OrderStatus.created,
+  OrderStatus.accepted,
+  OrderStatus.settled,
+};
+
+/// Lite (lite-mode.md 1.1.0): the statuses at which a request carries the
+/// two phone numbers. Not `created`: until the farmer accepts, the buyer
+/// reveals the number from the crop listing and the farmer has no Call.
+const Set<OrderStatus> litePhoneOpenOrderStatuses = {
   OrderStatus.accepted,
   OrderStatus.settled,
 };
@@ -110,12 +118,14 @@ const Set<OrderStatus> contactNotYetOpenOrderStatuses = {
 /// set always closes (a local cancel or reject not synced yet), and so does a
 /// funded order the farmer has not accepted (ESC-15).
 ///
-/// Lite: open in [liteContactOpenOrderStatuses] unless the server closed it;
-/// no farmer answer is needed first.
+/// Lite: the thread is open in [liteContactOpenOrderStatuses], whatever
+/// [Order.contactOpen] says: since lite-mode.md 1.1.0 that flag follows the
+/// phones (absent at `created`, and when one side blocked the other), not the
+/// thread. A message the server will not take comes back refused
+/// (`MESSAGE_BLOCKED`, `MESSAGE_CONTACT_LOCKED`) and says why.
 bool isOrderContactOpen(Order order) {
   if (Environment.lite) {
-    return liteContactOpenOrderStatuses.contains(order.status) &&
-        (order.contactOpen ?? true);
+    return liteContactOpenOrderStatuses.contains(order.status);
   }
   if (!contactOpenOrderStatuses.contains(order.status)) return false;
   if ((order.status == OrderStatus.funded ||
@@ -130,6 +140,13 @@ bool isOrderContactOpen(Order order) {
 /// is closed for contact or the server sent no number.
 String? orderPartyPhone(Order order, String userId) {
   if (!isOrderContactOpen(order)) return null;
+  // Lite: numbers only once accepted, and never when the server closed
+  // them (a block). A number kept from before is not shown either.
+  if (Environment.lite &&
+      (!litePhoneOpenOrderStatuses.contains(order.status) ||
+          order.contactOpen == false)) {
+    return null;
+  }
   final phone = userId == order.buyerId
       ? order.buyerPhone
       : userId == order.farmerId

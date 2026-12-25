@@ -31,7 +31,7 @@ class UserBlockRepository extends BaseUserBlockRepository {
       entityType: userBlockEntityType,
       entityId: otherUserId,
       action: blocked ? 'create' : 'delete',
-      data: jsonEncode(userBlockData(otherUserId)),
+      data: jsonEncode(userBlockData()),
       operationId: _uuid.v4(),
     );
   }

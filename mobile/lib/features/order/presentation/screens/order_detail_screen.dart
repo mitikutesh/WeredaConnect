@@ -13,6 +13,7 @@ import 'package:wereda_connect/core/models/order_dropoff_note.dart';
 import 'package:wereda_connect/core/models/order_status_sets.dart';
 import 'package:wereda_connect/core/models/payment.dart';
 import 'package:wereda_connect/core/models/user.dart';
+import 'package:wereda_connect/core/network/api_client.dart';
 import 'package:wereda_connect/core/utils/ethiopian_clock.dart';
 import 'package:wereda_connect/core/utils/board_day.dart';
 import 'package:wereda_connect/core/utils/date_locale.dart';
@@ -21,6 +22,8 @@ import 'package:wereda_connect/core/utils/party_name.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/auth/widgets/step_up_dialog.dart';
+import 'package:wereda_connect/features/contact/data/contact_reveal_repository.dart';
+import 'package:wereda_connect/features/contact/presentation/listing_contact_actions.dart';
 import 'package:wereda_connect/features/crop_listing/domain/models/crop_type.dart';
 import 'package:wereda_connect/features/delivery_verification/data/services/device_signing_key_service.dart';
 import 'package:wereda_connect/features/delivery_verification/data/services/gps_capture_service.dart';
@@ -2524,6 +2527,14 @@ class _OrderContactSection extends StatelessWidget {
       );
     }
 
+    // WC-281 (lite-mode.md 1.1.0): a request carries no numbers before the
+    // farmer accepts. Until then the buyer calls through the reveal of the
+    // request's crop listing (same daily limit and refusals as on the
+    // listing), and the farmer has Message only.
+    final liteBeforeAccept =
+        Environment.lite && order.status == OrderStatus.created;
+    final buyerReveals = liteBeforeAccept && userId == order.buyerId;
+
     final truckerId = order.truckerId ?? '';
     final parties =
         <({String id, String name, String role, UserRole as, Key key})>[
@@ -2572,15 +2583,17 @@ class _OrderContactSection extends StatelessWidget {
                 partyRole: party.as,
                 // Call shows only once the server sent this party's
                 // number (ESC-48); until then the row offers Message.
-                canCall: orderPartyPhone(order, party.id) != null,
+                canCall:
+                    buyerReveals || orderPartyPhone(order, party.id) != null,
                 name: switch (partyDisplayName(party.name, l10n)) {
                   '' => party.role,
                   final shown => shown,
                 },
                 role: party.role,
                 divider: party != parties.last || truckerPending,
-                onOpen: () =>
-                    _openSheet(context, party.id, party.name, party.role),
+                onOpen: () => buyerReveals
+                    ? _revealFarmer(context)
+                    : _openSheet(context, party.id, party.name, party.role),
                 onMessage: () => _message(context, party.id, party.name),
               ),
             if (truckerPending)
@@ -2592,6 +2605,26 @@ class _OrderContactSection extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// The farmer's number from the request's crop listing. A screen above
+  /// may provide the repository (tests do); else the app's own.
+  void _revealFarmer(BuildContext context) {
+    ContactRevealRepository? provided;
+    try {
+      provided = context.read<ContactRevealRepository>();
+    } on ProviderNotFoundException {
+      provided = null;
+    }
+    revealListingContact(
+      context,
+      repository: provided ?? ContactRevealRepository(api: ApiClient()),
+      buyerId: userId,
+      listingType: ContactRevealRepository.cropListing,
+      listingId: order.listingId,
+      ownerName: order.farmerName,
+      onMessage: () => _message(context, order.farmerId, order.farmerName),
+    ).ignore();
   }
 
   void _openSheet(BuildContext context, String id, String name, String role) {

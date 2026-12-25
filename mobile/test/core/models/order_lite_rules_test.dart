@@ -117,18 +117,13 @@ void main() {
       );
     });
 
-    test('contact is open from created until rejected or cancelled', () {
+    test('the thread is open from created until rejected or cancelled', () {
       for (final status in [
         OrderStatus.created,
         OrderStatus.accepted,
         OrderStatus.settled,
       ]) {
         expect(isOrderContactOpen(_request(status)), true, reason: status.name);
-        expect(
-          orderPartyPhone(_request(status), 'farmer-1'),
-          '+251911000002',
-        );
-        expect(orderPartyPhone(_request(status), 'buyer-1'), '+251911000001');
       }
       for (final status in [OrderStatus.rejected, OrderStatus.cancelled]) {
         expect(isOrderContactOpen(_request(status)), false);
@@ -136,11 +131,26 @@ void main() {
       }
     });
 
-    test('the server flag can still close contact', () {
-      expect(
-        isOrderContactOpen(_request(OrderStatus.accepted, contactOpen: false)),
-        false,
-      );
+    // lite-mode.md 1.1.0.
+    test('the numbers come only once accepted', () {
+      for (final status in [OrderStatus.accepted, OrderStatus.settled]) {
+        expect(
+          orderPartyPhone(_request(status), 'farmer-1'),
+          '+251911000002',
+        );
+        expect(orderPartyPhone(_request(status), 'buyer-1'), '+251911000001');
+      }
+      // A number kept from before is not shown at created.
+      final created = _request(OrderStatus.created);
+      expect(orderPartyPhone(created, 'farmer-1'), isNull);
+      expect(orderPartyPhone(created, 'buyer-1'), isNull);
+    });
+
+    test('the server flag closes the numbers (a block), not the thread', () {
+      final blocked = _request(OrderStatus.accepted, contactOpen: false);
+      expect(isOrderContactOpen(blocked), true);
+      expect(orderPartyPhone(blocked, 'farmer-1'), isNull);
+      expect(orderPartyPhone(blocked, 'buyer-1'), isNull);
     });
 
     test('the open set is the Lite one', () {

@@ -141,7 +141,16 @@ void main() {
       const NotFoundException('gone', 404, 'CONTACT_NOT_FOUND'),
       ContactRevealFailure.notFound,
     ),
-    (const ServerException('boom', 503), ContactRevealFailure.failed),
+    (const ServerException('later', 503), ContactRevealFailure.unavailable),
+    (
+      const ServerException('later', 503, 'CONTACT_UNAVAILABLE'),
+      ContactRevealFailure.unavailable,
+    ),
+    (const ServerException('boom', 500), ContactRevealFailure.failed),
+    (
+      const ValidationException('bad', 400, 'CONTACT_VALIDATION'),
+      ContactRevealFailure.failed,
+    ),
     (const RateLimitException('slow down'), ContactRevealFailure.rateLimited),
   ];
   for (final (error, failure) in refusals) {

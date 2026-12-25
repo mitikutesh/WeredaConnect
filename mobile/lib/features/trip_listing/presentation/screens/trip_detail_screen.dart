@@ -303,8 +303,11 @@ class _VisitorBody extends StatelessWidget {
         if (!Environment.lite)
           ContactLockedNote(text: l10n.contactAfterEscrowNote)
         // WC-281: a Lite buyer calls or messages the trucker from the trip.
-        // Anyone else who reads a trip that is not theirs gets nothing.
-        else if (reporterId case final buyer?)
+        // Anyone else who reads a trip that is not theirs gets nothing, and
+        // so does a buyer on a trip that is no longer open: the server
+        // refuses a first message and a reveal there.
+        else if (reporterId case final buyer?
+            when trip.status == TripStatus.open)
           ListingContactActions(
             listingType: ContactRevealRepository.tripListing,
             listingId: trip.tripId,

@@ -12,7 +12,6 @@ const String userBlockEntityType = 'user_block';
 /// The most users one user may block (the server's limit).
 const int userBlockLimit = 200;
 
-/// The `data` of a `user_block` operation. The entity id already names the
-/// blocked user; the body repeats it so the operation reads on its own.
-Map<String, dynamic> userBlockData(String blockedUserId) =>
-    {'blockedUserId': blockedUserId};
+/// The `data` of a `user_block` operation: empty. The entity id names the
+/// blocked user and the server reads nothing else.
+Map<String, dynamic> userBlockData() => const <String, dynamic>{};

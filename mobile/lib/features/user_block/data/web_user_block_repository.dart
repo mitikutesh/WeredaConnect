@@ -39,7 +39,7 @@ class WebUserBlockRepository extends BaseUserBlockRepository {
             'entityId': otherUserId,
             'action': action,
             'timestamp': now.toIso8601String(),
-            'data': userBlockData(otherUserId),
+            'data': userBlockData(),
           },
         ],
       },

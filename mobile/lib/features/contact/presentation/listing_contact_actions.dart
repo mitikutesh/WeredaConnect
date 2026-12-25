@@ -8,6 +8,110 @@ import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/contact_actions_sheet.dart';
 
+String _revealFailureText(
+  AppLocalizations l10n,
+  ContactRevealFailure failure,
+) =>
+    switch (failure) {
+      ContactRevealFailure.offline => l10n.liteContactOfflineFirst,
+      ContactRevealFailure.rateLimited => l10n.liteContactRateLimited,
+      ContactRevealFailure.blocked => l10n.liteContactBlocked,
+      ContactRevealFailure.notFound => l10n.liteContactNotFound,
+      ContactRevealFailure.forbidden => l10n.liteChatBuyersOnly,
+      ContactRevealFailure.unavailable => l10n.liteContactUnavailable,
+      ContactRevealFailure.failed => l10n.liteContactFailed,
+    };
+
+/// The disclaimer before a first reveal; true when the buyer goes on.
+Future<bool> _confirmRevealDisclaimer(
+  BuildContext context,
+  AppLocalizations l10n,
+) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      key: const Key('lite_contact_disclaimer'),
+      title: Text(l10n.liteContactRevealTitle),
+      content: Text(l10n.liteDisclaimer),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          key: const Key('lite_contact_show_number'),
+          onPressed: () => Navigator.pop(dialogContext, true),
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+          child: Text(l10n.liteShowNumber),
+        ),
+      ],
+    ),
+  );
+  return confirmed == true;
+}
+
+/// Shows the number behind a listing to the buyer [buyerId] in the contact
+/// sheet (Call, Copy, Message): the one already on the device, else the
+/// server's (`POST /contact/reveal`), after the disclaimer on a first
+/// reveal. A refusal, or a first reveal with no network, is a snackbar in
+/// plain words. Used on a listing and, for a request the farmer has not
+/// accepted yet, on the request (lite-mode.md 1.1.0).
+Future<void> revealListingContact(
+  BuildContext context, {
+  required ContactRevealRepository repository,
+  required String buyerId,
+  required String listingType,
+  required String listingId,
+  required String ownerName,
+  VoidCallback? onMessage,
+}) async {
+  final l10n = AppLocalizations.of(context)!;
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    var contact = await repository.cached(
+      userId: buyerId,
+      listingType: listingType,
+      listingId: listingId,
+    );
+    if (contact == null) {
+      if (!await repository.disclaimerSeen(buyerId)) {
+        if (!context.mounted ||
+            !await _confirmRevealDisclaimer(context, l10n)) {
+          return;
+        }
+        await repository.markDisclaimerSeen(buyerId);
+      }
+      contact = await repository.reveal(
+        userId: buyerId,
+        listingType: listingType,
+        listingId: listingId,
+      );
+    }
+    if (!context.mounted) return;
+    final shown = partyDisplayName(
+      contact.displayName.isEmpty ? ownerName : contact.displayName,
+      l10n,
+    );
+    final role = listingType == ContactRevealRepository.tripListing
+        ? l10n.trucker
+        : l10n.farmer;
+    await showContactActionsSheet(
+      context,
+      name: shown.isEmpty ? role : shown,
+      roleLabel: role,
+      phone: contact.phone,
+      onMessage: onMessage,
+    );
+  } on ContactRevealException catch (e) {
+    messenger.showSnackBar(
+      SnackBar(
+        key: const Key('lite_contact_failure'),
+        content: Text(_revealFailureText(l10n, e.failure)),
+      ),
+    );
+  }
+}
+
 /// WC-281 (`specs/contracts/lite-mode.md` sections 3 and 4): how a Lite
 /// buyer reaches the owner of a crop listing or a trip, straight from the
 /// listing: Call and Message.
@@ -56,82 +160,18 @@ class _ListingContactActionsState extends State<ListingContactActions> {
 
   bool get _isTrip => widget.listingType == ContactRevealRepository.tripListing;
 
-  String _failureText(AppLocalizations l10n, ContactRevealFailure failure) =>
-      switch (failure) {
-        ContactRevealFailure.offline => l10n.liteContactOfflineFirst,
-        ContactRevealFailure.rateLimited => l10n.liteContactRateLimited,
-        ContactRevealFailure.blocked => l10n.liteContactBlocked,
-        ContactRevealFailure.notFound => l10n.liteContactNotFound,
-        ContactRevealFailure.forbidden => l10n.liteChatBuyersOnly,
-        ContactRevealFailure.failed => l10n.liteContactFailed,
-      };
-
-  /// The disclaimer before a first reveal; true when the buyer goes on.
-  Future<bool> _confirmDisclaimer(AppLocalizations l10n) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        key: const Key('lite_contact_disclaimer'),
-        title: Text(l10n.liteContactRevealTitle),
-        content: Text(l10n.liteDisclaimer),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            key: const Key('lite_contact_show_number'),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-            child: Text(l10n.liteShowNumber),
-          ),
-        ],
-      ),
-    );
-    return confirmed == true;
-  }
-
   Future<void> _call() async {
     if (_revealing) return;
-    final l10n = AppLocalizations.of(context)!;
-    final messenger = ScaffoldMessenger.of(context);
     setState(() => _revealing = true);
     try {
-      var contact = await _repository.cached(
-        userId: widget.buyerId,
+      await revealListingContact(
+        context,
+        repository: _repository,
+        buyerId: widget.buyerId,
         listingType: widget.listingType,
         listingId: widget.listingId,
-      );
-      if (contact == null) {
-        if (!await _repository.disclaimerSeen(widget.buyerId)) {
-          if (!mounted || !await _confirmDisclaimer(l10n)) return;
-          await _repository.markDisclaimerSeen(widget.buyerId);
-        }
-        contact = await _repository.reveal(
-          userId: widget.buyerId,
-          listingType: widget.listingType,
-          listingId: widget.listingId,
-        );
-      }
-      if (!mounted) return;
-      final shown = partyDisplayName(
-        contact.displayName.isEmpty ? widget.ownerName : contact.displayName,
-        l10n,
-      );
-      final role = _isTrip ? l10n.trucker : l10n.farmer;
-      await showContactActionsSheet(
-        context,
-        name: shown.isEmpty ? role : shown,
-        roleLabel: role,
-        phone: contact.phone,
+        ownerName: widget.ownerName,
         onMessage: _message,
-      );
-    } on ContactRevealException catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          key: const Key('lite_contact_failure'),
-          content: Text(_failureText(l10n, e.failure)),
-        ),
       );
     } finally {
       if (mounted) setState(() => _revealing = false);

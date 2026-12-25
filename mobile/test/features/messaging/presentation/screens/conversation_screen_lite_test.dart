@@ -194,14 +194,19 @@ void main() {
       OrderStatus.accepted,
       OrderStatus.settled,
     ]) {
-      testWidgets('a ${status.name} request thread is open, with Call',
+      // lite-mode.md 1.1.0: the numbers come once the farmer accepted.
+      final call = status == OrderStatus.created ? 'without Call' : 'with Call';
+      testWidgets('a ${status.name} request thread is open, $call',
           (tester) async {
         resolver.order = _request(status);
 
         await show(tester, 'order', 'order-1');
 
         expect(find.byType(TextField), findsOneWidget);
-        expect(find.byIcon(Icons.call_outlined), findsOneWidget);
+        expect(
+          find.byIcon(Icons.call_outlined),
+          status == OrderStatus.created ? findsNothing : findsOneWidget,
+        );
       });
     }
 

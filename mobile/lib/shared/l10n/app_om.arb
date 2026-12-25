@@ -3649,7 +3649,7 @@
   "liteRequestSavedOffline": "Gaaffiin bilbila keessan irratti kuufameera. Yeroo networkiin deebi'u ni ergama.",
   "liteEstimatedValue": "Gatii tilmaamame",
   "liteRequestCreatedBuyerNote": "Qonnaan bulaan deebisuuf guyyaa 7 qaba. Amma bilbiluu ykn ergaa erguu dandeessu.",
-  "liteRequestCreatedFarmerNote": "Bitataan tokko midhaan kana barbaada. Fudhadhaa ykn didaa. Dura bilbiluu ykn ergaa erguu dandeessu.",
+  "liteRequestCreatedFarmerNote": "Bitataan tokko midhaan kana barbaada. Fudhadhaa ykn didaa. Dura ergaa erguu dandeessu. Erga fudhattanii booda bilbiluu dandeessu.",
   "liteRequestAcceptedNote": "Fudhatameera. Kaffaltii fi fudhannaa bilbilaan ykn ergaadhaan walii galaa, sana booda akka xumurametti mallatteessaa.",
   "liteRequestRejectedNote": "Qonnaan bulaan gaaffii kana dideera.",
   "liteRequestCancelledNote": "Gaaffiin kun haqameera.",
@@ -3704,5 +3704,8 @@
   "liteNotifCancelledTitle": "Gaaffiin haqameera",
   "liteNotifCancelledBody": "Gaaffichi haqameera.",
   "liteNotifCompletedTitle": "Waliigalteen xumurameera",
-  "liteNotifCompletedBody": "Gaaffichi akka xumurametti galmaa'eera. Wal sadarkeessuu dandeessu."
+  "liteNotifCompletedBody": "Gaaffichi akka xumurametti galmaa'eera. Wal sadarkeessuu dandeessu.",
+  "liteOrderBlocked": "Qonnaan bulaan kun gaaffii isin irraa hin fudhatu. Gaaffichi hin ergamne.",
+  "liteOrderRateLimited": "Har'a gaaffii 20 ergitaniittu, kan hayyamame hunda. Boru irra deebi'aa yaalaa. Gaaffichi hin ergamne.",
+  "liteContactUnavailable": "Lakkoofsi amma agarsiifamuu hin danda'u. Yeroo muraasa booda irra deebi'aa yaalaa."
 }

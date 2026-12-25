@@ -529,8 +529,10 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
                     if (lite) ...[
                       // WC-281: a Lite buyer calls or messages the farmer
                       // straight from the listing (never on a listing of
-                      // their own).
-                      if (_listing.farmerId != widget.currentUserId)
+                      // their own). Only on an active listing: the server
+                      // refuses a first message and a reveal on any other.
+                      if (_listing.farmerId != widget.currentUserId &&
+                          _listing.status == ListingStatus.active)
                         ListingContactActions(
                           listingType: ContactRevealRepository.cropListing,
                           listingId: _listing.listingId,

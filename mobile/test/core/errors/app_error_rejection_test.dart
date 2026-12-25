@@ -121,6 +121,37 @@ void main() {
       );
     });
 
+    // WC-281, lite-mode.md 1.1.0.
+    test('a Lite request refused for a block or the daily limit says so',
+        () async {
+      for (final (message, code) in [
+        ('ORDER_BLOCKED: not accepting requests', AppErrorCode.orderBlocked),
+        ('ORDER_RATE_LIMITED: 20 a day', AppErrorCode.orderRateLimited),
+      ]) {
+        expect(
+          syncRejectionErrorCode(
+            entityType: 'order',
+            action: 'create',
+            message: message,
+          ),
+          code,
+        );
+        expect(mapErrorToCode(SyncRejectedException(message)), code);
+        expect(isRevertableRejectionMessage(message), isTrue);
+      }
+      for (final locale in AppLocalizations.supportedLocales) {
+        final l10n = await AppLocalizations.delegate.load(locale);
+        expect(
+          localizeErrorCode(AppErrorCode.orderBlocked, l10n),
+          l10n.liteOrderBlocked,
+        );
+        expect(
+          localizeErrorCode(AppErrorCode.orderRateLimited, l10n),
+          l10n.liteOrderRateLimited,
+        );
+      }
+    });
+
     test('any other refused order change was undone', () {
       for (final message in [
         'ORDER_VALIDATION: Invalid status transition.',

@@ -64,7 +64,7 @@ void main() {
       expect(op.entityId, 'buyer-9');
       expect(op.action, 'create');
       expect(op.idempotencyKey, startsWith('farmer-1:user_block:buyer-9:'));
-      expect(jsonDecode(op.data), {'blockedUserId': 'buyer-9'});
+      expect(jsonDecode(op.data), isEmpty);
       expect(
         await repo.isBlocked(userId: 'farmer-1', otherUserId: 'buyer-9'),
         isTrue,
@@ -198,7 +198,7 @@ void main() {
       expect(op['entityType'], 'user_block');
       expect(op['entityId'], 'buyer-9');
       expect(op['action'], 'create');
-      expect(op['data'], {'blockedUserId': 'buyer-9'});
+      expect(op['data'], isEmpty);
       expect(
         op['idempotencyKey'],
         startsWith('farmer-1:user_block:buyer-9:create:'),

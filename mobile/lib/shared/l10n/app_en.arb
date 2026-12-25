@@ -5976,7 +5976,7 @@
   "@liteEstimatedValue": {"description": "Label of quantity times price on the Send request screen and the request detail. Not a payment. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
   "liteRequestCreatedBuyerNote": "The farmer has 7 days to answer. You can call or message now.",
   "@liteRequestCreatedBuyerNote": {"description": "Request detail, buyer, status created. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
-  "liteRequestCreatedFarmerNote": "A buyer wants this crop. Accept or decline. You can call or message first.",
+  "liteRequestCreatedFarmerNote": "A buyer wants this crop. Accept or decline. You can message first. Calling opens once you accept.",
   "@liteRequestCreatedFarmerNote": {"description": "Request detail, farmer, status created. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
   "liteRequestAcceptedNote": "Accepted. Agree on payment and pickup by phone or message, then mark it as completed.",
   "@liteRequestAcceptedNote": {"description": "Request detail, buyer and farmer, status accepted. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
@@ -6087,5 +6087,11 @@
   "liteNotifCompletedTitle": "Deal completed",
   "@liteNotifCompletedTitle": {"description": "Inbox title in Lite for order_settled. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
   "liteNotifCompletedBody": "The request is marked as completed. You can rate each other.",
-  "@liteNotifCompletedBody": {"description": "Inbox body in Lite for order_settled. No payout is mentioned. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."}
+  "@liteNotifCompletedBody": {"description": "Inbox body in Lite for order_settled. No payout is mentioned. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteOrderBlocked": "This farmer is not accepting requests from you. The request was not sent.",
+  "@liteOrderBlocked": {"description": "ORDER_BLOCKED on a request create. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteOrderRateLimited": "You have sent 20 requests today, the most allowed. Try again tomorrow. The request was not sent.",
+  "@liteOrderRateLimited": {"description": "ORDER_RATE_LIMITED on a request create: 20 requests a day. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteContactUnavailable": "The number cannot be shown right now. Try again in a little while.",
+  "@liteContactUnavailable": {"description": "CONTACT_UNAVAILABLE (503) on the phone number request. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."}
 }

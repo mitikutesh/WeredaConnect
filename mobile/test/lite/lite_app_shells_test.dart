@@ -461,6 +461,26 @@ void main() {
       _expectLiteOnly(tester, 'buyer crop detail');
     });
 
+    testWidgets('a listing that is no longer active offers no contact',
+        (tester) async {
+      tallView(tester);
+      signIn(UserRole.buyer);
+
+      await tester.pumpWidget(
+        app(
+          CropListingDetailScreen(
+            listing: _listing()..status = ListingStatus.sold,
+            currentUserId: buyerId,
+            currentUserRole: UserRole.buyer,
+          ),
+          UserRole.buyer,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ListingContactActions), findsNothing);
+    });
+
     testWidgets('the farmer sees no Call or Message on their own listing',
         (tester) async {
       tallView(tester);
@@ -500,6 +520,21 @@ void main() {
       expect(find.byType(TripBuyerActions), findsNothing);
       expect(find.textContaining('+251'), findsNothing);
       _expectLiteOnly(tester, 'buyer trip detail');
+    });
+
+    testWidgets('a trip that is no longer open offers no contact',
+        (tester) async {
+      tallView(tester);
+      signIn(UserRole.buyer);
+      await tester.pumpWidget(
+        app(
+          TripDetailScreen(trip: _trip()..status = TripStatus.cancelled),
+          UserRole.buyer,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ListingContactActions), findsNothing);
     });
 
     testWidgets('the trucker can only cancel their own trip', (tester) async {

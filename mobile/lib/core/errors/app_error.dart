@@ -149,6 +149,12 @@ enum AppErrorCode {
   messageBlocked,
   messageForbidden,
 
+  /// WC-281 (lite-mode.md 1.1.0): a Lite request was not sent: the farmer
+  /// blocked the buyer (`ORDER_BLOCKED`), or the buyer reached the daily
+  /// limit of requests (`ORDER_RATE_LIMITED`).
+  orderBlocked,
+  orderRateLimited,
+
   /// A response to an order came after its deadline
   /// (`ORDER_DEADLINE_PASSED`); nothing changed, or the local change was
   /// undone.
@@ -418,6 +424,11 @@ AppErrorCode mapErrorToCode(Object error) {
     SyncRejectedException(:final message)
         when isCropHasActiveOrdersMessage(message) =>
       AppErrorCode.cropHasActiveOrders,
+    SyncRejectedException(:final message) when isOrderBlockedMessage(message) =>
+      AppErrorCode.orderBlocked,
+    SyncRejectedException(:final message)
+        when isOrderRateLimitedMessage(message) =>
+      AppErrorCode.orderRateLimited,
     SyncRejectedException(:final message)
         when isOrderDeadlinePassedMessage(message) =>
       AppErrorCode.deadlinePassed,
@@ -586,6 +597,8 @@ String localizeErrorCode(
     AppErrorCode.deadlinePassed => l10n.errorDeadlinePassed,
     AppErrorCode.responseNotPending => l10n.errorResponseNotPending,
     AppErrorCode.tripNotEligible => l10n.errorTripNotEligible,
+    AppErrorCode.orderBlocked => l10n.liteOrderBlocked,
+    AppErrorCode.orderRateLimited => l10n.liteOrderRateLimited,
     AppErrorCode.transportAttemptsExceeded =>
       l10n.errorTransportAttemptsExceeded,
     AppErrorCode.tripCapacityExceeded => l10n.errorTripCapacityExceeded,
@@ -706,6 +719,10 @@ AppErrorCode syncRejectionErrorCode({
     }
     if (isOrderTripNotEligibleMessage(message)) {
       return AppErrorCode.tripNotEligible;
+    }
+    if (isOrderBlockedMessage(message)) return AppErrorCode.orderBlocked;
+    if (isOrderRateLimitedMessage(message)) {
+      return AppErrorCode.orderRateLimited;
     }
     if (action == 'create') return AppErrorCode.orderNotPlaced;
     if (isOrderCancelPaymentHeldMessage(message)) {

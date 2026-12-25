@@ -10,6 +10,8 @@ import 'package:wereda_connect/core/database/schemas/user.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
+import 'package:wereda_connect/features/contact/data/contact_reveal_repository.dart';
+import 'package:wereda_connect/features/contact/data/revealed_contact_store.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_bloc.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_event.dart';
 import 'package:wereda_connect/features/order/presentation/bloc/order_state.dart';
@@ -26,6 +28,8 @@ class _MockAuthBloc extends Mock implements AuthBloc {}
 class _MockRatingBloc extends Mock implements RatingBloc {}
 
 class _MockRatingRepository extends Mock implements BaseRatingRepository {}
+
+class _MockRevealRepository extends Mock implements ContactRevealRepository {}
 
 class _FakeOrderEvent extends Fake implements OrderEvent {}
 
@@ -77,6 +81,7 @@ const _fullAppWords = [
 /// each side exactly what it can do, contact from the start, and no money.
 void main() {
   late _MockOrderBloc orderBloc;
+  late _MockRevealRepository reveal;
   late _MockAuthBloc authBloc;
   late _MockRatingBloc ratingBloc;
   late List<OrderEvent> sent;
@@ -109,6 +114,31 @@ void main() {
 
   tearDown(() => Environment.debugLiteOverride = null);
 
+  setUp(() {
+    reveal = _MockRevealRepository();
+    when(
+      () => reveal.cached(
+        userId: any(named: 'userId'),
+        listingType: any(named: 'listingType'),
+        listingId: any(named: 'listingId'),
+      ),
+    ).thenAnswer((_) async => null);
+    when(() => reveal.disclaimerSeen(any())).thenAnswer((_) async => true);
+    when(
+      () => reveal.reveal(
+        userId: any(named: 'userId'),
+        listingType: any(named: 'listingType'),
+        listingId: any(named: 'listingId'),
+      ),
+    ).thenAnswer(
+      (_) async => const RevealedContact(
+        ownerId: 'farmer-001',
+        displayName: 'Farmer Fikru',
+        phone: '+251911000002',
+      ),
+    );
+  });
+
   Future<void> show(
     WidgetTester tester,
     Order order,
@@ -125,6 +155,7 @@ void main() {
     await tester.pumpWidget(
       MultiBlocProvider(
         providers: [
+          RepositoryProvider<ContactRevealRepository>.value(value: reveal),
           BlocProvider<OrderBloc>.value(value: orderBloc),
           BlocProvider<AuthBloc>.value(value: authBloc),
           BlocProvider<RatingBloc>.value(value: ratingBloc),
@@ -168,7 +199,9 @@ void main() {
       expect(find.byKey(const Key('lite_request_complete')), findsNothing);
       expect(find.text(en.liteRequestCreatedFarmerNote), findsOneWidget);
       expect(find.text(en.liteRequestWaitingForYourAnswer), findsOneWidget);
+      // lite-mode.md 1.1.0: Message now, Call once accepted.
       expect(find.byKey(const Key('order_contact_buyer')), findsOneWidget);
+      expect(find.byKey(const Key('order_contact_call')), findsNothing);
       expect(find.text('8,500 ETB'), findsOneWidget);
       expectNoFullAppWords();
 
@@ -249,6 +282,21 @@ void main() {
       expect(find.byKey(const Key('order_contact_farmer')), findsOneWidget);
       expect(find.byKey(const Key('lite_disclaimer')), findsOneWidget);
       expectNoFullAppWords();
+
+      // lite-mode.md 1.1.0: before the accept the request has no number;
+      // Call reveals it from the request's crop listing.
+      await tester.tap(find.byKey(const Key('order_contact_call')));
+      await tester.pumpAndSettle();
+      verify(
+        () => reveal.reveal(
+          userId: 'buyer-001',
+          listingType: 'crop',
+          listingId: 'listing-001',
+        ),
+      ).called(1);
+      expect(find.text('+251911000002'), findsOneWidget);
+      Navigator.of(tester.element(find.text('+251911000002'))).pop();
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('lite_request_cancel')));
       await tester.pumpAndSettle();

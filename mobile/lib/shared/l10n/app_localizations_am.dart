@@ -6719,7 +6719,7 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get liteRequestCreatedFarmerNote =>
-      'አንድ ገዢ ይህን ሰብል ይፈልጋል። ይቀበሉ ወይም አይቀበሉ። አስቀድመው መደወል ወይም መልእክት መላክ ይችላሉ።';
+      'አንድ ገዢ ይህን ሰብል ይፈልጋል። ይቀበሉ ወይም አይቀበሉ። አስቀድመው መልእክት መላክ ይችላሉ። ከተቀበሉ በኋላ መደወል ይችላሉ።';
 
   @override
   String get liteRequestAcceptedNote =>
@@ -6904,4 +6904,15 @@ class AppLocalizationsAm extends AppLocalizations {
   @override
   String get liteNotifCompletedBody =>
       'ጥያቄው እንደተጠናቀቀ ተመዝግቧል። እርስ በርስ ደረጃ መስጠት ትችላላችሁ።';
+
+  @override
+  String get liteOrderBlocked => 'ይህ አርሶ አደር ከእርስዎ ጥያቄ አይቀበልም። ጥያቄው አልተላከም።';
+
+  @override
+  String get liteOrderRateLimited =>
+      'ዛሬ የተፈቀደውን 20 ጥያቄ ልከዋል። ነገ እንደገና ይሞክሩ። ጥያቄው አልተላከም።';
+
+  @override
+  String get liteContactUnavailable =>
+      'ቁጥሩን አሁን ማሳየት አልተቻለም። ከጥቂት ጊዜ በኋላ እንደገና ይሞክሩ።';
 }

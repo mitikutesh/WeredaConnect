@@ -11600,7 +11600,7 @@ abstract class AppLocalizations {
   /// Request detail, farmer, status created. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
   ///
   /// In en, this message translates to:
-  /// **'A buyer wants this crop. Accept or decline. You can call or message first.'**
+  /// **'A buyer wants this crop. Accept or decline. You can message first. Calling opens once you accept.'**
   String get liteRequestCreatedFarmerNote;
 
   /// Request detail, buyer and farmer, status accepted. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
@@ -11932,6 +11932,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The request is marked as completed. You can rate each other.'**
   String get liteNotifCompletedBody;
+
+  /// ORDER_BLOCKED on a request create. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'This farmer is not accepting requests from you. The request was not sent.'**
+  String get liteOrderBlocked;
+
+  /// ORDER_RATE_LIMITED on a request create: 20 requests a day. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'You have sent 20 requests today, the most allowed. Try again tomorrow. The request was not sent.'**
+  String get liteOrderRateLimited;
+
+  /// CONTACT_UNAVAILABLE (503) on the phone number request. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'The number cannot be shown right now. Try again in a little while.'**
+  String get liteContactUnavailable;
 }
 
 class _AppLocalizationsDelegate

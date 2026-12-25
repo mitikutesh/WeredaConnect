@@ -22,7 +22,12 @@ enum ContactRevealFailure {
   /// `CONTACT_FORBIDDEN` (403): the caller is not a buyer.
   forbidden,
 
-  /// Anything else: a server error, a response with no number.
+  /// `CONTACT_UNAVAILABLE` (503): the server cannot answer now; later it
+  /// can.
+  unavailable,
+
+  /// Anything else: `CONTACT_VALIDATION`, a server error, a response with
+  /// no number.
   failed,
 }
 
@@ -105,10 +110,13 @@ class ContactRevealRepository {
         'CONTACT_BLOCKED' => ContactRevealFailure.blocked,
         'CONTACT_NOT_FOUND' => ContactRevealFailure.notFound,
         'CONTACT_FORBIDDEN' => ContactRevealFailure.forbidden,
+        'CONTACT_UNAVAILABLE' => ContactRevealFailure.unavailable,
+        'CONTACT_VALIDATION' => ContactRevealFailure.failed,
         // The status alone, should the body carry no code.
         _ => switch (e.statusCode) {
             429 => ContactRevealFailure.rateLimited,
             404 => ContactRevealFailure.notFound,
+            503 => ContactRevealFailure.unavailable,
             _ => ContactRevealFailure.failed,
           },
       };

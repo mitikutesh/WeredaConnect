@@ -477,6 +477,21 @@ bool isRevertableDeliveryRejectionMessage(String? message) =>
     isDeliveryNonceMissingMessage(message) ||
     isDeliveryGpsProximityMessage(message);
 
+/// WC-281 (lite-mode.md 1.1.0): a Lite request create the farmer's block
+/// refuses. Permanent under the `ORDER_*` rule; has its own text.
+const String orderBlockedCode = 'ORDER_BLOCKED';
+
+/// WC-281 (lite-mode.md 1.1.0): a Lite request create over the buyer's
+/// daily limit (20 requests). Permanent under the `ORDER_*` rule: the
+/// request is removed and the buyer sends it again another day.
+const String orderRateLimitedCode = 'ORDER_RATE_LIMITED';
+
+bool isOrderBlockedMessage(String? message) =>
+    message != null && message.startsWith(orderBlockedCode);
+
+bool isOrderRateLimitedMessage(String? message) =>
+    message != null && message.startsWith(orderRateLimitedCode);
+
 /// Sync rejection prefix when a farmer's or trucker's response to an order
 /// comes after its deadline (three-party commitments, spec section 8).
 /// Permanent under the `ORDER_*` rule; has its own text.

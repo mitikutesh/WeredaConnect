@@ -3664,7 +3664,7 @@
   "liteRequestSavedOffline": "ጥያቄው በስልክዎ ላይ ተቀምጧል። ኔትወርክ ሲመለስ ይላካል።",
   "liteEstimatedValue": "የተገመተ ዋጋ",
   "liteRequestCreatedBuyerNote": "ገበሬው ለመመለስ 7 ቀን አለው። አሁን መደወል ወይም መልእክት መላክ ይችላሉ።",
-  "liteRequestCreatedFarmerNote": "አንድ ገዢ ይህን ሰብል ይፈልጋል። ይቀበሉ ወይም አይቀበሉ። አስቀድመው መደወል ወይም መልእክት መላክ ይችላሉ።",
+  "liteRequestCreatedFarmerNote": "አንድ ገዢ ይህን ሰብል ይፈልጋል። ይቀበሉ ወይም አይቀበሉ። አስቀድመው መልእክት መላክ ይችላሉ። ከተቀበሉ በኋላ መደወል ይችላሉ።",
   "liteRequestAcceptedNote": "ተቀባይነት አግኝቷል። ክፍያውንና ርክክቡን በስልክ ወይም በመልእክት ተስማሙ፣ ከዚያ እንደተጠናቀቀ ምልክት ያድርጉ።",
   "liteRequestRejectedNote": "ገበሬው ይህን ጥያቄ አልተቀበለውም።",
   "liteRequestCancelledNote": "ይህ ጥያቄ ተሰርዟል።",
@@ -3719,5 +3719,8 @@
   "liteNotifCancelledTitle": "ጥያቄው ተሰርዟል",
   "liteNotifCancelledBody": "ጥያቄው ተሰርዟል።",
   "liteNotifCompletedTitle": "ስምምነቱ ተጠናቋል",
-  "liteNotifCompletedBody": "ጥያቄው እንደተጠናቀቀ ተመዝግቧል። እርስ በርስ ደረጃ መስጠት ትችላላችሁ።"
+  "liteNotifCompletedBody": "ጥያቄው እንደተጠናቀቀ ተመዝግቧል። እርስ በርስ ደረጃ መስጠት ትችላላችሁ።",
+  "liteOrderBlocked": "ይህ አርሶ አደር ከእርስዎ ጥያቄ አይቀበልም። ጥያቄው አልተላከም።",
+  "liteOrderRateLimited": "ዛሬ የተፈቀደውን 20 ጥያቄ ልከዋል። ነገ እንደገና ይሞክሩ። ጥያቄው አልተላከም።",
+  "liteContactUnavailable": "ቁጥሩን አሁን ማሳየት አልተቻለም። ከጥቂት ጊዜ በኋላ እንደገና ይሞክሩ።"
 }
