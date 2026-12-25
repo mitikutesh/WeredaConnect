@@ -153,6 +153,18 @@ export class ApiStack extends cdk.Stack {
     const { envConfig } = props;
     const prefix = `wereda-connect-${envConfig.name}`;
 
+    // WC-281 (specs/contracts/lite-mode.md): the two Lite switches. Both default to true, which
+    // leaves this stack exactly as it was. Off, the money or Fayda pieces are still declared below
+    // as on main and are taken out of the stack in one place, the "Lite" block before the stage
+    // settings near the end of this constructor.
+    const paymentsEnabled = envConfig.paymentsEnabled !== false;
+    const faydaEnabled = envConfig.faydaEnabled !== false;
+    if (envConfig.isProd && !(paymentsEnabled && faydaEnabled)) {
+      cdk.Annotations.of(this).addError(
+        "paymentsEnabled and faydaEnabled cannot be false in a production environment (WC-281: Lite runs in dev).",
+      );
+    }
+
     // envConfig.maxLogRetentionDays (dev): no log group of this stack keeps logs longer, whatever
     // retention its construct asks for. One aspect, so a log group added later is capped too.
     const maxLogRetentionDays = envConfig.maxLogRetentionDays;
@@ -493,7 +505,8 @@ export class ApiStack extends cdk.Stack {
     // ESC-15: one value for sync, order-cron and the Telebirr webhook (off everywhere until the
     // clients that render awaiting_transport are deployed). FUP-123: escrow and escrow-cron read it
     // too, so the order cancels they make release trip bookings only while bookings exist.
-    const commitmentsEnabled = envConfig.commitmentsEnabled ? "true" : "false";
+    // WC-281: always off in Lite, whatever the config says (lite-mode.md, Flags).
+    const commitmentsEnabled = paymentsEnabled && envConfig.commitmentsEnabled ? "true" : "false";
 
     // ESC-25: the minimum app build for order operations; only /sync takes order commands.
     const minOrderAppBuild = String(envConfig.minOrderAppBuild ?? 0);
@@ -1121,8 +1134,13 @@ export class ApiStack extends cdk.Stack {
         },
       },
     });
+    // WC-281 (lite-mode.md section 6): in Lite the farmer hears of a request when its order row is
+    // written, so the orders source delivers INSERT as well.
+    const orderNotifyFilters = paymentsEnabled
+      ? [onEvent("MODIFY")]
+      : [onEvent("MODIFY"), onEvent("INSERT")];
     for (const [table, filters] of [
-      [props.ordersTable, [onEvent("MODIFY")]],
+      [props.ordersTable, orderNotifyFilters],
       [props.deliveriesTable, [onEvent("INSERT"), nearbyStamped, adminCancelled]],
       [props.escrowsTable, [onEvent("MODIFY")]],
       [props.reputationEventsTable, [reputationNotified, appealDecided]],
@@ -1417,7 +1435,8 @@ export class ApiStack extends cdk.Stack {
         "faydaMode 'live' needs faydaClientId (the client_id from the Fayda partner portal) in environments.ts.",
       );
     }
-    const useFaydaMock = faydaMode === "mock" && !envConfig.isProd;
+    // WC-281: no mock provider when Fayda is off (Lite); faydaMode is then ignored.
+    const useFaydaMock = faydaEnabled && faydaMode === "mock" && !envConfig.isProd;
     const useFaydaSandbox = faydaMode === "sandbox" && isDev;
     const faydaSandboxRedirectUri =
       envConfig.faydaSandboxRedirectUri ?? "http://localhost:3000/callback";
@@ -3612,6 +3631,109 @@ export class ApiStack extends cdk.Stack {
         authorizer: adminJwtAuthorizer,
         integration: adminInt,
       });
+    }
+
+    // ─── WC-281 Lite: POST /contact/reveal (lite-mode.md section 3) ───
+    // A buyer asks for one listing owner's phone number. The route exists only without payments.
+    // PROVISIONAL HOST: the crops Lambda, until the server names the handler's Lambda. To move the
+    // route, change `contactRevealFn` and `contactRevealInt` below and nothing else: the table
+    // names, the grants and the route follow them.
+    if (!paymentsEnabled) {
+      const contactRevealFn = cropFn;
+      const contactRevealInt = cropInt;
+      const contactRevealTables: Array<[string, dynamodb.Table]> = [
+        ["CROPS_TABLE", props.cropsTable],
+        ["TRIPS_TABLE", props.tripsTable],
+        ["USERS_TABLE", props.usersTable],
+        ["RATE_LIMITS_TABLE", props.rateLimitsTable],
+        ["TRANSACTION_AUDIT_TABLE", props.transactionAuditTable],
+      ];
+      for (const [name, table] of contactRevealTables) {
+        contactRevealFn.function.addEnvironment(name, table.tableName);
+      }
+      // The listing and its owner are read; the daily quota is counted (read and write); each
+      // reveal that returns a number appends one transaction-audit row (write only, never read).
+      props.cropsTable.grantReadData(contactRevealFn.function);
+      props.tripsTable.grantReadData(contactRevealFn.function);
+      props.usersTable.grantReadData(contactRevealFn.function);
+      props.rateLimitsTable.grantReadWriteData(contactRevealFn.function);
+      props.transactionAuditTable.grantWriteData(contactRevealFn.function);
+      httpApi.addRoutes({
+        path: "/contact/reveal",
+        methods: [apigateway.HttpMethod.POST],
+        authorizer: jwtAuthorizer,
+        integration: contactRevealInt,
+      });
+    }
+
+    // ─── WC-281 Lite: take the money and Fayda pieces out (lite-mode.md) ───
+    // Everything above is declared as on main, so a merge from main touches no Lite line. Here,
+    // with a switch off, the constructs Lite does not deploy are removed from the stack before it
+    // is synthesized: the Lambdas (with their roles, grants and log groups), their schedules and
+    // their routes (a Lambda's shared integration and invoke permission sit under its first route,
+    // so they go with the routes). The tables are not touched: the escrow, payments, ledger, audit
+    // and idempotency tables and their grants on the Lambdas that remain stay as they are.
+    // A new money or Fayda construct added on main must be named here; lite-mode.test.ts fails if
+    // the Lite template still points at a resource that was removed.
+    const liteRemovedIds: string[] = [];
+    const liteRemovedRoutes: Array<(routePath: string) => boolean> = [];
+    if (!paymentsEnabled) {
+      if (enableTelebirrLive) {
+        cdk.Annotations.of(this).addError(
+          "enableTelebirrLive cannot be on while paymentsEnabled is false (WC-281).",
+        );
+      }
+      liteRemovedIds.push(
+        "EscrowFunction",
+        "EscrowCronFunction",
+        "TelebirrWebhookFunction",
+        "EscrowCronHourly",
+        "EscrowCronLedger",
+        "EscrowCronReconciliation",
+        "EscrowCronPaymentReconcile",
+        "TelebirrInboxReplay",
+      );
+      liteRemovedRoutes.push(
+        (routePath) => routePath.startsWith("/escrow/"),
+        (routePath) => routePath === TELEBIRR_WEBHOOK_PATH,
+        (routePath) => /^\/admin\/(escrows|disputes|payouts|payments)(\/|$)/.test(routePath),
+        (routePath) => routePath === "/admin/analytics/revenue",
+      );
+    }
+    if (!faydaEnabled) {
+      // The mock provider is not created at all (useFaydaMock above). The signing secret stays:
+      // register and verify-otp sign the OTP proof with it.
+      liteRemovedIds.push("FaydaVerifyFunction");
+      liteRemovedRoutes.push((routePath) => /^\/(auth|user)\/fayda-/.test(routePath));
+    }
+    for (const child of [...httpApi.node.children]) {
+      if (
+        child instanceof apigateway.HttpRoute &&
+        child.path !== undefined &&
+        liteRemovedRoutes.some((removed) => removed(child.path as string))
+      ) {
+        httpApi.node.tryRemoveChild(child.node.id);
+      }
+    }
+    for (const id of liteRemovedIds) {
+      this.node.tryRemoveChild(id);
+    }
+    // The server flags (lite-mode.md, Flags), on every server Lambda that is left: they all run the
+    // one binary, and a Lambda that never reads a flag loses nothing. With a switch on, its variable
+    // is not set at all, so a full stack keeps the environment it had.
+    if (!paymentsEnabled || !faydaEnabled) {
+      for (const construct of this.node.findAll()) {
+        if (!(construct instanceof WeredaLambda)) {
+          continue;
+        }
+        if (!paymentsEnabled) {
+          construct.function.addEnvironment("PAYMENTS_ENABLED", "false");
+          construct.function.addEnvironment("COMMITMENTS_ENABLED", "false");
+        }
+        if (!faydaEnabled) {
+          construct.function.addEnvironment("FAYDA_REQUIRED", "false");
+        }
+      }
     }
 
     // ─── API Gateway Throttling + Access Logs ────────────────────────
