@@ -223,7 +223,9 @@ class OrderCard extends StatelessWidget {
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size.fromHeight(48),
                       ),
-                      child: Text(l10n.rejectOrder),
+                      child: Text(
+                        lite ? l10n.truckerDeclineRequest : l10n.rejectOrder,
+                      ),
                     ),
                   ),
                 if (onAccept != null && !underReview) ...[

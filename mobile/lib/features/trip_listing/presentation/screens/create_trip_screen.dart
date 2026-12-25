@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/isar_service.dart'
     if (dart.library.html) 'package:wereda_connect/core/database/isar_service_web.dart';
 import 'package:wereda_connect/core/models/place.dart';
@@ -592,8 +593,11 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
                 placeholder: _selectedDepartureDate == null,
                 onTap: _pickDepartureDate,
               ),
-              const SizedBox(height: 6),
-              Text(l10n.createTripBookingCutoffNote, style: _helperStyle),
+              // Nobody books a trip in Lite.
+              if (!Environment.lite) ...[
+                const SizedBox(height: 6),
+                Text(l10n.createTripBookingCutoffNote, style: _helperStyle),
+              ],
             ],
           ),
         ),

@@ -7208,4 +7208,33 @@ class AppLocalizationsOm extends AppLocalizations {
 
   @override
   String get liteRequestsWillAppear => 'Gaaffiiwwan kee asitti mul\'atu';
+
+  @override
+  String get liteTripsClosed => 'Cufame';
+
+  @override
+  String get liteYourArea => 'Naannoo kee';
+
+  @override
+  String get liteYourAreaLine => 'Naannoo kee:';
+
+  @override
+  String get liteNeededByDateHint =>
+      'Midhaan guyyaa keetiin walsimu argachuuf itti fayyadamna';
+
+  @override
+  String get liteTruckerDescription =>
+      'Bittoonni akka siif bilbilaniif imala kee galmeessi';
+
+  @override
+  String get liteFarmerDescription =>
+      'Midhaan gurgurtaaf galmeessi, bittoonni si qunnamu';
+
+  @override
+  String liteMyCropsNoRequestsYet(String quantity) {
+    return 'Kuntaala $quantity, hanga ammaatti gaaffiin hin jiru';
+  }
+
+  @override
+  String get liteMyCropsNoRequestsShort => 'hanga ammaatti gaaffiin hin jiru';
 }

@@ -59,15 +59,18 @@ class RoleSelectionScreen extends StatelessWidget {
     UserRole role,
   ) {
     final colors = RoleColors.forRole(role);
+    // WC-281: in Lite a farmer sees no trips or truckers, and nobody
+    // delivers for the platform.
+    final lite = this.lite ?? Environment.lite;
     final (title, description, icon) = switch (role) {
       UserRole.farmer => (
           l10n.farmer,
-          l10n.farmerDescription,
+          lite ? l10n.liteFarmerDescription : l10n.farmerDescription,
           FwSprout(size: 26, color: colors.primary) as Widget,
         ),
       UserRole.trucker => (
           l10n.trucker,
-          l10n.truckerDescription,
+          lite ? l10n.liteTruckerDescription : l10n.truckerDescription,
           Icon(Icons.local_shipping_outlined, size: 26, color: colors.primary),
         ),
       UserRole.buyer => (

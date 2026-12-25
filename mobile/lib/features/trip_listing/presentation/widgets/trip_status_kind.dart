@@ -1,3 +1,4 @@
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/trip.dart';
 import 'package:wereda_connect/core/models/trip_departure.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
@@ -20,6 +21,15 @@ StatusKind tripStatusKind(TripStatus status) {
 /// Localized display label for a trip status, shared by the trip card, the
 /// detail screen badge and the Home recent-activity feed.
 String tripStatusLabel(TripStatus status, AppLocalizations l10n) {
+  // WC-281: a Lite trip is open or it is not. A trip in a full-app status
+  // (older data) reads as open or closed, never as booked or delivered.
+  if (Environment.lite) {
+    return switch (status) {
+      TripStatus.open || TripStatus.matched => l10n.tripStatusOpen,
+      TripStatus.inTransit || TripStatus.delivered => l10n.liteTripsClosed,
+      TripStatus.cancelled => l10n.tripStatusCancelled,
+    };
+  }
   return switch (status) {
     TripStatus.open => l10n.tripStatusOpen,
     TripStatus.matched => l10n.tripStatusMatched,

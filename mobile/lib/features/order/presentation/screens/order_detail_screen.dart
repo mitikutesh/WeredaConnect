@@ -3064,7 +3064,8 @@ class _LiteRequestBody extends StatelessWidget {
             side: const BorderSide(color: AppTheme.statusError),
             minimumSize: const Size.fromHeight(48),
           ),
-          child: Text(l10n.rejectOrder),
+          // Lite says Decline everywhere.
+          child: Text(l10n.truckerDeclineRequest),
         ),
       ],
       if (mayComplete)

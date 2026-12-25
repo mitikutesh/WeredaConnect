@@ -195,6 +195,15 @@ void main() {
 
       expect(find.byKey(const Key('lite_request_accept')), findsOneWidget);
       expect(find.byKey(const Key('lite_request_decline')), findsOneWidget);
+      // Lite says Decline, as its confirmation and notifications do.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('lite_request_decline')),
+          matching: find.text(en.truckerDeclineRequest),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(en.rejectOrder), findsNothing);
       expect(find.byKey(const Key('lite_request_cancel')), findsNothing);
       expect(find.byKey(const Key('lite_request_complete')), findsNothing);
       expect(find.text(en.liteRequestCreatedFarmerNote), findsOneWidget);

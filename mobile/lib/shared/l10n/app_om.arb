@@ -3722,5 +3722,13 @@
   "liteTrackYourRequests": "Gaaffiiwwan kee hordofi",
   "liteManageRequests": "Gaaffiiwwan dhufan deebisi",
   "liteNoRequests": "Hanga ammaatti gaaffiin hin jiru",
-  "liteRequestsWillAppear": "Gaaffiiwwan kee asitti mul'atu"
+  "liteRequestsWillAppear": "Gaaffiiwwan kee asitti mul'atu",
+  "liteTripsClosed": "Cufame",
+  "liteYourArea": "Naannoo kee",
+  "liteYourAreaLine": "Naannoo kee:",
+  "liteNeededByDateHint": "Midhaan guyyaa keetiin walsimu argachuuf itti fayyadamna",
+  "liteTruckerDescription": "Bittoonni akka siif bilbilaniif imala kee galmeessi",
+  "liteFarmerDescription": "Midhaan gurgurtaaf galmeessi, bittoonni si qunnamu",
+  "liteMyCropsNoRequestsYet": "Kuntaala {quantity}, hanga ammaatti gaaffiin hin jiru",
+  "liteMyCropsNoRequestsShort": "hanga ammaatti gaaffiin hin jiru"
 }

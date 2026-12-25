@@ -3737,5 +3737,13 @@
   "liteTrackYourRequests": "ጥያቄዎችዎን ይከታተሉ",
   "liteManageRequests": "የመጡ ጥያቄዎችን ይመልሱ",
   "liteNoRequests": "እስካሁን ጥያቄ የለም",
-  "liteRequestsWillAppear": "ጥያቄዎችዎ እዚህ ይታያሉ"
+  "liteRequestsWillAppear": "ጥያቄዎችዎ እዚህ ይታያሉ",
+  "liteTripsClosed": "ተዘግቷል",
+  "liteYourArea": "አካባቢዎ",
+  "liteYourAreaLine": "አካባቢዎ፦",
+  "liteNeededByDateHint": "ከቀንዎ ጋር የሚስማሙ ሰብሎችን ለማግኘት እንጠቀምበታለን",
+  "liteTruckerDescription": "ገዢዎች እንዲደውሉልዎ ጉዞዎችዎን ይዘርዝሩ",
+  "liteFarmerDescription": "ሰብሎችን ለሽያጭ ይዘርዝሩ፣ ገዢዎች ያገኙዎታል",
+  "liteMyCropsNoRequestsYet": "{quantity} ኩንታል፣ እስካሁን ጥያቄ የለም",
+  "liteMyCropsNoRequestsShort": "እስካሁን ጥያቄ የለም"
 }

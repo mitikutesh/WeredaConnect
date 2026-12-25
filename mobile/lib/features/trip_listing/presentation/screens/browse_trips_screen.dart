@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb, mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/trip.dart';
 import 'package:wereda_connect/core/models/trip_departure.dart';
@@ -37,7 +38,11 @@ enum TripListFilter {
   all,
   open,
   onTheRoad,
-  delivered;
+  delivered,
+
+  /// WC-281: Lite's one tab for every trip that is no longer open. Lite has
+  /// no booking, transit or delivery state.
+  closed;
 
   bool matches(Trip trip) => switch (this) {
         TripListFilter.all => true,
@@ -45,6 +50,8 @@ enum TripListFilter {
           trip.status == TripStatus.open || trip.status == TripStatus.matched,
         TripListFilter.onTheRoad => trip.status == TripStatus.inTransit,
         TripListFilter.delivered => trip.status == TripStatus.delivered,
+        TripListFilter.closed =>
+          trip.status != TripStatus.open && trip.status != TripStatus.matched,
       };
 }
 
@@ -340,15 +347,22 @@ class _BrowseTripsScreenState extends State<BrowseTripsScreen> {
             label: l10n.tripStatusOpen,
             count: count(TripListFilter.open),
           ),
-          FwSegment(
-            value: TripListFilter.onTheRoad,
-            label: l10n.tripStatusInTransit,
-            count: count(TripListFilter.onTheRoad),
-          ),
-          FwSegment(
-            value: TripListFilter.delivered,
-            label: l10n.tripStatusDelivered,
-          ),
+          if (Environment.lite)
+            FwSegment(
+              value: TripListFilter.closed,
+              label: l10n.liteTripsClosed,
+            )
+          else ...[
+            FwSegment(
+              value: TripListFilter.onTheRoad,
+              label: l10n.tripStatusInTransit,
+              count: count(TripListFilter.onTheRoad),
+            ),
+            FwSegment(
+              value: TripListFilter.delivered,
+              label: l10n.tripStatusDelivered,
+            ),
+          ],
         ],
         selected: _filter,
         onChanged: (value) => setState(() => _filter = value),

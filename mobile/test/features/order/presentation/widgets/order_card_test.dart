@@ -86,6 +86,12 @@ void main() {
           findsOneWidget,
         );
         expect(find.text(l10n.orderYouReceive), findsNothing);
+        // The farmer answers with Accept or Decline, never "Reject".
+        expect(find.text(l10n.rejectOrder), findsNothing);
+        expect(
+          find.text(l10n.truckerDeclineRequest),
+          farmer ? findsOneWidget : findsNothing,
+        );
         for (final word in ['escrow', 'Pay', 'refund', 'Deliver']) {
           expect(find.textContaining(word), findsNothing, reason: word);
         }

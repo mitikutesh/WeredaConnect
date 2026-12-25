@@ -327,7 +327,9 @@ class _CreateIntentScreenState extends State<CreateIntentScreen> {
                         LabeledField(
                           // The suggestions stay their own nodes (see LabeledField).
                           mergeSemantics: false,
-                          label: l10n.deliverTo,
+                          label: Environment.lite
+                              ? l10n.liteYourArea
+                              : l10n.deliverTo,
                           field: PlaceSelector(
                             controller: _woredaController,
                             labelAbove: true,
@@ -368,7 +370,9 @@ class _CreateIntentScreenState extends State<CreateIntentScreen> {
                               ),
                               const SizedBox(height: 6),
                               Text(
-                                l10n.neededByDateHint,
+                                Environment.lite
+                                    ? l10n.liteNeededByDateHint
+                                    : l10n.neededByDateHint,
                                 style: LabeledField.helperStyle,
                               ),
                             ],
