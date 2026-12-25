@@ -50,8 +50,8 @@ public class OrderFunction
 
     /// <summary>
     /// WC-281 (lite-mode.md section 3): <c>PAYMENTS_ENABLED</c>. Off, the buyer and the farmer of a
-    /// request get each other's phone from <c>created</c> on, until it is rejected or cancelled
-    /// (<see cref="LiteRequests.IsContactOpenFor"/>). Defaults to the env flag; tests set it.
+    /// request get each other's phone only while it is accepted or settled, and never when either
+    /// has blocked the other (<see cref="MapLiteOrder"/>). Defaults to the env flag; tests set it.
     /// </summary>
     internal bool PaymentsEnabled { get; init; } = LiteFlags.PaymentsEnabled;
 
@@ -190,12 +190,21 @@ public class OrderFunction
             var queryResult = await _orderRepo.QueryOrdersAsync(
                 buyerId, farmerId, truckerId, status, listingId, limit, exclusiveStartKey);
 
-            var phones = await ReadPartyPhonesAsync(queryResult.Items, authenticatedUserId, context);
-            var orders = queryResult.Items
-                .Select(i => IsParty(i, authenticatedUserId)
-                    ? MapToOrderDto(i, phones, authenticatedUserId, DropoffTimings, lite: !PaymentsEnabled)
-                    : MapToOrderDto(i, null, lite: !PaymentsEnabled))
-                .ToList();
+            List<OrderDto> orders;
+            if (PaymentsEnabled)
+            {
+                var phones = await ReadPartyPhonesAsync(queryResult.Items, authenticatedUserId, context);
+                orders = queryResult.Items
+                    .Select(i => IsParty(i, authenticatedUserId)
+                        ? MapToOrderDto(i, phones, authenticatedUserId, DropoffTimings)
+                        : MapToOrderDto(i, null))
+                    .ToList();
+            }
+            else
+            {
+                var cards = await ReadLiteContactCardsAsync(queryResult.Items, authenticatedUserId, context);
+                orders = queryResult.Items.Select(i => MapLiteOrder(i, cards, authenticatedUserId)).ToList();
+            }
 
             string? nextTokenResponse = null;
             if (queryResult.LastEvaluatedKey != null)
@@ -258,8 +267,17 @@ public class OrderFunction
                     "You are not authorized to view this order.");
             }
 
-            var phones = await ReadPartyPhonesAsync(new[] { order }, authenticatedUserId, context);
-            var orderDto = MapToOrderDto(order, phones, authenticatedUserId, DropoffTimings, lite: !PaymentsEnabled);
+            OrderDto orderDto;
+            if (PaymentsEnabled)
+            {
+                var phones = await ReadPartyPhonesAsync(new[] { order }, authenticatedUserId, context);
+                orderDto = MapToOrderDto(order, phones, authenticatedUserId, DropoffTimings);
+            }
+            else
+            {
+                orderDto = MapLiteOrder(
+                    order, await ReadLiteContactCardsAsync(new[] { order }, authenticatedUserId, context), authenticatedUserId);
+            }
             var response = new GetOrderResponse { Order = orderDto };
 
             return LambdaResponse.Ok(response, AppJsonContext.Default.GetOrderResponse);
@@ -290,10 +308,9 @@ public class OrderFunction
             return NoPhones;
         }
 
-        var lite = !PaymentsEnabled;
         var userIds = orders
-            .Where(o => lite ? LiteRequests.IsContactOpenFor(o, callerId) : ContactReveal.IsOpenFor(o, callerId))
-            .SelectMany(o => !lite && ContactReveal.IsTruckerOpen(o)
+            .Where(o => ContactReveal.IsOpenFor(o, callerId))
+            .SelectMany(o => ContactReveal.IsTruckerOpen(o)
                 ? new[] { GetStringOrNull(o, "buyerId"), GetStringOrNull(o, "farmerId"), GetStringOrNull(o, "truckerId") }
                 : new[] { GetStringOrNull(o, "buyerId"), GetStringOrNull(o, "farmerId") })
             .OfType<string>()
@@ -314,6 +331,68 @@ public class OrderFunction
             context.Logger.LogWarning($"Order contact phones could not be read: [{ex.GetType().Name}]");
             return NoPhones;
         }
+    }
+
+    private static readonly IReadOnlyDictionary<string, UserContactCard> NoCards = new Dictionary<string, UserContactCard>();
+
+    /// <summary>
+    /// WC-281 (lite-mode.md 1.1.0 section 3): the phone and the block list of the buyer and the farmer
+    /// of the caller's requests that are <c>accepted</c> or <c>settled</c>, in one batched read. Empty
+    /// when there is none, when the users table is not configured, or when the read fails (logged
+    /// without any number): no phone is then shown.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, UserContactCard>> ReadLiteContactCardsAsync(
+        IEnumerable<Dictionary<string, object>> orders, string callerId, ILambdaContext context)
+    {
+        if (_userRepo == null)
+        {
+            return NoCards;
+        }
+
+        var userIds = orders
+            .Where(o => LiteRequests.IsPhoneOpenFor(o, callerId))
+            .SelectMany(o => new[] { GetStringOrNull(o, "buyerId"), GetStringOrNull(o, "farmerId") })
+            .OfType<string>()
+            .Where(id => id.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (userIds.Count == 0)
+        {
+            return NoCards;
+        }
+
+        try
+        {
+            return await _userRepo.GetContactCardsAsync(userIds);
+        }
+        catch (Exception ex)
+        {
+            context.Logger.LogWarning($"Request contact phones could not be read: [{ex.GetType().Name}]");
+            return NoCards;
+        }
+    }
+
+    /// <summary>
+    /// WC-281 (lite-mode.md 1.1.0 section 3): a request as its caller reads it. The buyer and the
+    /// farmer each get the other's phone (and <c>contactOpen</c>) only while the request is
+    /// <c>accepted</c> or <c>settled</c>, only when both cards were read, and never when either has
+    /// blocked the other. A <c>created</c> request carries no phone: the buyer uses the counted and
+    /// audited reveal call on the listing. A trucker's phone is never returned.
+    /// </summary>
+    internal static OrderDto MapLiteOrder(
+        Dictionary<string, object> item, IReadOnlyDictionary<string, UserContactCard> cards, string callerId)
+    {
+        var dto = MapToOrderDto(item, null, callerId, lite: true);
+        var buyerId = GetStringOrNull(item, "buyerId") ?? "";
+        var farmerId = GetStringOrNull(item, "farmerId") ?? "";
+        var open = LiteRequests.IsPhoneOpenFor(item, callerId)
+                   && cards.TryGetValue(buyerId, out var buyer)
+                   && cards.TryGetValue(farmerId, out var farmer)
+                   && !buyer.BlockedUserIds.Contains(farmerId)
+                   && !farmer.BlockedUserIds.Contains(buyerId);
+        return open
+            ? dto with { ContactOpen = true, BuyerPhone = cards[buyerId].Phone, FarmerPhone = cards[farmerId].Phone }
+            : dto with { ContactOpen = false };
     }
 
     /// <summary>
@@ -344,10 +423,10 @@ public class OrderFunction
         Dictionary<string, object> item, IReadOnlyDictionary<string, string>? phones, string? callerId = null,
         Func<OrderTimings>? dropoffTimings = null, bool lite = false)
     {
-        // WC-281: in Lite a request's contact is open from created on, and never for a trucker.
-        var contactOpen = lite
-            ? (callerId == null ? LiteRequests.IsContactOpen(item) : LiteRequests.IsContactOpenFor(item, callerId))
-            : (callerId == null ? ContactReveal.IsOpen(item) : ContactReveal.IsOpenFor(item, callerId));
+        // WC-281: in Lite the phones and contactOpen are decided by MapLiteOrder (the block lists
+        // are needed), so nothing is open here.
+        var contactOpen = !lite
+            && (callerId == null ? ContactReveal.IsOpen(item) : ContactReveal.IsOpenFor(item, callerId));
         var truckerOpen = !lite && ContactReveal.IsTruckerOpen(item);
         string? PhoneOf(string idKey)
             => contactOpen && phones != null

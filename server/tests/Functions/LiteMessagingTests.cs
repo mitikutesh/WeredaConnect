@@ -217,7 +217,8 @@ public class LiteMessagingTests : LiteSyncTestBase
         var function = new SyncFunction(SyncMeta, Crops, Dynamo, TripsTable, DeliveriesTable,
             fraudService: fraud, userRepo: Users, orderRepo: Orders, messageRepo: Messages)
         {
-            PaymentsEnabled = false
+            PaymentsEnabled = false,
+            ReportRateLimits = Limits
         };
 
         var result = await RunAsync(BuyerId, "buyer", MessageOp("order", OrderId, BuyerId, FarmerId, body), function);
@@ -346,13 +347,14 @@ public class LiteMessagingTests : LiteSyncTestBase
     }
 
     [Fact]
-    public async Task NobodyBlocksThemselves_OrAUserWhoDoesNotExist()
+    public async Task NobodyBlocksThemselves_AndAnUnknownIdAnswersSuccessWithoutAWrite()
     {
         var self = await RunAsync(FarmerId, "farmer", Op("user_block", FarmerId, "create", new Dictionary<string, object>(), FarmerId));
         var ghost = await RunAsync(FarmerId, "farmer", Op("user_block", "nobody", "create", new Dictionary<string, object>(), FarmerId));
 
         MessageOf(self).Should().StartWith("SYNC_VALIDATION:");
-        MessageOf(ghost).Should().StartWith("SYNC_VALIDATION:");
+        // The answer never says whether an id exists.
+        StatusOf(ghost).Should().Be("success");
         await Users.DidNotReceive().BlockUserAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>());
     }
 

@@ -405,6 +405,8 @@ public partial class OrderCronFunction
                 CommitmentsAction => await HandleCommitmentDeadlinesAsync(context),
                 RepairAction => await HandleDeadlineRepairAsync(context),
                 RelationshipAction => await HandleRelationshipPatternsAsync(context),
+                // WC-281 (lite-mode.md 1.1.0 section 7): no reputation event is written in Lite.
+                ReputationDailyAction or ReputationUnparkAction when !PaymentsEnabled => LiteReputationQuiet(action),
                 ReputationDailyAction => await HandleReputationDailyAsync(catchUpDays, context),
                 ReputationUnparkAction => await HandleReputationUnparkAsync(context),
                 ReputationRecomputeAction => await HandleReputationRecomputeAsync(context),

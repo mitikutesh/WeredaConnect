@@ -70,6 +70,57 @@ public partial class SyncFunction
         return null;
     }
 
+    internal static string LiteRequestDayKey(string buyerId, DateTime nowUtc) => $"ORDER_REQUEST_DAY#{buyerId}#{LiteDay(nowUtc)}";
+
+    /// <summary>The retryable answer (no permanent prefix) of a request that could not be checked.</summary>
+    private const string LiteRequestUncheckedMessage = "The request could not be checked right now. Please try again later.";
+
+    /// <summary>
+    /// Section 2, create, last step before the write (so a request refused for any other reason costs
+    /// no quota): a farmer who blocked the buyer gets no request from them (<c>ORDER_BLOCKED</c>), and
+    /// a buyer sends at most <see cref="LiteRequests.DailyRequestLimit"/> requests a UTC day
+    /// (<c>ORDER_RATE_LIMITED</c>, an atomic counter). A resend of a request already stored is let
+    /// through to the create, which answers it as today, at no quota. Fails closed: when the farmer's
+    /// row or the counter cannot be read, nothing is written and the client retries. Null when the
+    /// request may be written.
+    /// </summary>
+    private async Task<SyncOperationResult?> CheckLiteRequestAbuseAsync(
+        SyncOperationRequest operation, string buyerId, string farmerId, ILambdaContext context)
+    {
+        var limits = ReportRateLimits;
+        if (_userRepo == null || limits == null)
+        {
+            context.Logger.LogError("Request create refused: the users or rate-limits table is not configured.");
+            return LiteError(operation, LiteRequestUncheckedMessage);
+        }
+
+        try
+        {
+            if (await _orderRepo.GetByIdAsync(operation.EntityId) != null)
+            {
+                return null;
+            }
+
+            var farmer = await _userRepo.GetUserByIdAsync(farmerId, consistentRead: true);
+            if (farmer != null && farmer.BlockedUserIds.Contains(buyerId))
+            {
+                return LiteError(operation, $"{LiteRequests.BlockedCode}: This farmer does not accept requests from you.");
+            }
+
+            var sent = await limits.IncrementAsync(LiteRequestDayKey(buyerId, ReportClock()), LiteDayCounterTtlSeconds);
+            return sent > LiteRequests.DailyRequestLimit
+                ? LiteError(operation,
+                    $"{LiteRequests.RateLimitedCode}: You can send at most {LiteRequests.DailyRequestLimit} requests a day. Try again tomorrow.")
+                : null;
+        }
+        catch (Exception ex)
+        {
+            context.Logger.LogWarning(
+                $"Request create {MoneyAlarmLog.LogId(operation.EntityId)} could not be checked: [{ex.GetType().Name}]");
+            return LiteError(operation, LiteRequestUncheckedMessage);
+        }
+    }
+
     private static bool HasValue(Dictionary<string, object> data, string key)
         => data.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value?.ToString());
 
@@ -498,9 +549,6 @@ public partial class SyncFunction
 
     private const string LiteNotParticipantMessage = "MESSAGE_FORBIDDEN: You are not a participant in this conversation.";
 
-    /// <summary>Pages of a conversation read to find a message from one participant (30 a page).</summary>
-    private const int LiteConversationPages = 10;
-
     /// <summary>
     /// Section 4: who may write where in Lite. Null when the message may go on, else the refusal.
     /// <list type="bullet">
@@ -527,7 +575,7 @@ public partial class SyncFunction
                     }
 
                     return await VerifyLiteListingThreadAsync(
-                        ItemString(listing, "farmerId"), senderId, recipientId, senderRole, conversationId);
+                        ItemString(listing, "farmerId"), IsActiveCrop(listing), senderId, recipientId, senderRole, conversationId);
                 }
 
             case "trip":
@@ -539,7 +587,7 @@ public partial class SyncFunction
                     }
 
                     return await VerifyLiteListingThreadAsync(
-                        AttrString(trip, "truckerId"), senderId, recipientId, senderRole, conversationId);
+                        AttrString(trip, "truckerId"), IsActiveTrip(trip), senderId, recipientId, senderRole, conversationId);
                 }
 
             case "order":
@@ -565,8 +613,11 @@ public partial class SyncFunction
         }
     }
 
+    /// <summary>The refusal of a buyer's first message on a listing that is deleted or no longer active (permanent on clients).</summary>
+    internal const string LiteListingInactiveMessage = "MESSAGE_VALIDATION: This listing is no longer available.";
+
     private async Task<string?> VerifyLiteListingThreadAsync(
-        string ownerId, string senderId, string recipientId, string? senderRole, string conversationId)
+        string ownerId, bool listingActive, string senderId, string recipientId, string? senderRole, string conversationId)
     {
         // The stored role wins over the token's claim (an admin role change outlives the token).
         senderRole = _batchCaller?.Role ?? senderRole;
@@ -578,35 +629,38 @@ public partial class SyncFunction
         if (senderId != ownerId)
         {
             // Only a buyer starts contact, and only with the listing's owner.
-            return string.Equals(senderRole, "buyer", StringComparison.OrdinalIgnoreCase) && recipientId == ownerId
-                ? null
-                : LiteNotParticipantMessage;
+            if (!string.Equals(senderRole, "buyer", StringComparison.OrdinalIgnoreCase) || recipientId != ownerId)
+            {
+                return LiteNotParticipantMessage;
+            }
+
+            // Section 3: the first message needs an active listing, as a reveal does. A thread that
+            // already holds a message goes on after the listing is sold, closed or deleted.
+            if (!listingActive)
+            {
+                var (existing, _) = await _messageRepo!.QueryByConversationAsync(conversationId, 1);
+                if (existing.Count == 0)
+                {
+                    return LiteListingInactiveMessage;
+                }
+            }
+
+            return null;
         }
 
         // The owner replies: only to someone who already wrote in this same conversation.
         return await ConversationHasMessageFromAsync(conversationId, recipientId) ? null : LiteNotParticipantMessage;
     }
 
+    /// <summary>
+    /// Whether <paramref name="userId"/> wrote in the conversation, from its oldest page: one read,
+    /// whatever the thread's length. A listing conversation is one buyer and the owner, and the buyer
+    /// always starts it, so the buyer's first message is on that page however many replies followed.
+    /// </summary>
     private async Task<bool> ConversationHasMessageFromAsync(string conversationId, string userId)
     {
-        Dictionary<string, AttributeValue>? startKey = null;
-        for (var page = 0; page < LiteConversationPages; page++)
-        {
-            var (items, lastKey) = await _messageRepo!.QueryByConversationAsync(conversationId, 30, startKey);
-            if (items.Any(m => ItemString(m, "senderId") == userId))
-            {
-                return true;
-            }
-
-            if (lastKey == null)
-            {
-                return false;
-            }
-
-            startKey = lastKey;
-        }
-
-        return false;
+        var oldest = await _messageRepo!.QueryOldestInConversationAsync(conversationId, 30);
+        return oldest.Any(m => ItemString(m, "senderId") == userId);
     }
 
     // ──────────────────────────────────────────────
@@ -642,8 +696,10 @@ public partial class SyncFunction
     /// Section 5, after the context and both user rows passed: the recipient's block list
     /// (<c>MESSAGE_BLOCKED</c>) and the two day caps (<c>MESSAGE_RATE_LIMITED</c>). Null when the
     /// message may be stored. A message this sender already stored answers <c>duplicate</c> before any
-    /// counter moves, so a resend costs no quota and is never refused. Without the rate-limits table
-    /// (tests that wire none) the caps do not run.
+    /// counter moves, so a resend costs no quota and is never refused. Fails closed: without the
+    /// rate-limits table no message is stored and the client retries (an unprefixed error). The
+    /// counters move before the message is stored, so a message whose write then fails still costs
+    /// one: counting after the write would let parallel sends pass the cap.
     /// </summary>
     private async Task<SyncOperationResult?> CheckLiteMessageAbuseAsync(
         SyncOperationRequest operation, UserDto recipient, string messageId, string senderId,
@@ -663,7 +719,7 @@ public partial class SyncFunction
         var limits = ReportRateLimits;
         if (limits == null)
         {
-            return null;
+            return MessageError(operation, "error", "Messages cannot be sent right now. Please try again later.");
         }
 
         var now = ReportClock();
@@ -729,9 +785,11 @@ public partial class SyncFunction
             return new SyncOperationResult { OperationId = operation.OperationId, Status = "success", ServerVersion = 1 };
         }
 
+        // An id with no account answers success too and stores nothing: the answer never says
+        // whether an id exists.
         if (await _userRepo.GetUserByIdAsync(blockedId) == null)
         {
-            return LiteError(operation, "SYNC_VALIDATION: The user does not exist.");
+            return new SyncOperationResult { OperationId = operation.OperationId, Status = "success", ServerVersion = 1 };
         }
 
         switch (await _userRepo.BlockUserAsync(authenticatedUserId, blockedId, LiteMaxBlockedUsers))
@@ -748,8 +806,8 @@ public partial class SyncFunction
         }
     }
 
-    /// <summary>Pages of the reporter's inbox read to find a message from the reported user (100 a page).</summary>
-    private const int LiteReportMessagePages = 20;
+    /// <summary>The reporter's newest received messages looked at to find one from the reported user.</summary>
+    internal const int LiteReportMessagesEvaluated = 500;
 
     /// <summary>Pages of the reporter's orders read to find a request from the reported user (50 a page).</summary>
     private const int LiteReportOrderPages = 10;
@@ -814,29 +872,18 @@ public partial class SyncFunction
         return new SyncOperationResult { OperationId = operation.OperationId, Status = "success", ServerVersion = 1 };
     }
 
-    /// <summary>Whether <paramref name="fromUserId"/> has sent <paramref name="toUserId"/> a message or a request.</summary>
+    /// <summary>
+    /// Whether <paramref name="fromUserId"/> has sent <paramref name="toUserId"/> a message or a
+    /// request. Bounded: the reporter's newest <see cref="LiteReportMessagesEvaluated"/> received
+    /// messages (counted in the index, none loaded) and newest
+    /// <see cref="LiteReportOrderPages"/> pages of requests, never a whole inbox.
+    /// </summary>
     private async Task<bool> HasContactedAsync(string fromUserId, string toUserId)
     {
-        if (_messageRepo != null)
+        if (_messageRepo != null
+            && await _messageRepo.HasRecentMessageFromAsync(toUserId, fromUserId, LiteReportMessagesEvaluated))
         {
-            // The inbox, oldest first, a page of 100 at a time from the last one read.
-            string? since = null;
-            for (var page = 0; page < LiteReportMessagePages; page++)
-            {
-                var received = await _messageRepo.QueryByRecipientSinceAsync(toUserId, since, 100);
-                if (received.Any(m => ItemString(m, "senderId") == fromUserId))
-                {
-                    return true;
-                }
-
-                var last = received.Count == 100 ? ItemString(received[^1], "createdAt") : "";
-                if (last.Length == 0 || last == since)
-                {
-                    break;
-                }
-
-                since = last;
-            }
+            return true;
         }
 
         // A request is sent by its buyer to its farmer.
@@ -930,6 +977,18 @@ public partial class SyncFunction
             return LambdaResponse.Error(400, "CONTACT_VALIDATION", "listingType must be crop or trip and listingId is required.");
         }
 
+        // The same per-user, per-minute limiter as /sync (one shared window).
+        if (_rateLimitService != null)
+        {
+            var allowed = await _rateLimitService.CheckSyncAllowedAsync(callerId);
+            if (!allowed.IsSuccess)
+            {
+                return LambdaResponse.RateLimited(allowed.Error!.Code, allowed.Error.Message, 60);
+            }
+
+            await _rateLimitService.RecordSyncAsync(callerId);
+        }
+
         var limits = ReportRateLimits;
         if (_userRepo == null || _transactionAuditRepo == null || limits == null)
         {
@@ -1021,15 +1080,24 @@ public partial class SyncFunction
     private static APIGatewayProxyResponse ContactUnavailable()
         => LambdaResponse.Error(503, "CONTACT_UNAVAILABLE", "The phone number could not be read. Please try again.");
 
+    /// <summary>A crop listing buyers can still act on: not deleted, and <c>available</c>.</summary>
+    private static bool IsActiveCrop(Dictionary<string, object> crop)
+        => !CropRepository.IsDeleted(crop)
+           && string.Equals(ItemString(crop, "status") is { Length: > 0 } status ? status : "available",
+               "available", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A trip buyers can still act on: <c>open</c>.</summary>
+    private static bool IsActiveTrip(Dictionary<string, AttributeValue> trip)
+        => string.Equals(AttrString(trip, "status") is { Length: > 0 } status ? status : "open",
+            "open", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The owner of a listing buyers can still act on (an available crop, an open trip), else null.</summary>
     private async Task<string?> ReadActiveListingOwnerAsync(string listingType, string listingId)
     {
         if (listingType == ListingReportRules.ListingCrop)
         {
             var crop = await _cropRepo.GetByIdAsync(listingId);
-            if (crop == null || CropRepository.IsDeleted(crop)
-                || !string.Equals(ItemString(crop, "status") is { Length: > 0 } status ? status : "available",
-                    "available", StringComparison.OrdinalIgnoreCase))
+            if (crop == null || !IsActiveCrop(crop))
             {
                 return null;
             }
@@ -1039,9 +1107,7 @@ public partial class SyncFunction
         }
 
         var trip = await GetTripItemAsync(listingId);
-        if (trip == null
-            || !string.Equals(AttrString(trip, "status") is { Length: > 0 } tripStatus ? tripStatus : "open",
-                "open", StringComparison.OrdinalIgnoreCase))
+        if (trip == null || !IsActiveTrip(trip))
         {
             return null;
         }

@@ -7443,6 +7443,13 @@ public partial class SyncFunction
             return counterpartyRestricted;
         }
 
+        // WC-281 (lite-mode.md 1.1.0 section 2): the farmer's block list and the buyer's day cap.
+        if (Lite && await CheckLiteRequestAbuseAsync(
+                operation, authenticatedUserId!, ItemString(listing, "farmerId"), context) is { } requestAbuse)
+        {
+            return requestAbuse;
+        }
+
         var createResult = await _orderRepo.CreateAsync(operation.EntityId, operation.Data);
 
         if (createResult.IsSuccess)

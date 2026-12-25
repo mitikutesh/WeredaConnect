@@ -153,6 +153,35 @@ public class LiteOrderCronTests
         await _audit.DidNotReceive().AppendAsync(Arg.Any<Dictionary<string, object>>());
     }
 
+    [Theory]
+    [InlineData("paymentVerifiedAt", "2026-11-01T08:00:00Z")]
+    [InlineData("telebirrTransId", "TX123")]
+    [InlineData("cbeTransactionId", "FT123456")]
+    public async Task AnAcceptedOrderOfTheFullAppThatHoldsMoney_IsNeverClosed(string mark, string value)
+    {
+        Request("legacy", "accepted", TimeSpan.FromDays(40), TimeSpan.FromDays(39));
+        _byStatus["accepted"][0][mark] = value;
+        Request("plain", "accepted", TimeSpan.FromDays(40), TimeSpan.FromDays(39));
+
+        var response = await Lite().FunctionHandler(Run(), _context);
+
+        response.Body.Should().Contain("\"cancelled\":\"1\"");
+        _written.Should().ContainKey("plain").And.NotContainKey("legacy");
+    }
+
+    [Theory]
+    [InlineData("reputation_daily")]
+    [InlineData("reputation_unpark")]
+    public async Task TheReputationJobsThatWriteEvents_DoNothingInLite(string action)
+    {
+        var response = await Lite().FunctionHandler(
+            new APIGatewayProxyRequest { HttpMethod = "POST", Body = $"{{\"action\":\"{action}\"}}" }, _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        response.Body.Should().Contain("\"skipped\":\"payments_disabled\"");
+        _orders.ReceivedCalls().Should().BeEmpty();
+    }
+
     [Fact]
     public async Task InTheFullApp_TheUnpaidCancelStillRuns()
     {

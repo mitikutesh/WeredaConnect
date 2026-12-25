@@ -386,6 +386,42 @@ public sealed class UserRepository : IUserRepository
         IReadOnlyCollection<string> userIds, string attribute)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        await BatchReadAsync(userIds, $"userId, {attribute}", (id, item) =>
+        {
+            var value = item.TryGetValue(attribute, out var av) ? av.S : null;
+            if (!string.IsNullOrEmpty(value))
+            {
+                values[id] = value;
+            }
+        });
+        return values;
+    }
+
+    public async Task<IReadOnlyDictionary<string, UserContactCard>> GetContactCardsAsync(IReadOnlyCollection<string> userIds)
+    {
+        var cards = new Dictionary<string, UserContactCard>(StringComparer.Ordinal);
+        await BatchReadAsync(userIds, $"userId, phoneNumber, {BlockedUserIdsAttribute}", (id, item) =>
+        {
+            var phone = item.TryGetValue("phoneNumber", out var av) ? av.S : null;
+            if (!string.IsNullOrEmpty(phone))
+            {
+                cards[id] = new UserContactCard(
+                    phone,
+                    item.TryGetValue(BlockedUserIdsAttribute, out var blocked) && blocked.SS is { Count: > 0 }
+                        ? new HashSet<string>(blocked.SS, StringComparer.Ordinal)
+                        : new HashSet<string>(StringComparer.Ordinal));
+            }
+        });
+        return cards;
+    }
+
+    /// <summary>
+    /// BatchGetItem of many users by userId with one projection; <paramref name="read"/> gets each
+    /// row found. Keys DynamoDB still leaves unprocessed after a few retries are left out.
+    /// </summary>
+    private async Task BatchReadAsync(
+        IReadOnlyCollection<string> userIds, string projection, Action<string, Dictionary<string, AttributeValue>> read)
+    {
         var distinct = userIds.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
 
         // BatchGetItem takes at most 100 keys per request.
@@ -399,7 +435,7 @@ public sealed class UserRepository : IUserRepository
                     {
                         { "userId", new AttributeValue { S = id } }
                     }).ToList(),
-                    ProjectionExpression = $"userId, {attribute}"
+                    ProjectionExpression = projection
                 }
             };
 
@@ -417,10 +453,9 @@ public sealed class UserRepository : IUserRepository
                     foreach (var item in items)
                     {
                         var id = item.TryGetValue("userId", out var uid) ? uid.S : null;
-                        var value = item.TryGetValue(attribute, out var av) ? av.S : null;
-                        if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(value))
+                        if (!string.IsNullOrEmpty(id))
                         {
-                            values[id] = value;
+                            read(id, item);
                         }
                     }
                 }
@@ -430,8 +465,6 @@ public sealed class UserRepository : IUserRepository
                     : new Dictionary<string, KeysAndAttributes>();
             }
         }
-
-        return values;
     }
 
     public async Task<UserDto?> GetUserByFaydaIdAsync(string faydaId)

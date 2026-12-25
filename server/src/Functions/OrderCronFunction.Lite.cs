@@ -46,6 +46,16 @@ public partial class OrderCronFunction
     }
 
     /// <summary>
+    /// The answer of the reputation jobs that write events (the daily pass and the replay of parked
+    /// stream records) in Lite: nothing is read or written.
+    /// </summary>
+    private static APIGatewayProxyResponse LiteReputationQuiet(string action) => JsonResponse(new Dictionary<string, string>
+    {
+        { "action", action },
+        { "skipped", "payments_disabled" }
+    });
+
+    /// <summary>
     /// Cancels the requests in <paramref name="status"/> whose clock (<paramref name="clockField"/>,
     /// else <c>createdAt</c>) is at or before <paramref name="threshold"/>. The write is
     /// version-checked, so a party's own answer in the same moment wins and the request is left alone.
@@ -58,6 +68,12 @@ public partial class OrderCronFunction
         var count = 0;
         foreach (var order in orders)
         {
+            // An order from the full app that may hold money is never closed by a request's clock.
+            if (LiteRequests.IsLegacyMoneyOrder(order))
+            {
+                continue;
+            }
+
             var clock = GetString(order, clockField) is { Length: > 0 } stamped ? stamped : GetString(order, "createdAt");
             if (!DateTime.TryParse(clock, CultureInfo.InvariantCulture,
                     DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var startedAt)

@@ -111,6 +111,40 @@ public class UserRepositoryBlockListTests
     }
 
     [Fact]
+    public async Task ContactCards_ReadPhoneAndBlockListInOneBatch_AndLeaveOutWhoHasNoPhone()
+    {
+        BatchGetItemRequest? sent = null;
+        _dynamo.BatchGetItemAsync(Arg.Do<BatchGetItemRequest>(r => sent = r), Arg.Any<CancellationToken>())
+            .Returns(new BatchGetItemResponse
+            {
+                Responses = new Dictionary<string, List<Dictionary<string, AttributeValue>>>
+                {
+                    [Table] = new()
+                    {
+                        new()
+                        {
+                            ["userId"] = new() { S = "farmer-1" },
+                            ["phoneNumber"] = new() { S = "+251911000001" },
+                            ["blockedUserIds"] = new() { SS = ["buyer-9"] }
+                        },
+                        new() { ["userId"] = new() { S = "buyer-1" }, ["phoneNumber"] = new() { S = "+251911000002" } },
+                        new() { ["userId"] = new() { S = "buyer-2" } }
+                    }
+                },
+                UnprocessedKeys = new Dictionary<string, KeysAndAttributes>()
+            });
+
+        var cards = await _repo.GetContactCardsAsync(new[] { "farmer-1", "buyer-1", "buyer-2", "gone" });
+
+        cards.Keys.Should().BeEquivalentTo("farmer-1", "buyer-1");
+        cards["farmer-1"].Phone.Should().Be("+251911000001");
+        cards["farmer-1"].BlockedUserIds.Should().BeEquivalentTo("buyer-9");
+        cards["buyer-1"].BlockedUserIds.Should().BeEmpty();
+        sent!.RequestItems[Table].ProjectionExpression.Should().Be("userId, phoneNumber, blockedUserIds");
+        await _dynamo.Received(1).BatchGetItemAsync(Arg.Any<BatchGetItemRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public void AUserReport_IsParsedOnlyWhenAsked()
     {
         var data = new Dictionary<string, object> { ["listingType"] = "user", ["listingId"] = "buyer-1", ["reason"] = "scam" };

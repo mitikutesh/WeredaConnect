@@ -127,8 +127,13 @@ public abstract class LiteSyncTestBase
             .Returns(call => (
                 Conversation.Where(m => m["conversationId"].ToString() == call.ArgAt<string>(0)).ToList(),
                 (Dictionary<string, AttributeValue>?)null));
-        Messages.QueryByRecipientSinceAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>())
-            .Returns(call => Conversation.Where(m => m["recipientId"].ToString() == call.ArgAt<string>(0)).ToList());
+        Messages.QueryOldestInConversationAsync(Arg.Any<string>(), Arg.Any<int>())
+            .Returns(call => Conversation
+                .Where(m => m["conversationId"].ToString() == call.ArgAt<string>(0))
+                .Take(call.ArgAt<int>(1)).ToList());
+        Messages.HasRecentMessageFromAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>())
+            .Returns(call => Conversation.Any(m => m["recipientId"].ToString() == call.ArgAt<string>(0)
+                                                   && m["senderId"].ToString() == call.ArgAt<string>(1)));
 
         Ratings.CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>())
             .Returns(call => AuthResult<Dictionary<string, object>>.Success(

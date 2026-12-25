@@ -84,7 +84,17 @@ public interface IUserRepository
     /// exists (whether or not the id was on the list), false when there is no such live account.
     /// </summary>
     Task<bool> UnblockUserAsync(string userId, string blockedUserId);
+
+    /// <summary>
+    /// WC-281: the phone number and the block list of many users in one batched read. A user with no
+    /// row, no phone, or whose key could not be read is left out, so a caller that needs both parties
+    /// of a request shows no phone when either is missing.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, UserContactCard>> GetContactCardsAsync(IReadOnlyCollection<string> userIds);
 }
+
+/// <summary>WC-281: what <see cref="IUserRepository.GetContactCardsAsync"/> reads of one user.</summary>
+public sealed record UserContactCard(string Phone, IReadOnlySet<string> BlockedUserIds);
 
 /// <summary>WC-281: the outcome of <see cref="IUserRepository.BlockUserAsync"/>.</summary>
 public enum UserBlockResult

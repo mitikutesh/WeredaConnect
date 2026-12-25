@@ -23,12 +23,18 @@ public class LiteOrderFunctionTests
     private readonly IUserRepository _users = Substitute.For<IUserRepository>();
     private readonly TestLambdaContext _context = new();
 
+    private readonly Dictionary<string, UserContactCard> _cards = new()
+    {
+        ["buyer-001"] = new UserContactCard(BuyerPhone, new HashSet<string>()),
+        ["farmer-001"] = new UserContactCard(FarmerPhone, new HashSet<string>())
+    };
+
     public LiteOrderFunctionTests()
     {
-        _users.GetPhoneNumbersAsync(Arg.Any<IReadOnlyCollection<string>>())
-            .Returns(call => (IReadOnlyDictionary<string, string>)call.Arg<IReadOnlyCollection<string>>()
-                .Where(id => id is "buyer-001" or "farmer-001")
-                .ToDictionary(id => id, id => id == "buyer-001" ? BuyerPhone : FarmerPhone));
+        _users.GetContactCardsAsync(Arg.Any<IReadOnlyCollection<string>>())
+            .Returns(call => (IReadOnlyDictionary<string, UserContactCard>)call.Arg<IReadOnlyCollection<string>>()
+                .Where(_cards.ContainsKey)
+                .ToDictionary(id => id, id => _cards[id]));
     }
 
     private OrderFunction Function(bool paymentsEnabled = false) => new(_orders, _users) { PaymentsEnabled = paymentsEnabled };
@@ -65,10 +71,9 @@ public class LiteOrderFunctionTests
         => order.TryGetProperty(field, out var value) ? value.GetString() : null;
 
     [Theory]
-    [InlineData("created")]
     [InlineData("accepted")]
     [InlineData("settled")]
-    public async Task AnOpenRequest_GivesTheBuyerAndTheFarmerEachOthersPhone(string status)
+    public async Task AnAcceptedOrCompletedRequest_GivesTheBuyerAndTheFarmerEachOthersPhone(string status)
     {
         _orders.GetByIdAsync("order-001").Returns(Request(status));
 
@@ -86,20 +91,56 @@ public class LiteOrderFunctionTests
     }
 
     [Theory]
+    [InlineData("created")]
     [InlineData("rejected")]
     [InlineData("cancelled")]
-    public async Task ARejectedOrCancelledRequest_GivesNoPhone(string status)
+    public async Task APendingRejectedOrCancelledRequest_GivesNoPhone_AndReadsNone(string status)
     {
         _orders.GetByIdAsync("order-001").Returns(Request(status));
 
-        var response = await Function().FunctionHandler(Detail("buyer-001"), _context);
+        foreach (var caller in new[] { "buyer-001", "farmer-001" })
+        {
+            var response = await Function().FunctionHandler(Detail(caller), _context);
 
-        response.StatusCode.Should().Be(200, response.Body);
-        var order = OrderOf(response.Body);
-        order.GetProperty("contactOpen").GetBoolean().Should().BeFalse();
-        Text(order, "buyerPhone").Should().BeNull();
-        Text(order, "farmerPhone").Should().BeNull();
+            response.StatusCode.Should().Be(200, response.Body);
+            var order = OrderOf(response.Body);
+            order.GetProperty("contactOpen").GetBoolean().Should().BeFalse();
+            Text(order, "buyerPhone").Should().BeNull();
+            Text(order, "farmerPhone").Should().BeNull();
+            response.Body.Should().NotContain("+251");
+        }
+
+        await _users.DidNotReceive().GetContactCardsAsync(Arg.Any<IReadOnlyCollection<string>>());
         await _users.DidNotReceive().GetPhoneNumbersAsync(Arg.Any<IReadOnlyCollection<string>>());
+    }
+
+    [Theory]
+    [InlineData("buyer-001", "farmer-001")]
+    [InlineData("farmer-001", "buyer-001")]
+    public async Task WhenEitherPartyBlockedTheOther_AnAcceptedRequestGivesNoPhone(string blocker, string blocked)
+    {
+        _cards[blocker] = _cards[blocker] with { BlockedUserIds = new HashSet<string> { blocked } };
+        _orders.GetByIdAsync("order-001").Returns(Request("accepted"));
+
+        foreach (var caller in new[] { "buyer-001", "farmer-001" })
+        {
+            var response = await Function().FunctionHandler(Detail(caller), _context);
+
+            OrderOf(response.Body).GetProperty("contactOpen").GetBoolean().Should().BeFalse();
+            response.Body.Should().NotContain("+251");
+        }
+    }
+
+    [Fact]
+    public async Task WhenAPartysRowCannotBeRead_NoPhoneIsGiven()
+    {
+        _cards.Remove("farmer-001");
+        _orders.GetByIdAsync("order-001").Returns(Request("accepted"));
+
+        var response = await Function().FunctionHandler(Detail("farmer-001"), _context);
+
+        OrderOf(response.Body).GetProperty("contactOpen").GetBoolean().Should().BeFalse();
+        response.Body.Should().NotContain("+251");
     }
 
     [Fact]
@@ -118,8 +159,8 @@ public class LiteOrderFunctionTests
     [Fact]
     public async Task TheList_OpensEachRequestOnItsOwnStatus()
     {
-        var open = Request("created");
-        var closed = Request("cancelled");
+        var open = Request("accepted");
+        var closed = Request("created");
         closed["orderId"] = "order-002";
         _orders.QueryOrdersAsync(
                 Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<string?>(),

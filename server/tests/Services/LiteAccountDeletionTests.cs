@@ -127,6 +127,53 @@ public class LiteAccountDeletionTests
         order["status"].Should().Be("accepted");
     }
 
+    [Theory]
+    [InlineData("paymentVerifiedAt", "2026-11-01T08:00:00Z")]
+    [InlineData("telebirrTransId", "TX123")]
+    public async Task AnAcceptedOrderOfTheFullAppThatHoldsMoney_StillBlocksInLite_AndIsNotCancelled(string mark, string value)
+    {
+        AddUser(FarmerId, "farmer");
+        var order = AddRequest("order-paid", "accepted");
+        order[mark] = value;
+
+        var outcome = await Delete(FarmerId);
+
+        outcome.Result.Should().Be(AccountDeletionResult.Blocked);
+        order["status"].Should().Be("accepted");
+        _repo.Count(nameof(IAccountDeletionRepository.TryCancelRequestAsync)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("accepted")]
+    [InlineData("settled")]
+    public void ALegacyMoneyRow_KeepsTheFullRule_WhateverItsStatus(string status)
+    {
+        AccountDeletionPolicy.LiteOrderBlockerType(status, "farmer", buyerPaymentEvidence: false, legacyMoney: true)
+            .Should().Be(AccountDeletionPolicy.OrderBlockerType(status, "farmer", buyerPaymentEvidence: false));
+    }
+
+    [Theory]
+    [InlineData("accepted", null, null, false)]
+    [InlineData("created", null, null, false)]
+    [InlineData("settled", null, null, false)]
+    [InlineData("funded", null, null, true)]
+    [InlineData("in_transit", null, null, true)]
+    [InlineData("accepted", "paymentVerifiedAt", "2026-11-01T08:00:00Z", true)]
+    [InlineData("accepted", "paymentSubmittedAt", "2026-11-01T08:00:00Z", true)]
+    [InlineData("created", "cbeTransactionId", "FT1", true)]
+    [InlineData("cancelled", "telebirrMerchOrderId", "M1", true)]
+    [InlineData("accepted", "paymentVerifiedAt", "", false)]
+    public void ARowIsLegacyMoney_ByItsStatusOrAPaymentMark(string status, string? mark, string? value, bool legacy)
+    {
+        var order = new Dictionary<string, object> { ["orderId"] = "o", ["status"] = status };
+        if (mark != null)
+        {
+            order[mark] = value!;
+        }
+
+        WeredaConnect.Server.Helpers.LiteRequests.IsLegacyMoneyOrder(order).Should().Be(legacy);
+    }
+
     [Fact]
     public async Task ARowWithMoneyFromTheFullApp_StillBlocksInLite()
     {
@@ -161,7 +208,7 @@ public class LiteAccountDeletionTests
     {
         foreach (var role in new[] { "buyer", "farmer" })
         {
-            AccountDeletionPolicy.LiteOrderBlockerType(status, role, buyerPaymentEvidence: false).Should().BeNull();
+            AccountDeletionPolicy.LiteOrderBlockerType(status, role, buyerPaymentEvidence: false, legacyMoney: false).Should().BeNull();
         }
     }
 }

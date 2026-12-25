@@ -139,9 +139,10 @@ public sealed class AccountDeletionService
     private bool IsCancellable(string status)
         => Lite ? AccountDeletionPolicy.IsOpenRequestStatus(status) : AccountDeletionPolicy.IsUnpaidOrderStatus(status);
 
-    private string? OrderBlockerType(string status, string role, bool evidence)
+    private string? OrderBlockerType(Dictionary<string, object> order, string status, string role, bool evidence)
         => Lite
-            ? AccountDeletionPolicy.LiteOrderBlockerType(status, role, evidence)
+            ? AccountDeletionPolicy.LiteOrderBlockerType(
+                status, role, evidence, Helpers.LiteRequests.IsLegacyMoneyOrder(order))
             : AccountDeletionPolicy.OrderBlockerType(status, role, evidence);
 
     public AccountDeletionService(
@@ -410,7 +411,7 @@ public sealed class AccountDeletionService
 
                 var status = AccountDeletionPolicy.Text(order, "status");
                 var type = OrderBlockerType(
-                    status, row.Role, await HasBuyerPaymentEvidenceAsync(order, row.Role));
+                    order, status, row.Role, await HasBuyerPaymentEvidenceAsync(order, row.Role));
                 if (type != null)
                 {
                     blockers.Add(Blocker(type, orderId, status, row.Role));
@@ -477,7 +478,7 @@ public sealed class AccountDeletionService
 
             var hasSlot = row.Role == "buyer" && await _repo.HasCheckoutSlotAsync(orderId);
             var evidence = row.Role == "buyer" && (hasSlot || AccountDeletionPolicy.HasPaymentReference(order));
-            var type = OrderBlockerType(status, row.Role, evidence);
+            var type = OrderBlockerType(order, status, row.Role, evidence);
             if (type != null)
             {
                 blockers.Add(Blocker(type, orderId, status, row.Role));

@@ -60,9 +60,9 @@ public static class LiteRequests
     public const string SettledByField = "settledBy";
 
     /// <summary>
-    /// Whether the buyer and the farmer of this request may message each other and see each other's
-    /// phone: from <c>created</c> on, until it is <c>rejected</c> or <c>cancelled</c>; a <c>settled</c>
-    /// request stays open.
+    /// Whether the buyer and the farmer of this request may message each other on its thread: from
+    /// <c>created</c> on, until it is <c>rejected</c> or <c>cancelled</c>; a <c>settled</c> request
+    /// stays open. Phones follow <see cref="IsPhoneOpen"/>, not this.
     /// </summary>
     public static bool IsContactOpen(IReadOnlyDictionary<string, object> order)
         => (order.TryGetValue("status", out var status) ? status?.ToString() : null) is Created or Accepted or Settled;
@@ -75,6 +75,52 @@ public static class LiteRequests
         => !string.IsNullOrEmpty(userId)
            && (userId == Id(order, "buyerId") || userId == Id(order, "farmerId"))
            && IsContactOpen(order);
+
+    /// <summary>
+    /// Whether the buyer and the farmer of this request read each other's phone on the order: only
+    /// while it is <c>accepted</c> or <c>settled</c> (the farmer's accept is the consent). Before
+    /// that the buyer uses the counted and audited reveal call on the listing. The caller must also
+    /// check that neither party has blocked the other.
+    /// </summary>
+    public static bool IsPhoneOpen(IReadOnlyDictionary<string, object> order)
+        => (order.TryGetValue("status", out var status) ? status?.ToString() : null) is Accepted or Settled;
+
+    /// <summary><see cref="IsPhoneOpen"/> for <paramref name="userId"/>, who must be the buyer or the farmer.</summary>
+    public static bool IsPhoneOpenFor(IReadOnlyDictionary<string, object> order, string? userId)
+        => !string.IsNullOrEmpty(userId)
+           && (userId == Id(order, "buyerId") || userId == Id(order, "farmerId"))
+           && IsPhoneOpen(order);
+
+    /// <summary>
+    /// Whether an order row comes from the full app and may hold money: it is in a status no request
+    /// has, or it carries a payment mark (<c>paymentVerifiedAt</c>, <c>paymentSubmittedAt</c>, a
+    /// payment reference, an escrow field). A Lite deployment can share its tables with one that took
+    /// payments, and such a row keeps the full app's rules wherever Lite would otherwise relax them
+    /// (listing deletion, the expiry cron, account deletion). No Lite write sets any of these fields.
+    /// </summary>
+    public static bool IsLegacyMoneyOrder(IReadOnlyDictionary<string, object> order)
+    {
+        var status = Id(order, "status") ?? "";
+        if (status.Length > 0 && status is not (Created or Accepted or Rejected or Cancelled or Settled))
+        {
+            return true;
+        }
+
+        return order.Any(kv =>
+            (kv.Key is "paymentVerifiedAt" or "paymentSubmittedAt" or "cbeTransactionId"
+             || kv.Key.StartsWith("telebirr", StringComparison.Ordinal)
+             || kv.Key.StartsWith("escrow", StringComparison.Ordinal))
+            && !string.IsNullOrWhiteSpace(kv.Value?.ToString()));
+    }
+
+    /// <summary>Permanent refusal: the farmer has blocked the buyer who sends the request.</summary>
+    public const string BlockedCode = "ORDER_BLOCKED";
+
+    /// <summary>Permanent refusal: the buyer already sent <see cref="DailyRequestLimit"/> requests today (UTC).</summary>
+    public const string RateLimitedCode = "ORDER_RATE_LIMITED";
+
+    /// <summary>Requests one buyer may send per UTC day.</summary>
+    public const int DailyRequestLimit = 20;
 
     /// <summary>Who may ask for <paramref name="newStatus"/> from <paramref name="currentStatus"/>: null when allowed, else the refusal.</summary>
     public static string? TransitionAuthError(
