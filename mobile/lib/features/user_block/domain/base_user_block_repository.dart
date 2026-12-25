@@ -104,6 +104,16 @@ abstract class BaseUserBlockRepository {
     }
   }
 
+  /// Drops the list this device kept for [userId], on the app's own
+  /// preferences: what the sign-out forgetter calls.
+  static Future<void> forgetStoredUser(String userId) async {
+    try {
+      await (await SharedPreferences.getInstance()).remove(_key(userId));
+    } on Object catch (e) {
+      debugPrint('[UserBlock] forget failed: ${e.runtimeType}');
+    }
+  }
+
   Future<Set<String>> _read(String userId) async {
     try {
       final prefs = await _preferences();

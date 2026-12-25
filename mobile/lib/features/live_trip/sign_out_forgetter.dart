@@ -2,6 +2,7 @@ import 'package:wereda_connect/features/contact/data/revealed_contact_store.dart
 import 'package:wereda_connect/features/delivery_verification/data/services/dropoff_handoff_store.dart';
 import 'package:wereda_connect/features/live_trip/data/track_snapshot_store.dart';
 import 'package:wereda_connect/features/reputation/data/reputation_cache.dart';
+import 'package:wereda_connect/features/user_block/domain/base_user_block_repository.dart';
 
 /// What the live trip layer drops when a user signs out on purpose or the
 /// account is deleted: that user's stored live trip snapshots (LT-10) and
@@ -22,7 +23,11 @@ Future<void> Function(String userId) signOutForgetter(
   Future<void> Function(String userId)? forgetTrackSnapshots,
   Future<void> Function(String userId)? forgetReputation,
   Future<void> Function(String userId)? forgetRevealedContacts,
+  Future<void> Function(String userId)? forgetBlockedUsers,
 }) {
+  // WC-281: and the list of users they blocked, kept on the device.
+  final forgetBlocks =
+      forgetBlockedUsers ?? BaseUserBlockRepository.forgetStoredUser;
   // WC-281: the numbers a Lite buyer revealed leave with the user too.
   final forgetContacts =
       forgetRevealedContacts ?? RevealedContactStore.forgetStoredUser;
@@ -41,7 +46,11 @@ Future<void> Function(String userId) signOutForgetter(
         try {
           await forgetOwnReputation(userId);
         } finally {
-          await forgetContacts(userId);
+          try {
+            await forgetContacts(userId);
+          } finally {
+            await forgetBlocks(userId);
+          }
         }
       }
     }
