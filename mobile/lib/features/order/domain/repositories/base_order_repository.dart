@@ -99,6 +99,13 @@ abstract class BaseOrderRepository {
   /// its trucker is asked (ESC-15, sequential).
   Future<void> acceptOrder(String orderId, String farmerId);
 
+  /// Lite only (WC-281, `specs/contracts/lite-mode.md` section 2): the buyer
+  /// or the farmer marks an `accepted` request as completed (`settled`). No
+  /// money moves. The full app settles an order through its payout, never
+  /// from a client, so the default refuses.
+  Future<void> completeOrder(String orderId, String userId) async =>
+      throw UnsupportedError('completeOrder is a Lite action');
+
   /// The farmer's no (`farmerResponse: decline`): the buyer is refunded.
   /// [declineReason] is one of `farmerDeclineReasons`.
   Future<void> rejectOrder(

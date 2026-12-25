@@ -531,7 +531,7 @@ class ConflictResolver {
         order!.contactOpen =
             refundedByOverride ? false : serverData['contactOpen'] as bool?;
         if (refundedByOverride ||
-            !contactOpenOrderStatuses.contains(order!.status)) {
+            !currentContactOpenOrderStatuses().contains(order!.status)) {
           order!
             ..buyerPhone = null
             ..farmerPhone = null

@@ -1,3 +1,4 @@
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_check_in.dart';
 import 'package:wereda_connect/core/models/order_commitment.dart';
@@ -80,6 +81,20 @@ const Set<OrderStatus> contactOpenOrderStatuses = {
   OrderStatus.disputed,
 };
 
+/// Lite (WC-281, `specs/contracts/lite-mode.md` sections 3 and 4): the buyer
+/// and the farmer of a request reach each other from `created` on, until it
+/// is rejected or cancelled. A completed (`settled`) request stays open.
+const Set<OrderStatus> liteContactOpenOrderStatuses = {
+  OrderStatus.created,
+  OrderStatus.accepted,
+  OrderStatus.settled,
+};
+
+/// The statuses at which contact is open in this build:
+/// [liteContactOpenOrderStatuses] in Lite, else [contactOpenOrderStatuses].
+Set<OrderStatus> currentContactOpenOrderStatuses() =>
+    Environment.lite ? liteContactOpenOrderStatuses : contactOpenOrderStatuses;
+
 /// ESC-48: statuses before contact opens, when the order screens say when it
 /// will open (`funded`: at the farmer's accept; earlier: after payment).
 const Set<OrderStatus> contactNotYetOpenOrderStatuses = {
@@ -94,7 +109,14 @@ const Set<OrderStatus> contactNotYetOpenOrderStatuses = {
 /// other. The server's [Order.contactOpen] decides; a status outside the open
 /// set always closes (a local cancel or reject not synced yet), and so does a
 /// funded order the farmer has not accepted (ESC-15).
+///
+/// Lite: open in [liteContactOpenOrderStatuses] unless the server closed it;
+/// no farmer answer is needed first.
 bool isOrderContactOpen(Order order) {
+  if (Environment.lite) {
+    return liteContactOpenOrderStatuses.contains(order.status) &&
+        (order.contactOpen ?? true);
+  }
   if (!contactOpenOrderStatuses.contains(order.status)) return false;
   if ((order.status == OrderStatus.funded ||
           order.status == OrderStatus.awaitingTransport) &&
