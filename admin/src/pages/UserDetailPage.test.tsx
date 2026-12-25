@@ -1,7 +1,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UserDetailPage } from "./UserDetailPage";
 
@@ -325,5 +325,36 @@ describe("UserDetailPage", () => {
       expect(screen.getByText("Not shown for a deleted account.")).toBeTruthy();
       expect(screen.queryByText("Profile history could not be loaded.")).toBeNull();
     });
+  });
+});
+
+/* Lite (specs/contracts/lite-mode.md): no Fayda, so nothing to verify, and no transactions. */
+describe("UserDetailPage in Lite mode", () => {
+  beforeEach(() => {
+    mocks.mutate.mockReset();
+    mocks.detail = { user: { userId: "user-1", displayName: "Abebe", role: "farmer", suspended: false } };
+    mocks.older = idle();
+    mocks.olderCalls = [];
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("keeps Verify and the transaction history card in full mode", () => {
+    renderPage();
+
+    expect(screen.getByRole("button", { name: "Verify" })).toBeTruthy();
+    expect(screen.getByText("Transaction History")).toBeTruthy();
+  });
+
+  it("hides Verify and the transaction history card in Lite, and keeps Suspend", () => {
+    vi.stubEnv("VITE_LITE", "true");
+    renderPage();
+
+    expect(screen.queryByRole("button", { name: "Verify" })).toBeNull();
+    expect(screen.queryByText("Transaction History")).toBeNull();
+    expect(screen.getByRole("button", { name: "Suspend" })).toBeTruthy();
+    expect(screen.getByTestId("reputation-panel").textContent).toBe("user-1");
   });
 });

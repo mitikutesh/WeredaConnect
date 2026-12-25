@@ -1,7 +1,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { formatDateTime } from "@/lib/i18n";
 
@@ -696,5 +696,52 @@ describe("FraudReviewPage held queue", () => {
     mocks.held = [];
     await openHeld();
     expect(screen.getByText("No escrows are held.")).toBeTruthy();
+  });
+});
+
+/* Lite (specs/contracts/lite-mode.md): the signals stay, the held escrow queue and every link to a
+ * transaction or an escrow page go. */
+describe("FraudReviewPage in Lite mode", () => {
+  beforeEach(() => {
+    vi.stubEnv("VITE_LITE", "true");
+    mocks.mutate.mockReset();
+    mocks.settle.mockReset();
+    mocks.statuses = [];
+    mocks.hasNextPage = false;
+    mocks.held = [heldEscrow()];
+    setSignals([signal({ orderId: "ord-1" })]);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("offers the pending and reviewed signals, and no held escrows tab", () => {
+    renderPage();
+
+    expect(screen.getByRole("button", { name: "To review" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reviewed" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Held escrows" })).toBeNull();
+    expect(screen.getByText("Signals grouped by user, newest first, with each user's risk score.")).toBeTruthy();
+    expect(within(table()).getByText("FRAUD_DUPLICATE_LISTING")).toBeTruthy();
+  });
+
+  it("links no signal to a transaction page", () => {
+    renderPage();
+
+    expect(screen.queryByRole("link", { name: "Transaction timeline" })).toBeNull();
+    expect(document.querySelector('a[href^="/transactions"], a[href^="/escrows"]')).toBeNull();
+  });
+
+  it("says a reject suspended the user without an open escrows list", async () => {
+    renderPage();
+
+    await userEvent.click(within(table()).getByRole("button", { name: "Reject" }));
+    await userEvent.click(within(table()).getByRole("button", { name: "Reject and suspend" }));
+    succeedWith({ resolution: "reject", userId: "farmer-1", suspended: true, sessionsEnded: true, openEscrows: [] });
+
+    expect(screen.getByRole("status").textContent).toContain("farmer-1");
+    expect(screen.queryByText("Open escrows (read-only)")).toBeNull();
+    expect(screen.queryByText("This user has no open escrows.")).toBeNull();
   });
 });

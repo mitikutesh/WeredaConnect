@@ -22,6 +22,7 @@ import {
 import { useLocale } from "@/hooks/useLocale";
 import { useOpenDisputeCount } from "@/hooks/useQuery";
 import { useSidebar } from "@/hooks/useSidebar";
+import { isLite, LITE_HIDDEN_PATHS } from "@/lib/lite";
 import { fill } from "@/lib/trail";
 
 const navItems = [
@@ -49,7 +50,10 @@ export function Sidebar() {
   const { isOpen, close } = useSidebar();
   const { pathname } = useLocation();
   // Page M board: "Disputes · 3". Nothing while it loads, on an error, or with no open dispute.
-  const openDisputes = useOpenDisputeCount(pathname === "/disputes" || pathname.startsWith("/disputes/"));
+  // Lite (lite-mode.md): no money pages, and no dispute list to count.
+  const lite = isLite();
+  const items = lite ? navItems.filter((item) => !LITE_HIDDEN_PATHS.has(item.path)) : navItems;
+  const openDisputes = useOpenDisputeCount(pathname === "/disputes" || pathname.startsWith("/disputes/"), !lite);
 
   const sidebarContent = (
     <>
@@ -73,7 +77,7 @@ export function Sidebar() {
       </div>
       <nav aria-label={t("nav.label")} className="flex-1 overflow-y-auto px-3 pb-4">
         <ul className="space-y-1">
-          {navItems.map(({ path, icon: Icon, labelKey }) => {
+          {items.map(({ path, icon: Icon, labelKey }) => {
             const count = path === "/disputes" && openDisputes ? openDisputes : null;
             return (
               <li key={path}>

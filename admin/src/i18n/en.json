@@ -80,7 +80,13 @@
     "fraudFlags": "Fraud Signals to Review",
     "recentActivity": "Recent Activity",
     "kpiCards": "Key Performance Indicators",
-    "heldEscrows": "Escrows Under Review"
+    "heldEscrows": "Escrows Under Review",
+    "totalUsers": "Users",
+    "farmers": "Farmers",
+    "truckers": "Truckers",
+    "buyers": "Buyers",
+    "activeListings": "Active Listings",
+    "requests": "Requests"
   },
   "escrows": {
     "title": "Escrows",
@@ -570,6 +576,8 @@
     "emptyDecided": "No decided reports.",
     "crop": "Crop listing",
     "trip": "Trip",
+    "user": "User report",
+    "reportedUser": "Reported user",
     "listingGone": "This listing no longer exists, or could not be read.",
     "route": "{from} to {to}",
     "departs": "departs {date}",
@@ -668,6 +676,7 @@
     "error_ADMIN_006": "This signal was not found, or it is not a signal. Reload the page.",
     "error_ADMIN_007": "The user of this signal was not found, so no account was suspended. The signal is still pending.",
     "subtitle": "Signals grouped by user, newest first, with each user's risk score. Escrows held for fraud review wait in their own tab for a release or a refund.",
+    "subtitleLite": "Signals grouped by user, newest first, with each user's risk score.",
     "tabPending": "To review",
     "tabReviewed": "Reviewed",
     "tabHeld": "Held escrows",

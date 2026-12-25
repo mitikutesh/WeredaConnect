@@ -10,7 +10,11 @@ import { partyName } from "@/lib/user";
 /* FUP-67 (listing-report-api.md 1.0.0): buyers' reports of crop listings and trips. Buyers see every
  * listing, so they report what no check catches (a phone number in a voice note or a photo, a scam).
  * The reports of one listing are decided together: dismissed (nothing wrong) or actioned (the admin
- * acted, for example suspended the owner on the user page). Reporter ids are for admins only. */
+ * acted, for example suspended the owner on the user page). Reporter ids are for admins only.
+ *
+ * lite-mode.md section 5: the same queue also holds reports about a user (listingType "user", listingId is
+ * the reported user's id). The server answers found=false for these and puts that id in ownerId, so such a
+ * group is shown as a user report with a link to the user, not as a listing that no longer exists. */
 
 interface ListingReport {
   listingId: string;
@@ -48,6 +52,7 @@ interface ListingGroup {
 }
 
 const NOTE_MAX = 500;
+const USER_REPORT = "user";
 
 const reasonVariant: Record<string, "danger" | "warning" | "default"> = {
   contact_info: "warning",
@@ -148,6 +153,7 @@ export function ListingReportsPage() {
 
   function listingSummary(group: ListingGroup) {
     const listing = group.listing;
+    if (group.listingType === USER_REPORT) return null;
     if (!listing || !listing.found) {
       return <p className="text-sm text-orange-ink">{t("listingReports.listingGone")}</p>;
     }
@@ -207,7 +213,11 @@ export function ListingReportsPage() {
   } else {
     body = groups.map((group) => {
       const busy = submitting === group.listingId;
-      const ownerLabel = partyName(group.listing?.ownerName, group.ownerId, locale);
+      const isUserReport = group.listingType === USER_REPORT;
+      // A user report: the reported user is the "owner". An older server may leave ownerId empty, then
+      // listingId is that user's id.
+      const ownerId = isUserReport ? group.ownerId || group.listingId : group.ownerId;
+      const ownerLabel = partyName(group.listing?.ownerName, ownerId, locale);
       return (
         <section
           key={`${group.listingType}:${group.listingId}`}
@@ -219,14 +229,14 @@ export function ListingReportsPage() {
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="info">{label(`listingReports.${group.listingType}`, group.listingType)}</Badge>
-                  <span className="text-xs text-slate">{group.listingId}</span>
+                  {!isUserReport && <span className="text-xs text-slate">{group.listingId}</span>}
                   <Badge variant={group.reports.length > 1 ? "danger" : "warning"}>
                     {fill(t("listingReports.reportCount"), { count: String(group.reports.length) })}
                   </Badge>
                 </div>
                 <p className="text-sm">
-                  {t("listingReports.owner")}:{" "}
-                  <Link to={`/users/${group.ownerId}`} className="font-medium text-ink underline decoration-field underline-offset-2 hover:decoration-ink">
+                  {t(isUserReport ? "listingReports.reportedUser" : "listingReports.owner")}:{" "}
+                  <Link to={`/users/${ownerId}`} className="font-medium text-ink underline decoration-field underline-offset-2 hover:decoration-ink">
                     {ownerLabel}
                   </Link>
                 </p>

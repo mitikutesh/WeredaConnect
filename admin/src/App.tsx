@@ -26,6 +26,7 @@ import { AuditLogPage } from "@/pages/AuditLogPage";
 import { SystemHealthPage } from "@/pages/SystemHealthPage";
 import { CompliancePage } from "@/pages/CompliancePage";
 import { ManualPage } from "@/pages/ManualPage";
+import { isLite } from "@/lib/lite";
 import type { ReactNode } from "react";
 
 const queryClient = new QueryClient({
@@ -55,8 +56,11 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function AppRoutes() {
+export function AppRoutes() {
   const { isAuthenticated } = useAuth();
+  // Lite (lite-mode.md): the money, dispute, delivery and appeal pages have no server routes, so they
+  // are not routed. Their paths fall through to the dashboard like any unknown path.
+  const full = !isLite();
 
   return (
     <Routes>
@@ -72,25 +76,25 @@ function AppRoutes() {
         }
       >
         <Route index element={<DashboardPage />} />
-        <Route path="escrows" element={<EscrowsPage />} />
-        <Route path="escrows/:id" element={<EscrowDetailPage />} />
-        <Route path="disputes" element={<DisputesPage />} />
-        <Route path="disputes/:id" element={<DisputeDetailPage />} />
-        <Route path="payouts" element={<ManualPayoutsPage />} />
-        <Route path="stuck-orders" element={<StuckOrdersPage />} />
-        <Route path="unapplied-payments" element={<UnappliedPaymentsPage />} />
+        {full && <Route path="escrows" element={<EscrowsPage />} />}
+        {full && <Route path="escrows/:id" element={<EscrowDetailPage />} />}
+        {full && <Route path="disputes" element={<DisputesPage />} />}
+        {full && <Route path="disputes/:id" element={<DisputeDetailPage />} />}
+        {full && <Route path="payouts" element={<ManualPayoutsPage />} />}
+        {full && <Route path="stuck-orders" element={<StuckOrdersPage />} />}
+        {full && <Route path="unapplied-payments" element={<UnappliedPaymentsPage />} />}
         <Route path="fraud-review" element={<FraudReviewPage />} />
         <Route path="listing-reports" element={<ListingReportsPage />} />
-        <Route path="reputation-appeals" element={<ReputationAppealsPage />} />
+        {full && <Route path="reputation-appeals" element={<ReputationAppealsPage />} />}
         <Route path="users" element={<UsersPage />} />
         <Route path="users/:id" element={<UserDetailPage />} />
-        <Route path="revenue" element={<RevenuePage />} />
-        <Route path="transactions" element={<TransactionsPage />} />
-        <Route path="transactions/:orderId" element={<TransactionDetailPage />} />
-        <Route path="analytics" element={<AnalyticsPage />} />
+        {full && <Route path="revenue" element={<RevenuePage />} />}
+        {full && <Route path="transactions" element={<TransactionsPage />} />}
+        {full && <Route path="transactions/:orderId" element={<TransactionDetailPage />} />}
+        {full && <Route path="analytics" element={<AnalyticsPage />} />}
         <Route path="audit-log" element={<AuditLogPage />} />
         <Route path="system-health" element={<SystemHealthPage />} />
-        <Route path="compliance" element={<CompliancePage />} />
+        {full && <Route path="compliance" element={<CompliancePage />} />}
         <Route path="manual" element={<ManualPage />} />
         <Route path="manual/:slug" element={<ManualPage />} />
       </Route>
