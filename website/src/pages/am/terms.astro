@@ -1,0 +1,51 @@
+---
+// Terms of service for the Lite release (specs/contracts/lite-mode.md). A draft pending legal review:
+// the banner at the top says so on the page.
+import Layout from '../../layouts/Layout.astro';
+import PageHeader from '../../components/PageHeader.astro';
+import { t, localePath } from '../../i18n';
+import am from '../../i18n/am.json';
+
+const locale = 'am';
+const terms = am.terms;
+const email = t(locale, 'contact.info.email');
+---
+
+<Layout
+  locale={locale}
+  title={`${t(locale, 'terms.title')} | ወረዳ ኮነክት`}
+  description={t(locale, 'terms.intro')}
+>
+  <PageHeader title={t(locale, 'terms.title')} compact narrow>
+    <p class="m-0 text-sm text-slate">{t(locale, 'terms.updated')}</p>
+  </PageHeader>
+
+  <section class="py-16 bg-white">
+    <div class="max-w-3xl mx-auto px-4 sm:px-6 space-y-10">
+      <p role="note" class="m-0 rounded-3xl border border-orange bg-orange-tint px-6 py-4 font-bold text-orange-ink">
+        {t(locale, 'terms.draft')}
+      </p>
+
+      <p class="text-slate leading-relaxed animate-on-scroll">{t(locale, 'terms.intro')}</p>
+
+      {terms.sections.map((section) => (
+        <div class="animate-on-scroll">
+          <h2 class="text-xl font-bold mb-3 text-ink">{section.title}</h2>
+          <p class="text-slate leading-relaxed">{section.text}</p>
+        </div>
+      ))}
+
+      <div class="animate-on-scroll border-t border-line pt-8">
+        <h2 class="text-xl font-bold mb-3">{t(locale, 'terms.contact.title')}</h2>
+        <p class="text-slate leading-relaxed">
+          {t(locale, 'terms.contact.text')}{' '}
+          <a href={`mailto:${email}`} class="font-semibold text-ink underline underline-offset-2 hover:no-underline">{email}</a>
+        </p>
+        <p class="text-sm text-slate mt-1">{t(locale, 'contact.info.location')}</p>
+        <p class="text-sm text-slate mt-3">
+          <a href={localePath(locale, '/privacy/')} class="font-semibold text-ink underline underline-offset-2 hover:no-underline">{t(locale, 'footer.privacy')}</a>
+        </p>
+      </div>
+    </div>
+  </section>
+</Layout>
