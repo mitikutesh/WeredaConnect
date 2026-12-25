@@ -3710,5 +3710,11 @@
   "liteContactUnavailable": "Lakkoofsi amma agarsiifamuu hin danda'u. Yeroo muraasa booda irra deebi'aa yaalaa.",
   "liteContactBusy": "Amma gaaffiin baay'eetu jira. Daqiiqaa tokko eegaatii irra deebi'aa yaalaa.",
   "liteMessageListingGone": "Tarreen kun amma hin jiru. Ergaan kun hin ergamne.",
-  "liteReportUserNoContact": "Nama ergaa ykn gaaffii isiniif erge qofa gabaasuu dandeessu. Gabaasni hin ergamne."
+  "liteReportUserNoContact": "Nama ergaa ykn gaaffii isiniif erge qofa gabaasuu dandeessu. Gabaasni hin ergamne.",
+  "liteMyWantedCrops": "Midhaan Ani Barbaadu",
+  "liteDeleteWanted": "Fedhii Haqi",
+  "liteDeleteWantedConfirm": "Fedhii midhaanii kana haquu? Beeksisa walsimannaa isaaf hin argattu.",
+  "liteWantedDeleted": "Fedhiin haqameera",
+  "liteWantedFulfilled": "Akka argametti mallatteeffameera",
+  "liteWantedSaveHint": "Kana olkaa'uun yommuu walsimannaan haaraan dhufu si beeksifna"
 }

@@ -477,7 +477,9 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
             }
             if (!context.mounted) return;
             _logOrderCreated(context);
-            _fulfillIntentIfCovered(context, l10n);
+            // WC-281: a request is only asked for, the farmer may decline:
+            // the buyer's wanted crop stays open until they close it.
+            if (!_lite) _fulfillIntentIfCovered(context, l10n);
             if (_lite) {
               // WC-281: no payment in Lite. The request's own page is next.
               final repository = context.read<OrderBloc>().repository;

@@ -292,10 +292,23 @@ bool isMessageRefusedMessage(String? message) =>
 /// build treats the code this way: the full app keeps its handling.
 const String messageValidationCode = 'MESSAGE_VALIDATION';
 
-bool isLiteMessageValidationMessage(String? message) =>
-    Environment.lite &&
-    message != null &&
-    message.startsWith(messageValidationCode);
+/// The server's sentences under [messageValidationCode] that mean the
+/// listing is gone. The code has other uses (`Order not found.` for a
+/// message sent before its request's create went up, unknown fields, a
+/// missing user): those are not this refusal and keep the queue's ordinary
+/// retries, so a message written offline on a new request still goes once
+/// the request is up.
+const List<String> _listingGoneSentences = [
+  'This listing is no longer available',
+  'Listing not found',
+  'Trip not found',
+];
+
+bool isLiteMessageValidationMessage(String? message) {
+  if (!Environment.lite || message == null) return false;
+  if (!message.startsWith(messageValidationCode)) return false;
+  return _listingGoneSentences.any(message.contains);
+}
 
 /// Sync rejection prefixes when crop or trip text that buyers read carries a
 /// phone number (FUP-49, sync-protocol.md 1.23.0), or an order's drop-off

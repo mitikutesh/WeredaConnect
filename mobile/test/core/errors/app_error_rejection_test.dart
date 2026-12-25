@@ -1007,6 +1007,26 @@ void main() {
         ),
         AppErrorCode.messageListingGone,
       );
+      for (final listing in [
+        'MESSAGE_VALIDATION: Listing not found.',
+        'MESSAGE_VALIDATION: Trip not found.',
+      ]) {
+        expect(isMessageRefusedMessage(listing), isTrue, reason: listing);
+      }
+      // The code's other uses are not "the listing is gone": a message
+      // written before its request went up is retried, not removed.
+      for (final other in [
+        'MESSAGE_VALIDATION: Order not found.',
+        'MESSAGE_VALIDATION: sender or recipient user not found.',
+        'MESSAGE_VALIDATION: Unknown fields: x',
+      ]) {
+        expect(isMessageRefusedMessage(other), isFalse, reason: other);
+        expect(
+          mapErrorToCode(SyncRejectedException(other)),
+          isNot(AppErrorCode.messageListingGone),
+          reason: other,
+        );
+      }
     });
 
     test('web: the refused send has its own code', () {

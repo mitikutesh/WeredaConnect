@@ -11968,6 +11968,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You can only report someone who has sent you a message or a request. The report was not sent.'**
   String get liteReportUserNoContact;
+
+  /// Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'My wanted crops'**
+  String get liteMyWantedCrops;
+
+  /// Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete wanted crop'**
+  String get liteDeleteWanted;
+
+  /// Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this wanted crop? You will stop receiving match alerts for it.'**
+  String get liteDeleteWantedConfirm;
+
+  /// Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Wanted crop deleted'**
+  String get liteWantedDeleted;
+
+  /// Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Marked as found'**
+  String get liteWantedFulfilled;
+
+  /// Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving this lets us alert you when new matches arrive'**
+  String get liteWantedSaveHint;
 }
 
 class _AppLocalizationsDelegate

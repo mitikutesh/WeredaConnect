@@ -149,6 +149,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
   @override
   void onServerReadHeldBack() => _contactPullTried = false;
 
+  /// WC-281: the request's create was refused (the farmer blocked the
+  /// buyer, the daily limit) and the queue removed it. Nothing is left to
+  /// show: the page closes. The reason is the queue's announcement, a
+  /// snackbar over whatever screen is up (SecurityPromptListener).
+  @override
+  void onFollowedOrderGone() => leaveOrderDetail(context);
+
   @override
   void initState() {
     super.initState();

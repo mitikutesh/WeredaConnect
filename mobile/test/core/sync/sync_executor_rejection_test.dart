@@ -1224,6 +1224,25 @@ void main() {
       expect(await syncQueue.getFailedCount(), 0);
     });
 
+    test('Lite: MESSAGE_VALIDATION "Order not found" is retried, not undone',
+        () async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      await enqueue(
+        'op-1',
+        entityType: 'message',
+        entityId: 'msg-1',
+        action: 'create',
+        data: '{"messageId":"msg-1","contextType":"order"}',
+      );
+      replyWith([error('op-1', 'MESSAGE_VALIDATION: Order not found.')]);
+
+      await executor.executeBatch();
+
+      expect(await isRejected('op-1'), isFalse);
+      expect(reverts, isEmpty);
+    });
+
     test('MESSAGE_FORBIDDEN keeps retrying and is not undone', () async {
       await enqueue(
         'op-1',

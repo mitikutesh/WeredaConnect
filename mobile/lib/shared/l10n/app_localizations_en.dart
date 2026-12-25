@@ -7098,4 +7098,24 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get liteReportUserNoContact =>
       'You can only report someone who has sent you a message or a request. The report was not sent.';
+
+  @override
+  String get liteMyWantedCrops => 'My wanted crops';
+
+  @override
+  String get liteDeleteWanted => 'Delete wanted crop';
+
+  @override
+  String get liteDeleteWantedConfirm =>
+      'Delete this wanted crop? You will stop receiving match alerts for it.';
+
+  @override
+  String get liteWantedDeleted => 'Wanted crop deleted';
+
+  @override
+  String get liteWantedFulfilled => 'Marked as found';
+
+  @override
+  String get liteWantedSaveHint =>
+      'Saving this lets us alert you when new matches arrive';
 }

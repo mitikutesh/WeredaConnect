@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/buyer/presentation/bloc/buyer_intent_bloc.dart';
@@ -379,7 +380,9 @@ class _CreateIntentScreenState extends State<CreateIntentScreen> {
                         // only fires as a snackbar after the intent is
                         // actually saved.
                         Text(
-                          l10n.intentSaveHint,
+                          Environment.lite
+                              ? l10n.liteWantedSaveHint
+                              : l10n.intentSaveHint,
                           style: FwText.body.copyWith(
                             fontWeight: FontWeight.w400,
                           ),

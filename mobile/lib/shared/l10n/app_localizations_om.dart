@@ -7169,4 +7169,24 @@ class AppLocalizationsOm extends AppLocalizations {
   @override
   String get liteReportUserNoContact =>
       'Nama ergaa ykn gaaffii isiniif erge qofa gabaasuu dandeessu. Gabaasni hin ergamne.';
+
+  @override
+  String get liteMyWantedCrops => 'Midhaan Ani Barbaadu';
+
+  @override
+  String get liteDeleteWanted => 'Fedhii Haqi';
+
+  @override
+  String get liteDeleteWantedConfirm =>
+      'Fedhii midhaanii kana haquu? Beeksisa walsimannaa isaaf hin argattu.';
+
+  @override
+  String get liteWantedDeleted => 'Fedhiin haqameera';
+
+  @override
+  String get liteWantedFulfilled => 'Akka argametti mallatteeffameera';
+
+  @override
+  String get liteWantedSaveHint =>
+      'Kana olkaa\'uun yommuu walsimannaan haaraan dhufu si beeksifna';
 }

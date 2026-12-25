@@ -6099,5 +6099,17 @@
   "liteMessageListingGone": "This listing is no longer available. This message was not sent.",
   "@liteMessageListingGone": {"description": "MESSAGE_VALIDATION on a first message to a listing that is sold, closed or deleted. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
   "liteReportUserNoContact": "You can only report someone who has sent you a message or a request. The report was not sent.",
-  "@liteReportUserNoContact": {"description": "A user report refused because the two never exchanged a message or a request. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."}
+  "@liteReportUserNoContact": {"description": "A user report refused because the two never exchanged a message or a request. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteMyWantedCrops": "My wanted crops",
+  "@liteMyWantedCrops": {"description": "Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteDeleteWanted": "Delete wanted crop",
+  "@liteDeleteWanted": {"description": "Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteDeleteWantedConfirm": "Delete this wanted crop? You will stop receiving match alerts for it.",
+  "@liteDeleteWantedConfirm": {"description": "Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteWantedDeleted": "Wanted crop deleted",
+  "@liteWantedDeleted": {"description": "Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteWantedFulfilled": "Marked as found",
+  "@liteWantedFulfilled": {"description": "Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteWantedSaveHint": "Saving this lets us alert you when new matches arrive",
+  "@liteWantedSaveHint": {"description": "Lite wording for a buying intent (what the buyer looks for), so it is not confused with a request sent to a farmer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."}
 }

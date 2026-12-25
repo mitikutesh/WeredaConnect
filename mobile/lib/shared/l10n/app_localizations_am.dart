@@ -6925,4 +6925,23 @@ class AppLocalizationsAm extends AppLocalizations {
   @override
   String get liteReportUserNoContact =>
       'ሪፖርት ማድረግ የሚችሉት መልእክት ወይም ጥያቄ የላከልዎትን ሰው ብቻ ነው። ሪፖርቱ አልተላከም።';
+
+  @override
+  String get liteMyWantedCrops => 'የምፈልጋቸው ሰብሎች';
+
+  @override
+  String get liteDeleteWanted => 'ፍላጎቱን ሰርዝ';
+
+  @override
+  String get liteDeleteWantedConfirm =>
+      'ይህ የሰብል ፍላጎት ይሰረዝ? ለእሱ የተዛማጅ ማሳወቂያዎችን አያገኙም።';
+
+  @override
+  String get liteWantedDeleted => 'ፍላጎቱ ተሰርዟል';
+
+  @override
+  String get liteWantedFulfilled => 'እንደተገኘ ምልክት ተደርጓል';
+
+  @override
+  String get liteWantedSaveHint => 'ይህን ማስቀመጥ አዲስ ተዛማጆች ሲመጡ እንድናሳውቅዎ ያስችላል';
 }
