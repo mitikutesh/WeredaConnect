@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/trip.dart';
 import 'package:wereda_connect/core/models/trip_capacity.dart';
@@ -16,6 +17,8 @@ import 'package:wereda_connect/core/utils/board_day.dart';
 import 'package:wereda_connect/core/utils/etb_format.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
+import 'package:wereda_connect/features/contact/data/contact_reveal_repository.dart';
+import 'package:wereda_connect/features/contact/presentation/listing_contact_actions.dart';
 import 'package:wereda_connect/features/listing_report/presentation/report_listing_sheet.dart';
 import 'package:wereda_connect/features/reputation/domain/owner_reputation.dart';
 import 'package:wereda_connect/features/trip_listing/domain/trip_change_waiting.dart';
@@ -119,7 +122,12 @@ class TripDetailScreen extends StatelessWidget {
                   trip: trip,
                   notAccepted: notSent == TripChangeWaiting.refused,
                 )
-              : (isBuyer ? TripBuyerActions(trip: trip) : null),
+              // WC-281: a Lite request carries no transport, so a Lite buyer
+              // has no "find crops for this truck"; Call and Message are in
+              // the page.
+              : (isBuyer && !Environment.lite
+                  ? TripBuyerActions(trip: trip)
+                  : null),
         );
 
     return BlocListener<TripListingBloc, TripListingState>(
@@ -177,6 +185,8 @@ class _OwnerBody extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final beforePickup =
         trip.status == TripStatus.open || trip.status == TripStatus.matched;
+    // WC-281: a Lite trip is an offer to call about: no bookings, no scans.
+    if (Environment.lite) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -289,7 +299,18 @@ class _VisitorBody extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        ContactLockedNote(text: l10n.contactAfterEscrowNote),
+        if (!Environment.lite)
+          ContactLockedNote(text: l10n.contactAfterEscrowNote)
+        // WC-281: a Lite buyer calls or messages the trucker from the trip.
+        // Anyone else who reads a trip that is not theirs gets nothing.
+        else if (reporterId case final buyer?)
+          ListingContactActions(
+            listingType: ContactRevealRepository.tripListing,
+            listingId: trip.tripId,
+            ownerId: trip.truckerId,
+            ownerName: trip.truckerName,
+            buyerId: buyer,
+          ),
         if (reporterId case final reporter?) ...[
           const SizedBox(height: 8),
           ReportListingButton(
@@ -320,10 +341,15 @@ class _OwnerActions extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     // ESC-15: a trip stays open while it has room, so one with bookings may
     // start too (matched = full).
-    final canStart = !notAccepted &&
+    // WC-281: nothing is carried through the app in Lite, so a trip is
+    // never started or delivered here; its owner can only cancel it.
+    final lite = Environment.lite;
+    final canStart = !lite &&
+        !notAccepted &&
         (trip.status == TripStatus.matched ||
             (trip.status == TripStatus.open && tripHasBookings(trip)));
-    final canDeliver = !notAccepted && trip.status == TripStatus.inTransit;
+    final canDeliver =
+        !lite && !notAccepted && trip.status == TripStatus.inTransit;
     final canCancel = notAccepted ||
         trip.status == TripStatus.open ||
         trip.status == TripStatus.matched;

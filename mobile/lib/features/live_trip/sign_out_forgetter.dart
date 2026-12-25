@@ -1,3 +1,4 @@
+import 'package:wereda_connect/features/contact/data/revealed_contact_store.dart';
 import 'package:wereda_connect/features/delivery_verification/data/services/dropoff_handoff_store.dart';
 import 'package:wereda_connect/features/live_trip/data/track_snapshot_store.dart';
 import 'package:wereda_connect/features/reputation/data/reputation_cache.dart';
@@ -20,7 +21,11 @@ Future<void> Function(String userId) signOutForgetter(
   DropoffHandoffStore handoffs, {
   Future<void> Function(String userId)? forgetTrackSnapshots,
   Future<void> Function(String userId)? forgetReputation,
+  Future<void> Function(String userId)? forgetRevealedContacts,
 }) {
+  // WC-281: the numbers a Lite buyer revealed leave with the user too.
+  final forgetContacts =
+      forgetRevealedContacts ?? RevealedContactStore.forgetStoredUser;
   final forgetTracks =
       forgetTrackSnapshots ?? TrackSnapshotStore.forgetStoredUser;
   final forgetOwnReputation =
@@ -33,7 +38,11 @@ Future<void> Function(String userId) signOutForgetter(
       try {
         await handoffs.forgetUser(userId);
       } finally {
-        await forgetOwnReputation(userId);
+        try {
+          await forgetOwnReputation(userId);
+        } finally {
+          await forgetContacts(userId);
+        }
       }
     }
   };

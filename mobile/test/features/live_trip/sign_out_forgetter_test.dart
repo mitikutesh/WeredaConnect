@@ -198,6 +198,22 @@ void main() {
     expect(tracksForgotten, isEmpty);
   });
 
+  test(
+      'WC-281: the numbers a Lite buyer revealed are dropped too, even '
+      'when the reputation clear fails', () async {
+    final forgotten = <String>[];
+    final forget = signOutForgetter(
+      handoffs,
+      forgetTrackSnapshots: (_) async {},
+      forgetReputation: (_) async => throw StateError('reputation broken'),
+      forgetRevealedContacts: (userId) async => forgotten.add(userId),
+    );
+
+    await expectLater(forget(_trucker), throwsStateError);
+
+    expect(forgotten, [_trucker]);
+  });
+
   test('a failing snapshot clear still drops the handoffs', () async {
     final forget = signOutForgetter(
       handoffs,
