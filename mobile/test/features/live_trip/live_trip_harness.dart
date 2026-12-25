@@ -332,15 +332,10 @@ DeliveryTrack arrivingTrack() => DeliveryTrack(
 /// The corridor track moved so its last check-in was [age] before the real
 /// clock, with an arrival window an hour on: for screens that read the
 /// device clock themselves (the deliveries tab).
-///
-/// The check-in is counted from the real clock, not from the start of its
-/// minute, and sits half a minute deeper than [age]. A screen that draws up
-/// to 30 seconds later still reads [age] in whole minutes.
 DeliveryTrack recentTrack({Duration age = const Duration(minutes: 28)}) {
   final now = DateTime.now().toUtc();
   final base = DateTime.utc(now.year, now.month, now.day, now.hour, now.minute);
-  final checkedIn = now.subtract(age + const Duration(seconds: 30));
-  final shift = checkedIn.difference(corridorTrail.last.capturedAt);
+  final shift = base.subtract(age).difference(corridorTrail.last.capturedAt);
   final trail = [
     for (final f in corridorTrail)
       fix(
