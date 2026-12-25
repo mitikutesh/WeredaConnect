@@ -4,7 +4,7 @@ import { t } from '../../i18n';
 import Icon from '../Icon.astro';
 import PageHeader from '../PageHeader.astro';
 import RoleSteps from '../RoleSteps.astro';
-import EscrowFlow from '../EscrowFlow.astro';
+import DealFlow from '../DealFlow.astro';
 import DownloadCTA from '../DownloadCTA.astro';
 import { roles, roleTones } from '../roles';
 
@@ -35,5 +35,5 @@ const { locale } = Astro.props;
 
 {roles.map((role, i) => <RoleSteps locale={locale} role={role} tone={i % 2 === 0 ? 'paper' : 'white'} />)}
 
-<EscrowFlow locale={locale} />
+<DealFlow locale={locale} />
 <DownloadCTA locale={locale} />

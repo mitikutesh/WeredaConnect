@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "WeredaConnect - Connecting Ethiopian Farmers to Markets",
-    "description": "Offline-first agritech platform connecting Ethiopian farmers, truckers, and buyers. Works without internet, supports Telebirr payments."
+    "description": "Offline-first agritech platform connecting Ethiopian farmers, truckers and buyers. List crops and trips, find each other, then call or chat directly."
   },
   "nav": {
     "home": "Home",
@@ -14,14 +14,14 @@
     "languageLabel": "Language"
   },
   "hero": {
-    "eyebrow": "Offline-first · Amharic · Afan Oromo · Telebirr",
+    "eyebrow": "Offline-first · Amharic · Afan Oromo · English",
     "title": "Connecting Ethiopian farmers to markets",
     "subtitle": "An offline-first platform that bridges the gap between farmers, transport providers and urban buyers across Ethiopia.",
     "cta": "Download the app",
     "seeHow": "See how it works",
     "point1": "Works with no internet",
     "point2": "Built for 2G and low-cost phones",
-    "point3": "Telebirr escrow payments",
+    "point3": "Call or chat directly",
     "mockup": {
       "label": "Preview of the WeredaConnect app: a farmer's offers screen",
       "greeting": "Good morning",
@@ -36,7 +36,7 @@
       "seeAll": "See all",
       "buyer1": "Sara M.",
       "city1": "Addis Ababa",
-      "verified": "Verified",
+      "time1": "Now",
       "offer1": "Washed coffee · 12 quintals · pickup Thursday",
       "price1": "ETB 18,500",
       "perQuintal": "/ quintal",
@@ -53,18 +53,18 @@
       "offer3": "Sun-dried coffee · 20 quintals",
       "tabMarket": "Market",
       "tabTrips": "Trips",
-      "tabWallet": "Wallet",
+      "tabChat": "Chat",
       "tabProfile": "Profile",
       "syncedTitle": "Synced",
       "syncedText": "3 listings uploaded",
-      "escrowTitle": "Escrow released",
-      "escrowText": "ETB 222,000 via Telebirr"
+      "requestTitle": "New request",
+      "requestText": "Sara wants 12 quintals. Call or chat."
     }
   },
   "features": {
     "eyebrow": "Why WeredaConnect",
     "heading": "Built for Ethiopia's reality, not for perfect networks",
-    "subtitle": "Every feature works without internet, in your language, with payments you can trust.",
+    "subtitle": "Works without internet and in your language. You deal directly with the other person.",
     "offline": {
       "title": "Works offline",
       "description": "Full functionality without internet. Everything syncs automatically when you reconnect, which is how rural Ethiopia actually works."
@@ -73,13 +73,13 @@
       "title": "Voice in your language",
       "description": "Voice-to-text in Amharic, Afan Oromo and English. Designed for everyone, whatever their level of literacy."
     },
-    "payment": {
-      "title": "Telebirr escrow",
-      "description": "Secure payments held in Telebirr escrow. Funds are released only when the buyer confirms delivery."
+    "direct": {
+      "title": "Talk directly",
+      "description": "Call or chat with the other person from the listing. You agree the price and how to pay between yourselves."
     },
     "logistics": {
-      "title": "Smart logistics",
-      "description": "Find available trucks, plan routes and track deliveries from farm to market."
+      "title": "Find transport",
+      "description": "Find trucks going your way. See the route, the space and the price, then call the driver."
     },
     "lowData": {
       "title": "Low data usage",
@@ -87,13 +87,13 @@
     },
     "community": {
       "title": "Community trust",
-      "description": "Ratings, reviews and verified profiles build trust between farmers, truckers and buyers."
+      "description": "After a deal, buyers and farmers rate each other. You can report or block anyone who misbehaves."
     }
   },
   "stats": {
     "heading": "Growing impact",
     "farmers": "Farmers connected",
-    "trips": "Deliveries completed",
+    "trips": "Trips posted",
     "regions": "Regions served",
     "saved": "Saved in transport costs"
   },
@@ -119,84 +119,85 @@
   "howItWorks": {
     "heading": "How it works",
     "subtitle": "Three simple steps for each user",
-    "intro": "Whether you grow, haul or buy, WeredaConnect takes you from listing to payment in three steps. Telebirr escrow protects everyone along the way.",
+    "intro": "Whether you grow, haul or buy, WeredaConnect helps you find each other in three steps. You agree the price and the payment between yourselves.",
     "seeFull": "See the full flow",
     "jumpLabel": "Jump to a role",
     "farmer": {
       "title": "For farmers",
       "short": "Farmers",
-      "tagline": "Sell directly, get paid safely",
-      "intro": "Sell directly to buyers who come to you, and get paid without travelling to the city.",
+      "tagline": "Sell directly to buyers",
+      "intro": "Buyers see your produce and contact you. No need to travel to the city to look for them.",
       "step1": {
         "title": "List your produce",
         "description": "Add what you are selling: type, quantity and price. Speak it in Amharic or Afan Oromo. Works offline."
       },
       "step2": {
-        "title": "Get matched",
-        "description": "Buyers browse your listings. Accept the offers that work for you."
+        "title": "Get a request",
+        "description": "Buyers see your listing and send you a request. Accept the ones that work for you."
       },
       "step3": {
-        "title": "Get paid securely",
-        "description": "Payment is held in Telebirr escrow and released when the buyer confirms delivery."
+        "title": "Talk and agree",
+        "description": "Call or chat with the buyer. Agree the price, the pickup and how you will be paid. WeredaConnect does not hold the money."
       }
     },
     "trucker": {
       "title": "For truckers",
       "short": "Truckers",
       "tagline": "Never drive back empty",
-      "intro": "Fill the return trip. Post your route once and let buyers book you.",
+      "intro": "Fill the return trip. Post your route once and let buyers find you.",
       "step1": {
         "title": "Post your trip",
-        "description": "List your route, capacity and price. Buyers browse all trips and book you."
+        "description": "List your route, capacity and price. Buyers see all trips and contact you."
       },
       "step2": {
-        "title": "Accept and transport",
-        "description": "Confirm pickup details and track your trip progress in the app."
+        "title": "Answer the buyer",
+        "description": "A buyer calls you or sends a message from your trip. Reply in the app or on the phone."
       },
       "step3": {
-        "title": "Earn on delivery",
-        "description": "Payment is confirmed on delivery. Build your reputation with ratings."
+        "title": "Agree and carry",
+        "description": "Agree the load, the pickup place and the price with the buyer. Payment is between you and the buyer."
       }
     },
     "buyer": {
       "title": "For buyers",
       "short": "Buyers",
       "tagline": "Fresh from the source, fair prices",
-      "intro": "Source fresh produce straight from the farm at fair prices, with transport arranged in the same app.",
+      "intro": "Find fresh produce straight from the farm, and a truck to carry it, in the same app.",
       "step1": {
         "title": "Search produce",
         "description": "Browse farmers by crop type, region and price. Fresh from the source."
       },
       "step2": {
-        "title": "Arrange transport",
-        "description": "Book a truck directly or let the farmer arrange delivery."
+        "title": "Send a request",
+        "description": "Send the farmer a request for what you need. Need a truck? Browse trips and contact the driver."
       },
       "step3": {
-        "title": "Receive and pay",
-        "description": "Inspect on arrival. Confirm delivery to release the escrow payment."
+        "title": "Call, agree and pay directly",
+        "description": "Call or chat with the farmer or the driver. Check the goods when you meet, then pay them directly as you agreed."
       }
     },
-    "escrow": {
-      "eyebrow": "Telebirr escrow",
-      "heading": "Money moves only when the produce does",
-      "text": "No one is paid before delivery, and no one delivers without a payment waiting. The same flow protects farmers, truckers and buyers.",
+    "deal": {
+      "eyebrow": "How a deal happens",
+      "heading": "We connect you. The deal is yours.",
+      "text": "WeredaConnect holds no money and takes no commission. It helps you find each other, then you agree everything directly.",
       "step": "Step",
       "step1": {
-        "title": "Buyer pays into escrow",
-        "text": "The buyer accepts a listing and pays through Telebirr. The money is held, not sent."
+        "title": "Farmers and truckers list",
+        "text": "A farmer lists a crop. A trucker lists a trip. It works offline too."
       },
       "step2": {
-        "title": "Farmer and trucker move",
-        "text": "Both see the payment is secured. The trucker picks up, and the trip is tracked in the app."
+        "title": "Buyers find them",
+        "text": "Buyers see all crops and all trips, and search by crop, place and price."
       },
       "step3": {
-        "title": "Buyer confirms delivery",
-        "text": "The buyer inspects the produce on arrival and confirms in one tap."
+        "title": "Request, call or chat",
+        "text": "The buyer sends the farmer a request, or calls or chats from the listing."
       },
       "step4": {
-        "title": "Funds are released",
-        "text": "Telebirr pays the farmer and the trucker. Ratings are exchanged and reputations grow."
-      }
+        "title": "Agree and pay directly",
+        "text": "Meet, check the goods, and agree the price and the payment yourselves. Afterwards you can rate each other."
+      },
+      "safety": "Stay safe: meet where there are other people, check the goods before you pay, and report or block anyone who misbehaves."
     }
   },
   "downloadCta": {
@@ -233,7 +234,7 @@
       "text": "WeredaConnect works offline-first. Every feature functions without internet and syncs when connected.",
       "point1": "Offline-first, with automatic sync",
       "point2": "Voice-to-text in Amharic and Afan Oromo",
-      "point3": "Secure digital payments through Telebirr"
+      "point3": "Farmers, truckers and buyers talk to each other directly"
     },
     "values": {
       "title": "Our values",
@@ -313,16 +314,15 @@
       "intro": "When your deletion finishes, we remove the personal data we hold about you, including:",
       "items": [
         "Your profile, name and phone number",
-        "Your Fayda (national ID) verification link",
-        "Your location and any free text you entered",
-        "Your crop listings, trips, buying intents and payment intents",
+        "Your woreda, location and any free text you entered",
+        "Your crop listings, trips and buying intents",
         "Your in-app messages",
         "Your device and notification tokens"
       ]
     },
     "kept": {
       "title": "What is kept, and why",
-      "text": "For legal, accounting and dispute reasons we keep records of completed orders, deliveries, escrow payments and the related audit logs. Before keeping them we remove your name and link them only to an anonymous account id, so they no longer identify you."
+      "text": "For legal and safety reasons we keep records of completed requests, reports and the related audit logs. Before keeping them we remove your name and link them only to an anonymous account id, so they no longer identify you."
     },
     "timeline": {
       "title": "When it happens",
@@ -330,12 +330,12 @@
         "Deletion is immediate and final. There is no grace period, and the password step protects you from deleting by mistake.",
         "Your live personal data is removed as soon as the request succeeds, and in every case within 24 hours.",
         "Copies in encrypted backups are rotated out within 35 days.",
-        "The anonymous money and audit records above are kept longer where the law requires it. They do not identify you."
+        "The anonymous records above are kept longer where the law requires it. They do not identify you."
       ]
     },
     "blocked": {
-      "title": "When deletion has to wait",
-      "text": "To protect your money, we cannot delete your account while you still have something in progress: an active order, an escrow payment that has not been released, an open delivery, an open dispute, or a payment waiting to be refunded. The app shows you what is blocking. Finish or cancel those first, then delete. For a payment waiting on a manual refund, contact support and we will resolve it."
+      "title": "Open requests are cancelled",
+      "text": "Nothing blocks deletion. WeredaConnect holds no money, so there is nothing to finish first. When you delete your account, your requests that are still open are cancelled."
     },
     "questions": {
       "title": "Questions",
@@ -344,39 +344,38 @@
   },
   "privacyPolicy": {
     "title": "Privacy Policy",
-    "updated": "Last updated: 24 October 2026",
-    "intro": "WeredaConnect connects Ethiopian farmers, truckers and buyers, with Telebirr escrow payments. This policy explains what personal data we collect, how we use it, and the choices you have. It applies to the WeredaConnect app and this website.",
+    "updated": "Last updated: 25 December 2026",
+    "intro": "WeredaConnect helps Ethiopian farmers, truckers and buyers find each other. This policy explains what personal data we collect, how we use it, and the choices you have. It applies to the WeredaConnect app and this website.",
     "collect": {
       "title": "Data we collect",
       "intro": "We collect only what we need to run the marketplace:",
       "items": [
-        "Account details: your phone number, name and the role you choose (farmer, trucker or buyer).",
-        "Identity verification: your Fayda (national ID) link, used to verify you for higher-value payments.",
-        "Marketplace activity: the crop listings, trips, buying intents, orders and deliveries you create.",
-        "Payments: Telebirr and bank payment references needed to hold and release escrow. We do not store your Telebirr PIN or full card details.",
-        "Location: the places you enter for listings, trips and deliveries.",
-        "Messages: the in-app messages you send and receive about an order or delivery.",
-        "Device data: notification tokens and basic usage counters so the app works offline and can send you updates."
+        "Account details: your phone number, name, the role you choose (farmer, trucker or buyer) and your woreda.",
+        "Marketplace activity: the crop listings, trips, buying intents and requests you create.",
+        "Location: the places you enter for listings and trips.",
+        "Messages: the in-app messages you send and receive.",
+        "Reports and blocks: the reports you send about a listing or a person, and the list of people you block.",
+        "Device data: notification tokens and basic usage counters so the app works offline and can send you updates.",
+        "What we do not collect: no ID document, no national ID number, and no payment or bank details. WeredaConnect holds no money."
       ]
     },
     "use": {
       "title": "How we use your data",
       "items": [
-        "To run the marketplace and match crops, trips and orders.",
-        "To hold and release escrow payments between buyers, farmers and truckers.",
-        "To arrange and track deliveries.",
-        "To verify identity and prevent fraud and abuse.",
-        "To send you notifications about your orders, deliveries and payments.",
-        "To answer your support requests and resolve disputes."
+        "To run the marketplace and match crops, trips and buying intents.",
+        "To let buyers contact farmers and truckers, and to deliver your messages.",
+        "To prevent fraud and abuse, and to act on reports.",
+        "To send you notifications about your listings, requests and messages.",
+        "To answer your support requests."
       ]
     },
     "share": {
       "title": "Who we share it with",
-      "text": "We do not sell your data. We share it only where it is needed to provide the service: with Telebirr and banks to process payments, with the Fayda identity service to verify you, with the cloud providers that host the platform, and with our support and admin staff when they resolve a dispute or a support request. We may also disclose data where the law requires it."
+      "text": "We do not sell your data. The people you deal with in the app see your name and what you listed or requested. Your phone number is not shown on listings: a buyer sees the phone number of a farmer or a trucker only after asking for it in the app, and once a buyer sends a request the buyer and the farmer see each other's number. We also share data with the cloud providers that host the platform, and our support and admin staff see it when they handle a report or a support request. We may also disclose data where the law requires it."
     },
     "retention": {
       "title": "How long we keep it",
-      "text": "We keep your personal data while your account is active. When you delete your account we remove your personal data. For legal, accounting and dispute reasons we keep anonymous records of completed orders, deliveries and payments, with your name removed."
+      "text": "We keep your personal data while your account is active. When you delete your account we remove your personal data. For legal and safety reasons we keep anonymous records of completed requests and the related audit logs, with your name removed."
     },
     "rights": {
       "title": "Your choices and rights",
@@ -404,8 +403,60 @@
       "text": "For any question about this policy or your data, contact us at:"
     }
   },
+  "terms": {
+    "title": "Terms of Service",
+    "draft": "DRAFT. These terms are pending legal review and may change.",
+    "updated": "Last updated: 25 December 2026",
+    "intro": "These terms say in short what WeredaConnect is and what it is not. Please read them before you use the app.",
+    "sections": [
+      {
+        "title": "What WeredaConnect is",
+        "text": "WeredaConnect is a place where farmers, truckers and buyers find each other. Farmers list crops, truckers list trips, and buyers find them and get in touch."
+      },
+      {
+        "title": "We are not part of your deal",
+        "text": "Any deal is between you and the other person. WeredaConnect is not a buyer, a seller, a transporter or an agent, and it is not a party to any deal made through the app."
+      },
+      {
+        "title": "No money, no commission",
+        "text": "WeredaConnect holds no money and takes no commission. You agree the price and how to pay between yourselves, and you pay each other directly."
+      },
+      {
+        "title": "What we do not check",
+        "text": "We do not verify anyone's identity. We do not check goods, vehicles, quantities, quality or prices. What people write in a listing or a message is their own statement."
+      },
+      {
+        "title": "You deal at your own risk",
+        "text": "You deal with other users at your own risk. Before you pay or hand over goods: meet the other person, inspect the goods or the vehicle, and agree the price and the payment clearly."
+      },
+      {
+        "title": "Your account and your conduct",
+        "text": "Give your real name and phone number. List only what you really have. Do not mislead, threaten or cheat other people."
+      },
+      {
+        "title": "Report and block",
+        "text": "You can report a listing or a person in the app, and you can block a person so that they can no longer contact you. We look at the reports."
+      },
+      {
+        "title": "Removing accounts",
+        "text": "We may suspend or remove accounts that abuse the service or other users, and we may remove listings."
+      },
+      {
+        "title": "Your data",
+        "text": "Our privacy policy explains what data we keep. You can delete your account at any time."
+      },
+      {
+        "title": "Changes to these terms",
+        "text": "These terms are a draft and will change after legal review. We will post the new version here."
+      }
+    ],
+    "contact": {
+      "title": "Complaints and questions",
+      "text": "For a complaint or a question about these terms, contact us at:"
+    }
+  },
   "footer": {
-    "tagline": "Connecting Ethiopian farmers, truckers and buyers. Offline-first, in your language, paid through Telebirr.",
+    "tagline": "Connecting Ethiopian farmers, truckers and buyers. Offline-first, in your language. You deal directly with each other.",
     "links": "Product",
     "legal": "Legal",
     "privacy": "Privacy policy",

@@ -18,7 +18,7 @@ const chips = ['chipAll', 'chipCoffee', 'chipTeff', 'chipOnion'];
 const tabs = [
   { key: 'tabMarket', icon: 'sprout' },
   { key: 'tabTrips', icon: 'truck' },
-  { key: 'tabWallet', icon: 'wallet' },
+  { key: 'tabChat', icon: 'chat' },
   { key: 'tabProfile', icon: 'user' },
 ] as const;
 const card = 'flex flex-col gap-2 rounded-[20px] border border-line bg-paper p-3';
@@ -66,7 +66,7 @@ const floating = 'absolute flex items-center gap-2.5 rounded-[20px] border borde
         <div class={card}>
           <div class="flex justify-between gap-2">
             <span class="text-[14px] font-extrabold">{m('buyer1')} · {m('city1')}</span>
-            <span class="rounded-full bg-farmer-tint px-2 py-0.5 text-[11px] font-extrabold text-farmer">{m('verified')}</span>
+            <span class="rounded-full bg-farmer-tint px-2 py-0.5 text-[11px] font-extrabold text-farmer">{m('time1')}</span>
           </div>
           <span class="text-[12px] text-slate">{m('offer1')}</span>
           <div class="flex items-center justify-between">
@@ -117,11 +117,11 @@ const floating = 'absolute flex items-center gap-2.5 rounded-[20px] border borde
 
   <div class:list={[floating, 'right-4 top-[400px] max-w-[228px]']}>
     <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange-tint text-orange-ink">
-      <Icon name="shieldCheck" size={18} />
+      <Icon name="chat" size={18} />
     </span>
     <span class="flex flex-col gap-0.5">
-      <span class="text-[13px] font-extrabold text-ink">{m('escrowTitle')}</span>
-      <span class="text-[12px] text-slate">{m('escrowText')}</span>
+      <span class="text-[13px] font-extrabold text-ink">{m('requestTitle')}</span>
+      <span class="text-[12px] text-slate">{m('requestText')}</span>
     </span>
   </div>
 </div>
