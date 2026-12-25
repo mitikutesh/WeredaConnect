@@ -139,6 +139,12 @@ if [[ "${TELEBIRR_LIVE:-}" == "true" ]]; then
   DART_DEFINES="$DART_DEFINES --dart-define=TELEBIRR_LIVE=true"
 fi
 
+# WC-281 (specs/contracts/lite-mode.md): on the release/lite branch dev is the Lite release
+# (infra/lib/config/environments.ts), so a dev web build is a Lite build.
+if [[ "$ENV" == "dev" ]]; then
+  DART_DEFINES="$DART_DEFINES --dart-define=LITE=true"
+fi
+
 # shellcheck disable=SC2086
 flutter build web --release --no-tree-shake-icons --target lib/main_web.dart $DART_DEFINES
 echo "Web build complete: $MOBILE_DIR/build/web/"

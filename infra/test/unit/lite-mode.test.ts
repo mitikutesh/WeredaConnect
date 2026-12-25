@@ -608,3 +608,66 @@ describe('WC-281: the deploy role trust', () => {
     expect(trustedSubjects(fullDevConfig)).toBe('repo:mitikutesh/WeredaConnect:environment:dev:ref:refs/heads/main');
   });
 });
+
+describe('WC-281: the deploy workflows on the release/lite branch', () => {
+  const repo = path.join(__dirname, '..', '..', '..');
+  const workflow = (name: string) => fs.readFileSync(path.join(repo, '.github', 'workflows', name), 'utf8');
+  const deployWorkflows = ['deploy-server.yml', 'deploy-webapp.yml', 'deploy-admin.yml', 'deploy-website.yml'];
+
+  test.each(deployWorkflows)('%s deploys on a push to main only, never to release/lite', (name) => {
+    const text = workflow(name);
+    const pushBranches = [...text.matchAll(/^  push:\n    branches: \[([^\]]*)\]/gm)].map((m) => m[1].trim());
+    expect([name, pushBranches]).toEqual([name, ['main']]);
+    // A hand-started run (workflow_dispatch) is how release/lite reaches dev.
+    expect(text).toMatch(/^  workflow_dispatch:/m);
+    // No step or job is tied to a branch, so a run started from release/lite does the same work.
+    expect(text).not.toMatch(/github\.ref(_name)? *[!=]=/);
+    expect(text).not.toContain('refs/heads/');
+  });
+
+  test('deploy-server reads the Lite flags from the CDK config before it has AWS credentials', () => {
+    const text = workflow('deploy-server.yml');
+    const flags = text.indexOf('- name: Read the Lite flags of this environment');
+    expect(flags).toBeGreaterThan(text.indexOf('- name: Install CDK dependencies'));
+    expect(flags).toBeLessThan(text.indexOf('- name: Configure AWS credentials'));
+    expect(text).toContain('resolveEnvironment(process.env.DEPLOY_ENV)');
+    expect(text).toContain('console.log(`payments=${config.paymentsEnabled !== false}`);');
+  });
+
+  test('deploy-server invokes escrow-cron only where payments are on', () => {
+    const text = workflow('deploy-server.yml');
+    const step = text.slice(text.indexOf('- name: Park legacy trucker legs'));
+    expect(step).toContain('wereda-connect-${{ github.event.inputs.environment || \'dev\' }}-escrow-cron');
+    expect(step.split('\n')[1].trim()).toBe(
+      "if: ${{ !cancelled() && steps.cdk_deploy.outcome == 'success' && steps.lite.outputs.payments == 'true' }}",
+    );
+    // The only place a deploy workflow names a Lambda that Lite does not deploy.
+    for (const name of deployWorkflows) {
+      const lines = workflow(name)
+        .split('\n')
+        .filter((line) => !line.trim().startsWith('#'))
+        .filter((line) => /-(escrow|escrow-cron|telebirr-webhook|auth-fayda-verify|fayda-mock)\b/.test(line));
+      expect([name, lines.length]).toEqual([name, name === 'deploy-server.yml' ? 1 : 0]);
+    }
+  });
+
+  test('the dev web build is a Lite build exactly while the dev config is Lite', () => {
+    const lite = deployedDevConfig.paymentsEnabled === false && deployedDevConfig.faydaEnabled === false;
+    expect(lite).toBe(true);
+    expect(workflow('deploy-webapp.yml')).toContain(
+      "--dart-define=LITE=${{ (github.event.inputs.environment || 'dev') == 'dev' }}",
+    );
+    const deployScript = fs.readFileSync(path.join(repo, 'scripts', 'deploy.sh'), 'utf8');
+    expect(deployScript).toMatch(/if \[\[ "\$ENV" == "dev" \]\]; then\n  DART_DEFINES="\$DART_DEFINES --dart-define=LITE=true"/);
+  });
+
+  test('the admin e2e leaves the money routes out for a Lite stack', () => {
+    expect(workflow('deploy-server.yml')).toContain("${{ steps.lite.outputs.payments != 'true' && '--lite' || '' }}");
+    const script = fs.readFileSync(path.join(repo, 'scripts', 'e2e_admin.py'), 'utf8');
+    expect(script).toContain('ap.add_argument("--lite", action="store_true"');
+    expect(script).toContain(
+      'LITE_REMOVED_PREFIXES = ("/admin/escrows", "/admin/disputes", "/admin/payouts", "/admin/payments")',
+    );
+    expect(script).toContain('LITE_REMOVED_PATHS = ("/admin/analytics/revenue",)');
+  });
+});
