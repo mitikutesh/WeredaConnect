@@ -63,6 +63,13 @@ public partial class SyncFunction
                 $"SYNC_VALIDATION: Unsupported action '{operation.Action}'. Listing reports are create only.");
         }
 
+        // WC-281 (lite-mode.md section 5): in Lite any role may report a user who contacted them.
+        if (Lite && !string.IsNullOrEmpty(authenticatedUserId) && operation.Data is { Count: > 0 } reportData
+            && string.Equals(reportData.GetValueOrDefault("listingType")?.ToString(), ListingReportRules.ListingUser, StringComparison.Ordinal))
+        {
+            return await ProcessLiteUserReportAsync(operation, authenticatedUserId, reports, limits, context);
+        }
+
         // Buyers see every crop listing and trip; a farmer or a trucker sees only their own (CLAUDE.md role
         // rules), so only a buyer has another party's listing to report.
         if (string.IsNullOrEmpty(authenticatedUserId)

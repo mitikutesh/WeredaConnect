@@ -48,4 +48,18 @@ public interface IMessageRepository
         string senderId,
         string? since,
         int limit = 100);
+
+    /// <summary>
+    /// WC-281: the oldest messages of a conversation (oldest first), one page of at most
+    /// <paramref name="limit"/>, via ConversationIdCreatedAtIndex. One read, whatever the thread's length.
+    /// </summary>
+    Task<List<Dictionary<string, object>>> QueryOldestInConversationAsync(string conversationId, int limit = 30);
+
+    /// <summary>
+    /// WC-281: whether <paramref name="senderId"/> has sent <paramref name="recipientId"/> a message,
+    /// looking at the recipient's newest messages only: at most <paramref name="maxEvaluated"/> index
+    /// rows are read (RecipientIdCreatedAtIndex, newest first, counted, nothing returned), never the
+    /// whole inbox.
+    /// </summary>
+    Task<bool> HasRecentMessageFromAsync(string recipientId, string senderId, int maxEvaluated = 500);
 }

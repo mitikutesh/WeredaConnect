@@ -138,6 +138,75 @@ public sealed class MessageRepository : IMessageRepository
     }
 
     /// <inheritdoc />
+    public async Task<List<Dictionary<string, object>>> QueryOldestInConversationAsync(string conversationId, int limit = 30)
+    {
+        if (limit < 1 || limit > 100)
+        {
+            limit = 30;
+        }
+
+        var response = await _dynamoDb.QueryAsync(new QueryRequest
+        {
+            TableName = _tableName,
+            IndexName = ConversationIndex,
+            KeyConditionExpression = "#c = :val",
+            ExpressionAttributeNames = new Dictionary<string, string> { { "#c", "conversationId" } },
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue> { { ":val", new AttributeValue { S = conversationId } } },
+            ScanIndexForward = true, // oldest first
+            Limit = limit
+        });
+        return response.Items.Select(DynamoDbHelper.FromItem).ToList();
+    }
+
+    /// <summary>Index rows one page of <see cref="HasRecentMessageFromAsync"/> reads.</summary>
+    internal const int RecentMessagePageSize = 100;
+
+    /// <inheritdoc />
+    public async Task<bool> HasRecentMessageFromAsync(string recipientId, string senderId, int maxEvaluated = 500)
+    {
+        Dictionary<string, AttributeValue>? startKey = null;
+        for (var evaluated = 0; evaluated < maxEvaluated; evaluated += RecentMessagePageSize)
+        {
+            var request = new QueryRequest
+            {
+                TableName = _tableName,
+                IndexName = RecipientIndex,
+                KeyConditionExpression = "#r = :recipient",
+                FilterExpression = "#s = :sender",
+                ExpressionAttributeNames = new Dictionary<string, string> { { "#r", "recipientId" }, { "#s", "senderId" } },
+                ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+                {
+                    { ":recipient", new AttributeValue { S = recipientId } },
+                    { ":sender", new AttributeValue { S = senderId } }
+                },
+                ScanIndexForward = false, // newest first
+                Select = Select.COUNT,
+                // Limit counts the rows read, before the filter: the bound of this page.
+                Limit = Math.Min(RecentMessagePageSize, maxEvaluated - evaluated)
+            };
+            if (startKey != null)
+            {
+                request.ExclusiveStartKey = startKey;
+            }
+
+            var response = await _dynamoDb.QueryAsync(request);
+            if (response.Count > 0)
+            {
+                return true;
+            }
+
+            if (response.LastEvaluatedKey is not { Count: > 0 })
+            {
+                return false;
+            }
+
+            startKey = response.LastEvaluatedKey;
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc />
     public Task<List<Dictionary<string, object>>> QueryByRecipientSinceAsync(
         string recipientId, string? since, int limit = 100)
         => QuerySinceAsync(RecipientIndex, "recipientId", recipientId, since, limit);

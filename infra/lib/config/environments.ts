@@ -228,6 +228,28 @@ export interface EnvironmentConfig {
    * spend: at most 24 times this many reviews a day.
    */
   readonly aiReviewMaxPerRun?: number;
+  /**
+   * WC-281 (specs/contracts/lite-mode.md): false is the Lite release, without money. The API stack then
+   * leaves out the escrow, escrow-cron and telebirr-webhook Lambdas, the `/escrow/*` routes and the
+   * webhook, their schedules and the admin money routes; adds `POST /contact/reveal`; delivers the orders
+   * stream's INSERT to the notifier; sets PAYMENTS_ENABLED=false on every server Lambda and forces
+   * COMMITMENTS_ENABLED=false whatever `commitmentsEnabled` says (a farmer's answer would otherwise be
+   * refused on anything but `funded`). The Monitoring stack is not synthesized (its money alarms watch
+   * Lambdas that do not exist). The escrow, payments, ledger, audit and idempotency tables stay, with their
+   * grants on the Lambdas that remain (account deletion reads their names at startup). Default true: the
+   * variable is not set and nothing changes. Set here, not with `-c`: the CI deploy passes only `environment`.
+   * It cannot be false with `enableTelebirrLive` or where isProd is true (synth fails).
+   */
+  readonly paymentsEnabled?: boolean;
+  /**
+   * WC-281 (specs/contracts/lite-mode.md): false is the Lite release, without Fayda. The API stack then
+   * leaves out the auth-fayda-verify Lambda, the Fayda mock and the routes `/auth/fayda-verify`,
+   * `/auth/fayda-start`, `/user/fayda-start` and `/user/fayda-link`, and sets FAYDA_REQUIRED=false on every
+   * server Lambda. `/<prefix>/fayda/signing-secret` and FAYDA_SIGNING_SECRET_ARN on register and verify-otp
+   * stay: that secret is also the OTP HMAC key. `faydaMode` is then ignored. Default true: the variable is
+   * not set and nothing changes. It cannot be false where isProd is true (synth fails).
+   */
+  readonly faydaEnabled?: boolean;
 }
 
 export const environments: Record<string, EnvironmentConfig> = {
@@ -235,6 +257,12 @@ export const environments: Record<string, EnvironmentConfig> = {
     name: 'dev',
     region: 'eu-north-1',
     isProd: false,
+    // WC-281: on the release/lite branch the dev environment is the Lite release (owner's decision,
+    // 2026-12-25): no escrow, no Fayda. The same user pool, tables, secrets and FCM app as before. The
+    // money and Fayda settings below stay as on main, so merges stay small; they have no effect while
+    // these two are false (COMMITMENTS_ENABLED is forced off, faydaMode is ignored).
+    paymentsEnabled: false,
+    faydaEnabled: false,
     // No dashboard or alarms in dev, to save the CloudWatch cost (owner's decision, 2026-11-11).
     // `-c monitoringEnabled=true` brings them back for one deploy, e.g. for the synthetic alarm scripts.
     monitoringEnabled: false,
@@ -357,3 +385,22 @@ export const environments: Record<string, EnvironmentConfig> = {
     },
   },
 };
+
+/**
+ * The configuration of the environment a deploy names with `-c environment=<name>`. No name is dev,
+ * as before. A name that is not in `environments` is refused: falling back to dev would deploy the dev
+ * stacks for a typo such as `-c environment=stagin`, or for a name such as `lite` that has no entry
+ * (WC-281: Lite reuses dev, it is not an environment of its own).
+ */
+export function resolveEnvironment(name: unknown): EnvironmentConfig {
+  if (name === undefined || name === null || name === '') {
+    return environments['dev'];
+  }
+  const key = String(name);
+  if (!Object.prototype.hasOwnProperty.call(environments, key)) {
+    throw new Error(
+      `Unknown environment '${key}'. Use one of: ${Object.keys(environments).join(', ')}.`,
+    );
+  }
+  return environments[key];
+}

@@ -1,7 +1,7 @@
 # Lite Mode Contract (no Fayda, no escrow, meet-and-talk marketplace)
 
 ## Version
-1.0.0
+1.1.0
 
 ## Parties
 - **Mobile / Web** (client): built with the compile-time define `LITE=true`. Mobile and web are a platform pair and ship together.
@@ -58,7 +58,7 @@ accepted → settled | cancelled
 
 | Transition | Who | Notes |
 |---|---|---|
-| create (`created`) | Buyer | No `tripId`: refused with `ORDER_TRIP_NOT_ALLOWED`. Commission is 0, `orderTotal` = quantity x price. Other create rules unchanged (buyer role, named profile, listing exists and is active, risk tier not CRITICAL, counterparty not restricted). |
+| create (`created`) | Buyer | No `tripId`: refused with `ORDER_TRIP_NOT_ALLOWED`. Commission is 0, `orderTotal` = quantity x price. Other create rules unchanged (buyer role, named profile, listing exists and is active, risk tier not CRITICAL, counterparty not restricted). Refused with `ORDER_BLOCKED` when the farmer has blocked the buyer, and with `ORDER_RATE_LIMITED` past 20 requests per buyer per UTC day (1.1.0). |
 | `created → accepted` | Farmer | Reserves no stock. The farmer edits the listing quantity or closes the listing. |
 | `created → rejected` | Farmer | `rejectionReason` as today. |
 | `created → cancelled` | Buyer | `cancelReason: buyer_withdrew` when none is sent, `cancelledBy: buyer`. |
@@ -98,7 +98,9 @@ POST /contact/reveal            (authenticated, buyer role)
 - Asking again for a listing already revealed the same day costs no quota.
 - Every reveal that returns a number writes a transaction-audit row `contact_revealed` (buyer id, listing type and id, owner id, no phone). A reveal that cannot be audited returns no number.
 - Needs a connection. The client keeps the revealed number on the device for that listing only, so the Call button works offline afterwards. The startup purge of other users' listing phones does not run in Lite.
-- On a request, the buyer and the farmer each get the other's phone on the order response from `created` on.
+- On a request, the buyer and the farmer each get the other's phone on the order response only while it is `accepted` or `settled` (1.1.0): the farmer's accept is the consent. Before that the buyer uses the reveal call on the listing, which is counted and audited, so a request is never a way around the reveal quota. No phone is returned when either party has blocked the other.
+- The reveal route sits behind the same per-user, per-minute limiter as `/sync`.
+- A reveal needs the listing to be active. So does the first message a buyer sends on a crop or trip thread; the owner's replies and later messages on an existing thread are not affected.
 
 ## 4. Chat
 
@@ -127,7 +129,7 @@ POST /contact/reveal            (authenticated, buyer role)
 
 ## 7. What goes quiet
 
-KYC and Fayda step-up checks, payer and payment fraud rules, clean-delivery credits, conduct stamps, reputation events that need `settled` money or commitment fields. Listing, velocity, price, role probing and listing-report rules still run. A CRITICAL risk tier still blocks new listings, trips and requests.
+KYC and Fayda step-up checks, payer and payment fraud rules, clean-delivery credits, conduct stamps, and every reputation event: the reputation stream writes nothing in Lite (1.1.0), because a `settled` request moves no money and two accounts could trade completions for credit. Listing, velocity, price, role probing and listing-report rules still run. A CRITICAL risk tier still blocks new listings, trips and requests.
 
 ## Invariants
 
@@ -139,4 +141,5 @@ KYC and Fayda step-up checks, payer and payment fraud rules, clean-delivery cred
 
 ## Changelog
 
+- 1.1.0 (2026-12-25): after the server review. Request phones only at `accepted` and `settled`, none when blocked; a blocked buyer cannot send a request; 20 requests per buyer per day; the reveal route is rate limited per minute; a buyer's first listing message needs an active listing; the reputation stream is silent; the message caps fail closed.
 - 1.0.0 (2026-12-25): first version.

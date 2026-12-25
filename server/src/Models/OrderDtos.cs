@@ -238,6 +238,9 @@ public sealed record OrderDto
     /// <summary>ESC-15: the party at fault for the failed order, for reputation; <c>none</c> when nobody is.</summary>
     public string? FaultParty { get; init; }
 
+    /// <summary>WC-281 (lite-mode.md section 2): when a request was completed. Only set in Lite.</summary>
+    public string? SettledAt { get; init; }
+
     /// <summary>
     /// ESC-34: the pickup judgement of an order accepted with <c>pickupClassification</c> on:
     /// <c>pending</c> until the order cron judges it at <c>pickupDeadlineAt</c>, then <c>scanned</c>,

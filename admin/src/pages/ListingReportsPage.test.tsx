@@ -123,6 +123,37 @@ describe("ListingReportsPage", () => {
     expect(within(trip).getByText("1 report(s)")).toBeTruthy();
   });
 
+  /* lite-mode.md section 5: a report about a user sits in the same queue. The server answers found=false
+   * and puts the reported user's id in ownerId. */
+  it("shows a report about a user as a user report linked to that user, not as a missing listing", () => {
+    mocks.reports.data = pages({
+      reports: [report({ listingId: "farmer-9", listingType: "user", ownerId: "farmer-9", reporterId: "buyer-3", reason: "scam" })],
+      listings: [{ listingId: "farmer-9", listingType: "user", found: false }],
+    });
+
+    renderPage();
+
+    const group = screen.getByRole("region", { name: "User report farmer-9" });
+    expect(within(group).getByText("User report")).toBeTruthy();
+    expect(within(group).getByText("Reported user:")).toBeTruthy();
+    expect(within(group).getByRole("link", { name: "farmer-9" }).getAttribute("href")).toBe("/users/farmer-9");
+    expect(within(group).getByRole("link", { name: "buyer-3" }).getAttribute("href")).toBe("/users/buyer-3");
+    expect(within(group).getByText("Looks like a scam")).toBeTruthy();
+    expect(within(group).queryByText("This listing no longer exists, or could not be read.")).toBeNull();
+    expect(within(group).queryByText("Owner:")).toBeNull();
+  });
+
+  it("decides a user report under the reported user's id", async () => {
+    mocks.reports.data = pages({
+      reports: [report({ listingId: "farmer-9", listingType: "user", ownerId: "farmer-9", reporterId: "buyer-3" })],
+      listings: [{ listingId: "farmer-9", listingType: "user", found: false }],
+    });
+    renderPage();
+
+    await userEvent.click(screen.getByRole("button", { name: "Mark actioned" }));
+    expect(mocks.mutate.mock.calls[0][0]).toEqual({ listingId: "farmer-9", decision: "actioned", note: undefined });
+  });
+
   it("decides a listing's reports with the note and says how many", async () => {
     mocks.reports.data = pages({ reports: [report(), report({ reporterId: "buyer-2" })], listings: [cropListing] });
     mocks.mutate.mockImplementation((_vars, opts) => {

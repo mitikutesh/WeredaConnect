@@ -512,3 +512,23 @@ describe("manual strings exist in every locale", () => {
     });
   }
 });
+
+/* Lite mode (specs/contracts/lite-mode.md): the keys only a Lite build or a user report reads. */
+describe("Lite mode strings exist in every locale", () => {
+  const liteKeys = [
+    "dashboard.totalUsers",
+    "dashboard.farmers",
+    "dashboard.truckers",
+    "dashboard.buyers",
+    "dashboard.activeListings",
+    "dashboard.requests",
+    "fraud.subtitleLite",
+    "listingReports.user",
+    "listingReports.reportedUser",
+  ];
+  for (const locale of locales) {
+    it(`${locale} has every Lite key`, () => {
+      expect(liteKeys.filter((key) => t(key, locale) === key)).toEqual([]);
+    });
+  }
+});

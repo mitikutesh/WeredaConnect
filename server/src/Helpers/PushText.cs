@@ -28,7 +28,7 @@ namespace WeredaConnect.Server.Helpers;
 /// Never a phone number: names are scrubbed of digit runs before they are placed. The body is
 /// capped below 140 characters.
 /// </summary>
-public static class PushText
+public static partial class PushText
 {
     public static readonly IReadOnlyList<string> Languages = new[] { "en", "am", "om" };
 

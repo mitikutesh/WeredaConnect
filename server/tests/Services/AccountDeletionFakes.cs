@@ -308,6 +308,25 @@ internal sealed class FakeAccountDeletionRepository : IAccountDeletionRepository
         return Task.FromResult(true);
     }
 
+    // WC-281: the Lite cancel of an open request (created or accepted).
+    public Task<bool> TryCancelRequestAsync(Dictionary<string, object> order, string now)
+    {
+        Hit(nameof(TryCancelRequestAsync));
+        var stored = Orders.First(o => Text(o, "orderId") == Text(order, "orderId"));
+        if (!AccountDeletionPolicy.IsOpenRequestStatus(Text(stored, "status"))
+            || AccountDeletionPolicy.Number(stored, "version") != AccountDeletionPolicy.Number(order, "version"))
+        {
+            return Task.FromResult(false);
+        }
+
+        stored["status"] = "cancelled";
+        stored["cancelReason"] = AccountDeletionPolicy.CancelReason;
+        stored["cancelledBy"] = "system";
+        stored["cancelledAt"] = now;
+        stored["version"] = ((AccountDeletionPolicy.Number(stored, "version") ?? 0) + 1).ToString();
+        return Task.FromResult(true);
+    }
+
     // ── step 10 ──
 
     public Task<bool> ScrubOrderAsync(Dictionary<string, object> order, IReadOnlyCollection<string> roles, string now)

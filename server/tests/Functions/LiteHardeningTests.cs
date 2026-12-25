@@ -1,0 +1,352 @@
+using System.Text.Json;
+using Amazon.DynamoDBv2.Model;
+using Amazon.Lambda.APIGatewayEvents;
+using FluentAssertions;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
+using WeredaConnect.Server.Data;
+using WeredaConnect.Server.Functions;
+using WeredaConnect.Server.Models;
+using WeredaConnect.Server.RateLimiting;
+using WeredaConnect.Server.Services;
+using Xunit;
+
+namespace WeredaConnect.Server.Tests.Functions;
+
+/// <summary>
+/// WC-281 (specs/contracts/lite-mode.md 1.1.0): what the server review tightened. A request is no way
+/// around a block or a quota, a dead listing takes no new conversation, the contact checks read a
+/// bounded number of rows, the caps fail closed, and an order from the full app keeps its rules.
+/// </summary>
+public class LiteHardeningTests : LiteSyncTestBase
+{
+    private static Dictionary<string, object> RequestData() => new()
+    {
+        { "buyerId", BuyerId }, { "farmerId", FarmerId }, { "listingId", CropId },
+        { "buyerName", "Selam Traders" }, { "farmerName", "Abebe Kebede" },
+        { "cropType", "teff" }, { "quantity", 5 }, { "pricePerUnit", 45.5 }
+    };
+
+    private Task<JsonElement> CreateRequestAsync(SyncFunction? function = null)
+        => RunAsync(BuyerId, "buyer", Op("order", OrderId, "create", RequestData()), function);
+
+    // ===== a request: block and day cap =====
+
+    [Fact]
+    public async Task ABuyerTheFarmerBlocked_CannotSendARequest()
+    {
+        Blocks(FarmerId, BuyerId);
+
+        var result = await CreateRequestAsync();
+
+        StatusOf(result).Should().Be("error");
+        MessageOf(result).Should().StartWith("ORDER_BLOCKED:");
+        await Orders.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
+        // A refused request costs no quota.
+        await Limits.DidNotReceive().IncrementAsync(Arg.Is<string>(k => k.StartsWith("ORDER_REQUEST_DAY#")), Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task ABuyerSomeoneElseBlocked_StillSendsARequest()
+    {
+        Blocks(OtherFarmerId, BuyerId);
+        Blocks(BuyerId, FarmerId);
+
+        StatusOf(await CreateRequestAsync()).Should().Be("success");
+    }
+
+    [Fact]
+    public async Task ARequest_CountsOnTheBuyersUtcDay()
+    {
+        await CreateRequestAsync();
+
+        await Limits.Received(1).IncrementAsync("ORDER_REQUEST_DAY#buyer-1#2026-12-20", Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task TheTwentyFirstRequestOfADay_IsRefused()
+    {
+        Limits.IncrementAsync(Arg.Is<string>(k => k.StartsWith("ORDER_REQUEST_DAY#")), Arg.Any<int>()).Returns(20);
+        StatusOf(await CreateRequestAsync()).Should().Be("success");
+
+        Limits.IncrementAsync(Arg.Is<string>(k => k.StartsWith("ORDER_REQUEST_DAY#")), Arg.Any<int>()).Returns(21);
+        var refused = await CreateRequestAsync();
+
+        MessageOf(refused).Should().StartWith("ORDER_RATE_LIMITED:");
+        await Orders.Received(1).CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
+    }
+
+    [Fact]
+    public async Task AResentRequest_CostsNoQuota()
+    {
+        RequestIn("created");
+        Orders.CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>())
+            .Returns(AuthResult<Dictionary<string, object>>.Failure(409, "SYNC_CONFLICT", "exists"));
+
+        var result = await CreateRequestAsync();
+
+        StatusOf(result).Should().Be("conflict");
+        await Limits.DidNotReceive().IncrementAsync(Arg.Is<string>(k => k.StartsWith("ORDER_REQUEST_DAY#")), Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task WithoutTheCounterTable_NoRequestIsWritten_AndTheClientRetries()
+    {
+        var function = new SyncFunction(SyncMeta, Crops, Dynamo, TripsTable, DeliveriesTable,
+            userRepo: Users, orderRepo: Orders, messageRepo: Messages)
+        {
+            PaymentsEnabled = false
+        };
+
+        var result = await CreateRequestAsync(function);
+
+        StatusOf(result).Should().Be("error");
+        // No permanent prefix: the client keeps the request and retries.
+        MessageOf(result).Should().NotContain(":");
+        await Orders.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
+    }
+
+    [Fact]
+    public async Task WhenTheCounterFails_NoRequestIsWritten()
+    {
+        Limits.IncrementAsync(Arg.Is<string>(k => k.StartsWith("ORDER_REQUEST_DAY#")), Arg.Any<int>())
+            .ThrowsAsync(new InvalidOperationException("throttled"));
+
+        var result = await CreateRequestAsync();
+
+        StatusOf(result).Should().Be("error");
+        MessageOf(result).Should().NotContain(":");
+        await Orders.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
+    }
+
+    [Fact]
+    public async Task InTheFullApp_AnOrderIsNeitherBlockedNorCounted()
+    {
+        Blocks(FarmerId, BuyerId);
+
+        var result = await CreateRequestAsync(Build(paymentsEnabled: true));
+
+        result.ToString().Should().NotContain("ORDER_BLOCKED").And.NotContain("ORDER_RATE_LIMITED");
+        await Limits.DidNotReceive().IncrementAsync(Arg.Is<string>(k => k.StartsWith("ORDER_REQUEST_DAY#")), Arg.Any<int>());
+    }
+
+    // ===== chat: the first message needs an active listing =====
+
+    [Theory]
+    [InlineData("deleted")]
+    [InlineData("sold")]
+    public async Task ABuyersFirstMessage_OnADeletedOrInactiveCrop_IsRefused(string status)
+    {
+        CropRow!["status"] = status;
+
+        var result = await RunAsync(BuyerId, "buyer", MessageOp("crop", CropId, BuyerId, FarmerId));
+
+        StatusOf(result).Should().Be("error");
+        MessageOf(result).Should().Be(SyncFunction.LiteListingInactiveMessage);
+        await NoMessageStored();
+    }
+
+    [Fact]
+    public async Task ABuyersFirstMessage_OnATripThatIsNotOpen_IsRefused()
+    {
+        TripRow!["status"] = new AttributeValue { S = "completed" };
+
+        var result = await RunAsync(BuyerId, "buyer", MessageOp("trip", TripId, BuyerId, TruckerId));
+
+        MessageOf(result).Should().Be(SyncFunction.LiteListingInactiveMessage);
+        await NoMessageStored();
+    }
+
+    [Fact]
+    public async Task AnExistingThread_GoesOnAfterTheListingIsDeleted_ForBothSides()
+    {
+        Stored("crop", CropId, BuyerId, FarmerId);
+        CropRow!["status"] = "deleted";
+
+        var buyer = await RunAsync(BuyerId, "buyer", MessageOp("crop", CropId, BuyerId, FarmerId));
+        var farmer = await RunAsync(FarmerId, "farmer", MessageOp("crop", CropId, FarmerId, BuyerId));
+
+        StatusOf(buyer).Should().Be("success", buyer.ToString());
+        StatusOf(farmer).Should().Be("success", farmer.ToString());
+    }
+
+    [Fact]
+    public async Task ASecondBuyer_CannotStartOnTheDeletedListing_WhileTheFirstThreadGoesOn()
+    {
+        Stored("crop", CropId, BuyerId, FarmerId);
+        CropRow!["status"] = "deleted";
+
+        var result = await RunAsync(OtherBuyerId, "buyer", MessageOp("crop", CropId, OtherBuyerId, FarmerId));
+
+        MessageOf(result).Should().Be(SyncFunction.LiteListingInactiveMessage);
+    }
+
+    // ===== chat: the owner's reply does not depend on how recent the buyer's message is =====
+
+    [Fact]
+    public async Task TheOwner_StillRepliesAfterHundredsOfTheirOwnMessages_WithOneRead()
+    {
+        Stored("crop", CropId, BuyerId, FarmerId);
+        for (var i = 0; i < 400; i++)
+        {
+            Stored("crop", CropId, FarmerId, BuyerId, $"msg-own-{i}");
+        }
+
+        var result = await RunAsync(FarmerId, "farmer", MessageOp("crop", CropId, FarmerId, BuyerId));
+
+        StatusOf(result).Should().Be("success", result.ToString());
+        // The buyer always starts, so the oldest page holds their message: one page, no paging.
+        await Messages.Received(1).QueryOldestInConversationAsync(
+            ConversationId("crop", CropId, BuyerId, FarmerId), 30);
+        await Messages.DidNotReceive().QueryByConversationAsync(
+            Arg.Any<string>(), Arg.Any<int>(), Arg.Is<Dictionary<string, AttributeValue>?>(k => k != null));
+    }
+
+    // ===== caps fail closed =====
+
+    [Fact]
+    public async Task WithoutTheCounterTable_NoMessageIsStored_AndTheClientRetries()
+    {
+        var function = new SyncFunction(SyncMeta, Crops, Dynamo, TripsTable, DeliveriesTable,
+            userRepo: Users, orderRepo: Orders, messageRepo: Messages)
+        {
+            PaymentsEnabled = false
+        };
+
+        var result = await RunAsync(BuyerId, "buyer", MessageOp("crop", CropId, BuyerId, FarmerId), function);
+
+        StatusOf(result).Should().Be("error");
+        MessageOf(result).Should().NotContain(":");
+        await NoMessageStored();
+    }
+
+    // ===== report a user: the contact check is bounded =====
+
+    private static SyncOperationRequest UserReport(string reporter, string reported)
+        => Op("listing_report", $"user#{reported}", "create", new Dictionary<string, object>
+        {
+            { "listingType", "user" }, { "listingId", reported }, { "reason", "scam" }
+        }, reporter);
+
+    [Fact]
+    public async Task TheContactCheck_LooksAtABoundedNumberOfMessages_NeverTheWholeInbox()
+    {
+        Stored("crop", CropId, BuyerId, FarmerId);
+
+        var result = await RunAsync(FarmerId, "farmer", UserReport(FarmerId, BuyerId));
+
+        StatusOf(result).Should().Be("success", result.ToString());
+        await Messages.Received(1).HasRecentMessageFromAsync(FarmerId, BuyerId, SyncFunction.LiteReportMessagesEvaluated);
+        SyncFunction.LiteReportMessagesEvaluated.Should().BeLessThanOrEqualTo(1000);
+        await Messages.DidNotReceive().QueryByRecipientSinceAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>());
+        await Messages.DidNotReceive().QueryBySenderSinceAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task WithoutAMessageOrARequest_TheReportIsRefused_AfterABoundedNumberOfReads()
+    {
+        // The reporter has more requests than the check will ever page through.
+        Orders.QueryOrdersAsync(
+                Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<Dictionary<string, AttributeValue>?>())
+            .Returns((new List<Dictionary<string, object>>(),
+                (Dictionary<string, AttributeValue>?)new Dictionary<string, AttributeValue> { ["orderId"] = new() { S = "more" } }));
+
+        var result = await RunAsync(FarmerId, "farmer", UserReport(FarmerId, OtherBuyerId));
+
+        MessageOf(result).Should().StartWith("SYNC_VALIDATION:");
+        WrittenReports.Should().BeEmpty();
+        Orders.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IOrderRepository.QueryOrdersAsync))
+            .Should().BeLessThanOrEqualTo(10);
+    }
+
+    // ===== reveal: behind the per-minute limiter =====
+
+    private static APIGatewayProxyRequest Reveal() => new()
+    {
+        HttpMethod = "POST",
+        Path = "/contact/reveal",
+        Body = "{\"listingType\":\"crop\",\"listingId\":\"crop-1\"}",
+        RequestContext = new APIGatewayProxyRequest.ProxyRequestContext
+        {
+            Authorizer = new APIGatewayCustomAuthorizerContext { { "userId", BuyerId }, { "custom:role", "buyer" } }
+        }
+    };
+
+    private SyncFunction WithLimiter(IRateLimitService limiter) =>
+        new(SyncMeta, Crops, Dynamo, TripsTable, DeliveriesTable,
+            userRepo: Users, orderRepo: Orders, transactionAuditRepo: Audit, messageRepo: Messages,
+            rateLimitService: limiter)
+        {
+            PaymentsEnabled = false,
+            ReportRateLimits = Limits,
+            ReportClock = () => Now
+        };
+
+    [Fact]
+    public async Task AReveal_PastThePerMinuteLimit_Is429_AndNothingIsRead()
+    {
+        var limiter = Substitute.For<IRateLimitService>();
+        limiter.CheckSyncAllowedAsync(BuyerId)
+            .Returns(AuthResult<bool>.Failure(429, "SYNC_RATE_LIMITED", "Too many requests.", retryAfterSeconds: 60));
+
+        var response = await WithLimiter(limiter).FunctionHandler(Reveal(), Context);
+
+        response.StatusCode.Should().Be(429);
+        response.Body.Should().NotContain("+251");
+        await limiter.DidNotReceive().RecordSyncAsync(Arg.Any<string>());
+        await Users.DidNotReceive().GetUserByIdAsync(Arg.Any<string>(), Arg.Any<bool>());
+        await Audit.DidNotReceive().AppendAsync(Arg.Any<Dictionary<string, object>>());
+    }
+
+    [Fact]
+    public async Task AnAllowedReveal_CountsInTheSameWindowAsSync()
+    {
+        var limiter = Substitute.For<IRateLimitService>();
+        limiter.CheckSyncAllowedAsync(BuyerId).Returns(AuthResult<bool>.Success(true));
+
+        var response = await WithLimiter(limiter).FunctionHandler(Reveal(), Context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        await limiter.Received(1).RecordSyncAsync(BuyerId);
+    }
+
+    // ===== an order from the full app keeps the full rule =====
+
+    private async Task<JsonElement> DeleteListingWith(Dictionary<string, object> order)
+    {
+        Orders.QueryByListingAsync(CropId).Returns(new List<Dictionary<string, object>> { order });
+        Crops.DeleteAsync(CropId, 1).Returns(AuthResult<Dictionary<string, object>>.Success(
+            new Dictionary<string, object> { { "cropId", CropId }, { "status", "deleted" }, { "version", "2" } }));
+        return await RunAsync(FarmerId, "farmer",
+            Op("crop_listing", CropId, "delete", new Dictionary<string, object> { { "version", 1 } }, FarmerId));
+    }
+
+    [Theory]
+    [InlineData("funded", null)]
+    [InlineData("payment_submitted", null)]
+    [InlineData("accepted", "2026-12-01T08:00:00Z")]
+    public async Task AnOrderOfTheFullAppThatHoldsMoney_StillBlocksDeletingItsListing(string status, string? paymentVerifiedAt)
+    {
+        var order = new Dictionary<string, object> { { "orderId", OrderId }, { "listingId", CropId }, { "status", status } };
+        if (paymentVerifiedAt != null)
+        {
+            order["paymentVerifiedAt"] = paymentVerifiedAt;
+        }
+
+        var result = await DeleteListingWith(order);
+
+        StatusOf(result).Should().Be("error");
+        result.ToString().Should().Contain("order(s) in progress");
+        await Crops.DidNotReceive().DeleteAsync(Arg.Any<string>(), Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task AnAcceptedRequest_WithoutAnyPaymentMark_DoesNotBlockDeletingItsListing()
+    {
+        var result = await DeleteListingWith(
+            new Dictionary<string, object> { { "orderId", OrderId }, { "listingId", CropId }, { "status", "accepted" } });
+
+        StatusOf(result).Should().Be("success", result.ToString());
+    }
+}

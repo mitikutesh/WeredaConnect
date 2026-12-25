@@ -18,7 +18,7 @@ public partial class SyncFunction
     /// that holds a phone number is refused with <c>ORDER_CONTACT_IN_TEXT</c> and nothing is
     /// written. Null when the create may go on.
     /// </summary>
-    private static SyncOperationResult? ApplyCreateDropoffNote(SyncOperationRequest operation)
+    private SyncOperationResult? ApplyCreateDropoffNote(SyncOperationRequest operation)
     {
         var data = operation.Data!;
         if (!data.TryGetValue(OrderDropoffNote.Field, out var raw))
@@ -33,7 +33,7 @@ public partial class SyncFunction
             return null;
         }
 
-        if (ContactInText.ContainsPhoneNumber(note))
+        if (!Lite && ContactInText.ContainsPhoneNumber(note))
         {
             return DropoffNoteContactRefusal(operation);
         }
@@ -88,7 +88,7 @@ public partial class SyncFunction
             return await DropoffNoteNotBuyerAsync(operation, callerId, context);
         }
 
-        if (ContactInText.ContainsPhoneNumber(note))
+        if (!Lite && ContactInText.ContainsPhoneNumber(note))
         {
             return DropoffNoteContactRefusal(operation);
         }

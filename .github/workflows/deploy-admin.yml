@@ -59,6 +59,8 @@ jobs:
           VITE_COGNITO_ADMIN_USER_POOL_ID: ${{ secrets.COGNITO_ADMIN_USER_POOL_ID }}
           VITE_COGNITO_ADMIN_CLIENT_ID: ${{ secrets.COGNITO_ADMIN_CLIENT_ID }}
           VITE_COGNITO_REGION: ${{ secrets.COGNITO_REGION }}
+          # Lite (specs/contracts/lite-mode.md): the dev environment runs the Lite release, without the money pages.
+          VITE_LITE: ${{ (github.event.inputs.environment || 'dev') == 'dev' && 'true' || 'false' }}
 
       - name: Set AWS region
         id: region

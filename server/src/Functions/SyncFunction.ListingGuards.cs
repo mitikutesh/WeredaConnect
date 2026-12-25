@@ -57,7 +57,10 @@ public partial class SyncFunction
             };
         }
 
-        var holding = orders.Count(o => ListingHoldingOrderStatuses.Contains(ItemString(o, "status")));
+        // WC-281 (lite-mode.md section 2): no request blocks deleting a listing. An order from the
+        // full app that may hold money (a Lite deployment can share its tables) still does.
+        var holding = orders.Count(o => ListingHoldingOrderStatuses.Contains(ItemString(o, "status"))
+                                        && (!Lite || LiteRequests.IsLegacyMoneyOrder(o)));
         if (holding == 0)
         {
             return null;

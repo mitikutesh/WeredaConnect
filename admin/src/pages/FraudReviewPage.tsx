@@ -12,6 +12,7 @@ import {
   type HeldExitResult,
 } from "@/hooks/useQuery";
 import { formatDateTime, formatETB, type Locale } from "@/lib/i18n";
+import { isLite } from "@/lib/lite";
 import { partyName } from "@/lib/user";
 
 const severityVariant: Record<string, "danger" | "warning" | "default"> = {
@@ -130,8 +131,10 @@ function advisoryLabels(row: SignalRow): AdvisoryLabel[] {
   );
 }
 
-/** Where the admin app shows the record behind a label, when it has such a page. */
-function advisoryLabelLink(l: AdvisoryLabel): string | null {
+/** Where the admin app shows the record behind a label, when it has such a page. Lite has no
+ * transaction or escrow page (lite-mode.md), so only a user is linked there. */
+function advisoryLabelLink(l: AdvisoryLabel, lite: boolean): string | null {
+  if (lite) return l.entityType === "user" ? `/users/${encodeURIComponent(l.entityId)}` : null;
   if (l.orderId) return `/transactions/${encodeURIComponent(l.orderId)}`;
   if (l.entityType === "escrow") return `/escrows/${encodeURIComponent(l.entityId)}`;
   if (l.entityType === "user") return `/users/${encodeURIComponent(l.entityId)}`;
@@ -218,6 +221,9 @@ function Alert({ children }: { children: string }) {
 export function FraudReviewPage() {
   const { t, locale } = useLocale();
   const [tab, setTab] = useState<Tab>("pending");
+  // Lite (lite-mode.md): no escrow, so no held queue and no release or refund. The signals stay: listing,
+  // velocity, price and report rules still write them, and a CRITICAL tier still blocks the user.
+  const lite = isLite();
 
   const tabButton = (value: Tab, label: string) => (
     <button
@@ -235,16 +241,16 @@ export function FraudReviewPage() {
   return (
     <div>
       <h2 className="text-[28px] font-extrabold leading-tight tracking-[-0.03em]">{t("fraud.title")}</h2>
-      <p className="mb-4 mt-1 max-w-3xl text-sm text-slate">{t("fraud.subtitle")}</p>
+      <p className="mb-4 mt-1 max-w-3xl text-sm text-slate">{t(lite ? "fraud.subtitleLite" : "fraud.subtitle")}</p>
       <div className="mb-4 flex flex-wrap gap-2">
         {tabButton("pending", t("fraud.tabPending"))}
         {tabButton("reviewed", t("fraud.tabReviewed"))}
-        {tabButton("held", t("fraud.tabHeld"))}
+        {!lite && tabButton("held", t("fraud.tabHeld"))}
       </div>
-      {tab === "held" ? (
+      {tab === "held" && !lite ? (
         <HeldEscrowQueue t={t} locale={locale} />
       ) : (
-        <SignalsByUser key={tab} status={tab} t={t} locale={locale} />
+        <SignalsByUser key={tab} status={tab === "held" ? "pending" : tab} t={t} locale={locale} />
       )}
     </div>
   );
@@ -253,6 +259,7 @@ export function FraudReviewPage() {
 function SignalsByUser({ status, t, locale }: { status: "pending" | "reviewed"; t: Translate; locale: Locale }) {
   const { data, isLoading, isError, hasNextPage, fetchNextPage, isFetchingNextPage } = useFraudSignals(status);
   const fraudAction = useFraudAction();
+  const lite = isLite();
 
   const groups = groupByUser(data?.pages ?? []);
   // FUP-202: a source user named when the loaded pages carry their name (their own signals are listed too).
@@ -317,7 +324,7 @@ function SignalsByUser({ status, t, locale }: { status: "pending" | "reviewed"; 
               {String(row.entityType ?? "")} {String(row.entityId)}
             </p>
           ) : null}
-          {row.orderId ? (
+          {row.orderId && !lite ? (
             <Link to={`/transactions/${String(row.orderId)}`} className="text-xs text-ink underline decoration-field underline-offset-2 hover:decoration-ink">
               {t("fraud.timeline")}
             </Link>
@@ -434,6 +441,14 @@ function SignalsByUser({ status, t, locale }: { status: "pending" | "reviewed"; 
       );
     }
     const escrows = r.openEscrows ?? [];
+    if (lite) {
+      return (
+        <div className="space-y-2">
+          <p>{fill(t("fraud.result_reject"), { userId: r.userId ?? "" })}</p>
+          {r.sessionsEnded === false && <p className="text-orange-ink">{t("fraud.result_sessionsNotEnded")}</p>}
+        </div>
+      );
+    }
     return (
       <div className="space-y-2">
         <p>{fill(t("fraud.result_reject"), { userId: r.userId ?? "" })}</p>
@@ -508,7 +523,7 @@ function SignalsByUser({ status, t, locale }: { status: "pending" | "reviewed"; 
             <p className="font-medium">{t("fraud.aiLabels")}</p>
             <ul aria-label={t("fraud.aiLabels")} className="mt-1 space-y-0.5">
               {labels.map((l) => {
-                const to = advisoryLabelLink(l);
+                const to = advisoryLabelLink(l, lite);
                 return (
                   <li key={l.label} className="break-all">
                     <span className="font-mono">{l.label}</span>

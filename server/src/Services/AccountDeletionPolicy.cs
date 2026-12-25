@@ -87,6 +87,23 @@ public static class AccountDeletionPolicy
         };
     }
 
+    /// <summary>
+    /// WC-281 (lite-mode.md section 2): the blocker type of an order when <c>PAYMENTS_ENABLED</c> is
+    /// <c>false</c>. No status of a request blocks (an open one is cancelled instead,
+    /// <see cref="IsOpenRequestStatus"/>). A row from the full app that may hold money
+    /// (<paramref name="legacyMoney"/>, <see cref="Helpers.LiteRequests.IsLegacyMoneyOrder"/>: a status
+    /// no request has, or a payment mark on an <c>accepted</c> order) keeps the full rule, so money is
+    /// never orphaned.
+    /// </summary>
+    public static string? LiteOrderBlockerType(string status, string role, bool buyerPaymentEvidence, bool legacyMoney)
+        => !legacyMoney && (Helpers.LiteRequests.Transitions.ContainsKey(status) || TerminalOrderStatuses.Contains(status))
+            ? null
+            : OrderBlockerType(status, role, buyerPaymentEvidence);
+
+    /// <summary>WC-281: the request statuses a Lite account deletion cancels (<c>created</c>, <c>accepted</c>).</summary>
+    public static bool IsOpenRequestStatus(string status)
+        => status is Helpers.LiteRequests.Created or Helpers.LiteRequests.Accepted;
+
     /// <summary>True when the order status cannot change any more (a GSI copy of it is current).</summary>
     public static bool IsTerminalOrderStatus(string status) => TerminalOrderStatuses.Contains(status);
 
