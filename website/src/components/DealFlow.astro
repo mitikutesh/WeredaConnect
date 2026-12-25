@@ -1,4 +1,6 @@
 ---
+// Lite (specs/contracts/lite-mode.md): how people meet through the app. The platform holds no money,
+// so the last step is the two people agreeing and paying each other directly.
 import type { Locale } from '../i18n';
 import { t } from '../i18n';
 import Icon, { type IconName } from './Icon.astro';
@@ -10,16 +12,16 @@ interface Props {
 
 const { locale } = Astro.props;
 
-const steps: IconName[] = ['wallet', 'truck', 'check', 'shieldCheck'];
+const steps: IconName[] = ['sprout', 'search', 'chat', 'users'];
 ---
 
-<section aria-labelledby="escrow-title" class="bg-ink px-6 py-24 text-white">
+<section aria-labelledby="deal-title" class="bg-ink px-6 py-24 text-white">
   <div class="mx-auto max-w-[1200px] flex flex-col gap-12">
     <SectionHeading
-      id="escrow-title"
-      eyebrow={t(locale, 'howItWorks.escrow.eyebrow')}
-      title={t(locale, 'howItWorks.escrow.heading')}
-      subtitle={t(locale, 'howItWorks.escrow.text')}
+      id="deal-title"
+      eyebrow={t(locale, 'howItWorks.deal.eyebrow')}
+      title={t(locale, 'howItWorks.deal.heading')}
+      subtitle={t(locale, 'howItWorks.deal.text')}
       onDark
     />
     <ol class="m-0 flex list-none flex-wrap items-stretch gap-4 p-0">
@@ -40,10 +42,10 @@ const steps: IconName[] = ['wallet', 'truck', 'check', 'shieldCheck'];
                 <Icon name={icon} size={22} />
               </span>
               <span class:list={['text-xs font-bold uppercase tracking-[0.1em]', last ? 'text-ink' : 'text-ink-muted']}>
-                {t(locale, 'howItWorks.escrow.step')} {n}
+                {t(locale, 'howItWorks.deal.step')} {n}
               </span>
-              <h3 class="m-0 text-lg font-bold">{t(locale, `howItWorks.escrow.step${n}.title`)}</h3>
-              <p class:list={['m-0 text-sm leading-[1.55]', last ? 'text-ink' : 'text-ink-muted']}>{t(locale, `howItWorks.escrow.step${n}.text`)}</p>
+              <h3 class="m-0 text-lg font-bold">{t(locale, `howItWorks.deal.step${n}.title`)}</h3>
+              <p class:list={['m-0 text-sm leading-[1.55]', last ? 'text-ink' : 'text-ink-muted']}>{t(locale, `howItWorks.deal.step${n}.text`)}</p>
             </li>
             {!last && (
               <li aria-hidden="true" class="flex w-6 flex-none items-center justify-center text-ink-muted">
@@ -54,5 +56,6 @@ const steps: IconName[] = ['wallet', 'truck', 'check', 'shieldCheck'];
         );
       })}
     </ol>
+    <p class="m-0 max-w-[720px] text-base leading-[1.6] text-ink-muted">{t(locale, 'howItWorks.deal.safety')}</p>
   </div>
 </section>

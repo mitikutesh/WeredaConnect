@@ -80,7 +80,13 @@
     "fraudFlags": "Mallattoo Gowwoomsaa Gamaaggamamu",
     "recentActivity": "Sochii Dhiyoo",
     "kpiCards": "Agarsiistuu Raawwii Ijoo",
-    "heldEscrows": "Eeskiroo Gamaaggama Irra Jiran"
+    "heldEscrows": "Eeskiroo Gamaaggama Irra Jiran",
+    "totalUsers": "Fayyadamtoota Waliigalaa",
+    "farmers": "Qonnaan Bultoota",
+    "truckers": "Konkolaachistoota",
+    "buyers": "Bittoota",
+    "activeListings": "Tarreewwan Hojjatamaa",
+    "requests": "Gaaffiiwwan"
   },
   "escrows": {
     "title": "Eeskiroo",
@@ -570,6 +576,8 @@
     "emptyDecided": "Gabaasni murtaa'e hin jiru.",
     "crop": "Tarree midhaanii",
     "trip": "Imala",
+    "user": "Gabaasa fayyadamaa",
+    "reportedUser": "Fayyadamaa gabaafame",
     "listingGone": "Tarreen kun hin jiru, ykn dubbifamuu hin dandeenye.",
     "route": "{from} irraa gara {to}",
     "departs": "{date} ka'a",
@@ -668,6 +676,7 @@
     "error_ADMIN_006": "Mallattoon kun hin argamne, ykn mallattoo miti. Fuula irra deebi'ii fe'i.",
     "error_ADMIN_007": "Fayyadamaan mallattoo kanaa hin argamne, kanaaf herregni tokkollee hin dhaabbanne. Mallattoon ammallee eeggataa jira.",
     "subtitle": "Mallattooleen fayyadamaadhaan walitti qabamanii, kan haaraan dursee, qabxii balaa fayyadamaa tokkoon tokkoo wajjin mul'atu. Eeskiroon gamaaggama gowwoomsaatiif qabaman gadhiisuu ykn deebisuuf tarree mataa isaanii keessatti eegu.",
+    "subtitleLite": "Mallattooleen fayyadamaadhaan walitti qabamanii, kan haaraan dursee, qabxii balaa fayyadamaa tokkoon tokkoo wajjin mul'atu.",
     "tabPending": "Kan gamaaggamamu",
     "tabReviewed": "Kan gamaaggamame",
     "tabHeld": "Eeskiroo qabaman",

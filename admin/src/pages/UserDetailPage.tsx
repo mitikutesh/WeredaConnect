@@ -7,6 +7,7 @@ import { useLocale } from "@/hooks/useLocale";
 import { useOlderProfileHistory, useUserDetail, useUserAction } from "@/hooks/useQuery";
 import { formatDate, formatDateTime } from "@/lib/i18n";
 import { olderCursorOf, profileHistoryPageOf, type ProfileHistoryPage } from "@/lib/profileHistory";
+import { isLite } from "@/lib/lite";
 import { isDeletedUser, userName, userPhone } from "@/lib/user";
 
 const FIELD_LABELS: Record<string, string> = {
@@ -116,6 +117,7 @@ export function UserDetailPage() {
   const { data, isLoading } = useUserDetail(id || "");
   const userAction = useUserAction();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const lite = isLite();
 
   const resp = data as Record<string, unknown> | undefined;
   const user = (resp?.user as Record<string, unknown>) || {};
@@ -195,19 +197,24 @@ export function UserDetailPage() {
             >
               {user.suspended ? t("users.activate") : t("users.suspend")}
             </button>
-            <button
-              onClick={() => handleAction("verify")}
-              className="rounded-[10px] bg-ink px-3 py-1.5 text-sm text-white"
-            >
-              {t("users.verify")}
-            </button>
+            {/* Verify sets faydaVerified. Lite has no Fayda (lite-mode.md), so the button is left out. */}
+            {!lite && (
+              <button
+                onClick={() => handleAction("verify")}
+                className="rounded-[10px] bg-ink px-3 py-1.5 text-sm text-white"
+              >
+                {t("users.verify")}
+              </button>
+            )}
           </div>
         </Card>
 
-        <Card>
-          <h3 className="mb-4 text-[15px] font-extrabold">{t("users.transactionHistory")}</h3>
-          <p className="text-sm text-slate">{t("common.noData")}</p>
-        </Card>
+        {!lite && (
+          <Card>
+            <h3 className="mb-4 text-[15px] font-extrabold">{t("users.transactionHistory")}</h3>
+            <p className="text-sm text-slate">{t("common.noData")}</p>
+          </Card>
+        )}
 
         <div className="lg:col-span-2">
           <ProfileHistory userId={id || ""} first={profileHistory} deleted={profileHistoryHidden} t={t} />
