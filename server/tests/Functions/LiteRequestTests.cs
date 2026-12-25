@@ -44,6 +44,25 @@ public class LiteRequestTests : LiteSyncTestBase
         CreatedOrder["status"].ToString().Should().Be("created");
     }
 
+    // The listing holds 10 quintals (1000 kg). No stock is reserved; the cap is the full app's.
+    [Fact]
+    public async Task Create_ForMoreThanTheListingHolds_IsRefused_NothingWritten()
+    {
+        var result = await RunAsync(BuyerId, "buyer", Op("order", OrderId, "create", CreateData(d => d["quantity"] = 1001)));
+
+        StatusOf(result).Should().Be("error", result.ToString());
+        MessageOf(result).Should().StartWith("ORDER_VALIDATION:").And.Contain("exceeds the listing stock");
+        CreatedOrder.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Create_ForAllTheListingHolds_IsAccepted()
+    {
+        var result = await RunAsync(BuyerId, "buyer", Op("order", OrderId, "create", CreateData(d => d["quantity"] = 1000)));
+
+        StatusOf(result).Should().Be("success", result.ToString());
+    }
+
     [Fact]
     public async Task Create_DropsThePaymentFields()
     {
@@ -286,6 +305,54 @@ public class LiteRequestTests : LiteSyncTestBase
         await NoOrderWritten();
     }
 
+    // An order of the full app that may hold money (tables shared with a deployment that took
+    // payments) is no request: closing it here would strand the money with no refund and no payout.
+    [Theory]
+    [InlineData("accepted", "paymentVerifiedAt", "cancelled", BuyerId, "buyer")]
+    [InlineData("accepted", "paymentVerifiedAt", "settled", BuyerId, "buyer")]
+    [InlineData("accepted", "paymentVerifiedAt", "cancelled", FarmerId, "farmer")]
+    [InlineData("accepted", "paymentVerifiedAt", "settled", FarmerId, "farmer")]
+    [InlineData("created", "cbeTransactionId", "accepted", FarmerId, "farmer")]
+    [InlineData("created", "cbeTransactionId", "rejected", FarmerId, "farmer")]
+    [InlineData("created", "paymentSubmittedAt", "cancelled", BuyerId, "buyer")]
+    [InlineData("funded", "paymentVerifiedAt", "cancelled", BuyerId, "buyer")]
+    public async Task AnOrderOfTheFullAppThatHoldsMoney_IsNotMovedByALiteWrite(
+        string from, string paymentMark, string to, string caller, string role)
+    {
+        RequestIn(from, o => o[paymentMark] = "2026-11-20T08:00:00.0000000Z");
+
+        var result = await RunAsync(caller, role, OrderUpdate(caller, new() { { "status", to } }));
+
+        StatusOf(result).Should().Be("error", result.ToString());
+        MessageOf(result).Should().StartWith("ORDER_STATUS_NOT_AVAILABLE:");
+        await NoOrderWritten();
+        AuditRows.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("accept")]
+    [InlineData("decline")]
+    public async Task TheFarmersResponse_OnAnOrderThatHoldsMoney_IsRefused(string command)
+    {
+        RequestIn("created", o => o["cbeTransactionId"] = "FT20261120");
+
+        var result = await RunAsync(FarmerId, "farmer", OrderUpdate(FarmerId, new() { { "farmerResponse", command } }));
+
+        MessageOf(result).Should().StartWith("ORDER_STATUS_NOT_AVAILABLE:");
+        await NoOrderWritten();
+    }
+
+    [Fact]
+    public async Task SomeoneWhoIsNotAParty_LearnsNothingAboutAnOrderThatHoldsMoney()
+    {
+        RequestIn("accepted", o => o["paymentVerifiedAt"] = "2026-11-20T08:00:00.0000000Z");
+
+        var result = await RunAsync(OtherBuyerId, "buyer", OrderUpdate(OtherBuyerId, new() { { "status", "cancelled" } }));
+
+        MessageOf(result).Should().StartWith("ORDER_UNAUTHORIZED:");
+        await NoOrderWritten();
+    }
+
     [Fact]
     public async Task ATruckersResponse_IsNotAvailable()
     {
@@ -396,6 +463,17 @@ public class LiteRequestTests : LiteSyncTestBase
         StatusOf(result).Should().Be("success", result.ToString());
         await Ratings.Received(1).CreateAsync($"{OrderId}:{FarmerId}", Arg.Any<Dictionary<string, object>>());
         Escrows.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnOrderTheFullAppSettled_IsStillRated()
+    {
+        RequestIn("settled", o => o["paymentVerifiedAt"] = "2026-11-20T08:00:00.0000000Z");
+
+        var result = await RunAsync(BuyerId, "buyer", RatingOp(BuyerId, FarmerId, "farmer"));
+
+        StatusOf(result).Should().Be("success", result.ToString());
+        await Ratings.Received(1).CreateAsync($"{OrderId}:{FarmerId}", Arg.Any<Dictionary<string, object>>());
     }
 
     [Fact]
