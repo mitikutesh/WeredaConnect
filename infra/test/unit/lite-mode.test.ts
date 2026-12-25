@@ -149,6 +149,25 @@ function danglingReferences(template: TemplateJson): string[] {
   return [...missing].sort();
 }
 
+type Statement = { Action: string | string[]; Resource: unknown };
+
+/**
+ * Every statement of the role policies under one construct id. A long default policy is split by CDK
+ * into the inline policy and managed "overflow" policies, so both types are read.
+ */
+function roleStatements(template: TemplateJson, owner: string): Statement[] {
+  const policies = Object.entries(template.Resources).filter(
+    ([id, r]) => (r.Type === 'AWS::IAM::Policy' || r.Type === 'AWS::IAM::ManagedPolicy') && id.startsWith(`${owner}ServiceRole`),
+  );
+  expect([owner, policies.length]).toEqual([owner, expect.any(Number)]);
+  expect(policies.length).toBeGreaterThanOrEqual(1);
+  return policies.flatMap(([, r]) => r.Properties.PolicyDocument.Statement as Statement[]);
+}
+
+/** The actions a role has on the resources whose ARN names one table. */
+const actionsOnTable = (statements: Statement[], table: string): string[] =>
+  statements.filter((s) => JSON.stringify(s.Resource).includes(table)).flatMap((s) => [s.Action].flat());
+
 const MONEY_LAMBDAS = ['escrow', 'escrow-cron', 'telebirr-webhook'];
 const FAYDA_LAMBDAS = ['auth-fayda-verify', 'fayda-mock'];
 const FAYDA_ROUTES = [
@@ -292,59 +311,60 @@ describe('WC-281: the dev (Lite) API stack', () => {
     Annotations.fromStack(lite.apiStack).hasNoError('*', Match.anyValue());
   });
 
-  test('POST /contact/reveal is behind the mobile authorizer, on the crops Lambda (provisional host)', () => {
+  test('POST /contact/reveal is behind the mobile authorizer, on the sync Lambda', () => {
     const route = (key: string) => {
       const found = ofType(lite.api, 'AWS::ApiGatewayV2::Route').filter((r) => r.Properties.RouteKey === key);
       expect([key, found.length]).toEqual([key, 1]);
       return found[0].Properties;
     };
     const reveal = route('POST /contact/reveal');
-    const crops = route('GET /crops');
+    const profile = route('GET /user/profile');
     expect(reveal.AuthorizationType).toBe('JWT');
-    // The same authorizer and the same integration as GET /crops: the user pool, the crops Lambda.
-    expect(reveal.AuthorizerId).toEqual(crops.AuthorizerId);
+    // The same authorizer and the same integration as GET /user/profile: the user pool, the sync Lambda.
+    expect(reveal.AuthorizerId).toEqual(profile.AuthorizerId);
     expect(reveal.AuthorizerId).not.toEqual(route('GET /admin/users').AuthorizerId);
-    expect(reveal.Target).toEqual(crops.Target);
+    expect(reveal.Target).toEqual(profile.Target);
+    expect(reveal.Target).toEqual(route('POST /sync').Target);
+    expect(reveal.Target).not.toEqual(route('GET /crops').Target);
   });
 
-  test('the contact reveal host has the table names and grants the reveal needs', () => {
-    const env = envOf(lite.api, 'wereda-connect-dev-crops');
+  test('the sync Lambda has the table names and grants the reveal needs, and the crops Lambda gained none', () => {
+    const env = envOf(lite.api, 'wereda-connect-dev-sync');
     for (const name of ['CROPS_TABLE', 'TRIPS_TABLE', 'USERS_TABLE', 'RATE_LIMITS_TABLE', 'TRANSACTION_AUDIT_TABLE']) {
       expect([name, env[name]]).toEqual([name, expect.anything()]);
     }
-    // In the full stack the crops Lambda knows the crops table only.
-    const fullEnv = envOf(full.api, 'wereda-connect-dev-crops');
+    const cropsEnv = envOf(lite.api, 'wereda-connect-dev-crops');
     for (const name of ['TRIPS_TABLE', 'USERS_TABLE', 'RATE_LIMITS_TABLE', 'TRANSACTION_AUDIT_TABLE']) {
-      expect([name, fullEnv[name]]).toEqual([name, undefined]);
+      expect([name, cropsEnv[name]]).toEqual([name, undefined]);
     }
 
-    const template = Template.fromJSON(lite.api);
-    const policies = Object.entries(template.findResources('AWS::IAM::Policy')).filter(([id]) =>
-      id.startsWith('CropFunction'),
-    );
-    expect(policies).toHaveLength(1);
-    const statements = policies[0][1].Properties.PolicyDocument.Statement as Array<{
-      Action: string | string[];
-      Resource: unknown;
-    }>;
-    const actionsOn = (table: string): string[] =>
-      statements
-        .filter((s) => JSON.stringify(s.Resource).includes(table))
-        .flatMap((s) => [s.Action].flat())
-        .sort();
-    expect(actionsOn('TripsTable')).toEqual(expect.arrayContaining(['dynamodb:GetItem', 'dynamodb:Query']));
-    expect(actionsOn('TripsTable')).not.toContain('dynamodb:PutItem');
-    expect(actionsOn('UsersTable')).toEqual(expect.arrayContaining(['dynamodb:GetItem']));
-    expect(actionsOn('UsersTable')).not.toContain('dynamodb:PutItem');
-    expect(actionsOn('UsersTable')).not.toContain('dynamodb:UpdateItem');
+    const statements = roleStatements(lite.api, 'SyncFunction');
+    const actionsOn = (table: string): string[] => actionsOnTable(statements, table);
+    for (const table of ['CropsTable', 'TripsTable', 'UsersTable']) {
+      expect([table, actionsOn(table)]).toEqual([table, expect.arrayContaining(['dynamodb:GetItem', 'dynamodb:Query'])]);
+    }
     expect(actionsOn('RateLimitsTable')).toEqual(
       expect.arrayContaining(['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem']),
     );
-    // Append only: the reveal writes its audit row and never reads the trail.
     expect(actionsOn('TransactionAuditTable')).toEqual(expect.arrayContaining(['dynamodb:PutItem']));
-    expect(actionsOn('TransactionAuditTable')).not.toContain('dynamodb:GetItem');
-    expect(actionsOn('TransactionAuditTable')).not.toContain('dynamodb:Query');
-    expect(actionsOn('TransactionAuditTable')).not.toContain('dynamodb:Scan');
+  });
+
+  test('account deletion can cancel the user\'s open requests: ORDERS_TABLE and UpdateItem on orders', () => {
+    for (const [suffix, owner] of [
+      ['account-deletion', 'AccountDeletionFunction'],
+      ['account-deletion-sweep', 'AccountDeletionSweepFunction'],
+    ]) {
+      expect(envOf(lite.api, `wereda-connect-dev-${suffix}`).ORDERS_TABLE).toBeDefined();
+      const actions = actionsOnTable(roleStatements(lite.api, owner), 'OrdersTable');
+      expect([owner, actions]).toEqual([
+        owner,
+        expect.arrayContaining(['dynamodb:Query', 'dynamodb:GetItem', 'dynamodb:UpdateItem']),
+      ]);
+    }
+  });
+
+  test('the order notifier is one of the Lambdas with PAYMENTS_ENABLED=false', () => {
+    expect(envOf(lite.api, 'wereda-connect-dev-order-notify-stream').PAYMENTS_ENABLED).toBe('false');
   });
 
   test('the sync Lambda carries the three Lite flags', () => {
@@ -420,23 +440,21 @@ describe('WC-281: the dev (Lite) API stack', () => {
     expect(envOf(lite.api, 'wereda-connect-dev-sync').ESCROWS_TABLE).toBeDefined();
     expect(envOf(lite.api, 'wereda-connect-dev-sync').ESCROW_AUDIT_TABLE).toBeDefined();
 
-    // Only the three Lite variables differ on a Lambda that is in both stacks (the contact reveal
-    // host also gains its table names), and no role policy of such a Lambda lost a statement.
+    // Only the three Lite variables differ on a Lambda that is in both stacks, and every role
+    // policy of such a Lambda is the full stack's, statement for statement.
     const liteFlags = ['PAYMENTS_ENABLED', 'FAYDA_REQUIRED', 'COMMITMENTS_ENABLED'];
-    const revealTables = ['TRIPS_TABLE', 'USERS_TABLE', 'RATE_LIMITS_TABLE', 'TRANSACTION_AUDIT_TABLE'];
     for (const name of functionNames(lite.api)) {
-      const without = (env: Record<string, unknown>, drop: string[]) =>
-        Object.fromEntries(Object.entries(env).filter(([k]) => !drop.includes(k)));
-      const drop = name === 'wereda-connect-dev-crops' ? [...liteFlags, ...revealTables] : liteFlags;
-      expect([name, without(envOf(lite.api, name), drop)]).toEqual([name, without(envOf(full.api, name), drop)]);
+      const without = (env: Record<string, unknown>) =>
+        Object.fromEntries(Object.entries(env).filter(([k]) => !liteFlags.includes(k)));
+      expect([name, without(envOf(lite.api, name))]).toEqual([name, without(envOf(full.api, name))]);
     }
-    const fullPolicies = Template.fromJSON(full.api).findResources('AWS::IAM::Policy');
-    const litePolicies = Template.fromJSON(lite.api).findResources('AWS::IAM::Policy');
-    for (const [id, policy] of Object.entries(litePolicies)) {
-      if (id.startsWith('CropFunction')) {
-        continue;
-      }
-      expect([id, policy]).toEqual([id, fullPolicies[id]]);
+    const policiesOf = (template: TemplateJson) =>
+      Object.entries(template.Resources).filter(
+        ([, r]) => r.Type === 'AWS::IAM::Policy' || r.Type === 'AWS::IAM::ManagedPolicy',
+      );
+    expect(policiesOf(lite.api).length).toBeGreaterThan(25);
+    for (const [id, policy] of policiesOf(lite.api)) {
+      expect([id, policy]).toEqual([id, full.api.Resources[id]]);
     }
   });
 

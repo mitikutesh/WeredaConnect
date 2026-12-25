@@ -3635,29 +3635,13 @@ export class ApiStack extends cdk.Stack {
 
     // ─── WC-281 Lite: POST /contact/reveal (lite-mode.md section 3) ───
     // A buyer asks for one listing owner's phone number. The route exists only without payments.
-    // PROVISIONAL HOST: the crops Lambda, until the server names the handler's Lambda. To move the
-    // route, change `contactRevealFn` and `contactRevealInt` below and nothing else: the table
-    // names, the grants and the route follow them.
+    // The handler lives on the sync Lambda, like GET /user/profile, and needs nothing new there:
+    // sync already has CROPS_TABLE, TRIPS_TABLE, USERS_TABLE, RATE_LIMITS_TABLE and
+    // TRANSACTION_AUDIT_TABLE, reads the three listing tables, reads and writes rate-limits and
+    // appends to transaction-audit (lite-mode.test.ts pins all of it). To move the route to another
+    // Lambda, change `contactRevealInt` and give that Lambda the same table names and grants.
     if (!paymentsEnabled) {
-      const contactRevealFn = cropFn;
-      const contactRevealInt = cropInt;
-      const contactRevealTables: Array<[string, dynamodb.Table]> = [
-        ["CROPS_TABLE", props.cropsTable],
-        ["TRIPS_TABLE", props.tripsTable],
-        ["USERS_TABLE", props.usersTable],
-        ["RATE_LIMITS_TABLE", props.rateLimitsTable],
-        ["TRANSACTION_AUDIT_TABLE", props.transactionAuditTable],
-      ];
-      for (const [name, table] of contactRevealTables) {
-        contactRevealFn.function.addEnvironment(name, table.tableName);
-      }
-      // The listing and its owner are read; the daily quota is counted (read and write); each
-      // reveal that returns a number appends one transaction-audit row (write only, never read).
-      props.cropsTable.grantReadData(contactRevealFn.function);
-      props.tripsTable.grantReadData(contactRevealFn.function);
-      props.usersTable.grantReadData(contactRevealFn.function);
-      props.rateLimitsTable.grantReadWriteData(contactRevealFn.function);
-      props.transactionAuditTable.grantWriteData(contactRevealFn.function);
+      const contactRevealInt = syncInt;
       httpApi.addRoutes({
         path: "/contact/reveal",
         methods: [apigateway.HttpMethod.POST],
