@@ -102,7 +102,7 @@ POST /contact/reveal            (authenticated, buyer role)
 
 - Asking again for a listing already revealed the same day costs no quota.
 - Every reveal that returns a number writes a transaction-audit row `contact_revealed` (buyer id, listing type and id, owner id, no phone). A reveal that cannot be audited returns no number.
-- Needs a connection. The client keeps the revealed number on the device for that listing only, so the Call button works offline afterwards. The startup purge of other users' listing phones does not run in Lite.
+- Needs a connection. The client keeps the revealed number on the device for that listing only, so the Call button works offline afterwards. The startup purge of other users' phones still runs in Lite: it clears numbers that older full-app versions cached in message, listing and trip rows (Lite installs over the full app) and never touches the revealed numbers.
 - On a request, the buyer and the farmer each get the other's phone on the order response only while it is `accepted` or `settled` (1.1.0): the farmer's accept is the consent. Before that the buyer uses the reveal call on the listing, which is counted and audited, so a request is never a way around the reveal quota. No phone is returned when either party has blocked the other.
 - The reveal route sits behind the same per-user, per-minute limiter as `/sync`.
 - A reveal needs the listing to be active. So does the first message a buyer sends on a crop or trip thread; the owner's replies and later messages on an existing thread are not affected.

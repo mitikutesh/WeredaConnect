@@ -22,6 +22,10 @@ enum ContactRevealFailure {
   /// `CONTACT_FORBIDDEN` (403): the caller is not a buyer.
   forbidden,
 
+  /// `FRAUD_ACCOUNT_HELD` (403): the buyer's account is under review; only
+  /// support can lift it.
+  accountHeld,
+
   /// Any other 429: the shared per-minute limiter, not the daily limit.
   /// A minute later the same call passes.
   busy,
@@ -114,6 +118,7 @@ class ContactRevealRepository {
         'CONTACT_BLOCKED' => ContactRevealFailure.blocked,
         'CONTACT_NOT_FOUND' => ContactRevealFailure.notFound,
         'CONTACT_FORBIDDEN' => ContactRevealFailure.forbidden,
+        fraudAccountHeldCode => ContactRevealFailure.accountHeld,
         'CONTACT_UNAVAILABLE' => ContactRevealFailure.unavailable,
         'CONTACT_VALIDATION' => ContactRevealFailure.failed,
         // The status alone, should the body carry no code.

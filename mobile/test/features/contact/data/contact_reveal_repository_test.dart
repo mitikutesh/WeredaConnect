@@ -144,6 +144,10 @@ void main() {
       ContactRevealFailure.forbidden,
     ),
     (
+      const AuthException('held', 403, 'FRAUD_ACCOUNT_HELD'),
+      ContactRevealFailure.accountHeld,
+    ),
+    (
       const NotFoundException('gone', 404, 'CONTACT_NOT_FOUND'),
       ContactRevealFailure.notFound,
     ),

@@ -153,6 +153,7 @@ void main() {
     ContactRevealFailure.blocked: en.liteContactBlocked,
     ContactRevealFailure.notFound: en.liteContactNotFound,
     ContactRevealFailure.forbidden: en.liteChatBuyersOnly,
+    ContactRevealFailure.accountHeld: en.fraudAccountHeld,
     ContactRevealFailure.failed: en.liteContactFailed,
   };
   for (final entry in failures.entries) {

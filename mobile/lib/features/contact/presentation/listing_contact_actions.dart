@@ -18,6 +18,7 @@ String _revealFailureText(
       ContactRevealFailure.blocked => l10n.liteContactBlocked,
       ContactRevealFailure.notFound => l10n.liteContactNotFound,
       ContactRevealFailure.forbidden => l10n.liteChatBuyersOnly,
+      ContactRevealFailure.accountHeld => l10n.fraudAccountHeld,
       ContactRevealFailure.busy => l10n.liteContactBusy,
       ContactRevealFailure.unavailable => l10n.liteContactUnavailable,
       ContactRevealFailure.failed => l10n.liteContactFailed,
