@@ -728,8 +728,11 @@ describe('WC-281: the deploy role trust', () => {
     );
   });
 
-  test('a dev that is not Lite trusts main only', () => {
-    expect(trustedSubjects(fullDevConfig)).toBe('repo:mitikutesh/WeredaConnect:environment:dev:ref:refs/heads/main');
+  test('a dev that is not Lite trusts the same two branches, so a deploy from main does not lock release/lite out', () => {
+    expect(trustedSubjects(fullDevConfig)).toEqual([
+      'repo:mitikutesh/WeredaConnect:environment:dev:ref:refs/heads/main',
+      'repo:mitikutesh/WeredaConnect:environment:dev:ref:refs/heads/release/lite',
+    ]);
   });
 });
 
@@ -738,15 +741,23 @@ describe('WC-281: the deploy workflows on the release/lite branch', () => {
   const workflow = (name: string) => fs.readFileSync(path.join(repo, '.github', 'workflows', name), 'utf8');
   const deployWorkflows = ['deploy-server.yml', 'deploy-webapp.yml', 'deploy-admin.yml', 'deploy-website.yml'];
 
-  test.each(deployWorkflows)('%s deploys on a push to main only, never to release/lite', (name) => {
+  // The owner's decision (2026-12-27): a commit on release/lite is deployed to dev by CI, as a commit
+  // on main is. The website is not part of it: it deploys from main only.
+  const pauseLine =
+    "    if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' || vars.DEV_AUTO_DEPLOY_PAUSED != 'true' }}";
+
+  test.each(deployWorkflows)('%s deploys on a push to its branches, and only the main pause is tied to a branch', (name) => {
     const text = workflow(name);
     const pushBranches = [...text.matchAll(/^  push:\n    branches: \[([^\]]*)\]/gm)].map((m) => m[1].trim());
-    expect([name, pushBranches]).toEqual([name, ['main']]);
-    // A hand-started run (workflow_dispatch) is how release/lite reaches dev.
+    const autoDeployed = name !== 'deploy-website.yml';
+    expect([name, pushBranches]).toEqual([name, [autoDeployed ? 'main, release/lite' : 'main']]);
     expect(text).toMatch(/^  workflow_dispatch:/m);
-    // No step or job is tied to a branch, so a run started from release/lite does the same work.
-    expect(text).not.toMatch(/github\.ref(_name)? *[!=]=/);
-    expect(text).not.toContain('refs/heads/');
+    // The pause stops a push to main only (DEV_AUTO_DEPLOY_PAUSED), never one to release/lite.
+    expect(text.split('\n').filter((line) => line === pauseLine)).toHaveLength(autoDeployed ? 1 : 0);
+    // Apart from that line no step or job is tied to a branch, so both branches do the same work.
+    const rest = text.split('\n').filter((line) => line !== pauseLine).join('\n');
+    expect(rest).not.toMatch(/github\.ref(_name)? *[!=]=/);
+    expect(rest).not.toContain('refs/heads/');
   });
 
   test('deploy-server reads the Lite flags from the CDK config before it has AWS credentials', () => {

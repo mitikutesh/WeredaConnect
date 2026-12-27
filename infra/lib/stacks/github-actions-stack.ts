@@ -72,17 +72,13 @@ export class GithubActionsStack extends cdk.Stack {
       `arn:aws:iam::${this.account}:oidc-provider/token.actions.githubusercontent.com`,
     );
 
-    // FUP-31: only a job on main that names this GitHub environment. The repo's
+    // FUP-31: only a job on a trusted branch that names this GitHub environment. The repo's
     // OIDC subject template is ["repo", "context", "ref"] (.ai/deployment.md),
     // because environment branch rules need GitHub Pro on a private repo. A job
     // on another ref, or without `environment:`, gets a different sub.
-    // WC-281: while dev is the Lite release (paymentsEnabled or faydaEnabled false, which
-    // is only so on the release/lite branch), the dev role also trusts that branch, which
-    // is deployed to dev by hand (workflow_dispatch). Staging and prod stay main only.
-    const devIsLite =
-      envConfig.name === "dev" &&
-      (envConfig.paymentsEnabled === false || envConfig.faydaEnabled === false);
-    const deployRefs = devIsLite ? ["main", "release/lite"] : ["main"];
+    // WC-281: the dev role also trusts release/lite, the branch of the Lite release, which is
+    // deployed to dev by CI like main is. Staging and prod trust main only.
+    const deployRefs = envConfig.name === "dev" ? ["main", "release/lite"] : ["main"];
     const deploySubjects = deployRefs.map(
       (ref) => `repo:${githubRepo}:environment:${envConfig.name}:ref:refs/heads/${ref}`,
     );

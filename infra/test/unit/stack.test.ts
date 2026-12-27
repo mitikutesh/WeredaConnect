@@ -3976,7 +3976,7 @@ describe('GithubActionsStack', () => {
     });
   });
 
-  test('FUP-31: the GitHub OIDC provider can assume the role only for a job on main that names the environment', () => {
+  test('FUP-31, WC-281: the GitHub OIDC provider can assume the dev role only for a job on main or release/lite that names the environment', () => {
     template.hasResourceProperties('AWS::IAM::Role', {
       AssumeRolePolicyDocument: {
         Statement: [
@@ -3988,8 +3988,10 @@ describe('GithubActionsStack', () => {
             Condition: Match.objectEquals({
               StringEquals: {
                 'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
-                'token.actions.githubusercontent.com:sub':
+                'token.actions.githubusercontent.com:sub': [
                   'repo:mitikutesh/WeredaConnect:environment:dev:ref:refs/heads/main',
+                  'repo:mitikutesh/WeredaConnect:environment:dev:ref:refs/heads/release/lite',
+                ],
               },
             }),
           },
@@ -3999,7 +4001,7 @@ describe('GithubActionsStack', () => {
   });
 
   test.each(['dev', 'staging', 'prod'])(
-    'FUP-31: the %s role trusts only its own environment on main, with no wildcard',
+    'FUP-31: the %s role trusts only its own environment on its branches (main; dev also release/lite), with no wildcard',
     (envName) => {
       const envConfig = environments[envName];
       const app = new cdk.App();
@@ -4022,7 +4024,13 @@ describe('GithubActionsStack', () => {
       expect(statements[0].Condition).toEqual({
         StringEquals: {
           'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
-          'token.actions.githubusercontent.com:sub': `repo:mitikutesh/WeredaConnect:environment:${envName}:ref:refs/heads/main`,
+          'token.actions.githubusercontent.com:sub':
+            envName === 'dev'
+              ? [
+                  'repo:mitikutesh/WeredaConnect:environment:dev:ref:refs/heads/main',
+                  'repo:mitikutesh/WeredaConnect:environment:dev:ref:refs/heads/release/lite',
+                ]
+              : `repo:mitikutesh/WeredaConnect:environment:${envName}:ref:refs/heads/main`,
         },
       });
       const json = JSON.stringify(envTemplate.toJSON());
