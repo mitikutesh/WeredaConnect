@@ -163,10 +163,13 @@ public partial class SyncFunction
         // An order of the full app that may hold money (tables shared with a deployment that took
         // payments) is not a request: no Lite write moves it, as the cron and the deletions leave it alone.
         // Closing it here would strand the money with no refund and no payout.
+        // 1.1.2: one that never took money (pending_payment, payment_failed) can be cancelled by its
+        // buyer, and by nothing else.
         if (LiteRequests.IsLegacyMoneyOrder(existingOrder))
         {
-            return LiteError(operation,
-                $"{LiteRequests.StatusNotAvailableCode}: This order cannot be changed here.");
+            return LiteRequests.IsLegacyUnpaidOrder(existingOrder)
+                ? await CancelLegacyUnpaidOrderAsync(operation, existingOrder, authenticatedUserId, orderBuyerId, context)
+                : LegacyOrderRefusal(operation);
         }
 
         if (operation.Data.ContainsKey(OrderDropoffNote.Field))
@@ -383,6 +386,86 @@ public partial class SyncFunction
             ServerVersion = serverData != null ? OrderVersionOf(serverData) : version,
             ServerData = serverData,
             Message = updateResult.Error?.Message ?? "Version conflict."
+        };
+    }
+
+    private static SyncOperationResult LegacyOrderRefusal(SyncOperationRequest operation) => LiteError(operation,
+        $"{LiteRequests.StatusNotAvailableCode}: This order cannot be changed here.");
+
+    /// <summary>
+    /// Section 2 (1.1.2): the only write Lite takes on an order of the full app, and only on one that
+    /// never took money (<see cref="LiteRequests.IsLegacyUnpaidOrder"/>): its buyer cancels it. The
+    /// payload must ask for <c>cancelled</c>; every field but <c>cancelReason</c> is ignored, so the
+    /// row moves nowhere else and nothing else on it changes. No refund runs: there is no money.
+    /// </summary>
+    private async Task<SyncOperationResult> CancelLegacyUnpaidOrderAsync(
+        SyncOperationRequest operation, Dictionary<string, object> existingOrder,
+        string? authenticatedUserId, string orderBuyerId, ILambdaContext context)
+    {
+        var asked = operation.Data!.TryGetValue("status", out var askedStatus) ? askedStatus?.ToString() : null;
+        if (asked != LiteRequests.Cancelled)
+        {
+            return LegacyOrderRefusal(operation);
+        }
+
+        if (authenticatedUserId != orderBuyerId)
+        {
+            return await RefuseWithSignalAsync(
+                LiteError(operation, "ORDER_UNAUTHORIZED: Only the buyer can cancel an order that was not paid."),
+                FraudDetectionService.RoleForbiddenSignal, operation, "order", authenticatedUserId, context);
+        }
+
+        if (!TryGetClientVersion(operation, out var version))
+        {
+            return OrderValidationError(operation,
+                "version is required for order updates (send clientVersion or data.version).");
+        }
+
+        var currentStatus = ItemString(existingOrder, "status");
+        var update = new Dictionary<string, object>();
+        if (operation.Data.TryGetValue("cancelReason", out var reason) && reason != null)
+        {
+            update["cancelReason"] = reason;
+        }
+
+        KeepLiteCancelCodesReserved(update);
+        var errors = ValidateOrderFields(update, isCreate: false);
+        if (errors.Count > 0)
+        {
+            return OrderValidationError(operation, string.Join(" ", errors));
+        }
+
+        if (!HasValue(update, "cancelReason"))
+        {
+            update["cancelReason"] = LiteRequests.BuyerWithdrewReason;
+        }
+
+        update["status"] = LiteRequests.Cancelled;
+        update["cancelledAt"] = DateTime.UtcNow.ToString("o");
+        update[OrderCommitment.CancelledByField] = OrderCommitment.Party.Buyer;
+
+        var result = await _orderRepo.UpdateAsync(operation.EntityId, update, version);
+        if (result.IsSuccess)
+        {
+            await EmitTxAuditAsync(context, operation.EntityId, "order", operation.EntityId,
+                OrderActionFor(LiteRequests.Cancelled), currentStatus, LiteRequests.Cancelled);
+            return new SyncOperationResult
+            {
+                OperationId = operation.OperationId,
+                Status = "success",
+                ServerVersion = version + 1,
+                ServerData = result.Value
+            };
+        }
+
+        var serverData = await _orderRepo.GetByIdAsync(operation.EntityId, consistentRead: true);
+        return new SyncOperationResult
+        {
+            OperationId = operation.OperationId,
+            Status = "conflict",
+            ServerVersion = serverData != null ? OrderVersionOf(serverData) : version,
+            ServerData = serverData,
+            Message = result.Error?.Message ?? "Version conflict."
         };
     }
 
@@ -662,15 +745,14 @@ public partial class SyncFunction
     }
 
     /// <summary>
-    /// Whether <paramref name="userId"/> wrote in the conversation, from its oldest page: one read,
-    /// whatever the thread's length. A listing conversation is one buyer and the owner, and the buyer
-    /// always starts it, so the buyer's first message is on that page however many replies followed.
+    /// Whether <paramref name="userId"/> wrote in the conversation: one read of the marker written
+    /// when a listing conversation is opened (<see cref="CheckLiteMessageAbuseAsync"/>), whatever the
+    /// thread's length. A message's <c>createdAt</c> is the sender's phone clock, so where the
+    /// buyer's first message sorts in the thread says nothing: a phone with a wrong clock never
+    /// changes the answer.
     /// </summary>
-    private async Task<bool> ConversationHasMessageFromAsync(string conversationId, string userId)
-    {
-        var oldest = await _messageRepo!.QueryOldestInConversationAsync(conversationId, 30);
-        return oldest.Any(m => ItemString(m, "senderId") == userId);
-    }
+    private Task<bool> ConversationHasMessageFromAsync(string conversationId, string userId)
+        => _messageRepo!.HasWrittenInConversationAsync(conversationId, userId);
 
     // ──────────────────────────────────────────────
     // Section 5: abuse controls
@@ -708,11 +790,12 @@ public partial class SyncFunction
     /// counter moves, so a resend costs no quota and is never refused. Fails closed: without the
     /// rate-limits table no message is stored and the client retries (an unprefixed error). The
     /// counters move before the message is stored, so a message whose write then fails still costs
-    /// one: counting after the write would let parallel sends pass the cap.
+    /// one: counting after the write would let parallel sends pass the cap. A buyer whose risk tier
+    /// is CRITICAL opens no new listing conversation (<c>FRAUD_ACCOUNT_HELD</c>); threads that exist go on.
     /// </summary>
     private async Task<SyncOperationResult?> CheckLiteMessageAbuseAsync(
         SyncOperationRequest operation, UserDto recipient, string messageId, string senderId,
-        string contextType, string conversationId)
+        string contextType, string conversationId, ILambdaContext context)
     {
         var stored = await _messageRepo!.GetByIdAsync(messageId);
         if (stored != null && ItemString(stored, "senderId") == senderId)
@@ -732,11 +815,19 @@ public partial class SyncFunction
         }
 
         var now = ReportClock();
+        var opensConversation = false;
         if (contextType is "crop" or "trip")
         {
             var (existing, _) = await _messageRepo.QueryByConversationAsync(conversationId, 1);
-            if (existing.Count == 0)
+            opensConversation = existing.Count == 0;
+            if (opensConversation)
             {
+                // Section 7 (1.1.2): an account held for review starts no new contact, as it sends no request.
+                if (await CallerRiskTierAsync(senderId) == RiskTier.Critical)
+                {
+                    return AccountHeldResult(operation);
+                }
+
                 var opened = await limits.IncrementAsync(LiteNewConversationDayKey(senderId, now), LiteDayCounterTtlSeconds);
                 if (opened > LiteDailyNewConversationLimit)
                 {
@@ -747,10 +838,28 @@ public partial class SyncFunction
         }
 
         var sent = await limits.IncrementAsync(LiteMessageDayKey(senderId, now), LiteDayCounterTtlSeconds);
-        return sent > LiteDailyMessageLimit
-            ? MessageError(operation, "error",
-                $"{MessageRateLimitedCode}: You can send at most {LiteDailyMessageLimit} messages a day. Try again tomorrow.")
-            : null;
+        if (sent > LiteDailyMessageLimit)
+        {
+            return MessageError(operation, "error",
+                $"{MessageRateLimitedCode}: You can send at most {LiteDailyMessageLimit} messages a day. Try again tomorrow.");
+        }
+
+        // Only a buyer opens a listing conversation. The marker lands before the message, so the
+        // owner's reply check never has to find that message by its client timestamp.
+        if (opensConversation)
+        {
+            try
+            {
+                await _messageRepo.MarkConversationWriterAsync(conversationId, senderId);
+            }
+            catch (Exception ex)
+            {
+                context.Logger.LogWarning($"Conversation marker could not be written: [{ex.GetType().Name}]");
+                return MessageError(operation, "error", "Messages cannot be sent right now. Please try again later.");
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -946,7 +1055,8 @@ public partial class SyncFunction
     /// <item>401 without a caller; 410 and 403 for a deleting or suspended account, as <c>/sync</c>.</item>
     /// <item>400 <c>CONTACT_VALIDATION</c> for a body that names no crop or trip.</item>
     /// <item>403 <c>CONTACT_FORBIDDEN</c>: not a buyer, or the caller owns the listing.</item>
-    /// <item>404 <c>CONTACT_NOT_FOUND</c>: no such listing, a deleted or inactive one, or an owner without a live account or phone.</item>
+    /// <item>403 <c>FRAUD_ACCOUNT_HELD</c>: the caller's risk tier is CRITICAL.</item>
+    /// <item>404 <c>CONTACT_NOT_FOUND</c>: no such listing, a deleted or inactive one, or an owner without a live account or phone, or one who is restricted.</item>
     /// <item>403 <c>CONTACT_BLOCKED</c>: the owner blocked the caller.</item>
     /// <item>429 <c>CONTACT_RATE_LIMITED</c>: more than 30 different listings today (UTC).</item>
     /// <item>503 <c>CONTACT_UNAVAILABLE</c>: a table could not be reached or the audit row could not be written; no number is returned.</item>
@@ -1019,6 +1129,13 @@ public partial class SyncFunction
                 return LambdaResponse.Error(403, "CONTACT_FORBIDDEN", "Only buyers can ask for a listing's phone number.");
             }
 
+            // Section 7 (1.1.2): an account held for review gets no number, as it sends no request.
+            if (_fraudService != null
+                && RiskGatePolicy.TierAtUserGate(await _fraudService.GetUserRiskScoreAsync(callerId)) == RiskTier.Critical)
+            {
+                return LambdaResponse.Error(403, RiskGatePolicy.AccountHeldCode, RiskGatePolicy.AccountHeldMessage);
+            }
+
             var ownerId = await ReadActiveListingOwnerAsync(listingType, listingId);
             if (ownerId == null)
             {
@@ -1031,8 +1148,11 @@ public partial class SyncFunction
             }
 
             var owner = await _userRepo.GetUserByIdAsync(ownerId, consistentRead: true);
+            // A restricted owner takes no new request (reputation-api.md 8.2), so their number is not
+            // given out either; the answer never says why.
             if (owner == null || !string.IsNullOrEmpty(owner.DeletionState) || owner.Suspended
-                || string.IsNullOrWhiteSpace(owner.PhoneNumber))
+                || string.IsNullOrWhiteSpace(owner.PhoneNumber)
+                || (ReputationGatesEnabled && ReputationGate.CheckCounterparty(owner, DateTime.UtcNow) != null))
             {
                 return ContactNotFound();
             }

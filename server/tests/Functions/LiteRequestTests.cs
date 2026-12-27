@@ -540,4 +540,131 @@ public class LiteRequestTests : LiteSyncTestBase
         StatusOf(result).Should().Be("error");
         await Ratings.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
     }
+
+    // ===== 1.1.2: an order of the full app that never took money can be cancelled by its buyer =====
+
+    [Theory]
+    [InlineData("pending_payment")]
+    [InlineData("payment_failed")]
+    public async Task TheBuyer_CancelsAnUnpaidOrderOfTheFullApp(string status)
+    {
+        RequestIn(status, o =>
+        {
+            o["paymentSubmittedAt"] = "2026-11-20T08:00:00.0000000Z";
+            o["cbeTransactionId"] = "FT20261120";
+        });
+
+        var result = await RunAsync(BuyerId, "buyer", OrderUpdate(BuyerId, new() { { "status", "cancelled" } }));
+
+        StatusOf(result).Should().Be("success", result.ToString());
+        WrittenOrder.Should().NotBeNull();
+        WrittenOrder!.Keys.Should().BeEquivalentTo("status", "cancelledAt", "cancelledBy", "cancelReason");
+        WrittenOrder["status"].Should().Be("cancelled");
+        WrittenOrder["cancelledBy"].Should().Be("buyer");
+        WrittenOrder["cancelReason"].Should().Be("buyer_withdrew");
+        await Orders.Received(1).UpdateAsync(OrderId, Arg.Any<Dictionary<string, object>>(), 2);
+        AuditRows.Should().ContainSingle(row =>
+            row["fromState"].ToString() == status && row["toState"].ToString() == "cancelled");
+    }
+
+    [Fact]
+    public async Task AServerCancelCode_SentByTheBuyer_IsKeptAsANote()
+    {
+        RequestIn("pending_payment");
+
+        var result = await RunAsync(BuyerId, "buyer", OrderUpdate(BuyerId, new()
+        {
+            { "status", "cancelled" }, { "cancelReason", "request_expired" }, { "quantity", 9999.0 }
+        }));
+
+        StatusOf(result).Should().Be("success", result.ToString());
+        WrittenOrder!["cancelReason"].Should().Be("buyer_withdrew");
+        WrittenOrder["cancelNote"].Should().Be("request_expired");
+        WrittenOrder.Should().NotContainKey("quantity");
+    }
+
+    [Theory]
+    [InlineData("pending_payment", "accepted", FarmerId, "farmer")]
+    [InlineData("pending_payment", "rejected", FarmerId, "farmer")]
+    [InlineData("pending_payment", "settled", BuyerId, "buyer")]
+    [InlineData("pending_payment", "payment_submitted", BuyerId, "buyer")]
+    [InlineData("payment_failed", "payment_submitted", BuyerId, "buyer")]
+    [InlineData("payment_failed", "pending_payment", BuyerId, "buyer")]
+    [InlineData("payment_failed", "created", BuyerId, "buyer")]
+    public async Task AnUnpaidOrderOfTheFullApp_MovesNowhereButCancelled(string from, string to, string caller, string role)
+    {
+        RequestIn(from);
+
+        var result = await RunAsync(caller, role, OrderUpdate(caller, new() { { "status", to } }));
+
+        StatusOf(result).Should().Be("error", result.ToString());
+        MessageOf(result).Should().StartWith("ORDER_STATUS_NOT_AVAILABLE:");
+        await NoOrderWritten();
+    }
+
+    [Theory]
+    [InlineData("pending_payment")]
+    [InlineData("payment_failed")]
+    public async Task AnUnpaidOrderOfTheFullApp_TakesNoOtherWrite(string status)
+    {
+        RequestIn(status);
+
+        var note = await RunAsync(BuyerId, "buyer", OrderUpdate(BuyerId, new() { { "notes", "call me" } }));
+        var answer = await RunAsync(FarmerId, "farmer", OrderUpdate(FarmerId, new() { { "farmerResponse", "accept" } }));
+
+        MessageOf(note).Should().StartWith("ORDER_STATUS_NOT_AVAILABLE:");
+        MessageOf(answer).Should().StartWith("ORDER_STATUS_NOT_AVAILABLE:");
+        await NoOrderWritten();
+    }
+
+    [Fact]
+    public async Task OnlyTheBuyer_CancelsAnUnpaidOrderOfTheFullApp()
+    {
+        RequestIn("pending_payment");
+
+        var result = await RunAsync(FarmerId, "farmer", OrderUpdate(FarmerId, new() { { "status", "cancelled" } }));
+
+        MessageOf(result).Should().StartWith("ORDER_UNAUTHORIZED:");
+        await NoOrderWritten();
+    }
+
+    [Theory]
+    [InlineData("pending_payment", "paymentVerifiedAt")]
+    [InlineData("payment_failed", "paymentVerifiedAt")]
+    [InlineData("payment_failed", "escrowId")]
+    [InlineData("payment_submitted", null)]
+    [InlineData("funded", null)]
+    [InlineData("awaiting_transport", null)]
+    [InlineData("pickup_confirmed", null)]
+    [InlineData("delivered", null)]
+    public async Task AnOrderThatTookMoney_OrMayHave_StaysUntouchable(string status, string? mark)
+    {
+        RequestIn(status, o =>
+        {
+            if (mark != null)
+            {
+                o[mark] = "2026-11-20T08:00:00.0000000Z";
+            }
+        });
+
+        var result = await RunAsync(BuyerId, "buyer", OrderUpdate(BuyerId, new() { { "status", "cancelled" } }));
+
+        StatusOf(result).Should().Be("error", result.ToString());
+        MessageOf(result).Should().StartWith("ORDER_STATUS_NOT_AVAILABLE:");
+        await NoOrderWritten();
+        AuditRows.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AStaleCancelOfAnUnpaidOrder_IsAConflict()
+    {
+        RequestIn("pending_payment");
+        Orders.UpdateAsync(OrderId, Arg.Any<Dictionary<string, object>>(), Arg.Any<int>())
+            .Returns(AuthResult<Dictionary<string, object>>.Failure(409, "SYNC_CONFLICT", "Version conflict.", "version"));
+
+        var result = await RunAsync(BuyerId, "buyer", OrderUpdate(BuyerId, new() { { "status", "cancelled" } }));
+
+        StatusOf(result).Should().Be("conflict");
+        AuditRows.Should().BeEmpty();
+    }
 }

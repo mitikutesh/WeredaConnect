@@ -395,4 +395,58 @@ public class LiteContactRevealTests : LiteSyncTestBase
         response.StatusCode.Should().Be(200, response.Body);
         response.Body.Should().NotContain("blockedUserIds");
     }
+
+    // ===== 1.1.2: the holds a request respects =====
+
+    [Theory]
+    [InlineData("crop", CropId)]
+    [InlineData("trip", TripId)]
+    public async Task ABuyerHeldForReview_GetsNoNumber(string listingType, string listingId)
+    {
+        HeldForReview(BuyerId);
+
+        var response = await RevealAsync(listingType, listingId);
+
+        response.StatusCode.Should().Be(403, response.Body);
+        CodeOf(response).Should().Be("FRAUD_ACCOUNT_HELD");
+        await NothingRevealed(response);
+        await Limits.DidNotReceive().IncrementAsync(Arg.Any<string>(), Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task ABuyerWhoIsNotHeld_StillGetsTheNumber_WithTheRiskGateOn()
+    {
+        HeldForReview(OtherBuyerId);
+
+        var response = await RevealAsync();
+
+        response.StatusCode.Should().Be(200, response.Body);
+    }
+
+    [Theory]
+    [InlineData("crop", CropId, FarmerId)]
+    [InlineData("trip", TripId, TruckerId)]
+    public async Task ARestrictedOwnersPhone_IsNotRevealed_AndTheAnswerDoesNotSayWhy(
+        string listingType, string listingId, string ownerId)
+    {
+        ReputationGates = true;
+        Restricted(ownerId);
+
+        var response = await RevealAsync(listingType, listingId);
+
+        response.StatusCode.Should().Be(404, response.Body);
+        CodeOf(response).Should().Be("CONTACT_NOT_FOUND");
+        await NothingRevealed(response);
+        await Limits.DidNotReceive().IncrementAsync(Arg.Any<string>(), Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task ARestriction_IsNotLookedAt_WhileTheReputationGatesAreOff()
+    {
+        Restricted(FarmerId);
+
+        var response = await RevealAsync();
+
+        response.StatusCode.Should().Be(200, response.Body);
+    }
 }

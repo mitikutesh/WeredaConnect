@@ -559,4 +559,43 @@ public class LiteMessagingTests : LiteSyncTestBase
         StatusOf(result).Should().Be("success", result.ToString());
         WrittenReports.Should().ContainSingle().Which.OwnerId.Should().Be(FarmerId);
     }
+
+    // ===== 1.1.2: an account held for review opens no new conversation =====
+
+    [Theory]
+    [InlineData("crop", CropId, FarmerId)]
+    [InlineData("trip", TripId, TruckerId)]
+    public async Task ABuyerHeldForReview_CannotOpenAListingConversation(string contextType, string contextId, string ownerId)
+    {
+        HeldForReview(BuyerId);
+
+        var result = await RunAsync(BuyerId, "buyer", MessageOp(contextType, contextId, BuyerId, ownerId));
+
+        StatusOf(result).Should().Be("error");
+        MessageOf(result).Should().StartWith("FRAUD_ACCOUNT_HELD:");
+        await NoMessageStored();
+        WriterMarkers.Should().BeEmpty();
+        await Limits.DidNotReceive().IncrementAsync(Arg.Any<string>(), Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task ABuyerHeldForReview_StillWritesOnAThreadThatExists()
+    {
+        HeldForReview(BuyerId);
+        Stored("crop", CropId, BuyerId, FarmerId);
+
+        var result = await RunAsync(BuyerId, "buyer", MessageOp("crop", CropId, BuyerId, FarmerId));
+
+        StatusOf(result).Should().Be("success", result.ToString());
+    }
+
+    [Fact]
+    public async Task ABuyerWhoIsNotHeld_OpensAConversation_WithTheRiskGateOn()
+    {
+        HeldForReview(OtherBuyerId);
+
+        var result = await RunAsync(BuyerId, "buyer", MessageOp("crop", CropId, BuyerId, FarmerId));
+
+        StatusOf(result).Should().Be("success", result.ToString());
+    }
 }

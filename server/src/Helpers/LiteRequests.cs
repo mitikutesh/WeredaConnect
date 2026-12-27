@@ -97,6 +97,7 @@ public static class LiteRequests
     /// payment reference, an escrow field). A Lite deployment can share its tables with one that took
     /// payments, and such a row keeps the full app's rules wherever Lite would otherwise relax them
     /// (listing deletion, the expiry cron, account deletion). No Lite write sets any of these fields.
+    /// The one exception is a row that never took money (<see cref="IsLegacyUnpaidOrder"/>), which can be cancelled.
     /// </summary>
     public static bool IsLegacyMoneyOrder(IReadOnlyDictionary<string, object> order)
     {
@@ -112,6 +113,19 @@ public static class LiteRequests
              || kv.Key.StartsWith("escrow", StringComparison.Ordinal))
             && !string.IsNullOrWhiteSpace(kv.Value?.ToString()));
     }
+
+    /// <summary>
+    /// Whether a row of the full app (<see cref="IsLegacyMoneyOrder"/>) never took money: it stopped
+    /// at <c>pending_payment</c> or <c>payment_failed</c> and carries neither <c>paymentVerifiedAt</c>
+    /// nor an escrow field. Its buyer may cancel it in Lite and a Lite account deletion cancels it,
+    /// so it is not stranded open for ever; nothing else moves it. Any funded or later status, and
+    /// any verified payment, is not unpaid.
+    /// </summary>
+    public static bool IsLegacyUnpaidOrder(IReadOnlyDictionary<string, object> order)
+        => Id(order, "status") is "pending_payment" or "payment_failed"
+           && !order.Any(kv =>
+               (kv.Key == "paymentVerifiedAt" || kv.Key.StartsWith("escrow", StringComparison.Ordinal))
+               && !string.IsNullOrWhiteSpace(kv.Value?.ToString()));
 
     /// <summary>Permanent refusal: the farmer has blocked the buyer who sends the request.</summary>
     public const string BlockedCode = "ORDER_BLOCKED";

@@ -184,7 +184,7 @@ public class LiteHardeningTests : LiteSyncTestBase
     // ===== chat: the owner's reply does not depend on how recent the buyer's message is =====
 
     [Fact]
-    public async Task TheOwner_StillRepliesAfterHundredsOfTheirOwnMessages_WithOneRead()
+    public async Task TheOwner_StillRepliesAfterHundredsOfTheirOwnMessages_WithOneBoundedCheck()
     {
         Stored("crop", CropId, BuyerId, FarmerId);
         for (var i = 0; i < 400; i++)
@@ -195,11 +195,108 @@ public class LiteHardeningTests : LiteSyncTestBase
         var result = await RunAsync(FarmerId, "farmer", MessageOp("crop", CropId, FarmerId, BuyerId));
 
         StatusOf(result).Should().Be("success", result.ToString());
-        // The buyer always starts, so the oldest page holds their message: one page, no paging.
-        await Messages.Received(1).QueryOldestInConversationAsync(
-            ConversationId("crop", CropId, BuyerId, FarmerId), 30);
+        await Messages.Received(1).HasWrittenInConversationAsync(
+            ConversationId("crop", CropId, BuyerId, FarmerId), BuyerId, Arg.Is<int>(max => max <= 1000));
         await Messages.DidNotReceive().QueryByConversationAsync(
             Arg.Any<string>(), Arg.Any<int>(), Arg.Is<Dictionary<string, AttributeValue>?>(k => k != null));
+    }
+
+    // ===== chat: the owner's reply does not depend on the clocks of the two phones =====
+    // createdAt is the sender's phone clock and the thread is read in createdAt order, so the
+    // buyer's first message may sort after any number of the owner's replies.
+
+    [Fact]
+    public async Task ABuyersFirstMessage_MarksTheConversation_BeforeItIsStored()
+    {
+        var result = await RunAsync(BuyerId, "buyer", MessageOp("crop", CropId, BuyerId, FarmerId));
+
+        StatusOf(result).Should().Be("success", result.ToString());
+        WriterMarkers.Should().BeEquivalentTo(new[] { (ConversationId("crop", CropId, BuyerId, FarmerId), BuyerId) });
+        Received.InOrder(() =>
+        {
+            Messages.MarkConversationWriterAsync(ConversationId("crop", CropId, BuyerId, FarmerId), BuyerId);
+            Messages.CreateAsync("msg-1", Arg.Any<Dictionary<string, object>>());
+        });
+    }
+
+    [Fact]
+    public async Task AnOwnerWhoseClockIsFarBehind_StillReplies_PastThirtyOfTheirOwnMessages()
+    {
+        // The buyer opens the thread through the server; the owner's phone says 2001.
+        var opened = await RunAsync(BuyerId, "buyer", MessageOp("crop", CropId, BuyerId, FarmerId));
+        Stored("crop", CropId, BuyerId, FarmerId, "msg-1", createdAt: "2026-12-20T09:30:00Z");
+        for (var i = 0; i < 45; i++)
+        {
+            Stored("crop", CropId, FarmerId, BuyerId, $"msg-own-{i}", createdAt: $"2001-01-01T00:{i:00}:00Z");
+        }
+
+        var reply = await RunAsync(FarmerId, "farmer",
+            MessageOp("crop", CropId, FarmerId, BuyerId, messageId: "msg-reply", createdAt: "2001-01-01T01:00:00Z"));
+
+        StatusOf(opened).Should().Be("success", opened.ToString());
+        StatusOf(reply).Should().Be("success", reply.ToString());
+        // The 30 oldest rows of the thread are all the owner's: the answer came from the marker.
+        Conversation.OrderBy(m => m["createdAt"].ToString(), StringComparer.Ordinal).Take(30)
+            .Should().OnlyContain(m => m["senderId"].ToString() == FarmerId);
+    }
+
+    [Fact]
+    public async Task ABuyerWhoseClockIsFarAhead_IsStillRepliedTo_PastThirtyOwnerMessages()
+    {
+        // The buyer's phone says 2031, so their message sorts after every reply the owner sends.
+        var opened = await RunAsync(BuyerId, "buyer",
+            MessageOp("trip", TripId, BuyerId, TruckerId, createdAt: "2031-06-01T08:00:00Z"));
+        Stored("trip", TripId, BuyerId, TruckerId, "msg-1", createdAt: "2031-06-01T08:00:00Z");
+        for (var i = 0; i < 45; i++)
+        {
+            Stored("trip", TripId, TruckerId, BuyerId, $"msg-own-{i}", createdAt: $"2026-12-20T10:{i:00}:00Z");
+        }
+
+        var reply = await RunAsync(TruckerId, "trucker", MessageOp("trip", TripId, TruckerId, BuyerId, messageId: "msg-reply"));
+
+        StatusOf(opened).Should().Be("success", opened.ToString());
+        StatusOf(reply).Should().Be("success", reply.ToString());
+        Conversation.OrderBy(m => m["createdAt"].ToString(), StringComparer.Ordinal).Take(30)
+            .Should().OnlyContain(m => m["senderId"].ToString() == TruckerId);
+    }
+
+    [Fact]
+    public async Task AThreadFromBeforeTheMarkers_WithAnOwnerClockBehind_IsFoundAndMarked()
+    {
+        Stored("crop", CropId, BuyerId, FarmerId, "msg-buyer", createdAt: "2026-12-19T10:00:00Z");
+        for (var i = 0; i < 45; i++)
+        {
+            Stored("crop", CropId, FarmerId, BuyerId, $"msg-own-{i}", createdAt: $"2001-01-01T00:{i:00}:00Z");
+        }
+
+        var reply = await RunAsync(FarmerId, "farmer", MessageOp("crop", CropId, FarmerId, BuyerId));
+
+        StatusOf(reply).Should().Be("success", reply.ToString());
+        WriterMarkers.Should().Contain((ConversationId("crop", CropId, BuyerId, FarmerId), BuyerId));
+    }
+
+    [Fact]
+    public async Task AnOwner_StillCannotWriteFirst_WhateverTheirClockSays()
+    {
+        var result = await RunAsync(FarmerId, "farmer",
+            MessageOp("crop", CropId, FarmerId, BuyerId, createdAt: "2001-01-01T00:00:00Z"));
+
+        MessageOf(result).Should().StartWith("MESSAGE_FORBIDDEN:");
+        WriterMarkers.Should().BeEmpty();
+        await NoMessageStored();
+    }
+
+    [Fact]
+    public async Task WhenTheMarkerCannotBeWritten_TheFirstMessageIsNotStored_AndTheClientRetries()
+    {
+        Messages.MarkConversationWriterAsync(Arg.Any<string>(), Arg.Any<string>())
+            .Returns(Task.FromException(new InvalidOperationException("table unreachable")));
+
+        var result = await RunAsync(BuyerId, "buyer", MessageOp("crop", CropId, BuyerId, FarmerId));
+
+        StatusOf(result).Should().Be("error");
+        MessageOf(result).Should().NotContain(":");
+        await NoMessageStored();
     }
 
     // ===== caps fail closed =====

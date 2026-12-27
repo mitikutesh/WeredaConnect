@@ -122,8 +122,16 @@ public partial class SyncFunction
     /// ESC-15: sequential farmer → trucker commitments, the awaiting_transport status and the trip
     /// bookings. Defaults to the env flag (<see cref="OrderCommitment.IsEnabled"/>); tests set it.
     /// Off, the farmer's accept moves a funded order straight to accepted as before.
+    /// WC-281 (lite-mode.md 1.1.2): always off in Lite, whatever <c>COMMITMENTS_ENABLED</c> says, so
+    /// no Lite write (a trucker's trip cancel or delete, a check-in) moves an order of the full app.
     /// </summary>
-    public bool CommitmentsEnabled { get; init; } = OrderCommitment.IsEnabled;
+    public bool CommitmentsEnabled
+    {
+        get => _commitmentsEnabled && PaymentsEnabled;
+        init => _commitmentsEnabled = value;
+    }
+
+    private readonly bool _commitmentsEnabled = OrderCommitment.IsEnabled;
 
     /// <summary>
     /// ESC-25: the minimum app build for order operations (<c>MIN_ORDER_APP_BUILD</c>, 0 = off), read
@@ -2251,7 +2259,7 @@ public partial class SyncFunction
 
         // WC-281 (lite-mode.md section 5): the recipient's block list and the day caps.
         if (Lite && await CheckLiteMessageAbuseAsync(
-                operation, recipient, messageId, senderId, contextType, conversationId) is { } abuseRefusal)
+                operation, recipient, messageId, senderId, contextType, conversationId, context) is { } abuseRefusal)
         {
             return abuseRefusal;
         }

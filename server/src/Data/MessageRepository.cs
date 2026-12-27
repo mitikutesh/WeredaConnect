@@ -137,25 +137,111 @@ public sealed class MessageRepository : IMessageRepository
         return (items, response.LastEvaluatedKey.Count > 0 ? response.LastEvaluatedKey : null);
     }
 
-    /// <inheritdoc />
-    public async Task<List<Dictionary<string, object>>> QueryOldestInConversationAsync(string conversationId, int limit = 30)
-    {
-        if (limit < 1 || limit > 100)
-        {
-            limit = 30;
-        }
+    /// <summary>The attribute only a writer marker carries: the id of the user who wrote in the conversation.</summary>
+    internal const string ConversationWriterAttribute = "conversationWriterId";
 
-        var response = await _dynamoDb.QueryAsync(new QueryRequest
+    /// <summary>
+    /// The key of the marker that says <paramref name="userId"/> wrote in the conversation. The row
+    /// carries no conversationId, senderId, recipientId or createdAt, so it is in none of the indexes
+    /// and no thread, inbox or sent list ever returns it.
+    /// </summary>
+    internal static string ConversationWriterKey(string conversationId, string userId)
+        => $"CONVERSATION_WRITER#{conversationId}#{userId}";
+
+    /// <inheritdoc />
+    public async Task MarkConversationWriterAsync(string conversationId, string userId)
+    {
+        try
+        {
+            await _dynamoDb.PutItemAsync(new PutItemRequest
+            {
+                TableName = _tableName,
+                Item = new Dictionary<string, AttributeValue>
+                {
+                    { "messageId", new AttributeValue { S = ConversationWriterKey(conversationId, userId) } },
+                    { ConversationWriterAttribute, new AttributeValue { S = userId } },
+                    { "markedAt", new AttributeValue { S = DateTime.UtcNow.ToString("o") } }
+                },
+                // Never over a row that is already there (the marker itself, or a message with this id).
+                ConditionExpression = "attribute_not_exists(messageId)"
+            });
+        }
+        catch (ConditionalCheckFailedException)
+        {
+            // Already marked.
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> HasWrittenInConversationAsync(string conversationId, string userId, int maxEvaluated = 1000)
+    {
+        var marker = await _dynamoDb.GetItemAsync(new GetItemRequest
         {
             TableName = _tableName,
-            IndexName = ConversationIndex,
-            KeyConditionExpression = "#c = :val",
-            ExpressionAttributeNames = new Dictionary<string, string> { { "#c", "conversationId" } },
-            ExpressionAttributeValues = new Dictionary<string, AttributeValue> { { ":val", new AttributeValue { S = conversationId } } },
-            ScanIndexForward = true, // oldest first
-            Limit = limit
+            Key = new Dictionary<string, AttributeValue>
+            {
+                { "messageId", new AttributeValue { S = ConversationWriterKey(conversationId, userId) } }
+            },
+            ConsistentRead = true
         });
-        return response.Items.Select(DynamoDbHelper.FromItem).ToList();
+
+        // The attribute is on no message (clients cannot send it), so a message stored under this id proves nothing.
+        if (marker.Item != null && marker.Item.TryGetValue(ConversationWriterAttribute, out var writer) && writer.S == userId)
+        {
+            return true;
+        }
+
+        // A thread from before the marker: look for a message from the user, a bounded number of
+        // index rows, and mark the thread so the next check is the one read above.
+        Dictionary<string, AttributeValue>? startKey = null;
+        for (var evaluated = 0; evaluated < maxEvaluated; evaluated += RecentMessagePageSize)
+        {
+            var request = new QueryRequest
+            {
+                TableName = _tableName,
+                IndexName = ConversationIndex,
+                KeyConditionExpression = "#c = :conversation",
+                FilterExpression = "#s = :sender",
+                ExpressionAttributeNames = new Dictionary<string, string> { { "#c", "conversationId" }, { "#s", "senderId" } },
+                ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+                {
+                    { ":conversation", new AttributeValue { S = conversationId } },
+                    { ":sender", new AttributeValue { S = userId } }
+                },
+                ScanIndexForward = true, // oldest first: where the first writer's message usually is
+                Select = Select.COUNT,
+                // Limit counts the rows read, before the filter: the bound of this page.
+                Limit = Math.Min(RecentMessagePageSize, maxEvaluated - evaluated)
+            };
+            if (startKey != null)
+            {
+                request.ExclusiveStartKey = startKey;
+            }
+
+            var response = await _dynamoDb.QueryAsync(request);
+            if (response.Count > 0)
+            {
+                try
+                {
+                    await MarkConversationWriterAsync(conversationId, userId);
+                }
+                catch (AmazonDynamoDBException)
+                {
+                    // The answer stands; the next check looks again.
+                }
+
+                return true;
+            }
+
+            if (response.LastEvaluatedKey is not { Count: > 0 })
+            {
+                return false;
+            }
+
+            startKey = response.LastEvaluatedKey;
+        }
+
+        return false;
     }
 
     /// <summary>Index rows one page of <see cref="HasRecentMessageFromAsync"/> reads.</summary>

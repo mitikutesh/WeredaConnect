@@ -1,7 +1,7 @@
 # Lite Mode Contract (no Fayda, no escrow, meet-and-talk marketplace)
 
 ## Version
-1.1.1
+1.1.2
 
 ## Parties
 - **Mobile / Web** (client): built with the compile-time define `LITE=true`. Mobile and web are a platform pair and ship together.
@@ -21,7 +21,7 @@ This file is the single place that says how Lite differs. It overrides the contr
 |---|---|---|---|
 | `PAYMENTS_ENABLED` | `true` | `false` | Everything under "Requests", "Contact", "Chat" and "Abuse controls" below. "Lite mode" on the server means this flag is `false`. |
 | `FAYDA_REQUIRED` | `true` | `false` | Registration without a Fayda token. |
-| `COMMITMENTS_ENABLED` | existing | `false` | Must be off in Lite: with it on, a farmer's answer on anything but `funded` is refused. |
+| `COMMITMENTS_ENABLED` | existing | `false` | Off in Lite. The server does not rely on the variable: while `PAYMENTS_ENABLED=false` it treats commitments as off whatever `COMMITMENTS_ENABLED` says (1.1.2), in `/sync` and in the order cron. So a trucker's trip cancel or delete never moves an order of the full app to `awaiting_transport`, no `handoff_check_in` is taken, and the commitment walk and deadline repair do nothing. |
 
 Client: one compile-time define, `--dart-define=LITE=true`, read in `mobile/lib/core/config/environment.dart`. It is independent of `ENVIRONMENT`, and it forces the Telebirr UI off whatever `ENVIRONMENT` and `TELEBIRR_LIVE` say.
 
@@ -71,11 +71,13 @@ accepted → settled | cancelled
   - a `created` request the farmer has not answered for 7 days moves to `cancelled`, `cancelReason: request_expired`, `cancelledBy: system`;
   - an `accepted` request nobody completed or cancelled for 14 days moves to `cancelled`, `cancelReason: request_closed_unconfirmed`, `cancelledBy: system`.
   - The 24 hour unpaid auto-cancel does not run. Both codes join the reserved `cancelReason` list.
+  - A request whose cancel fails is logged (`LITE_REQUEST_EXPIRY_FAILED`, the order id only), counted in the run's `failed` field, and taken again by the next run; the rest of the run goes on (1.1.2).
 - Nothing blocks deletion: no request status blocks deleting a listing or an account. Account deletion cancels the user's `created` and `accepted` requests (`cancelReason: account_deleted`, `cancelledBy: system`).
 - Deliveries: a `delivery` create or update through `/sync` is refused with `DELIVERY_NOT_AVAILABLE`. No QR, no live trip, no dispute.
 - Ratings: allowed on a `settled` request, buyer and farmer rate each other. Truckers are not part of a request and cannot be rated in Lite.
 - Money fields on the order row (`commission`, payment and escrow fields) stay in the shape of the full app, empty or 0.
 - Orders of the full app (1.1.1): Lite runs on tables that may hold orders the full app took money for (a money status, `paymentVerifiedAt`, `paymentSubmittedAt`, `cbeTransactionId`, or any Telebirr or escrow field). Lite never moves such a row: a status write on it is refused with `ORDER_STATUS_NOT_AVAILABLE`, the expiry cron skips it, and it still blocks listing and account deletion as in the full app. A `settled` one can still be rated. Clients show it read-only with a neutral note.
+- Unpaid orders of the full app (1.1.2): a row that stopped at `pending_payment` or `payment_failed` and carries neither `paymentVerifiedAt` nor an escrow field never took money. Its buyer may cancel it (`status: cancelled`; `cancelledBy: buyer`, `cancelReason: buyer_withdrew` when none is sent; every other field of the payload is ignored), and a Lite account deletion cancels it (`cancelReason: account_deleted`) under the full app's rule for these two statuses (a buyer's `payment_failed` order with a payment reference still blocks until the buyer cancels it). Nothing else moves it: any other status, any other writer and the expiry cron are refused or skip it as above. With `paymentVerifiedAt`, or in `payment_submitted`, `funded` or any later status, the row stays untouchable.
 - A request cannot ask for more than the listing holds (`ORDER_VALIDATION`), as in the full app.
 
 ## 3. Contact reveal (new)
@@ -92,7 +94,8 @@ POST /contact/reveal            (authenticated, buyer role)
 | Case | Status | Code |
 |---|---|---|
 | Caller is not a buyer, or owns the listing | 403 | `CONTACT_FORBIDDEN` |
-| Listing missing, deleted or not active | 404 | `CONTACT_NOT_FOUND` |
+| Caller's risk tier is CRITICAL (1.1.2) | 403 | `FRAUD_ACCOUNT_HELD` |
+| Listing missing, deleted or not active, or its owner is suspended or restricted (1.1.2) | 404 | `CONTACT_NOT_FOUND` |
 | Owner has blocked the caller | 403 | `CONTACT_BLOCKED` |
 | More than 30 different listings today (UTC) | 429 | `CONTACT_RATE_LIMITED` |
 | `PAYMENTS_ENABLED=true` | 404 | route answers as not found |
@@ -110,7 +113,7 @@ POST /contact/reveal            (authenticated, buyer role)
 
 - **crop** and **trip** threads are open. A message is accepted when:
   - the sender is a buyer, the recipient is the listing's owner, and the sender does not own the listing (the buyer starts); or
-  - the sender is the listing's owner and the recipient has already sent a message in this same conversation (the owner replies).
+  - the sender is the listing's owner and the recipient has already sent a message in this same conversation (the owner replies). The server records who opened a conversation when the buyer's first message arrives and answers from that record (1.1.2): `createdAt` is the sender's phone clock, so the rule never depends on where a message sorts in the thread.
   - Anything else is `MESSAGE_FORBIDDEN`. So a farmer cannot write on another farmer's listing, nor a trucker on another trucker's, and farmers and truckers cannot write to each other.
 - **order** threads are open from `created` between the buyer and the farmer, and stay open until the request is `rejected` or `cancelled`. A `settled` request keeps its thread open.
 - **delivery** threads take no new message.
@@ -133,6 +136,11 @@ POST /contact/reveal            (authenticated, buyer role)
 
 KYC and Fayda step-up checks, payer and payment fraud rules, clean-delivery credits, conduct stamps, and every reputation event: the reputation stream writes nothing in Lite (1.1.0), because a `settled` request moves no money and two accounts could trade completions for credit. Listing, velocity, price, role probing and listing-report rules still run. A CRITICAL risk tier still blocks new listings, trips and requests.
 
+Holds that stay (1.1.2). The two holds a request respects also cover the other ways to reach an owner:
+
+- A buyer whose risk tier is CRITICAL cannot reveal a phone (`403 FRAUD_ACCOUNT_HELD`, no quota spent, no audit row) and cannot open a new crop or trip conversation (the message is refused with `FRAUD_ACCOUNT_HELD`, nothing stored, no cap counted). Conversations that already exist and request threads go on.
+- The phone of an owner who is restricted (`reputationPenalties` on, as for a request) is not revealed: the reveal answers `404 CONTACT_NOT_FOUND`, the same as for a missing listing, so the answer never says why. A suspended owner already answered this way.
+
 ## Invariants
 
 1. With all flags at their defaults nothing in this file applies.
@@ -143,6 +151,7 @@ KYC and Fayda step-up checks, payer and payment fraud rules, clean-delivery cred
 
 ## Changelog
 
+- 1.1.2 (2026-12-27): after the adversarial review. The owner's reply rule no longer depends on phone clocks; commitments are off in Lite whatever `COMMITMENTS_ENABLED` says; a CRITICAL buyer cannot reveal or open a new conversation and a restricted owner's phone is not revealed; unpaid orders of the full app can be cancelled by their buyer and by account deletion; the expiry cron goes on after a failed row and reports `failed`.
 - 1.1.1 (2026-12-25): after the journey simulation. Orders of the full app are never moved by Lite.
 - 1.1.0 (2026-12-25): after the server review. Request phones only at `accepted` and `settled`, none when blocked; a blocked buyer cannot send a request; 20 requests per buyer per day; the reveal route is rate limited per minute; a buyer's first listing message needs an active listing; the reputation stream is silent; the message caps fail closed.
 - 1.0.0 (2026-12-25): first version.
