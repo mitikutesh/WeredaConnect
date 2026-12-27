@@ -1057,6 +1057,13 @@ void main() {
       await tester.pumpWidget(buildTestWidget(tripBloc: tripBloc));
       await tester.pumpAndSettle();
 
+      // No trip is read for the Lite market.
+      verifyNever(
+        () => trips.getOpenTrips(
+          fromWoreda: any(named: 'fromWoreda'),
+          toWoreda: any(named: 'toWoreda'),
+        ),
+      );
       // Every farmer's listing is still there.
       expect(find.byType(ListingCard), findsNWidgets(3));
       expect(find.textContaining(RegExp(r'^Transport ')), findsNothing);
@@ -1068,6 +1075,157 @@ void main() {
         expect(card.detail, isNull);
         expect(card.detailHighlighted, isFalse);
       }
+    });
+
+    // WC-281: the Lite market is sorted by nearness to the buyer's place,
+    // newest first among equally near ones, and says so. No transport.
+    group('Lite market order', () {
+      const points = {
+        'addis ababa': (9.0, 38.75),
+        'bishoftu': (8.75, 38.98),
+        'meki': (8.15, 38.82),
+        'hawassa': (7.05, 38.48),
+      };
+      Future<WoredaLocator> locator() async => (String woreda) {
+            final at = points[woreda.trim().toLowerCase()];
+            return at == null
+                ? null
+                : (LatLng()
+                  ..latitude = at.$1
+                  ..longitude = at.$2);
+          };
+
+      void buyerAt(String? woreda) => when(() => authBloc.state).thenReturn(
+            AuthAuthenticated(
+              userId: 'buyer-001',
+              tokens: _testTokens,
+              role: UserRole.buyer,
+              woreda: woreda,
+            ),
+          );
+
+      List<CropListing> market() => [
+            _listing(id: 'hawassa')
+              ..locationName = 'Hawassa'
+              ..createdAt = DateTime.utc(2026, 12, 5),
+            _listing(id: 'nowhere')
+              ..locationName = 'Somewhere unknown'
+              ..createdAt = DateTime.utc(2026, 12, 6),
+            _listing(id: 'meki-old')
+              ..locationName = 'Meki'
+              ..createdAt = DateTime.utc(2026, 12, 3),
+            _listing(id: 'bishoftu')
+              ..locationName = 'Bishoftu'
+              ..createdAt = DateTime.utc(2026, 12, 2),
+            _listing(id: 'meki-new')
+              ..locationName = 'Meki'
+              ..createdAt = DateTime.utc(2026, 12, 4),
+          ];
+
+      List<String> shownPlaces(WidgetTester tester) => [
+            for (final card
+                in tester.widgetList<ListingCard>(find.byType(ListingCard)))
+              card.location,
+          ];
+
+      testWidgets('with a place: nearest first, then newest, none lost',
+          (tester) async {
+        Environment.debugLiteOverride = true;
+        addTearDown(() => Environment.debugLiteOverride = null);
+        tester.view.physicalSize = const Size(1200, 6000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        buyerAt('Addis Ababa');
+        loaded(market());
+
+        await tester.pumpWidget(buildTestWidget(woredaLocator: locator));
+        await tester.pumpAndSettle();
+
+        expect(shownPlaces(tester), [
+          'Bishoftu',
+          'Meki',
+          'Meki',
+          'Hawassa',
+          'Somewhere unknown',
+        ]);
+        expect(
+          find.text("Every farmer's listing, nearest to Addis Ababa first."),
+          findsOneWidget,
+        );
+        expect(find.textContaining('transport'), findsNothing);
+        expect(find.textContaining('best match'), findsNothing);
+      });
+
+      for (final woreda in [null, 'A place nobody mapped']) {
+        testWidgets('place ${woreda ?? 'not set'}: newest first',
+            (tester) async {
+          Environment.debugLiteOverride = true;
+          addTearDown(() => Environment.debugLiteOverride = null);
+          tester.view.physicalSize = const Size(1200, 6000);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          buyerAt(woreda);
+          loaded(market());
+
+          await tester.pumpWidget(buildTestWidget(woredaLocator: locator));
+          await tester.pumpAndSettle();
+
+          expect(shownPlaces(tester), [
+            'Somewhere unknown',
+            'Hawassa',
+            'Meki',
+            'Meki',
+            'Bishoftu',
+          ]);
+          expect(
+            find.text("Every farmer's listing, newest first."),
+            findsOneWidget,
+          );
+          expect(find.textContaining('transport'), findsNothing);
+        });
+      }
+
+      testWidgets('the footnote is translated', (tester) async {
+        Environment.debugLiteOverride = true;
+        addTearDown(() => Environment.debugLiteOverride = null);
+        buyerAt('Addis Ababa');
+        loaded([_listing(id: 'a')]);
+
+        await tester.pumpWidget(
+          buildTestWidget(
+            woredaLocator: locator,
+            locale: const Locale('am'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            'የሁሉም ገበሬዎች ዝርዝር፣ ለAddis Ababa ቅርብ የሆነው በመጀመሪያ።',
+          ),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('the full app keeps its transport footnote', (tester) async {
+        tester.view.physicalSize = const Size(1200, 6000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        buyerAt('Addis Ababa');
+        loaded(market());
+
+        await tester.pumpWidget(buildTestWidget(woredaLocator: locator));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            "Every farmer's listing, sorted by the best match for "
+            'Addis Ababa.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('nearest to'), findsNothing);
+      });
     });
 
     // Market board: "Every farmer's listing, sorted by the best match for

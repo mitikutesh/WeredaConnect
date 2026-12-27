@@ -5563,6 +5563,15 @@ class AppLocalizationsOm extends AppLocalizations {
       'Tarree qonnaan bultoota hundaa, walsimannaa geejjibaa hunda caaluun tartiibeffame.';
 
   @override
+  String liteMarketFootnote(String place) {
+    return 'Tarree qonnaan bultoota hundaa, kan ${place}tti dhihaatu dursa.';
+  }
+
+  @override
+  String get liteMarketFootnoteNoPlace =>
+      'Tarree qonnaan bultoota hundaa, kan haaraa dursa.';
+
+  @override
   String marketQuintalsLeft(String quantity) {
     return 'kuntaala $quantity hafe';
   }

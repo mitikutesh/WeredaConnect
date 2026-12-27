@@ -322,4 +322,53 @@ void main() {
       );
     });
   });
+
+  // WC-281: the Lite market's order, no transport in it.
+  group('sortedByNearness', () {
+    LatLng at(double lat, double lng) => LatLng()
+      ..latitude = lat
+      ..longitude = lng;
+    LatLng? locate(String woreda) => switch (woreda.trim().toLowerCase()) {
+          'addis ababa' => at(9.0, 38.75),
+          'bishoftu' => at(8.75, 38.98),
+          'meki' => at(8.15, 38.82),
+          _ => null,
+        };
+    CropListing listing(String id, String place, int day) => CropListing()
+      ..listingId = id
+      ..locationName = place
+      ..createdAt = DateTime.utc(2026, 12, day);
+
+    final listings = [
+      listing('meki-old', 'Meki', 2),
+      listing('unknown', 'Nowhere', 9),
+      listing('bishoftu', 'Bishoftu', 3),
+      listing('meki-new', 'Meki', 5),
+    ];
+    List<String> ids(List<CropListing> sorted) =>
+        [for (final l in sorted) l.listingId];
+
+    test('nearest first, newest among equally near, unplaced last', () {
+      expect(
+        ids(sortedByNearness(listings, ' Addis Ababa ', locate: locate)),
+        ['bishoftu', 'meki-new', 'meki-old', 'unknown'],
+      );
+      expect(liteNearnessPlace(' Addis Ababa ', locate: locate), 'Addis Ababa');
+    });
+
+    test('no place, or one that cannot be located: newest first', () {
+      for (final place in [null, '', 'Atlantis']) {
+        expect(
+          ids(sortedByNearness(listings, place, locate: locate)),
+          ['unknown', 'meki-new', 'bishoftu', 'meki-old'],
+        );
+        expect(liteNearnessPlace(place, locate: locate), isNull);
+      }
+    });
+
+    test('the given list is left as it was', () {
+      sortedByNearness(listings, 'Addis Ababa', locate: locate);
+      expect(ids(listings), ['meki-old', 'unknown', 'bishoftu', 'meki-new']);
+    });
+  });
 }

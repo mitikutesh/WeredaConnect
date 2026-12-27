@@ -390,6 +390,17 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
     final auth = context.read<AuthBloc>().state;
     // Buyers see every trip; nobody else gets this read.
     if (auth is! AuthAuthenticated || auth.role != UserRole.buyer) return;
+    if (Environment.lite) {
+      // Lite (WC-281) arranges no transport: no trips are read. The place
+      // list alone is, to sort the listings by nearness to the buyer.
+      final locate = await (widget.woredaLocator ?? loadWoredaLocator)();
+      if (!mounted) return;
+      setState(() {
+        _locate = locate;
+        _nearFrom = null;
+      });
+      return;
+    }
     final List<Trip> trips;
     try {
       // Secondary detail: no trip bloc, or a failed read, leaves no line.
@@ -1268,12 +1279,31 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
     );
   }
 
+  /// Lite market board: every farmer's listing, nearest to the buyer's
+  /// place first, or newest first without one ([sortedByNearness]). Worked
+  /// out once per listings read, place and place list.
+  List<CropListing>? _nearFrom;
+  String? _nearWoreda;
+  List<CropListing> _near = const [];
+
+  List<CropListing> _sortedByNearness(List<CropListing> listings) {
+    final auth = context.read<AuthBloc>().state;
+    final woreda = auth is AuthAuthenticated ? _deliveryWoredaFor(auth) : null;
+    if (!identical(listings, _nearFrom) || woreda != _nearWoreda) {
+      _nearFrom = listings;
+      _nearWoreda = woreda;
+      _near = sortedByNearness(listings, woreda, locate: _locate);
+    }
+    return _near;
+  }
+
   /// Market board: every farmer's listing, the ones a trip this week can
   /// carry to the buyer's place first (the amber pill), then those some open
   /// trip still leaves from, then the rest, the server's order kept inside
   /// each group. Unsorted until the trips are read. Nothing is dropped: the
   /// buyer sees every listing.
   List<CropListing> _sortedByTransport(List<CropListing> listings) {
+    if (Environment.lite) return _sortedByNearness(listings);
     final trips = _openTrips;
     if (trips == null) return listings;
     final auth = context.read<AuthBloc>().state;
@@ -1310,6 +1340,13 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
     if (trip != null) return l10n.tripCropsFootnote(trip.fromWoreda);
     final auth = context.read<AuthBloc>().state;
     final woreda = auth is AuthAuthenticated ? _deliveryWoredaFor(auth) : null;
+    if (Environment.lite) {
+      // Lite says how its list is sorted: by nearness, or newest first.
+      final place = liteNearnessPlace(woreda, locate: _locate);
+      return place == null
+          ? l10n.liteMarketFootnoteNoPlace
+          : l10n.liteMarketFootnote(place);
+    }
     return woreda == null
         ? l10n.marketFootnoteNoPlace
         : l10n.marketFootnote(woreda);

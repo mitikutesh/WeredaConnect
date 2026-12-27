@@ -3297,6 +3297,8 @@
   "marketTransportOn": "ትራንስፖርት {day}",
   "marketFootnote": "የሁሉም ገበሬዎች ዝርዝር፣ ለ{place} በተሻለ ተዛማጅነት ተደርድሯል።",
   "marketFootnoteNoPlace": "የሁሉም ገበሬዎች ዝርዝር፣ በተሻለ የትራንስፖርት ተዛማጅነት ተደርድሯል።",
+  "liteMarketFootnote": "የሁሉም ገበሬዎች ዝርዝር፣ ለ{place} ቅርብ የሆነው በመጀመሪያ።",
+  "liteMarketFootnoteNoPlace": "የሁሉም ገበሬዎች ዝርዝር፣ አዲሱ በመጀመሪያ።",
   "marketQuintalsLeft": "{quantity} ኩንታል ቀርቷል",
   "actionOpen": "ክፈት",
   "commitmentAnswerDue": "መልስ እስከ {time}",
