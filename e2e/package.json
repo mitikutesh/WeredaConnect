@@ -5,6 +5,8 @@
     "test": "npx playwright test",
     "test:webapp": "npx playwright test --project=webapp",
     "test:admin": "npx playwright test --project=admin",
+    "build:lite": "bash lite/build-web.sh",
+    "test:lite": "LITE_E2E=1 npx playwright test --project=lite",
     "report": "npx playwright show-report",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
