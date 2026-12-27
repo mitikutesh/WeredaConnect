@@ -825,6 +825,23 @@ Dev-only flags (blocked in prod by CDK guard):
 
 Auth: GitHub OIDC → AWS STS AssumeRoleWithWebIdentity (no stored credentials).
 
+### Pausing the dev auto-deploy (WC-281)
+
+`deploy-server.yml`, `deploy-webapp.yml` and `deploy-admin.yml` deploy to dev on every push to `main`.
+While another branch owns dev (the Lite release on `release/lite`), set the repository variable
+`DEV_AUTO_DEPLOY_PAUSED` to `true`: the deploy job of those three workflows is then skipped for a push.
+A manual run (workflow_dispatch) is never paused, so staging and prod deploys work as before, and so
+does a deliberate dev deploy.
+
+```bash
+gh variable set DEV_AUTO_DEPLOY_PAUSED --body true    # pause
+gh variable delete DEV_AUTO_DEPLOY_PAUSED             # resume
+```
+
+It must be a repository variable, not an environment one: a job's `if` is evaluated before its
+environment is loaded. After resuming, run the three workflows once by hand, because the pushes
+that were skipped are not replayed. `deploy-website.yml` is not paused (the website is not part of dev's app).
+
 ### CI deploy role trust (FUP-31)
 
 The deploy role `wereda-connect-<env>-github-deploy` (`infra/lib/stacks/github-actions-stack.ts`)
