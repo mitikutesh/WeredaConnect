@@ -931,8 +931,9 @@ aws iam update-assume-role-policy --role-name wereda-connect-dev-github-deploy -
 
 The Lite release (`specs/contracts/lite-mode.md`) is the dev environment as the `release/lite` branch
 builds it: `paymentsEnabled: false` and `faydaEnabled: false` on the dev entry of
-`infra/lib/config/environments.ts`. It is not an environment of its own, and it is deployed by hand.
-No workflow deploys on a push to `release/lite`.
+`infra/lib/config/environments.ts`. It is not an environment of its own. CI deploys it: a commit on
+`release/lite` starts `deploy-server.yml`, `deploy-webapp.yml` and `deploy-admin.yml` for dev, by the same
+path rules as on main (owner's decision, 2026-12-27). `deploy-website.yml` runs from main only.
 
 Prerequisites:
 - Owner approval for this deploy. It replaces the full app on dev.
@@ -949,8 +950,9 @@ export GH_TOKEN=$(gh auth token --user mitikutesh)
 gh variable set DEV_AUTO_DEPLOY_PAUSED --body true
 ```
 
-Step 1, from `release/lite`, by hand. The dev deploy role trusts main only until this runs, so CI on
-`release/lite` cannot do it for itself:
+Step 1, once: the dev deploy role must trust `release/lite`. Main carries that trust (PR #575) and
+main's own `deploy-server.yml` run applies it, so no local AWS credentials are needed. Until that run
+has finished, a run from `release/lite` fails at "Configure AWS credentials". By hand it would be:
 
 ```bash
 cd infra && npx cdk deploy WeredaConnect-dev-GithubActions --exclusively -c environment=dev
@@ -958,7 +960,8 @@ cd infra && npx cdk deploy WeredaConnect-dev-GithubActions --exclusively -c envi
 
 After it the dev role trusts `main` and `release/lite`, each only with the `dev` GitHub environment.
 
-Step 2, three hand-started runs (workflow_dispatch) on `release/lite`, environment `dev`, in this order.
+Step 2: nothing to do for a normal change, the commit on `release/lite` deploys itself. The first time,
+or to redeploy everything, start the three by hand on `release/lite`, environment `dev`, in this order.
 Wait for each to finish before the next:
 
 ```bash
