@@ -2,7 +2,7 @@ name: Deploy Webapp (Flutter Web)
 
 on:
   push:
-    branches: [main]
+    branches: [main, release/lite]
     paths:
       - 'mobile/lib/**'
       - 'mobile/web/**'
@@ -31,6 +31,11 @@ jobs:
     name: Build & Deploy Webapp
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # WC-281: while the Lite release (branch release/lite) runs on dev, the repository variable
+    # DEV_AUTO_DEPLOY_PAUSED=true stops a push to main from deploying the full app over it.
+    # Only main is paused: release/lite deploys to dev on its own pushes. A manual run
+    # (workflow_dispatch) is never paused. Unset or any other value: as before.
+    if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' || vars.DEV_AUTO_DEPLOY_PAUSED != 'true' }}
     environment: ${{ github.event.inputs.environment || 'dev' }}
 
     permissions:
