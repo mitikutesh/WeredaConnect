@@ -343,7 +343,8 @@ void main() {
         'buyer-001',
       );
 
-      expect(find.text(en.rateFarmer), findsOneWidget);
+      expect(find.text(en.liteRateFarmer), findsOneWidget);
+      expect(find.text(en.rateFarmer), findsNothing);
       expect(find.text(en.rateTrucker), findsNothing);
       expect(find.byKey(const Key('lite_rate_buyer')), findsNothing);
     });
@@ -429,7 +430,8 @@ void main() {
       'farmer-002',
     );
 
-    expect(find.text(en.unauthorizedAccess), findsOneWidget);
+    expect(find.text(en.liteUnauthorizedRequest), findsOneWidget);
+    expect(find.text(en.unauthorizedAccess), findsNothing);
     expect(find.byKey(const Key('lite_request_accept')), findsNothing);
   });
 }

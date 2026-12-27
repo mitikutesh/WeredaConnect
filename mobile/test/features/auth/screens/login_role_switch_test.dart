@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
@@ -144,6 +145,29 @@ void main() {
       // One sketch per screen.
       expect(find.byType(RoleSketch), findsOneWidget);
     });
+
+    // WC-281: Lite follows no order and pays nobody on delivery.
+    for (final (role, tagline) in const [
+      (UserRole.farmer, 'List your harvest and hear from buyers'),
+      (UserRole.trucker, 'Post your trips and let buyers reach you'),
+      (UserRole.buyer, 'Find crops and transport in one place'),
+    ]) {
+      testWidgets('the Lite ${role.name} tagline names no order',
+          (tester) async {
+        Environment.debugLiteOverride = true;
+        addTearDown(() => Environment.debugLiteOverride = null);
+        await start(
+          rememberedRole: role == UserRole.buyer ? 'farmer' : 'buyer',
+        );
+        await pumpLogin(tester);
+
+        await tester.tap(pill(role));
+        await tester.pumpAndSettle();
+
+        expect(find.text(tagline), findsOneWidget);
+        expect(find.textContaining(RegExp(r'\border|deliver')), findsNothing);
+      });
+    }
 
     for (final (role, button, tagline) in const [
       (

@@ -75,7 +75,7 @@ class RoleSelectionScreen extends StatelessWidget {
         ),
       UserRole.buyer => (
           l10n.buyer,
-          l10n.buyerDescription,
+          lite ? l10n.liteBuyerDescription : l10n.buyerDescription,
           Icon(Icons.shopping_bag_outlined, size: 26, color: colors.primary),
         ),
     };

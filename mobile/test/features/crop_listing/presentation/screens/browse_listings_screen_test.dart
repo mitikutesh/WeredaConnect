@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/crop_listing.dart';
@@ -1688,6 +1689,17 @@ void main() {
         find.text('125 of 5,000 kg ordered (1.25 of 50 quintals)'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('Lite says requested, not ordered', (tester) async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      await pumpCard(tester, free: 20, ordered: 5);
+      expect(
+        find.text('500 of 2,500 kg requested (5 of 25 quintals)'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('ordered'), findsNothing);
     });
   });
 }

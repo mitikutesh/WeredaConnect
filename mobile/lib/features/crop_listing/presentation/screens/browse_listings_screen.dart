@@ -482,10 +482,11 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
           ? l10n.liteMyCropsNoRequestsYet(quintals)
           : l10n.myCropsNoOrdersYet(quintals);
     }
-    return l10n.myCropsOrderedOf(
-      formatQuintals(ordered),
-      formatQuintals(listing.quantity + ordered),
-    );
+    final of = formatQuintals(ordered);
+    final total = formatQuintals(listing.quantity + ordered);
+    return Environment.lite
+        ? l10n.liteMyCropsRequestedOf(of, total)
+        : l10n.myCropsOrderedOf(of, total);
   }
 
   /// My Crops with no listing: opens Create listing, then reads the list

@@ -393,7 +393,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                               // BUG-30: someone else's order (the server
                               // answers 403) says so, not "an error".
                               state.code == AppErrorCode.forbidden
-                                  ? l10n.unauthorizedAccess
+                                  ? (Environment.lite
+                                      ? l10n.liteUnauthorizedRequest
+                                      : l10n.unauthorizedAccess)
                                   : localizeErrorCode(state.code, l10n),
                               key: const Key('order_detail_load_error'),
                               textAlign: TextAlign.center,
@@ -490,7 +492,9 @@ class _OrderDetailBody extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Text(
-            l10n.unauthorizedAccess,
+            Environment.lite
+                ? l10n.liteUnauthorizedRequest
+                : l10n.unauthorizedAccess,
             style: theme.textTheme.bodyLarge,
             textAlign: TextAlign.center,
           ),

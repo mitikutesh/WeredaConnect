@@ -6854,7 +6854,7 @@ class AppLocalizationsAm extends AppLocalizations {
   String get liteActionAnswerRequest => 'አዲሱን ጥያቄ ይመልሱ';
 
   @override
-  String get liteRateBuyer => 'ገዢውን ይመዝኑ';
+  String get liteRateBuyer => 'ገዢውን ደረጃ ይስጡ';
 
   @override
   String get liteRequestAcceptedSent => 'ጥያቄውን ተቀብለዋል።';
@@ -6988,4 +6988,98 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get liteMyCropsNoRequestsShort => 'እስካሁን ጥያቄ የለም';
+
+  @override
+  String get liteLoginTaglineFarmer => 'ምርትዎን ይዘርዝሩ፣ ገዢዎች ያገኙዎታል';
+
+  @override
+  String liteMyCropsRequestedOf(String ordered, String total) {
+    return 'ከ$total ኩንታል $ordered ተጠይቋል';
+  }
+
+  @override
+  String liteMyCropsRequestedOfKg(String ordered, String total) {
+    return 'ከ$total ኪግ $ordered ተጠይቋል';
+  }
+
+  @override
+  String get liteBuyerDescription => 'ሰብሎችንና ጉዞዎችን ያግኙ፣ ከዚያ ይደውሉ ወይም መልእክት ይላኩ';
+
+  @override
+  String get liteReportUserPrivacyNote =>
+      'ይህ ሰው ማን ሪፖርት እንዳደረገው አያይም። ቡድናችን እያንዳንዱን ሪፖርት ይመረምራል።';
+
+  @override
+  String get liteRateFarmer => 'ገበሬውን ደረጃ ይስጡ';
+
+  @override
+  String get liteEditListingChanged =>
+      'ይህ ዝርዝር ከከፈቱት በኋላ ተቀይሯል። ይመልከቱትና እንደገና ያስተካክሉ።';
+
+  @override
+  String get liteErrorCropHasOpenRequests =>
+      'ይህ ዝርዝር ክፍት ጥያቄዎች አሉት። መጀመሪያ ይመልሷቸው።';
+
+  @override
+  String get liteActionNeededLoadFailed => 'እርስዎን የሚጠብቁ ጥያቄዎችን ማረጋገጥ አልተቻለም።';
+
+  @override
+  String get liteMyCropsEmptyBody =>
+      'ገዢዎች እንዲያገኙት እና ጥያቄ እንዲልኩልዎ የመጀመሪያ ሰብልዎን ይዘርዝሩ።';
+
+  @override
+  String get liteProfileEditNote =>
+      'ከአሁን በኋላ የሚፈጥሯቸው ዝርዝሮች፣ ጉዞዎች እና ጥያቄዎች አዲሱን ስምዎን እና ወረዳዎን ያሳያሉ። ቀደም ብለው የፈጠሯቸው የቀድሞውን መረጃ ይይዛሉ።';
+
+  @override
+  String liteDeleteAccountBlockerRequest(int count) {
+    return 'ክፍት ጥያቄዎች፦ $count';
+  }
+
+  @override
+  String liteRequestShort(String id) {
+    return 'ጥያቄ #$id';
+  }
+
+  @override
+  String get liteErrorRequestRefused =>
+      'ይህ በጥያቄው ላይ አሁን አይፈቀድም፣ ስለዚህ ምንም አልተቀየረም።';
+
+  @override
+  String get liteErrorRequestNotSent =>
+      'ይህ ጥያቄ ሊላክ አልቻለም፣ ስለዚህ ተወግዷል። እባክዎ እንደገና ይላኩ።';
+
+  @override
+  String get liteErrorRequestCancelNotAllowed => 'ይህ ጥያቄ አሁን ሊሰረዝ አይችልም።';
+
+  @override
+  String get liteErrorRatingNotCompleted =>
+      'ደረጃው አልተቀመጠም፤ ይህ ጥያቄ እንደተጠናቀቀ አልተመዘገበም።';
+
+  @override
+  String get liteAppUpdateBannerMessage =>
+      'ጥያቄ ለመላክ ወይም ለመቀየር እባክዎ መተግበሪያውን ያዘምኑ። ሌላው ሁሉ እንደተለመደው ይሰራል።';
+
+  @override
+  String get liteUnauthorizedRequest => 'ይህን ጥያቄ ለማየት ፍቃድ የሎትም።';
+
+  @override
+  String liteReputationReliability(String pct) {
+    return 'ከጥያቄዎች $pct% ተጠናቀዋል';
+  }
+
+  @override
+  String get liteNotifReminderBody => 'ይህ ጥያቄ መልስዎን እየጠበቀ ነው።';
+
+  @override
+  String get liteNotifRateReminderTitle => 'ስምምነትዎን ደረጃ ይስጡ';
+
+  @override
+  String get liteNotifRateReminderBody => 'እንዴት እንደነበር ለሌሎች ያሳውቁ።';
+
+  @override
+  String get liteNotifGenericTitle => 'የጥያቄ መረጃ';
+
+  @override
+  String get liteNotifGenericBody => 'ምን እንደተለወጠ ለማየት ጥያቄውን ይክፈቱ።';
 }

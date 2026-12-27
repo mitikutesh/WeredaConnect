@@ -38,7 +38,10 @@ void main() {
 
   setUp(() => repository = _FakeReportRepository());
 
-  Widget app({Locale locale = const Locale('en')}) =>
+  Widget app({
+    Locale locale = const Locale('en'),
+    ReportedListingType type = ReportedListingType.crop,
+  }) =>
       RepositoryProvider<BaseListingReportRepository>.value(
         value: repository,
         child: MaterialApp(
@@ -51,9 +54,9 @@ void main() {
           ],
           supportedLocales: AppLocalizations.supportedLocales,
           locale: locale,
-          home: const Scaffold(
+          home: Scaffold(
             body: ReportListingButton(
-              listingType: ReportedListingType.crop,
+              listingType: type,
               listingId: 'crop-1',
               reporterId: 'buyer-1',
             ),
@@ -90,6 +93,25 @@ void main() {
       expect(find.byKey(Key('report_reason_${reason.wire}')), findsOneWidget);
     }
     expect(find.text('Shares a phone number or other contact'), findsOneWidget);
+  });
+
+  testWidgets('a user report says the person will not know', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(app(type: ReportedListingType.user));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('report_listing_button')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'This person will not see who reported them. Our team reviews '
+        'every report.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('The owner will not see'), findsNothing);
   });
 
   testWidgets('Lite does not offer "shares a phone number"', (tester) async {

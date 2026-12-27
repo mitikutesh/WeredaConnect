@@ -500,7 +500,9 @@ class _ActionNeededListState extends State<ActionNeededList> {
         if (snapshot.hasError) {
           return LoadErrorChip(
             key: const Key('action_needed_load_failed'),
-            message: l10n.homeActionNeededLoadFailed,
+            message: Environment.lite
+                ? l10n.liteActionNeededLoadFailed
+                : l10n.homeActionNeededLoadFailed,
             retryLabel: l10n.retry,
             onRetry: _retry,
           );

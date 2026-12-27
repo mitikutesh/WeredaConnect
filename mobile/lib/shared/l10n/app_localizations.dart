@@ -12088,6 +12088,156 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'no requests yet'**
   String get liteMyCropsNoRequestsShort;
+
+  /// Login tagline for a farmer in Lite: no order is followed there. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'List your harvest and hear from buyers'**
+  String get liteLoginTaglineFarmer;
+
+  /// My Crops card in Lite: how much of a listing buyers have sent requests for; numbers. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'{ordered} of {total} quintals requested'**
+  String liteMyCropsRequestedOf(String ordered, String total);
+
+  /// My Crops card in Lite, kilograms: how much of a listing buyers have sent requests for; numbers. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'{ordered} of {total} kg requested'**
+  String liteMyCropsRequestedOfKg(String ordered, String total);
+
+  /// Role card line for a buyer in Lite: nothing is purchased on the platform. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Find crops and trips, then call or message'**
+  String get liteBuyerDescription;
+
+  /// Report user sheet: the privacy note, about a person and not a listing. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'This person will not see who reported them. Our team reviews every report.'**
+  String get liteReportUserPrivacyNote;
+
+  /// Button and dialog title to rate the farmer of a completed request in Lite, in the same sentence case as Rate buyer. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Rate farmer'**
+  String get liteRateFarmer;
+
+  /// Lite: an edit was refused because the listing changed meanwhile. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'This listing changed since you opened it. Check it and edit again.'**
+  String get liteEditListingChanged;
+
+  /// Lite: a listing with open requests cannot be deleted or changed. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'This listing has open requests. Answer them first.'**
+  String get liteErrorCropHasOpenRequests;
+
+  /// Lite home: the list of requests waiting for the user failed to load. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check for requests that need you.'**
+  String get liteActionNeededLoadFailed;
+
+  /// Lite My Crops empty state. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'List your first crop so buyers can find it and send you requests.'**
+  String get liteMyCropsEmptyBody;
+
+  /// Lite edit profile note. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Listings, trips and requests you create from now on show your new name and woreda. The ones you already made keep the old details.'**
+  String get liteProfileEditNote;
+
+  /// Lite delete account blocker line: number of open requests. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Open requests: {count}'**
+  String liteDeleteAccountBlockerRequest(int count);
+
+  /// Lite: short request reference with its id. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Request #{id}'**
+  String liteRequestShort(String id);
+
+  /// Lite: a refused action on a request. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'This can\'t be done on the request now, so nothing was changed.'**
+  String get liteErrorRequestRefused;
+
+  /// Lite: a queued request was refused by the server and removed. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'This request could not be sent, so it was removed. Please send it again.'**
+  String get liteErrorRequestNotSent;
+
+  /// Lite: cancelling the request was refused. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'This request can\'t be cancelled now.'**
+  String get liteErrorRequestCancelNotAllowed;
+
+  /// Lite: a rating was refused because the request is not completed. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Rating not saved: this request is not marked as completed.'**
+  String get liteErrorRatingNotCompleted;
+
+  /// Lite: the update banner. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Please update the app to send or change requests. Everything else still works.'**
+  String get liteAppUpdateBannerMessage;
+
+  /// Lite: the request belongs to other people. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'You are not allowed to view this request.'**
+  String get liteUnauthorizedRequest;
+
+  /// Lite: share of the owner's recent requests that were completed, a whole percent. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'{pct}% of requests completed'**
+  String liteReputationReliability(String pct);
+
+  /// Lite notification: reminder to answer a request. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'This request is waiting for your answer.'**
+  String get liteNotifReminderBody;
+
+  /// Lite notification title: reminder to rate after a completed request. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Rate your deal'**
+  String get liteNotifRateReminderTitle;
+
+  /// Lite notification body: reminder to rate. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Tell others how it went.'**
+  String get liteNotifRateReminderBody;
+
+  /// Lite notification title for a type this build does not know. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Request update'**
+  String get liteNotifGenericTitle;
+
+  /// Lite notification body for a type this build does not know. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the request to see what changed.'**
+  String get liteNotifGenericBody;
 }
 
 class _AppLocalizationsDelegate

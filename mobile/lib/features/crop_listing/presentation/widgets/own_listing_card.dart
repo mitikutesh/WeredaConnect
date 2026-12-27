@@ -103,10 +103,16 @@ class OwnListingCard extends StatelessWidget {
     return TextSpan(
       children: [
         TextSpan(
-          text: l10n.myCropsOrderedOfKg(
-            kgNumberText(orderedQuintals * kgPerQuintal),
-            kgNumberText(total * kgPerQuintal),
-          ),
+          // A Lite listing has requests, not orders.
+          text: Environment.lite
+              ? l10n.liteMyCropsRequestedOfKg(
+                  kgNumberText(orderedQuintals * kgPerQuintal),
+                  kgNumberText(total * kgPerQuintal),
+                )
+              : l10n.myCropsOrderedOfKg(
+                  kgNumberText(orderedQuintals * kgPerQuintal),
+                  kgNumberText(total * kgPerQuintal),
+                ),
         ),
         TextSpan(
           text: ' ${quintalsOfInParensText(orderedQuintals, total, l10n)}',
@@ -339,7 +345,9 @@ class OwnCropsEmptyState extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            l10n.myCropsEmptyBody,
+            Environment.lite
+                ? l10n.liteMyCropsEmptyBody
+                : l10n.myCropsEmptyBody,
             style: const TextStyle(
               fontSize: 15,
               height: 1.45,

@@ -317,7 +317,9 @@ const Set<String> actionRequiredNotificationTypes = {
         title: l10n.notifDeliveryCancelledTitle,
         body: l10n.notifDeliveryCancelledBody,
       ),
-    _ => (title: l10n.notifGenericTitle, body: l10n.notifGenericBody),
+    _ => Environment.lite
+        ? (title: l10n.liteNotifGenericTitle, body: l10n.liteNotifGenericBody)
+        : (title: l10n.notifGenericTitle, body: l10n.notifGenericBody),
   };
 }
 
@@ -577,6 +579,14 @@ ClockLabel? notificationDetailLine(
       'order_settled' => (
           title: l10n.liteNotifCompletedTitle,
           body: l10n.liteNotifCompletedBody,
+        ),
+      'request_reminder' => (
+          title: l10n.notifRequestReminderTitle,
+          body: l10n.liteNotifReminderBody,
+        ),
+      'rating_reminder' => (
+          title: l10n.liteNotifRateReminderTitle,
+          body: l10n.liteNotifRateReminderBody,
         ),
       _ => null,
     };

@@ -802,7 +802,9 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
         SnackBar(
           content: Text(
             reread
-                ? l10n.editListingChanged
+                ? (Environment.lite
+                    ? l10n.liteEditListingChanged
+                    : l10n.editListingChanged)
                 : localizeErrorCode(AppErrorCode.network, l10n),
           ),
         ),
@@ -1375,7 +1377,9 @@ class _FarmerCardState extends State<_FarmerCard> {
                       if (_reputation.isPresent && reliability != null) ...[
                         const SizedBox(height: 2),
                         Text(
-                          l10n.reputationReliability('$reliability'),
+                          Environment.lite
+                              ? l10n.liteReputationReliability('$reliability')
+                              : l10n.reputationReliability('$reliability'),
                           style: muted,
                         ),
                       ],

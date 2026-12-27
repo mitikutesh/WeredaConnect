@@ -7165,4 +7165,103 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get liteMyCropsNoRequestsShort => 'no requests yet';
+
+  @override
+  String get liteLoginTaglineFarmer => 'List your harvest and hear from buyers';
+
+  @override
+  String liteMyCropsRequestedOf(String ordered, String total) {
+    return '$ordered of $total quintals requested';
+  }
+
+  @override
+  String liteMyCropsRequestedOfKg(String ordered, String total) {
+    return '$ordered of $total kg requested';
+  }
+
+  @override
+  String get liteBuyerDescription =>
+      'Find crops and trips, then call or message';
+
+  @override
+  String get liteReportUserPrivacyNote =>
+      'This person will not see who reported them. Our team reviews every report.';
+
+  @override
+  String get liteRateFarmer => 'Rate farmer';
+
+  @override
+  String get liteEditListingChanged =>
+      'This listing changed since you opened it. Check it and edit again.';
+
+  @override
+  String get liteErrorCropHasOpenRequests =>
+      'This listing has open requests. Answer them first.';
+
+  @override
+  String get liteActionNeededLoadFailed =>
+      'Could not check for requests that need you.';
+
+  @override
+  String get liteMyCropsEmptyBody =>
+      'List your first crop so buyers can find it and send you requests.';
+
+  @override
+  String get liteProfileEditNote =>
+      'Listings, trips and requests you create from now on show your new name and woreda. The ones you already made keep the old details.';
+
+  @override
+  String liteDeleteAccountBlockerRequest(int count) {
+    return 'Open requests: $count';
+  }
+
+  @override
+  String liteRequestShort(String id) {
+    return 'Request #$id';
+  }
+
+  @override
+  String get liteErrorRequestRefused =>
+      'This can\'t be done on the request now, so nothing was changed.';
+
+  @override
+  String get liteErrorRequestNotSent =>
+      'This request could not be sent, so it was removed. Please send it again.';
+
+  @override
+  String get liteErrorRequestCancelNotAllowed =>
+      'This request can\'t be cancelled now.';
+
+  @override
+  String get liteErrorRatingNotCompleted =>
+      'Rating not saved: this request is not marked as completed.';
+
+  @override
+  String get liteAppUpdateBannerMessage =>
+      'Please update the app to send or change requests. Everything else still works.';
+
+  @override
+  String get liteUnauthorizedRequest =>
+      'You are not allowed to view this request.';
+
+  @override
+  String liteReputationReliability(String pct) {
+    return '$pct% of requests completed';
+  }
+
+  @override
+  String get liteNotifReminderBody =>
+      'This request is waiting for your answer.';
+
+  @override
+  String get liteNotifRateReminderTitle => 'Rate your deal';
+
+  @override
+  String get liteNotifRateReminderBody => 'Tell others how it went.';
+
+  @override
+  String get liteNotifGenericTitle => 'Request update';
+
+  @override
+  String get liteNotifGenericBody => 'Open the request to see what changed.';
 }

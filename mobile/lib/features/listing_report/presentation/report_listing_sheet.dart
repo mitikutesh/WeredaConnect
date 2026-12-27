@@ -211,7 +211,9 @@ class _ReportListingSheetState extends State<ReportListingSheet> {
             ),
             const SizedBox(height: 6),
             Text(
-              l10n.reportListingPrivacyNote,
+              widget.listingType == ReportedListingType.user
+                  ? l10n.liteReportUserPrivacyNote
+                  : l10n.reportListingPrivacyNote,
               style: const TextStyle(
                 fontSize: 14,
                 height: 1.45,
