@@ -106,7 +106,8 @@ test("J2 farmer: home, create a listing, own crops only, no trips", async ({ fak
       expect(c.query.farmerId, "a farmer's crop read names their own id").toBe(fake.farmer.userId);
     }
     expect(farmerCalls.filter((c) => c.status >= 400).map((c) => `${c.method} ${c.path} ${c.status}`)).toEqual(
-      // The profile screen reads the reputation route, which Lite does not serve.
+      // The profile screen reads the reputation route, which the fake does not implement
+      // (the Lite server has it; see expectedUnhandled in helpers/lite-fake-api.ts).
       farmerCalls.filter((c) => c.path === "/reputation/me").map((c) => `${c.method} ${c.path} ${c.status}`),
     );
   });

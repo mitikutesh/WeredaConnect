@@ -206,6 +206,25 @@ type SyncResult = {
   serverVersion?: number;
 };
 
+/**
+ * The routes the Lite server does not have (lite-mode.md section 1, and the
+ * infra test infra/test/unit/lite-mode.test.ts): escrow, the Telebirr
+ * webhook, Fayda, and the admin money pages.
+ */
+const LITE_REMOVED_ROUTES: RegExp[] = [
+  /^\/escrow(\/|$)/,
+  /^\/webhooks\/telebirr(\/|$)/,
+  /^\/auth\/fayda-/,
+  /^\/user\/fayda-/,
+  /^\/admin\/(escrows|disputes|payouts|payments)(\/|$)/,
+  /^\/admin\/analytics\/revenue(\/|$)/,
+];
+
+/** True for a path the Lite server answers 404 because the route is not deployed. */
+export function isLiteRemovedRoute(path: string): boolean {
+  return LITE_REMOVED_ROUTES.some((route) => route.test(path));
+}
+
 export class LiteFakeApi {
   mode: FakeMode;
   /** When true every API call fails as a dead connection (journey 13). */
@@ -235,8 +254,23 @@ export class LiteFakeApi {
   leaks: string[] = [];
   /** Font CDN requests the engine tried and the guard blocked (not a leak of app data). */
   blockedFontRequests: string[] = [];
-  /** API paths the fake has no handler for (answered 404). */
+  /**
+   * API calls answered 404 because there is no such route: a path the fake
+   * has no handler for and, in Lite mode, every call to a route the Lite
+   * server does not have (`isLiteRemovedRoute`). The Lite fixture fails a
+   * test that leaves one here, unless the spec said it expects it
+   * (`expectedUnhandled`).
+   */
   unhandled: string[] = [];
+  /**
+   * The `unhandled` entries ("METHOD /path") a test may leave. A spec adds a
+   * pattern here only for a call it then asserts on itself. One entry is
+   * here from the start, and it is a gap of the fake, not a removed route:
+   * the profile screen reads `GET /reputation/me`, which the Lite server
+   * has and the fake does not implement (00-findings.md, the fake's
+   * assumptions), so the app sees a 404 and shows the profile without it.
+   */
+  expectedUnhandled: RegExp[] = [/^GET \/reputation\/me$/];
 
   // Well-known users.
   farmer!: FakeUser;
@@ -597,6 +631,13 @@ export class LiteFakeApi {
 
     if (path === "/health") return { status: "healthy" };
 
+    // Lite: a route that is not deployed is a 404 for anyone, signed in or
+    // not, and the app has no business calling it.
+    if (this.mode === "lite" && isLiteRemovedRoute(path)) {
+      this.unhandled.push(`${method} ${path}`);
+      throw new Refusal(404, "NOT_FOUND", "Not found.");
+    }
+
     // Auth routes take no bearer.
     if (seg[0] === "auth") return this.auth(method, seg[1] ?? "", body ?? {});
 
@@ -661,11 +702,8 @@ export class LiteFakeApi {
       case "POST /sync":
         return this.sync(caller, body ?? {});
       case "GET /escrow":
-        if (this.mode === "lite") {
-          // Not deployed in Lite.
-          throw new Refusal(404, "NOT_FOUND", "Not found.");
-        }
-        // Full app: an empty history is enough for the payments entry to render.
+        // Full app only (Lite never gets here: the route is not deployed).
+        // An empty history is enough for the payments entry to render.
         return { payments: [], items: [] };
       case "POST /devices":
       case "POST /device-tokens":
@@ -825,7 +863,7 @@ export class LiteFakeApi {
       case "logout":
         return {};
     }
-    // /auth/fayda-* do not exist in Lite (section 1).
+    // An auth route the fake does not know (Lite's /auth/fayda-* never get here).
     this.unhandled.push(`POST /auth/${route}`);
     throw new Refusal(404, "NOT_FOUND", "Not found.");
   }
