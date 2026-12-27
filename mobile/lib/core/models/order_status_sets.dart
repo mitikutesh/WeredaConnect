@@ -103,6 +103,21 @@ const Set<OrderStatus> liteOrderStatuses = {
   OrderStatus.settled,
 };
 
+/// Lite: the requests My Crops counts against a listing, those still open
+/// (waiting for the farmer, or accepted). A request reserves no stock, so
+/// one that is completed, rejected or cancelled no longer asks for any.
+const Set<OrderStatus> liteListingRequestedOrderStatuses = {
+  OrderStatus.created,
+  OrderStatus.accepted,
+};
+
+/// The statuses My Crops counts per listing in this build:
+/// [liteListingRequestedOrderStatuses] in Lite, else
+/// [listingStockTakenOrderStatuses].
+Set<OrderStatus> currentListingCountedOrderStatuses() => Environment.lite
+    ? liteListingRequestedOrderStatuses
+    : listingStockTakenOrderStatuses;
+
 /// Whether this is a Lite build looking at a full-app [status].
 bool isLiteLegacyOrderStatus(OrderStatus status, {bool? lite}) =>
     (lite ?? Environment.lite) && !liteOrderStatuses.contains(status);

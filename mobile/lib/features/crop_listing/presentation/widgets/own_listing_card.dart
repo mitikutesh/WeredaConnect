@@ -45,8 +45,18 @@ class OwnListingCard extends StatelessWidget {
   final Widget? leading;
 
   /// The free stock and what paid orders took, in quintals as stored.
+  ///
+  /// Lite (WC-281): a request reserves no stock, so [freeQuintals] is the
+  /// whole listing and [orderedQuintals] is what open requests ask for out
+  /// of it.
   final double freeQuintals;
   final double orderedQuintals;
+
+  /// The whole listing. The full app's server takes a paid order's quantity
+  /// off the listing, so the total is what is left plus what was taken; in
+  /// Lite nothing is taken off.
+  double get _totalQuintals =>
+      Environment.lite ? freeQuintals : freeQuintals + orderedQuintals;
 
   /// The farmer's own rating; nothing when null.
   final double? rating;
@@ -82,7 +92,7 @@ class OwnListingCard extends StatelessWidget {
   /// "3,200 of 6,000 kg ordered (32 of 60 quintals)", or "800 kg (8
   /// quintals) · no orders yet": kilograms lead, quintals follow.
   InlineSpan _quantitySpan(AppLocalizations l10n) {
-    final total = freeQuintals + orderedQuintals;
+    final total = _totalQuintals;
     if (orderedQuintals <= 0) {
       return TextSpan(
         children: [
@@ -126,7 +136,7 @@ class OwnListingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final role = context.roleColors;
-    final total = freeQuintals + orderedQuintals;
+    final total = _totalQuintals;
     final share = total <= 0 ? 0.0 : (orderedQuintals / total).clamp(0.0, 1.0);
 
     return FwCard(

@@ -319,6 +319,8 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
 
   /// My Crops: quintals ordered per listing id, from the farmer's own paid
   /// orders (their quantity is what the server took off the listing).
+  /// Lite: quintals asked for by the requests still open (waiting or
+  /// accepted); nothing is taken off the listing there.
   Map<String, double> _orderedByListing = const {};
 
   Future<void> _loadOrderedQuintals() async {
@@ -329,8 +331,9 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
           context.read<OrderBloc>().repository;
       final orders = await repository.getOrdersByFarmer(farmerId);
       final ordered = <String, double>{};
+      final counted = currentListingCountedOrderStatuses();
       for (final order in orders) {
-        if (!listingStockTakenOrderStatuses.contains(order.status)) continue;
+        if (!counted.contains(order.status)) continue;
         ordered[order.listingId] =
             (ordered[order.listingId] ?? 0) + order.quantity / 100;
       }
@@ -414,6 +417,8 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
   /// "Transport Thu · 18 quintals free", "2 trips this week" or "No trip
   /// yet" (Buyer · Find crops board); null before the trips are read.
   String? _transportLine(CropListing listing, AppLocalizations l10n) {
+    // Lite (WC-281) arranges no transport: no pill, as on the crop detail.
+    if (Environment.lite) return null;
     final trips = _openTrips;
     if (trips == null) return null;
     final auth = context.read<AuthBloc>().state;
@@ -448,9 +453,14 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
   /// order has been read.
   double? _orderedShare(CropListing listing) {
     final ordered = _orderedByListing[listing.listingId] ?? 0;
-    final total = listing.quantity + ordered;
-    return total <= 0 ? null : ordered / total;
+    final total = _listingTotal(listing, ordered);
+    return total <= 0 ? null : (ordered / total).clamp(0.0, 1.0);
   }
+
+  /// The whole listing in quintals: what is left plus what paid orders
+  /// took. Lite: the listing's own quantity, a request takes nothing off.
+  double _listingTotal(CropListing listing, double ordered) =>
+      Environment.lite ? listing.quantity : listing.quantity + ordered;
 
   /// The listing's status as the card shows it under the price.
   String _statusLabel(ListingStatus status, AppLocalizations l10n) =>
@@ -464,6 +474,7 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
 
   /// Whether a trip this week can carry [listing] (the pill turns amber).
   bool _hasTransportThisWeek(CropListing listing) {
+    if (Environment.lite) return false;
     final trips = _openTrips;
     if (trips == null) return false;
     final auth = context.read<AuthBloc>().state;
@@ -483,7 +494,7 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
           : l10n.myCropsNoOrdersYet(quintals);
     }
     final of = formatQuintals(ordered);
-    final total = formatQuintals(listing.quantity + ordered);
+    final total = formatQuintals(_listingTotal(listing, ordered));
     return Environment.lite
         ? l10n.liteMyCropsRequestedOf(of, total)
         : l10n.myCropsOrderedOf(of, total);
