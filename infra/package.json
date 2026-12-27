@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc",
     "watch": "tsc -w",
-    "test": "jest",
+    "test": "NODE_OPTIONS=--max-old-space-size=4096 jest",
     "lint": "tsc --version && tsc --noEmit",
     "cdk": "cdk",
     "synth": "cdk synth",

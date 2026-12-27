@@ -104,7 +104,7 @@ Teff
 Bishoftu · listed today
 120 ETB/kg
 Active
-500 of 2,500 kg requested (5 of 25 quintals) 20
+300 of 2,000 kg requested (3 of 20 quintals) 15
 Only you see your listings here. Buyers see them in Find Crops.
 Home
 My Crops
@@ -351,12 +351,12 @@ Messages
 Meron Alemu
 Request • Teff • 400 kg
 Selam
-12:36
+14:01
 1
 Meron Alemu
 Request • Teff • 200 kg
 Selam, 0911223344
-12:36
+14:01
 1
 Home
 My Crops
@@ -370,9 +370,9 @@ Contact
 Contact
 Show menu
 Selam
-12:36
+14:01
 Selam, 0911223344
-12:36
+14:01
 Type a message…
 Send
 
@@ -447,7 +447,7 @@ AT A GLANCE
 My Trips
 1
 Recent: My Trips: Bishoftu → Addis Ababa (Open)
-1m ago
+0m ago
 Home
 My Trips
 Messages
@@ -509,7 +509,7 @@ Messages
 Meron Alemu
 Bishoftu → Addis Ababa
 Selam
-12:36
+14:01
 1
 Home
 My Trips
@@ -522,7 +522,7 @@ Meron Alemu
 Bishoftu → Addis Ababa
 Show menu
 Selam
-12:36
+14:01
 Type a message…
 Send
 
@@ -567,15 +567,13 @@ Coffee
 Sesame
 Teff · 2,000 kg left (20 quintals)
 Abebe Kebede, Bishoftu
-2 trips this week
 120
 ETB/kg
 Maize · 3,500 kg left (35 quintals)
 Chaltu Bekele, Adama
-2 trips this week
 45
 ETB/kg
-Every farmer's listing, sorted by the best match for Addis Ababa.
+Every farmer's listing, nearest to Addis Ababa first.
 Market
 Requests
 Messages
@@ -893,15 +891,15 @@ Messages
 Tadesse Worku
 Bishoftu → Addis Ababa
 Selam
-12:36
+14:01
 Abebe Kebede
 Request • Teff • 400 kg
 Selam
-12:36
+14:01
 Abebe Kebede
 Request • Teff • 200 kg
 Selam, 0911223344
-12:36
+14:01
 1
 Saved! We'll notify you of new matches
 Market
@@ -915,7 +913,7 @@ Abebe Kebede
 Request • Teff • 400 kg
 Show menu
 Selam
-12:36
+14:01
 Contact is closed for this conversation.
 
 ## buyer: profile

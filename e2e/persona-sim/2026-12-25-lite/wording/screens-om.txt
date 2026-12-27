@@ -104,7 +104,7 @@ Xaafii
 Bishoftu · har'a galmaa'e
 120 Birrii/kg
 Ka'aa Jiru
-kg 2,500 keessaa 500 gaafatameera (kuntaala 25 keessaa 5) 20
+kg 2,000 keessaa 300 gaafatameera (kuntaala 20 keessaa 3) 15
 Tarree keessan asitti kan argitu isin qofa. Bitoonni Midhaan Barbaadi keessatti argu.
 Mana
 Midhaan Koo
@@ -351,12 +351,12 @@ Ergaawwan
 Meron Alemu
 Gaaffii • Xaafii • 400 kg
 Selam
-6:36 waaree booda
+8:05 waaree booda
 1
 Meron Alemu
 Gaaffii • Xaafii • 200 kg
 Selam, 0911223344
-6:36 waaree booda
+8:05 waaree booda
 1
 Mana
 Midhaan Koo
@@ -370,9 +370,9 @@ Quunnamtii
 Quunnamtii
 Show menu
 Selam
-6:36 waaree booda
+8:05 waaree booda
 Selam, 0911223344
-6:36 waaree booda
+8:05 waaree booda
 Ergaa barreessi…
 Ergi
 
@@ -509,7 +509,7 @@ Ergaawwan
 Meron Alemu
 Bishoftu → Addis Ababa
 Selam
-6:36 waaree booda
+8:05 waaree booda
 1
 Mana
 Imala Koo
@@ -522,7 +522,7 @@ Meron Alemu
 Bishoftu → Addis Ababa
 Show menu
 Selam
-6:36 waaree booda
+8:05 waaree booda
 Ergaa barreessi…
 Ergi
 
@@ -567,15 +567,13 @@ Buna
 Saliixaa
 Xaafii · 2,000 kg hafe (kuntaala 20)
 Abebe Kebede, Bishoftu
-Torban kana imala 2
 120
 Birrii/kg
 Boqqolloo · 3,500 kg hafe (kuntaala 35)
 Chaltu Bekele, Adama
-Torban kana imala 2
 45
 Birrii/kg
-Tarree qonnaan bultoota hundaa, walsimannaa Addis Ababaf hunda caaluun tartiibeffame.
+Tarree qonnaan bultoota hundaa, kan Addis Ababatti dhihaatu dursa.
 Gabaa
 Gaaffiiwwan
 Ergaawwan
@@ -893,15 +891,15 @@ Ergaawwan
 Tadesse Worku
 Bishoftu → Addis Ababa
 Selam
-6:36 waaree booda
+8:05 waaree booda
 Abebe Kebede
 Gaaffii • Xaafii • 400 kg
 Selam
-6:36 waaree booda
+8:05 waaree booda
 Abebe Kebede
 Gaaffii • Xaafii • 200 kg
 Selam, 0911223344
-6:36 waaree booda
+8:05 waaree booda
 1
 Kuufame! Yoo walsimatu haaraan jiraate isin beeksifna
 Gabaa
@@ -915,7 +913,7 @@ Abebe Kebede
 Gaaffii • Xaafii • 400 kg
 Show menu
 Selam
-6:36 waaree booda
+8:05 waaree booda
 Quunnamtiin haasaa kanaaf cufameera.
 
 ## buyer: profile
