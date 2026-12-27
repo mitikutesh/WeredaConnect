@@ -211,7 +211,7 @@ describe("Sidebar open dispute count", () => {
   });
 });
 
-/* Lite (specs/contracts/lite-mode.md): the money, dispute and appeal pages have no server routes. */
+/* Lite (specs/contracts/lite-mode.md): no money, disputes or deliveries to show, and no full-app manual. */
 describe("Sidebar in Lite mode", () => {
   beforeEach(() => {
     vi.stubEnv("VITE_LITE", "true");
@@ -228,7 +228,9 @@ describe("Sidebar in Lite mode", () => {
     const hrefs = within(nav)
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"));
-    expect(hrefs).toEqual(["/", "/fraud-review", "/listing-reports", "/users", "/audit-log", "/system-health", "/manual"]);
+    expect(hrefs).toEqual(["/", "/fraud-review", "/listing-reports", "/users", "/audit-log", "/system-health"]);
+    // The manual is the full-app one (escrow, payouts), so it is not linked.
+    expect(within(nav).queryByRole("link", { name: "Manual" })).toBeNull();
   });
 
   it("does not read the disputes list, on mount or on moving between pages", async () => {

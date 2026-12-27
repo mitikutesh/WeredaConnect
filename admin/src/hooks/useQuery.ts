@@ -32,11 +32,12 @@ export function useEscrowDetail(id: string) {
   });
 }
 
-export function useEscrowAudit(id: string) {
+/** With enabled false (a Lite build, which has no escrow routes) nothing is read. */
+export function useEscrowAudit(id: string, enabled = true) {
   return useQuery({
     queryKey: ["admin", "escrows", id, "audit"],
     queryFn: () => api.get(`/admin/escrows/${id}/audit`),
-    enabled: !!id,
+    enabled: enabled && !!id,
   });
 }
 

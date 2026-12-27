@@ -58,8 +58,10 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
 
 export function AppRoutes() {
   const { isAuthenticated } = useAuth();
-  // Lite (lite-mode.md): the money, dispute, delivery and appeal pages have no server routes, so they
-  // are not routed. Their paths fall through to the dashboard like any unknown path.
+  // Lite (lite-mode.md): the money, dispute, delivery and appeal pages are not routed, because Lite
+  // has no money, disputes or deliveries to show (some of their server routes remain, with nothing
+  // behind them). The manual goes too: it is the full-app manual (escrow, payouts). Their paths fall
+  // through to the dashboard like any unknown path.
   const full = !isLite();
 
   return (
@@ -95,8 +97,8 @@ export function AppRoutes() {
         <Route path="audit-log" element={<AuditLogPage />} />
         <Route path="system-health" element={<SystemHealthPage />} />
         {full && <Route path="compliance" element={<CompliancePage />} />}
-        <Route path="manual" element={<ManualPage />} />
-        <Route path="manual/:slug" element={<ManualPage />} />
+        {full && <Route path="manual" element={<ManualPage />} />}
+        {full && <Route path="manual/:slug" element={<ManualPage />} />}
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
