@@ -188,6 +188,10 @@ class RevealedContactStore {
   Future<void> forgetOthers(String userId) =>
       _forgetWhere((key) => !key.startsWith(_userPrefix(userId)));
 
+  /// Drops every revealed number and disclaimer mark on this device,
+  /// whoever left them: for a start with nobody signed in.
+  Future<void> forgetAll() => _forgetWhere((_) => true);
+
   Future<void> _forgetWhere(bool Function(String key) matches) async {
     try {
       for (final key in (await _storage.keys()).toList()) {

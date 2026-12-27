@@ -109,6 +109,82 @@ void main() {
     });
   }
 
+  // A session that lapsed while the app was closed (the offline cache past
+  // its 48 h): the watcher never saw who was signed in.
+  test('a start with nobody signed in drops every number on the device',
+      () async {
+    await store.write('buyer-1', 'crop', 'crop-1', _contact);
+    await store.write('buyer-2', 'trip', 'trip-1', _contact);
+    await store.markDisclaimerSeen('buyer-1');
+    // Something else in the same storage is left alone.
+    (await SharedPreferences.getInstance()).setString('other_key', 'kept');
+    final sub = watchLiteSession(
+      states.stream,
+      blocks: blocks,
+      contacts: store,
+      initial: const AuthInitial(),
+    );
+    addTearDown(() => sub?.cancel());
+
+    states.add(const AuthLoading());
+    await settle();
+    // Not signed out yet: nothing is dropped while the check runs.
+    expect(await store.read('buyer-1', 'crop', 'crop-1'), isNotNull);
+
+    states.add(const AuthUnauthenticated());
+    await settle();
+    await settle();
+
+    expect(await store.read('buyer-1', 'crop', 'crop-1'), isNull);
+    expect(await store.read('buyer-2', 'trip', 'trip-1'), isNull);
+    expect(await store.disclaimerSeen('buyer-1'), isFalse);
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs
+          .getKeys()
+          .where((k) => k.startsWith(RevealedContactStore.keyPrefix)),
+      isEmpty,
+    );
+    expect(prefs.getString('other_key'), 'kept');
+    verifyNever(() => blocks.refresh(any()));
+  });
+
+  test('the app starting signed out drops them as well', () async {
+    await store.write('buyer-1', 'crop', 'crop-1', _contact);
+    final sub = watchLiteSession(
+      states.stream,
+      blocks: blocks,
+      contacts: store,
+      initial: const AuthUnauthenticated(),
+    );
+    addTearDown(() => sub?.cancel());
+    await settle();
+    await settle();
+
+    expect(await store.read('buyer-1', 'crop', 'crop-1'), isNull);
+  });
+
+  test('a sign-in after a signed-out start keeps what that user reveals',
+      () async {
+    final sub = watchLiteSession(
+      states.stream,
+      blocks: blocks,
+      contacts: store,
+      initial: const AuthUnauthenticated(),
+    );
+    addTearDown(() => sub?.cancel());
+    await settle();
+
+    states.add(_signedIn('buyer-1'));
+    await settle();
+    await store.write('buyer-1', 'crop', 'crop-1', _contact);
+    // A failed step in between is not the end of the session.
+    states.add(const AuthLoading());
+    await settle();
+
+    expect(await store.read('buyer-1', 'crop', 'crop-1'), isNotNull);
+  });
+
   test('the full app watches nothing', () async {
     Environment.debugLiteOverride = false;
     await store.write('buyer-1', 'crop', 'crop-1', _contact);

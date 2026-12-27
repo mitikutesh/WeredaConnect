@@ -1,3 +1,4 @@
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/features/contact/data/revealed_contact_store.dart';
 import 'package:wereda_connect/features/delivery_verification/data/services/dropoff_handoff_store.dart';
 import 'package:wereda_connect/features/live_trip/data/track_snapshot_store.dart';
@@ -36,6 +37,9 @@ Future<void> Function(String userId) signOutForgetter(
   final forgetOwnReputation =
       forgetReputation ?? ReputationCache.forgetStoredUser;
   return (userId) async {
+    // Only a Lite build keeps revealed numbers and a block list; the full
+    // app clears what it always did.
+    final lite = Environment.lite;
     // Each store is cleared even when another one fails.
     try {
       await forgetTracks(userId);
@@ -46,10 +50,12 @@ Future<void> Function(String userId) signOutForgetter(
         try {
           await forgetOwnReputation(userId);
         } finally {
-          try {
-            await forgetContacts(userId);
-          } finally {
-            await forgetBlocks(userId);
+          if (lite) {
+            try {
+              await forgetContacts(userId);
+            } finally {
+              await forgetBlocks(userId);
+            }
           }
         }
       }
