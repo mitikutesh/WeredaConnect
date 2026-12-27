@@ -1,7 +1,7 @@
 ## login
 WeredaConnect
 Neetworkii malee ni hojjeta
-Oomisha kee gurguri, ajaja hunda hordofi
+Oomisha kee galmeessi, bittoonni si qunnamu
 Gara WeredaConnect baga nagaan dhuftan
 Gahee kee
 Qotee Bulaa
@@ -30,7 +30,7 @@ Midhaan gurgurtaaf galmeessi, bittoonni si qunnamu
 Konkolaataa Fe'aa
 Bittoonni akka siif bilbilaniif imala kee galmeessi
 Bitaa
-Qonnaan bultoota irraa midhaan ilaali bitadhu
+Midhaanii fi imala argadhu, ergasii bilbili ykn ergaa ergi
 Itti fufi
 
 ## register: personal info (trucker)
@@ -70,7 +70,7 @@ Midhaan Koo
 Gaaffiiwwan haaraa
 1
 isin eegaa jira
-Dhiyoo: Gaaffiiwwan: Xaafii (Fudhatame)
+Dhiyoo: Gaaffiiwwan: Xaafii (Qonnaan bulaa eegaa jira)
 Daqiiqaa 0 dura
 Mana
 Midhaan Koo
@@ -104,7 +104,7 @@ Xaafii
 Bishoftu · har'a galmaa'e
 120 Birrii/kg
 Ka'aa Jiru
-kg 2,500 keessaa 500 ajajameera (kuntaala 25 keessaa 5) 20
+kg 2,500 keessaa 500 gaafatameera (kuntaala 25 keessaa 5) 20
 Tarree keessan asitti kan argitu isin qofa. Bitoonni Midhaan Barbaadi keessatti argu.
 Mana
 Midhaan Koo
@@ -153,38 +153,38 @@ Fudhatame
 Xumurameera
 Didame
 Haqame
+Xaafii · 100 kg (kuntaala 1)
+Bitaa: Meron Alemu
+Gatii tilmaamame
+Birrii 12,000
+Mudde 18, 2019 (Mud 27)
+Deebii keessan eegaa jira
+Didi
+Fudhuu
 Xaafii · 200 kg (kuntaala 2)
 Bitaa: Meron Alemu
 Gatii tilmaamame
 Birrii 24,000
-Mudde 17, 2019 (Mud 26)
+Mudde 18, 2019 (Mud 27)
 Fudhatame
 Xaafii · 300 kg (kuntaala 3)
 Bitaa: Meron Alemu
 Gatii tilmaamame
 Birrii 36,000
-Mudde 17, 2019 (Mud 26)
+Mudde 18, 2019 (Mud 27)
 Xumurameera
 Xaafii · 400 kg (kuntaala 4)
 Bitaa: Meron Alemu
 Gatii tilmaamame
 Birrii 48,000
-Mudde 17, 2019 (Mud 26)
+Mudde 18, 2019 (Mud 27)
 Didame
 Xaafii · 500 kg (kuntaala 5)
 Bitaa: Meron Alemu
 Gatii tilmaamame
 Birrii 60,000
-Mudde 17, 2019 (Mud 26)
+Mudde 18, 2019 (Mud 27)
 Haqame
-Xaafii · 100 kg (kuntaala 1)
-Bitaa: Meron Alemu
-Gatii tilmaamame
-Birrii 12,000
-Mudde 17, 2019 (Mud 26)
-Deebii keessan eegaa jira
-Didi
-Fudhuu
 Mana
 Midhaan Koo
 Gaaffiiwwan
@@ -294,12 +294,12 @@ Meron Alemu
 Bitaa
 Meron Alemuf ergaa ergi
 Meron Alemuf bilbili
-Bitataa madaalaa
+Bitataa sadarkeessi
 WeredaConnect namoota qofa wal quunnamsiisa. Maallaqa hin qabatu, eenyummaas hin mirkaneessu. Waliigalteen gootan kamiyyuu itti gaafatamummaa keessaniin.
 
 ## farmer: rating dialog
 Dismiss
-Bitataa madaalaa
+Bitataa sadarkeessi
 Meron Alemu
 Urjii 5 keessaa 1
 Urjii 5 keessaa 2
@@ -351,12 +351,12 @@ Ergaawwan
 Meron Alemu
 Gaaffii • Xaafii • 400 kg
 Selam
-7:21 halkan
+6:36 waaree booda
 1
 Meron Alemu
 Gaaffii • Xaafii • 200 kg
 Selam, 0911223344
-7:21 halkan
+6:36 waaree booda
 1
 Mana
 Midhaan Koo
@@ -370,9 +370,9 @@ Quunnamtii
 Quunnamtii
 Show menu
 Selam
-7:21 halkan
+6:36 waaree booda
 Selam, 0911223344
-7:21 halkan
+6:36 waaree booda
 Ergaa barreessi…
 Ergi
 
@@ -390,7 +390,7 @@ Fayyadamaa ugguri
 
 ## farmer: report user
 Fayyadamaa gabaasi
-Abbaan tarree kanaa eenyu akka gabaase hin argu. Gareen keenya gabaasa hunda ni ilaala.
+Namni kun eenyu akka isa gabaase hin argu. Gareen keenya gabaasa hunda ni ilaala.
 Odeeffannoo dogoggoraa ykn kan nama dogoggorsu
 Shira fakkaata
 Kan nama arrabsu ykn kan hin malle
@@ -465,7 +465,7 @@ Hundaa
 Banaa · 1
 Cufame
 Bishoftu → Addis Ababa
-Kib Mudde 20 (Mud 29)
+Rob Mudde 21 (Mud 30)
 150 Birrii/kg 100
 Banaa
 kg 4,000 duwwaa (kuntaala 40) 0
@@ -478,7 +478,7 @@ Imala Galmeessi
 
 ## trucker: trip detail
 Deebi'i
-Kib Mudde 20 (Mud 29) · kg 100f Birrii 150 (kuntaala)
+Rob Mudde 21 (Mud 30) · kg 100f Birrii 150 (kuntaala)
 Bishoftu → Addis Ababa
 Imala Haqi
 
@@ -509,7 +509,7 @@ Ergaawwan
 Meron Alemu
 Bishoftu → Addis Ababa
 Selam
-7:21 halkan
+6:36 waaree booda
 1
 Mana
 Imala Koo
@@ -522,7 +522,7 @@ Meron Alemu
 Bishoftu → Addis Ababa
 Show menu
 Selam
-7:21 halkan
+6:36 waaree booda
 Ergaa barreessi…
 Ergi
 
@@ -585,7 +585,7 @@ Fedhii Bittaa Haaraa
 Deebi'i
 Ka'aa Jiru
 Xaafii
-2,000 kg hafe (kuntaala 20) · Mudde 17 (Mud 26) tarreeffame
+2,000 kg hafe (kuntaala 20) · Mudde 18 (Mud 27) tarreeffame
 120
 Birrii/kg
 AK
@@ -647,13 +647,13 @@ Gara
 Karaan cali
 Bishoftu → Addis Ababa
 Konkolaataa Fe'aa: Tadesse Worku
-Kib Mudde 20 (Mud 29)
+Rob Mudde 21 (Mud 30)
 150 Birrii/kg 100
 Banaa
 kg 4,000 duwwaa (kuntaala 40) 0
 Adama → Addis Ababa
 Konkolaataa Fe'aa: Girma Tesfaye
-Kib Mudde 20 (Mud 29)
+Rob Mudde 21 (Mud 30)
 130 Birrii/kg 100
 Banaa
 kg 6,000 duwwaa (kuntaala 60) 0
@@ -664,7 +664,7 @@ Ergaawwan
 
 ## buyer: trip detail
 Deebi'i
-Kib Mudde 20 (Mud 29) · kg 100f Birrii 150 (kuntaala)
+Rob Mudde 21 (Mud 30) · kg 100f Birrii 150 (kuntaala)
 Bishoftu → Addis Ababa
 Tadesse Worku
 Konkolaataa Fe'aa
@@ -684,36 +684,36 @@ Fudhatame
 Xumurameera
 Didame
 Haqame
+Xaafii · 100 kg (kuntaala 1)
+Qotee Bulaa: Abebe Kebede
+Gatii tilmaamame
+Birrii 12,000
+Mudde 18, 2019 (Mud 27)
+Qonnaan bulaa eegaa jira
 Xaafii · 200 kg (kuntaala 2)
 Qotee Bulaa: Abebe Kebede
 Gatii tilmaamame
 Birrii 24,000
-Mudde 17, 2019 (Mud 26)
+Mudde 18, 2019 (Mud 27)
 Fudhatame
 Xaafii · 300 kg (kuntaala 3)
 Qotee Bulaa: Abebe Kebede
 Gatii tilmaamame
 Birrii 36,000
-Mudde 17, 2019 (Mud 26)
+Mudde 18, 2019 (Mud 27)
 Xumurameera
 Xaafii · 400 kg (kuntaala 4)
 Qotee Bulaa: Abebe Kebede
 Gatii tilmaamame
 Birrii 48,000
-Mudde 17, 2019 (Mud 26)
+Mudde 18, 2019 (Mud 27)
 Didame
 Xaafii · 500 kg (kuntaala 5)
 Qotee Bulaa: Abebe Kebede
 Gatii tilmaamame
 Birrii 60,000
-Mudde 17, 2019 (Mud 26)
+Mudde 18, 2019 (Mud 27)
 Haqame
-Xaafii · 100 kg (kuntaala 1)
-Qotee Bulaa: Abebe Kebede
-Gatii tilmaamame
-Birrii 12,000
-Mudde 17, 2019 (Mud 26)
-Qonnaan bulaa eegaa jira
 Gabaa
 Gaaffiiwwan
 Ergaawwan
@@ -789,7 +789,7 @@ Abebe Kebede
 Qotee Bulaa
 Abebe Kebedef ergaa ergi
 Abebe Kebedef bilbili
-Qonnaan Bulaa Sadarkeessi
+Qonnaan bulaa sadarkeessi
 WeredaConnect namoota qofa wal quunnamsiisa. Maallaqa hin qabatu, eenyummaas hin mirkaneessu. Waliigalteen gootan kamiyyuu itti gaafatamummaa keessaniin.
 
 ## buyer: request (rejected)
@@ -893,15 +893,15 @@ Ergaawwan
 Tadesse Worku
 Bishoftu → Addis Ababa
 Selam
-7:21 halkan
+6:36 waaree booda
 Abebe Kebede
 Gaaffii • Xaafii • 400 kg
 Selam
-7:21 halkan
+6:36 waaree booda
 Abebe Kebede
 Gaaffii • Xaafii • 200 kg
 Selam, 0911223344
-7:21 halkan
+6:36 waaree booda
 1
 Kuufame! Yoo walsimatu haaraan jiraate isin beeksifna
 Gabaa
@@ -915,7 +915,7 @@ Abebe Kebede
 Gaaffii • Xaafii • 400 kg
 Show menu
 Selam
-7:21 halkan
+6:36 waaree booda
 Quunnamtiin haasaa kanaaf cufameera.
 
 ## buyer: profile

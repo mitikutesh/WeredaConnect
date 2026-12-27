@@ -47,6 +47,17 @@ Fake, changed for 1.1.1:
 - A request for more than the listing holds is refused with `ORDER_VALIDATION`. Assumption: the request's quantity is kg and the listing's is quintals, as the app sends them.
 - Not modelled: the server's refusal of a user report when the two never had contact (the app has a text for it, no journey reaches it).
 
+### Final rerun 2026-12-27
+
+After the last wording fixes, `release/lite` merged again and both web builds rebuilt.
+
+- 22 tests, 22 pass. Journeys 1 to 15 all PASS.
+- Journey 12: 52 screens read in each of English, Amharic and Afan Oromo, every screen reached, no forbidden word in any of them (the stricter list). Journeys 1 to 15 also recorded no forbidden word on the screens they visit.
+- BUG-L05: fixed. The login tagline, the My Crops line, the buyer role card, the rating labels and the user report note no longer use the old wording.
+- BUG-L03, BUG-L04: fixed (as in the rerun above).
+- Still open, all three accessibility or framework items, none fails a journey: BUG-L02 (wereda suggestion list with semantics on), BUG-L01 (SMS code field loses focus after the 4th digit with semantics on), BUG-L06 (Flutter's own labels in English in Afan Oromo).
+- New bugs: none. No request left localhost.
+
 ## How it was run
 
 - Two local web builds of the same code: Lite (`--dart-define=LITE=true`, served on localhost:8080) and full (no define, localhost:8081, journey 14 only).

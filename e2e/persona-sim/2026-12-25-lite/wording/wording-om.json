@@ -55,13 +55,6 @@
   "buyer: settings"
  ],
  "notReached": [],
- "forbidden": [
-  {
-   "lang": "om",
-   "screen": "login",
-   "word": "order (loginTaglineFarmer)",
-   "line": "Oomisha kee gurguri, ajaja hunda hordofi"
-  }
- ],
+ "forbidden": [],
  "leftInEnglish": []
 }

@@ -55,13 +55,6 @@
   "buyer: settings"
  ],
  "notReached": [],
- "forbidden": [
-  {
-   "lang": "am",
-   "screen": "login",
-   "word": "order (loginTaglineFarmer)",
-   "line": "ምርትዎን ይሽጡ፣ እያንዳንዱን ትዕዛዝ ይከታተሉ"
-  }
- ],
+ "forbidden": [],
  "leftInEnglish": []
 }

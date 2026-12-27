@@ -1,7 +1,7 @@
 ## login
 WeredaConnect
 Works without network
-Sell your harvest and follow every order
+List your harvest and hear from buyers
 Welcome to WeredaConnect
 Your role
 Farmer
@@ -30,7 +30,7 @@ List crops for sale and hear from buyers
 Trucker
 List your trips so buyers can call you
 Buyer
-Browse and purchase crops from farmers
+Find crops and trips, then call or message
 Continue
 
 ## register: personal info (trucker)
@@ -104,7 +104,7 @@ Teff
 Bishoftu · listed today
 120 ETB/kg
 Active
-500 of 2,500 kg ordered (5 of 25 quintals) 20
+500 of 2,500 kg requested (5 of 25 quintals) 20
 Only you see your listings here. Buyers see them in Find Crops.
 Home
 My Crops
@@ -157,7 +157,7 @@ Teff · 100 kg (1 quintal)
 Buyer: Meron Alemu
 Estimated value
 12,000 ETB
-Dec 26, 2026
+Dec 27, 2026
 Waiting for your answer
 Decline
 Accept
@@ -165,25 +165,25 @@ Teff · 200 kg (2 quintals)
 Buyer: Meron Alemu
 Estimated value
 24,000 ETB
-Dec 26, 2026
+Dec 27, 2026
 Accepted
 Teff · 300 kg (3 quintals)
 Buyer: Meron Alemu
 Estimated value
 36,000 ETB
-Dec 26, 2026
+Dec 27, 2026
 Completed
 Teff · 400 kg (4 quintals)
 Buyer: Meron Alemu
 Estimated value
 48,000 ETB
-Dec 26, 2026
+Dec 27, 2026
 Rejected
 Teff · 500 kg (5 quintals)
 Buyer: Meron Alemu
 Estimated value
 60,000 ETB
-Dec 26, 2026
+Dec 27, 2026
 Cancelled
 Home
 My Crops
@@ -351,12 +351,12 @@ Messages
 Meron Alemu
 Request • Teff • 400 kg
 Selam
-01:21
+12:36
 1
 Meron Alemu
 Request • Teff • 200 kg
 Selam, 0911223344
-01:21
+12:36
 1
 Home
 My Crops
@@ -370,9 +370,9 @@ Contact
 Contact
 Show menu
 Selam
-01:21
+12:36
 Selam, 0911223344
-01:21
+12:36
 Type a message…
 Send
 
@@ -390,7 +390,7 @@ Block user
 
 ## farmer: report user
 Report user
-The owner will not see who reported it. Our team reviews every report.
+This person will not see who reported them. Our team reviews every report.
 Wrong or misleading details
 Looks like a scam
 Offensive or inappropriate
@@ -465,7 +465,7 @@ All
 Open · 1
 Closed
 Bishoftu → Addis Ababa
-Tue 29 Dec
+Wed 30 Dec
 150 ETB/100 kg
 Open
 4,000 kg free (40 quintals) 0
@@ -478,7 +478,7 @@ Post Trip
 
 ## trucker: trip detail
 Back
-Tue 29 Dec · 150 ETB per 100 kg (quintal)
+Wed 30 Dec · 150 ETB per 100 kg (quintal)
 Bishoftu → Addis Ababa
 Cancel Trip
 
@@ -509,7 +509,7 @@ Messages
 Meron Alemu
 Bishoftu → Addis Ababa
 Selam
-01:21
+12:36
 1
 Home
 My Trips
@@ -522,7 +522,7 @@ Meron Alemu
 Bishoftu → Addis Ababa
 Show menu
 Selam
-01:21
+12:36
 Type a message…
 Send
 
@@ -565,15 +565,15 @@ Lentils
 Sorghum
 Coffee
 Sesame
-Maize · 3,500 kg left (35 quintals)
-Chaltu Bekele, Adama
-2 trips this week
-45
-ETB/kg
 Teff · 2,000 kg left (20 quintals)
 Abebe Kebede, Bishoftu
 2 trips this week
 120
+ETB/kg
+Maize · 3,500 kg left (35 quintals)
+Chaltu Bekele, Adama
+2 trips this week
+45
 ETB/kg
 Every farmer's listing, sorted by the best match for Addis Ababa.
 Market
@@ -586,7 +586,7 @@ Back
 Active
 Teff
 120
-2,000 kg left (20 quintals) · listed Dec 26
+2,000 kg left (20 quintals) · listed Dec 27
 ETB/kg
 AK
 Abebe Kebede
@@ -647,13 +647,13 @@ To
 Filter by route
 Bishoftu → Addis Ababa
 Trucker: Tadesse Worku
-Tue 29 Dec
+Wed 30 Dec
 150 ETB/100 kg
 Open
 4,000 kg free (40 quintals) 0
 Adama → Addis Ababa
 Trucker: Girma Tesfaye
-Tue 29 Dec
+Wed 30 Dec
 130 ETB/100 kg
 Open
 6,000 kg free (60 quintals) 0
@@ -664,7 +664,7 @@ Messages
 
 ## buyer: trip detail
 Back
-Tue 29 Dec · 150 ETB per 100 kg (quintal)
+Wed 30 Dec · 150 ETB per 100 kg (quintal)
 Bishoftu → Addis Ababa
 Tadesse Worku
 Trucker
@@ -688,31 +688,31 @@ Teff · 100 kg (1 quintal)
 Farmer: Abebe Kebede
 Estimated value
 12,000 ETB
-Dec 26, 2026
+Dec 27, 2026
 Waiting for the farmer
 Teff · 200 kg (2 quintals)
 Farmer: Abebe Kebede
 Estimated value
 24,000 ETB
-Dec 26, 2026
+Dec 27, 2026
 Accepted
 Teff · 300 kg (3 quintals)
 Farmer: Abebe Kebede
 Estimated value
 36,000 ETB
-Dec 26, 2026
+Dec 27, 2026
 Completed
 Teff · 400 kg (4 quintals)
 Farmer: Abebe Kebede
 Estimated value
 48,000 ETB
-Dec 26, 2026
+Dec 27, 2026
 Rejected
 Teff · 500 kg (5 quintals)
 Farmer: Abebe Kebede
 Estimated value
 60,000 ETB
-Dec 26, 2026
+Dec 27, 2026
 Cancelled
 Market
 Requests
@@ -789,7 +789,7 @@ Abebe Kebede
 Farmer
 Message Abebe Kebede
 Call Abebe Kebede
-Rate Farmer
+Rate farmer
 WeredaConnect only connects people. It holds no money and checks no identity. Any deal you make is at your own risk.
 
 ## buyer: request (rejected)
@@ -893,15 +893,15 @@ Messages
 Tadesse Worku
 Bishoftu → Addis Ababa
 Selam
-01:21
+12:36
 Abebe Kebede
 Request • Teff • 400 kg
 Selam
-01:21
+12:36
 Abebe Kebede
 Request • Teff • 200 kg
 Selam, 0911223344
-01:21
+12:36
 1
 Saved! We'll notify you of new matches
 Market
@@ -915,7 +915,7 @@ Abebe Kebede
 Request • Teff • 400 kg
 Show menu
 Selam
-01:21
+12:36
 Contact is closed for this conversation.
 
 ## buyer: profile

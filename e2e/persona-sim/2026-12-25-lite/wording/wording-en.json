@@ -55,13 +55,6 @@
   "buyer: settings"
  ],
  "notReached": [],
- "forbidden": [
-  {
-   "lang": "en",
-   "screen": "login",
-   "word": "order",
-   "line": "Sell your harvest and follow every order"
-  }
- ],
+ "forbidden": [],
  "leftInEnglish": []
 }

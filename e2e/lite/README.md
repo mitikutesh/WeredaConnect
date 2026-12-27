@@ -43,5 +43,5 @@ build on 8081.
   and the forbidden words found (written by journey 12).
 - `test-results/<test>/api-log.json`: every call the app made in a test and the fake's answer.
 
-A spec that fails names the bug in its failing assertion or in the findings: the
-wording sweep fails until the last forbidden string is gone (`BUG-L05`).
+All journeys passed in the run of 2026-12-27. A spec that fails names what
+broke in its failing assertion.
