@@ -6,6 +6,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { useLocale } from "@/hooks/useLocale";
 import { useAuditLog, useEscrowAudit } from "@/hooks/useQuery";
 import { formatDateTime } from "@/lib/i18n";
+import { isLite } from "@/lib/lite";
 import { stateLabel, timelineEntityVariant, timelineEntityLabel, timelineActionLabel } from "@/lib/transaction";
 
 /** Normalised audit row merged from the unified feed + the escrow audit feed. */
@@ -30,8 +31,11 @@ export function AuditLogPage() {
 
   // Cross-entity feed: the unified order/delivery/admin trail + the escrow
   // trail (which lives in its own immutable table), merged and sorted.
+  // Lite (lite-mode.md): the server has no escrow routes, so the escrow trail is not asked for and
+  // the table does not wait for it.
+  const lite = isLite();
   const { data: unifiedData, isLoading: unifiedLoading } = useAuditLog();
-  const { data: escrowData, isLoading: escrowLoading } = useEscrowAudit("all");
+  const { data: escrowData, isLoading: escrowLoading } = useEscrowAudit("all", !lite);
 
   const unified = ((unifiedData as Record<string, unknown>)?.entries as Record<string, unknown>[]) || [];
   const escrow = ((escrowData as Record<string, unknown>)?.auditEntries as Record<string, unknown>[]) || [];
@@ -132,7 +136,7 @@ export function AuditLogPage() {
         <DataTable
           columns={columns}
           data={filtered as unknown as Record<string, unknown>[]}
-          isLoading={unifiedLoading || escrowLoading}
+          isLoading={unifiedLoading || (!lite && escrowLoading)}
         />
       </Card>
     </div>

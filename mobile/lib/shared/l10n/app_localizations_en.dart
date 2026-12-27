@@ -5503,6 +5503,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'Every farmer\'s listing, sorted by the best transport match.';
 
   @override
+  String liteMarketFootnote(String place) {
+    return 'Every farmer\'s listing, nearest to $place first.';
+  }
+
+  @override
+  String get liteMarketFootnoteNoPlace =>
+      'Every farmer\'s listing, newest first.';
+
+  @override
   String marketQuintalsLeft(String quantity) {
     return '$quantity quintals left';
   }
@@ -6824,4 +6833,444 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get errorRatingNotDelivered =>
       'Rating not saved: this order is not marked delivered.';
+
+  @override
+  String get liteRequests => 'Requests';
+
+  @override
+  String get liteRequest => 'Request';
+
+  @override
+  String get liteRequestCompleted => 'Completed';
+
+  @override
+  String get liteRequestWaitingForFarmer => 'Waiting for the farmer';
+
+  @override
+  String get liteRequestWaitingForYourAnswer => 'Waiting for your answer';
+
+  @override
+  String get liteDeclineRequestNote => 'The buyer is told that you declined.';
+
+  @override
+  String get liteHomeTileNewRequests => 'New requests';
+
+  @override
+  String get liteHomeTileMyRequests => 'My requests';
+
+  @override
+  String get liteLoginTaglineTrucker =>
+      'Post your trips and let buyers reach you';
+
+  @override
+  String get liteBrowseFarmers => 'Browse crops from farmers';
+
+  @override
+  String get liteDisclaimer =>
+      'WeredaConnect only connects people. It holds no money and checks no identity. Any deal you make is at your own risk.';
+
+  @override
+  String get liteSendRequest => 'Send request';
+
+  @override
+  String get liteSendRequestNote =>
+      'No money moves in the app. You and the farmer agree on payment and transport yourselves.';
+
+  @override
+  String get liteRequestSent => 'Request sent. The farmer will answer.';
+
+  @override
+  String get liteRequestSavedOffline =>
+      'Request saved on your phone. It is sent when the network is back.';
+
+  @override
+  String get liteEstimatedValue => 'Estimated value';
+
+  @override
+  String get liteRequestCreatedBuyerNote =>
+      'The farmer has 7 days to answer. You can call or message now.';
+
+  @override
+  String get liteRequestCreatedFarmerNote =>
+      'A buyer wants this crop. Accept or decline. You can message first. Calling opens once you accept.';
+
+  @override
+  String get liteRequestAcceptedNote =>
+      'Accepted. Agree on payment and pickup by phone or message, then mark it as completed.';
+
+  @override
+  String get liteRequestRejectedNote => 'The farmer declined this request.';
+
+  @override
+  String get liteRequestCancelledNote => 'This request was cancelled.';
+
+  @override
+  String get liteRequestExpiredNote =>
+      'This request ended because the farmer did not answer in 7 days.';
+
+  @override
+  String get liteRequestClosedUnconfirmedNote =>
+      'This request was closed because nobody marked it as completed in 14 days.';
+
+  @override
+  String get liteRequestAccountDeletedNote =>
+      'This request ended because the other person deleted their account.';
+
+  @override
+  String get liteRequestCompletedNote =>
+      'This deal is marked as completed. You can rate each other.';
+
+  @override
+  String get liteMarkCompleted => 'Mark as completed';
+
+  @override
+  String get liteMarkCompletedConfirmBody =>
+      'Do this once you and the other person have finished the deal. No money moves in the app.';
+
+  @override
+  String get liteRequestMarkedCompleted => 'Marked as completed';
+
+  @override
+  String get liteCancelRequest => 'Cancel request';
+
+  @override
+  String get liteCancelRequestConfirmBody =>
+      'The other person is told. This cannot be undone.';
+
+  @override
+  String get liteRequestCancelled => 'Request cancelled';
+
+  @override
+  String get liteTimelineSent => 'Request sent';
+
+  @override
+  String get liteTimelineAnswered => 'Farmer answered';
+
+  @override
+  String get liteTimelineCompleted => 'Deal completed';
+
+  @override
+  String get liteCallFarmer => 'Call the farmer';
+
+  @override
+  String get liteCallTrucker => 'Call the trucker';
+
+  @override
+  String get liteContactListingNote =>
+      'Call or message to agree on price, payment and pickup.';
+
+  @override
+  String get liteShowNumber => 'Show the number';
+
+  @override
+  String get liteContactRevealTitle => 'Before you call';
+
+  @override
+  String get liteContactOfflineFirst =>
+      'You need a network connection to see this number the first time. After that it stays on your phone.';
+
+  @override
+  String get liteContactRateLimited =>
+      'You have seen the most phone numbers allowed for today. Try again tomorrow, or send a message.';
+
+  @override
+  String get liteContactBlocked =>
+      'This person is not taking calls or messages from you.';
+
+  @override
+  String get liteContactNotFound => 'This listing is no longer available.';
+
+  @override
+  String get liteContactFailed => 'Could not get the number. Try again.';
+
+  @override
+  String get liteMessageRateLimited =>
+      'You have sent the most messages allowed for today. This message was not sent.';
+
+  @override
+  String get liteMessageBlocked =>
+      'This person is not taking messages from you. This message was not sent.';
+
+  @override
+  String get liteChatOwnerRepliesOnly =>
+      'You can write here after the buyer sends the first message.';
+
+  @override
+  String get liteChatBuyersOnly =>
+      'Only a buyer can start a chat about a listing.';
+
+  @override
+  String get liteBlockUser => 'Block user';
+
+  @override
+  String get liteUnblockUser => 'Unblock user';
+
+  @override
+  String get liteBlockUserConfirmBody =>
+      'This person will not be able to call or message you about your listings.';
+
+  @override
+  String get liteUserBlocked => 'User blocked';
+
+  @override
+  String get liteUserUnblocked => 'User unblocked';
+
+  @override
+  String get liteReportUser => 'Report user';
+
+  @override
+  String get liteReportUserSent =>
+      'Thank you. Our team will review this report.';
+
+  @override
+  String get liteDeleteAccountKeptRecords => 'Your requests';
+
+  @override
+  String get liteDeleteAccountKeptReason =>
+      'Open requests are cancelled. Past requests stay for the other person, and your name on them is replaced with Deleted user.';
+
+  @override
+  String get liteActionAnswerRequest => 'Answer the new request';
+
+  @override
+  String get liteRateBuyer => 'Rate buyer';
+
+  @override
+  String get liteRequestAcceptedSent => 'You accepted the request.';
+
+  @override
+  String get liteRequestDeclinedSent => 'You declined the request.';
+
+  @override
+  String get liteKeepRequest => 'Keep request';
+
+  @override
+  String get liteRequestDetails => 'Request details';
+
+  @override
+  String get liteNotifRequestTitle => 'New request';
+
+  @override
+  String liteNotifRequestBody(String buyer) {
+    return '$buyer wants your crop. Accept or decline.';
+  }
+
+  @override
+  String get liteNotifAcceptedTitle => 'Request accepted';
+
+  @override
+  String liteNotifAcceptedBody(String farmer) {
+    return '$farmer accepted your request. Call or message to agree on payment and pickup.';
+  }
+
+  @override
+  String get liteNotifRejectedTitle => 'Request declined';
+
+  @override
+  String liteNotifRejectedBody(String farmer) {
+    return '$farmer declined your request.';
+  }
+
+  @override
+  String get liteNotifCancelledTitle => 'Request cancelled';
+
+  @override
+  String get liteNotifCancelledBody => 'The request was cancelled.';
+
+  @override
+  String get liteNotifCompletedTitle => 'Deal completed';
+
+  @override
+  String get liteNotifCompletedBody =>
+      'The request is marked as completed. You can rate each other.';
+
+  @override
+  String get liteOrderBlocked =>
+      'This farmer is not accepting requests from you. The request was not sent.';
+
+  @override
+  String get liteOrderRateLimited =>
+      'You have sent 20 requests today, the most allowed. Try again tomorrow. The request was not sent.';
+
+  @override
+  String get liteContactUnavailable =>
+      'The number cannot be shown right now. Try again in a little while.';
+
+  @override
+  String get liteContactBusy =>
+      'Too many requests right now. Wait a minute and try again.';
+
+  @override
+  String get liteMessageListingGone =>
+      'This listing is no longer available. This message was not sent.';
+
+  @override
+  String get liteReportUserNoContact =>
+      'You can only report someone who has sent you a message or a request. The report was not sent.';
+
+  @override
+  String get liteMyWantedCrops => 'My wanted crops';
+
+  @override
+  String get liteDeleteWanted => 'Delete wanted crop';
+
+  @override
+  String get liteDeleteWantedConfirm =>
+      'Delete this wanted crop? You will stop receiving match alerts for it.';
+
+  @override
+  String get liteWantedDeleted => 'Wanted crop deleted';
+
+  @override
+  String get liteWantedFulfilled => 'Marked as found';
+
+  @override
+  String get liteWantedSaveHint =>
+      'Saving this lets us alert you when new matches arrive';
+
+  @override
+  String get liteOlderOrder => 'Older order';
+
+  @override
+  String get liteOlderOrderNote =>
+      'This is an older order. It is not available in this version of the app.';
+
+  @override
+  String get liteTrackYourRequests => 'Track your requests';
+
+  @override
+  String get liteManageRequests => 'Answer incoming requests';
+
+  @override
+  String get liteNoRequests => 'No requests yet';
+
+  @override
+  String get liteRequestsWillAppear => 'Your requests will appear here';
+
+  @override
+  String get liteTripsClosed => 'Closed';
+
+  @override
+  String get liteYourArea => 'Your area';
+
+  @override
+  String get liteYourAreaLine => 'Your area:';
+
+  @override
+  String get liteNeededByDateHint =>
+      'We use this to find crops that fit your date';
+
+  @override
+  String get liteTruckerDescription => 'List your trips so buyers can call you';
+
+  @override
+  String get liteFarmerDescription =>
+      'List crops for sale and hear from buyers';
+
+  @override
+  String liteMyCropsNoRequestsYet(String quantity) {
+    return '$quantity quintals, no requests yet';
+  }
+
+  @override
+  String get liteMyCropsNoRequestsShort => 'no requests yet';
+
+  @override
+  String get liteLoginTaglineFarmer => 'List your harvest and hear from buyers';
+
+  @override
+  String liteMyCropsRequestedOf(String ordered, String total) {
+    return '$ordered of $total quintals requested';
+  }
+
+  @override
+  String liteMyCropsRequestedOfKg(String ordered, String total) {
+    return '$ordered of $total kg requested';
+  }
+
+  @override
+  String get liteBuyerDescription =>
+      'Find crops and trips, then call or message';
+
+  @override
+  String get liteReportUserPrivacyNote =>
+      'This person will not see who reported them. Our team reviews every report.';
+
+  @override
+  String get liteRateFarmer => 'Rate farmer';
+
+  @override
+  String get liteEditListingChanged =>
+      'This listing changed since you opened it. Check it and edit again.';
+
+  @override
+  String get liteErrorCropHasOpenRequests =>
+      'This listing has open requests. Answer them first.';
+
+  @override
+  String get liteActionNeededLoadFailed =>
+      'Could not check for requests that need you.';
+
+  @override
+  String get liteMyCropsEmptyBody =>
+      'List your first crop so buyers can find it and send you requests.';
+
+  @override
+  String get liteProfileEditNote =>
+      'Listings, trips and requests you create from now on show your new name and woreda. The ones you already made keep the old details.';
+
+  @override
+  String liteDeleteAccountBlockerRequest(int count) {
+    return 'Open requests: $count';
+  }
+
+  @override
+  String liteRequestShort(String id) {
+    return 'Request #$id';
+  }
+
+  @override
+  String get liteErrorRequestRefused =>
+      'This can\'t be done on the request now, so nothing was changed.';
+
+  @override
+  String get liteErrorRequestNotSent =>
+      'This request could not be sent, so it was removed. Please send it again.';
+
+  @override
+  String get liteErrorRequestCancelNotAllowed =>
+      'This request can\'t be cancelled now.';
+
+  @override
+  String get liteErrorRatingNotCompleted =>
+      'Rating not saved: this request is not marked as completed.';
+
+  @override
+  String get liteAppUpdateBannerMessage =>
+      'Please update the app to send or change requests. Everything else still works.';
+
+  @override
+  String get liteUnauthorizedRequest =>
+      'You are not allowed to view this request.';
+
+  @override
+  String liteReputationReliability(String pct) {
+    return '$pct% of requests completed';
+  }
+
+  @override
+  String get liteNotifReminderBody =>
+      'This request is waiting for your answer.';
+
+  @override
+  String get liteNotifRateReminderTitle => 'Rate your deal';
+
+  @override
+  String get liteNotifRateReminderBody => 'Tell others how it went.';
+
+  @override
+  String get liteNotifGenericTitle => 'Request update';
+
+  @override
+  String get liteNotifGenericBody => 'Open the request to see what changed.';
 }

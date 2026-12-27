@@ -10,7 +10,18 @@
 /// FUP-52 runs it on the registration name, woreda and company name too
 /// (`auth-api.md` 2.12.0, `AUTH_027`).
 /// Pure Dart, no platform imports: safe on web.
+///
+/// Lite (WC-281, `specs/contracts/lite-mode.md` section 4) lets people put a
+/// phone number in that text: the forms call [refusesContactInText], which is
+/// always false in a Lite build.
 library;
+
+import 'package:wereda_connect/core/config/environment.dart';
+
+/// Whether a form must refuse [text] because it holds a phone number. The
+/// full app refuses ([containsPhoneNumber]); Lite never does.
+bool refusesContactInText(String? text, {bool? lite}) =>
+    !(lite ?? Environment.lite) && containsPhoneNumber(text);
 
 /// Longest digit string a number can take: 00251, a trunk 0, then 9 digits.
 const int _maxNumberDigits = 15;

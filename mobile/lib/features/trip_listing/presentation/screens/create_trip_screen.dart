@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/isar_service.dart'
     if (dart.library.html) 'package:wereda_connect/core/database/isar_service_web.dart';
 import 'package:wereda_connect/core/models/place.dart';
@@ -510,7 +511,7 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
                         return l10n.fromWoredaRequired;
                       }
                       // FUP-49: buyers read the route before any order.
-                      if (containsPhoneNumber(value)) {
+                      if (refusesContactInText(value)) {
                         return l10n.errorContactInText;
                       }
                       return null;
@@ -537,7 +538,7 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
                       if (value.trim() == _fromWoredaController.text.trim()) {
                         return l10n.sameOriginDestination;
                       }
-                      if (containsPhoneNumber(value)) {
+                      if (refusesContactInText(value)) {
                         return l10n.errorContactInText;
                       }
                       return null;
@@ -592,8 +593,11 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
                 placeholder: _selectedDepartureDate == null,
                 onTap: _pickDepartureDate,
               ),
-              const SizedBox(height: 6),
-              Text(l10n.createTripBookingCutoffNote, style: _helperStyle),
+              // Nobody books a trip in Lite.
+              if (!Environment.lite) ...[
+                const SizedBox(height: 6),
+                Text(l10n.createTripBookingCutoffNote, style: _helperStyle),
+              ],
             ],
           ),
         ),
@@ -696,7 +700,7 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
               textCapitalization: TextCapitalization.characters,
               // FUP-49: the vehicle fields reach every buyer with the trip.
               validator: (value) =>
-                  containsPhoneNumber(value) ? l10n.errorContactInText : null,
+                  refusesContactInText(value) ? l10n.errorContactInText : null,
             ),
           ),
           second: LabeledField(
@@ -708,7 +712,7 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
               keyboardType: TextInputType.text,
               textCapitalization: TextCapitalization.words,
               validator: (value) =>
-                  containsPhoneNumber(value) ? l10n.errorContactInText : null,
+                  refusesContactInText(value) ? l10n.errorContactInText : null,
             ),
           ),
         ),

@@ -24,6 +24,11 @@ l10n/amharic-market-terms
 3. **Keep branches short-lived.** Merge within a few days to avoid conflicts.
 4. **No cross-scope file edits.** Only modify files owned by your scope (see `.ai/ownership.md`).
 
+**Exception, the Lite release (owner decision 2026-12-25):** `release/lite` is a long-lived branch cut from `main` that carries the reduced release (no Fayda, no escrow, see `specs/contracts/lite-mode.md`). It is never merged into `main`.
+- Lite work lands by small PRs from `lite/<scope>-<description>` branches, cut from `release/lite` and merged back into it. One scope per PR still holds where the change allows it.
+- `main` is merged into `release/lite` about weekly. Features are switched off with flags rather than deleted, so those merges stay small.
+- Everything that is not Lite work still follows the rules above and goes to `main`.
+
 **Hotfixes:** Use `hotfix/<description>` for urgent cross-scope fixes. Document why in `TASK.md`, keep the diff minimal, and require human approval before merging.
 
 ### Jira key (WC project)

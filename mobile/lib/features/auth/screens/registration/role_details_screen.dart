@@ -206,7 +206,7 @@ class _RoleDetailsScreenState extends State<RoleDetailsScreen> {
                       ? l10n.companyNameRequired
                       : null,
                   // FUP-52: the server refuses a phone number here.
-                  errorText: containsPhoneNumber(_companyController.text)
+                  errorText: refusesContactInText(_companyController.text)
                       ? l10n.errorContactInText
                       : null,
                   errorMaxLines: 3,

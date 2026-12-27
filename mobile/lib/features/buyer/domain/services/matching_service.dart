@@ -1,5 +1,6 @@
 import 'package:isar/isar.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/buyer_intent.dart';
 import 'package:wereda_connect/core/models/crop_listing.dart';
 import 'package:wereda_connect/core/models/order_pricing.dart';
@@ -217,6 +218,9 @@ class MatchingService extends BaseMatchingService {
   ) {
     final quantityKg = quantityQuintals * 100;
     final cropCost = quantityKg * listing.pricePerKg;
+    // WC-281: a Lite request has no commission and no transport; the
+    // estimate is the crop's value.
+    if (Environment.lite) return OrderPricing(cropCost: cropCost).cropCostEtb;
     final transportCost =
         trip != null ? quantityQuintals * trip.pricePerQuintal : 0.0;
     return OrderPricing(cropCost: cropCost, transportCost: transportCost)

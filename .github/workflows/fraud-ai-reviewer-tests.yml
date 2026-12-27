@@ -8,12 +8,12 @@ name: AI Reviewer Tests (Node)
 
 on:
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, release/lite]
     paths:
       - 'server/fraud-ai-reviewer/**'
       - '.github/workflows/fraud-ai-reviewer-tests.yml'
   push:
-    branches: [main, develop]
+    branches: [main, develop, release/lite]
     paths:
       - 'server/fraud-ai-reviewer/**'
   workflow_dispatch:

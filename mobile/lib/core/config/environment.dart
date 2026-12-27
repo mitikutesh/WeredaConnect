@@ -63,19 +63,43 @@ class Environment {
   static bool get telebirrLive => telebirrLiveFor(
         const String.fromEnvironment('ENVIRONMENT'),
         define: const bool.fromEnvironment('TELEBIRR_LIVE'),
+        lite: lite,
       );
+
+  /// Whether this is the Lite build (`--dart-define=LITE=true`, WC-281,
+  /// `specs/contracts/lite-mode.md`): no Fayda, no escrow, no deliveries. A
+  /// buyer sends a request, then calls or chats; the deal and the money happen
+  /// off the platform. Independent of `ENVIRONMENT`. Off by default, and with
+  /// it off the app behaves exactly as the full app.
+  ///
+  /// Widgets that take a `lite` parameter fall back to this, as with
+  /// [telebirrLive]. Code with no widget to carry a parameter (services,
+  /// model getters, startup) reads it directly; tests of those set
+  /// [debugLiteOverride].
+  static bool get lite =>
+      debugLiteOverride ?? const bool.fromEnvironment('LITE');
+
+  /// Test seam for [lite]. Set it in `setUp` and put it back to null in
+  /// `tearDown`. Never set in production code.
+  @visibleForTesting
+  static bool? debugLiteOverride;
 
   /// [telebirrLive] for a raw `ENVIRONMENT` define. A production build is
   /// always live: the server refuses mock payments there. The environment is
   /// read through [environmentFor], so this always agrees with [current].
+  ///
+  /// A [lite] build is never live, whatever the environment and the define
+  /// say: Lite has no payment screen at all.
   static bool telebirrLiveFor(
     String rawEnvironment, {
     required bool define,
     bool strict = kDebugMode,
+    bool lite = false,
   }) =>
-      define ||
-      environmentFor(rawEnvironment, strict: strict) ==
-          AppEnvironment.production;
+      !lite &&
+      (define ||
+          environmentFor(rawEnvironment, strict: strict) ==
+              AppEnvironment.production);
 
   /// Configuration for current environment
   static Environment get config {

@@ -7,6 +7,16 @@
 **Status:** R4 COMPLETE. **HS-1 (encryption foundation) COMPLETE** — AAD, prefix + fail-closed, key-integrity HMAC, legacy-flag CI guardrail all live in main. HS-2 (repository wiring) is the next sprint. May security review's 7-sprint roadmap continues — see `specs/features/isar-hardening/`.
 **Latest Commit:** 016652a - Merge pull request #22 from mitikutesh/hs1/s1-04-legacy-plaintext-guardrail
 
+### Lite release (owner decision 2026-12-25, branch `release/lite`, this branch only)
+
+This branch carries a reduced release. It overrides "Fund first" below for Lite only; `main` keeps the full product.
+
+- **What:** no Fayda, no escrow, no Telebirr, no commission. Farmers list crops, truckers list trips, buyers see all and keep intent matching. A buyer sends a request (an order with no money), then calls or chats. The platform holds nothing.
+- **How:** server flags (`PAYMENTS_ENABLED=false`, `FAYDA_REQUIRED=false`, `COMMITMENTS_ENABLED=false`), client define `LITE=true`, money and Fayda Lambdas not deployed. Code is switched off, not deleted. Contract: `specs/contracts/lite-mode.md`.
+- **Decisions:** keep the SMS code at registration; a buyer may call or chat from any listing through a rate-limited reveal call; only buyers start contact; deliveries, QR and live trip hidden; trips are contact-only (no booking, truckers not rated); accepting a request reserves no stock; trucker licence scan dropped; runs on the dev environment; same app id and signing key so the full app can later install over it; lite users move to the full app at release (method not decided).
+- **Open:** is Lite on dev a tester trial or open to real users (real users need SMS out of sandbox, the fixed OTP code off, a backup, and main's dev auto-deploy paused). A lawyer's view on the "no responsibility" wording (Proclamation 1205/2020, see `reports/`).
+- **Branching:** work lands by `lite/<scope>-<desc>` PRs into `release/lite`; `main` is merged in weekly (`.ai/workflows.md`).
+
 ### Next up: Three-party escrow, commitments and reputation (design approved 2026-09-30, P0 in progress)
 
 **Where things are**

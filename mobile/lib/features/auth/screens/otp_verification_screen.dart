@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_error.dart';
 import 'package:wereda_connect/core/auth/presentation/auth_error_l10n.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/utils/phone_utils.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
@@ -37,8 +38,14 @@ class OtpVerificationScreen extends StatefulWidget {
     required this.phoneNumber,
     this.expiresAt,
     this.resendCooldown = const Duration(seconds: 60),
+    this.lite,
     super.key,
   });
+
+  /// Whether this is the Lite build, which has no Fayda and so does not show
+  /// the note about the number registered with Fayda. Null (the app) reads
+  /// [Environment.lite]; tests set it.
+  final bool? lite;
 
   /// Length of the code the server sends.
   static const codeLength = 6;
@@ -352,8 +359,10 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 14),
-                      JoinNote.plain(text: l10n.otpFaydaNumberNote),
+                      if (!(widget.lite ?? Environment.lite)) ...[
+                        const SizedBox(height: 14),
+                        JoinNote.plain(text: l10n.otpFaydaNumberNote),
+                      ],
                     ],
                   ),
                   footer: SizedBox(

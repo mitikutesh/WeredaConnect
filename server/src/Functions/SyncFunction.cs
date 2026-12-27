@@ -122,8 +122,16 @@ public partial class SyncFunction
     /// ESC-15: sequential farmer → trucker commitments, the awaiting_transport status and the trip
     /// bookings. Defaults to the env flag (<see cref="OrderCommitment.IsEnabled"/>); tests set it.
     /// Off, the farmer's accept moves a funded order straight to accepted as before.
+    /// WC-281 (lite-mode.md 1.1.2): always off in Lite, whatever <c>COMMITMENTS_ENABLED</c> says, so
+    /// no Lite write (a trucker's trip cancel or delete, a check-in) moves an order of the full app.
     /// </summary>
-    public bool CommitmentsEnabled { get; init; } = OrderCommitment.IsEnabled;
+    public bool CommitmentsEnabled
+    {
+        get => _commitmentsEnabled && PaymentsEnabled;
+        init => _commitmentsEnabled = value;
+    }
+
+    private readonly bool _commitmentsEnabled = OrderCommitment.IsEnabled;
 
     /// <summary>
     /// ESC-25: the minimum app build for order operations (<c>MIN_ORDER_APP_BUILD</c>, 0 = off), read
@@ -979,6 +987,12 @@ public partial class SyncFunction
             return await HandleProfileReadAsync(request, context);
         }
 
+        // WC-281: POST /contact/reveal shares this Lambda too (lite-mode.md section 3).
+        if (IsContactReveal(request))
+        {
+            return await HandleContactRevealAsync(request, context);
+        }
+
         context.Logger.LogInformation("Sync invoked");
 
         // Parse request
@@ -1282,9 +1296,14 @@ public partial class SyncFunction
                 "buyer_intent" => await ProcessBuyerIntentAsync(operation, authenticatedUserId, authenticatedRole, context),
                 "match_event" => await ProcessMatchEventAsync(operation, authenticatedUserId, authenticatedRole),
                 "trip" => await ProcessTripAsync(operation, authenticatedUserId, authenticatedRole, context),
+                // WC-281 (lite-mode.md section 2): no delivery in Lite, and ratings follow the request rules.
+                "delivery" when Lite => LiteDeliveryRefusal(operation),
                 "delivery" => await ProcessDeliveryAsync(operation, authenticatedUserId, context),
                 "order" => await ProcessOrderAsync(operation, authenticatedUserId, authenticatedRole, context),
+                "rating" when Lite => await ProcessLiteRatingAsync(operation, authenticatedUserId, authenticatedRole, context),
                 "rating" => await ProcessRatingAsync(operation, authenticatedUserId, authenticatedRole, context),
+                // WC-281 (section 5): the entity exists only in Lite (the unsupported answer below otherwise).
+                UserBlockEntityType when Lite => await ProcessUserBlockAsync(operation, authenticatedUserId, context),
                 "message" => await ProcessMessageAsync(operation, authenticatedUserId, authenticatedRole, context),
                 "user" => await ProcessUserAsync(operation, authenticatedUserId, context),
                 LocationPingRules.EntityType => await ProcessLocationPingAsync(operation, authenticatedUserId, context),
@@ -2064,7 +2083,10 @@ public partial class SyncFunction
     /// Validate rating fields: orderId/rateeId required, rateeRole in
     /// {farmer, trucker}, stars an integer 1-5, comment ≤ 500 chars.
     /// </summary>
-    private static List<string> ValidateRatingFields(Dictionary<string, object> data)
+    private static List<string> ValidateRatingFields(
+        Dictionary<string, object> data,
+        HashSet<string>? rateeRoles = null,
+        string rateeRoleError = "rateeRole must be 'farmer' or 'trucker'.")
     {
         var errors = new List<string>();
 
@@ -2081,9 +2103,9 @@ public partial class SyncFunction
         }
 
         if (!data.TryGetValue("rateeRole", out var roleObj)
-            || !AllowedRateeRoles.Contains(roleObj?.ToString() ?? ""))
+            || !(rateeRoles ?? AllowedRateeRoles).Contains(roleObj?.ToString() ?? ""))
         {
-            errors.Add("rateeRole must be 'farmer' or 'trucker'.");
+            errors.Add(rateeRoleError);
         }
 
         if (!data.TryGetValue("stars", out var starsObj)
@@ -2199,8 +2221,11 @@ public partial class SyncFunction
 
         // Verify BOTH parties are legitimate participants of the context. Never
         // trust a client-supplied role — derive legitimacy from the record.
-        var contextError = await VerifyMessageContextAsync(
-            contextType, contextId, senderId, recipientId);
+        // WC-281 (lite-mode.md section 4): in Lite crop and trip threads are open and a request's
+        // thread opens at created.
+        var contextError = Lite
+            ? await VerifyLiteMessageContextAsync(contextType, contextId, senderId, recipientId, authenticatedRole, conversationId)
+            : await VerifyMessageContextAsync(contextType, contextId, senderId, recipientId);
         if (contextError != null)
         {
             // ESC-48: a resend of a message this sender already stored (its answer was lost, and
@@ -2230,6 +2255,13 @@ public partial class SyncFunction
         if (!string.IsNullOrEmpty(recipient.DeletionState))
         {
             return MessageError(operation, "error", "SYNC_VALIDATION: The recipient has deleted their account.");
+        }
+
+        // WC-281 (lite-mode.md section 5): the recipient's block list and the day caps.
+        if (Lite && await CheckLiteMessageAbuseAsync(
+                operation, recipient, messageId, senderId, contextType, conversationId, context) is { } abuseRefusal)
+        {
+            return abuseRefusal;
         }
 
         operation.Data["senderName"] = sender.DisplayName ?? sender.FullName ?? "";
@@ -2492,7 +2524,7 @@ public partial class SyncFunction
 
         // FUP-52: the name goes onto every new listing, trip, order and delivery, and the woreda onto
         // each new order as its drop-off place, before escrow opens contact.
-        var phoneFields = UserProfileEdit.FieldsWithPhoneNumber(changed);
+        var phoneFields = ContactScreen(UserProfileEdit.FieldsWithPhoneNumber(changed));
         if (phoneFields.Count > 0)
         {
             return new SyncOperationResult
@@ -3063,8 +3095,8 @@ public partial class SyncFunction
 
                     // FUP-49: no phone number in text every buyer reads (FUP-98: the woreda too,
                     // unless it is the profile woreda).
-                    var createContactFields = Validation.ContactInText.FieldsWithPhoneNumber(
-                        operation.Data, CropContactScreenedFields);
+                    var createContactFields = ContactScreen(Validation.ContactInText.FieldsWithPhoneNumber(
+                        operation.Data, CropContactScreenedFields));
                     if (IsProfileWoreda(operation.Data, farmerProfileWoreda))
                     {
                         createContactFields.Remove("woreda");
@@ -3278,9 +3310,9 @@ public partial class SyncFunction
 
                     // FUP-49: a changed text must not carry a phone number; an unchanged echo
                     // of the stored value is not checked.
-                    var updateContactFields = Validation.ContactInText.FieldsWithPhoneNumber(
+                    var updateContactFields = ContactScreen(Validation.ContactInText.FieldsWithPhoneNumber(
                         operation.Data, CropContactScreenedFields,
-                        key => existingForUpdate.TryGetValue(key, out var stored) ? stored?.ToString() : null);
+                        key => existingForUpdate.TryGetValue(key, out var stored) ? stored?.ToString() : null));
 
                     // FUP-98: the update path has not read the profile, so it is read only for a
                     // woreda that would otherwise be refused (one read, rare).
@@ -3587,8 +3619,8 @@ public partial class SyncFunction
                     }
 
                     // FUP-49: no phone number in text every buyer reads.
-                    var createContactFields = Validation.ContactInText.FieldsWithPhoneNumber(
-                        operation.Data, TripContactScreenedFields);
+                    var createContactFields = ContactScreen(Validation.ContactInText.FieldsWithPhoneNumber(
+                        operation.Data, TripContactScreenedFields));
                     if (createContactFields.Count > 0)
                     {
                         return new SyncOperationResult
@@ -3849,9 +3881,9 @@ public partial class SyncFunction
 
                     // FUP-49: a changed text must not carry a phone number; an unchanged echo
                     // of the stored value is not checked.
-                    var updateContactFields = Validation.ContactInText.FieldsWithPhoneNumber(
+                    var updateContactFields = ContactScreen(Validation.ContactInText.FieldsWithPhoneNumber(
                         operation.Data, TripContactScreenedFields,
-                        key => existing.TryGetValue(key, out var stored) ? stored.S : null);
+                        key => existing.TryGetValue(key, out var stored) ? stored.S : null));
                     if (updateContactFields.Count > 0)
                     {
                         return new SyncOperationResult
@@ -7131,6 +7163,8 @@ public partial class SyncFunction
         var result = operation.Action switch
         {
             "create" => await ProcessOrderCreateAsync(operation, authenticatedUserId, authenticatedRole, context),
+            // WC-281 (lite-mode.md section 2): a request has its own, much smaller status machine.
+            "update" when Lite => await ProcessLiteOrderUpdateAsync(operation, authenticatedUserId, context),
             "update" => await ProcessOrderUpdateAsync(operation, authenticatedUserId, context),
             _ => new SyncOperationResult
             {
@@ -7270,6 +7304,12 @@ public partial class SyncFunction
             };
         }
 
+        // WC-281 (lite-mode.md section 2): a request names no trip and carries no payment field.
+        if (Lite && ApplyLiteOrderCreateRules(operation) is { } liteCreateRefusal)
+        {
+            return liteCreateRefusal;
+        }
+
         // LT-14: an order without a trip (self-pickup) has no drop-off; its point is ignored, never refused.
         IgnoreCreateDeliveryLocationWithoutTrip(operation);
 
@@ -7346,7 +7386,8 @@ public partial class SyncFunction
 
         var quantityKg = ParseDouble(operation.Data, "quantity");
         var pricePerUnit = ParseDouble(operation.Data, "pricePerUnit");
-        var commissionRate = GetCommissionRate(context);
+        // WC-281: no commission on a request. The SSM rate can never be 0, so Lite does not read it.
+        var commissionRate = Lite ? 0.0 : GetCommissionRate(context);
 
         var tripId = operation.Data.TryGetValue("tripId", out var tripIdObj) ? tripIdObj?.ToString() : null;
         var truckerId = operation.Data.TryGetValue("truckerId", out var truckerIdObj) ? truckerIdObj?.ToString() : null;
@@ -7408,6 +7449,13 @@ public partial class SyncFunction
                 operation, context, ItemString(listing, "farmerId"), truckerId) is { } counterpartyRestricted)
         {
             return counterpartyRestricted;
+        }
+
+        // WC-281 (lite-mode.md 1.1.0 section 2): the farmer's block list and the buyer's day cap.
+        if (Lite && await CheckLiteRequestAbuseAsync(
+                operation, authenticatedUserId!, ItemString(listing, "farmerId"), context) is { } requestAbuse)
+        {
+            return requestAbuse;
         }
 
         var createResult = await _orderRepo.CreateAsync(operation.EntityId, operation.Data);

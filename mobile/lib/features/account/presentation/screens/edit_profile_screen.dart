@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:wereda_connect/core/auth/offline_auth_cache.dart'
     if (dart.library.html) 'package:wereda_connect/core/auth/offline_auth_cache_web.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
 import 'package:wereda_connect/features/account/domain/profile_edit.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
@@ -319,7 +320,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   const SizedBox(height: 16),
                   FwInfoNote(
                     icon: Icons.info_outline,
-                    text: l10n.profileEditNote,
+                    text: Environment.lite
+                        ? l10n.liteProfileEditNote
+                        : l10n.profileEditNote,
                   ),
                   const SizedBox(height: 20),
                   if (current == null)

@@ -726,7 +726,11 @@ class IsarMarketplaceSync implements MarketplaceSync {
       return;
     }
     if (operation.entityType == 'message') {
-      if (isContactLockedMessage(message)) {
+      if (isMessageRefusedMessage(message) ||
+          isLiteListingMessageForbidden(
+            message,
+            messageContextTypeOf(operation.data),
+          )) {
         await _isar.writeTxn(() async {
           await _isar.messages
               .filter()

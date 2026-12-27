@@ -126,6 +126,33 @@ public sealed class AccountDeletionService
     /// </summary>
     public Func<string, Task<int>>? AppealPhotos { get; init; }
 
+    /// <summary>
+    /// WC-281 (lite-mode.md section 2): <c>PAYMENTS_ENABLED</c>. Off (Lite), no request blocks the
+    /// deletion and the open ones (<c>created</c>, <c>accepted</c>) are cancelled as the system.
+    /// Defaults to the env flag; tests set it.
+    /// </summary>
+    public bool PaymentsEnabled { get; init; } = Helpers.LiteFlags.PaymentsEnabled;
+
+    private bool Lite => !PaymentsEnabled;
+
+    /// <summary>
+    /// Whether step 8 cancels this order. In Lite: an open request, or an order of the full app that
+    /// never took money (lite-mode.md 1.1.2), which would otherwise stay open with a deleted party.
+    /// </summary>
+    private bool IsCancellable(Dictionary<string, object> order)
+    {
+        var status = AccountDeletionPolicy.Text(order, "status");
+        return Lite
+            ? AccountDeletionPolicy.IsOpenRequestStatus(status) || Helpers.LiteRequests.IsLegacyUnpaidOrder(order)
+            : AccountDeletionPolicy.IsUnpaidOrderStatus(status);
+    }
+
+    private string? OrderBlockerType(Dictionary<string, object> order, string status, string role, bool evidence)
+        => Lite
+            ? AccountDeletionPolicy.LiteOrderBlockerType(
+                status, role, evidence, Helpers.LiteRequests.IsLegacyMoneyOrder(order))
+            : AccountDeletionPolicy.OrderBlockerType(status, role, evidence);
+
     public AccountDeletionService(
         IAccountDeletionRepository repo,
         ICognitoAuthService cognito,
@@ -367,7 +394,7 @@ public sealed class AccountDeletionService
         var blockers = new List<AccountDeletionBlocker>();
         foreach (var row in await _repo.QueryOrdersAsync(user.UserId))
         {
-            if (!AccountDeletionPolicy.IsUnpaidOrderStatus(AccountDeletionPolicy.Text(row.Item, "status")))
+            if (!IsCancellable(row.Item))
             {
                 continue;
             }
@@ -391,20 +418,23 @@ public sealed class AccountDeletionService
                 }
 
                 var status = AccountDeletionPolicy.Text(order, "status");
-                var type = AccountDeletionPolicy.OrderBlockerType(
-                    status, row.Role, await HasBuyerPaymentEvidenceAsync(order, row.Role));
+                var type = OrderBlockerType(
+                    order, status, row.Role, await HasBuyerPaymentEvidenceAsync(order, row.Role));
                 if (type != null)
                 {
                     blockers.Add(Blocker(type, orderId, status, row.Role));
                     break;
                 }
 
-                if (!AccountDeletionPolicy.IsUnpaidOrderStatus(status))
+                if (!IsCancellable(order))
                 {
                     break;
                 }
 
-                if (await _repo.TryCancelUnpaidOrderAsync(order, Iso(_clock())))
+                // An unpaid order of the full app keeps the full app's cancel (its status condition).
+                if (Lite && !Helpers.LiteRequests.IsLegacyUnpaidOrder(order)
+                        ? await _repo.TryCancelRequestAsync(order, Iso(_clock()))
+                        : await _repo.TryCancelUnpaidOrderAsync(order, Iso(_clock())))
                 {
                     counts.OrdersCancelled++;
                     await TransactionAuditWriter.EmitAsync(
@@ -457,7 +487,7 @@ public sealed class AccountDeletionService
 
             var hasSlot = row.Role == "buyer" && await _repo.HasCheckoutSlotAsync(orderId);
             var evidence = row.Role == "buyer" && (hasSlot || AccountDeletionPolicy.HasPaymentReference(order));
-            var type = AccountDeletionPolicy.OrderBlockerType(status, row.Role, evidence);
+            var type = OrderBlockerType(order, status, row.Role, evidence);
             if (type != null)
             {
                 blockers.Add(Blocker(type, orderId, status, row.Role));

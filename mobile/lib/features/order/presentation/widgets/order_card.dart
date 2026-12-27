@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_commitment.dart';
 import 'package:wereda_connect/core/models/order_status_sets.dart';
@@ -60,25 +61,35 @@ class OrderCard extends StatelessWidget {
     this.acceptEnabled = true,
     this.actionsEnabled = true,
     this.raised = false,
+    this.lite,
   });
+
+  /// Whether this is the Lite build (WC-281), where the card is a request:
+  /// no money is paid through the app, so the amount is the estimated value
+  /// for every viewer, and the farmer answers a `created` request. Null (the
+  /// app) reads [Environment.lite]; tests set it.
+  final bool? lite;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final lite = this.lite ?? Environment.lite;
     final day = formatDate(dayInEthiopia(order.createdAt));
     // A legacy order without cropCost: the crop subtotal, never the total.
     // A trucker order without a transport cost shows no amount, not 0.
-    final (double? value, String? amountLabel) = isFarmerView
-        ? (
-            farmerEscrowShare(
-              subtotal: order.quantity * order.pricePerUnit,
-              cropCost: order.cropCost,
-            ),
-            l10n.orderYouReceive,
-          )
-        : isTruckerView
-            ? (order.transportCost, l10n.orderYourTransportPay)
-            : (order.orderTotal ?? order.totalPrice, null);
+    final (double? value, String? amountLabel) = lite
+        ? (order.quantity * order.pricePerUnit, l10n.liteEstimatedValue)
+        : isFarmerView
+            ? (
+                farmerEscrowShare(
+                  subtotal: order.quantity * order.pricePerUnit,
+                  cropCost: order.cropCost,
+                ),
+                l10n.orderYouReceive,
+              )
+            : isTruckerView
+                ? (order.transportCost, l10n.orderYourTransportPay)
+                : (order.orderTotal ?? order.totalPrice, null);
     // SIM-33: an amount, a quantity or a name that cannot be real (a
     // negative total, 0 kg, an id for a name) reads as a dash.
     final amount = value == null ? null : etbAmountText(value, l10n);
@@ -88,7 +99,7 @@ class OrderCard extends StatelessWidget {
     );
     // Only the buyer pays the transport on top of the crops.
     final transport =
-        isFarmerView || isTruckerView ? null : order.transportCost;
+        lite || isFarmerView || isTruckerView ? null : order.transportCost;
     // Show accept/reject buttons only once the order is funded (buyer
     // has paid into escrow). This matches the order detail screen, the
     // repositories, and the server's funded→accepted transition: at
@@ -96,8 +107,9 @@ class OrderCard extends StatelessWidget {
     // (mobile) or be rejected by the server (web). ESC-15: a trip
     // order stays funded after the farmer's accept while the trucker
     // is asked, so the buttons go once the farmer answered.
+    // Lite: a request is answered at `created`.
     final showActions = isFarmerView &&
-        order.status == OrderStatus.funded &&
+        order.status == (lite ? OrderStatus.created : OrderStatus.funded) &&
         farmerResponseOf(order) == CommitmentResponse.pending &&
         (onAccept != null || onReject != null);
 
@@ -186,11 +198,16 @@ class OrderCard extends StatelessWidget {
             runSpacing: 6,
             children: [
               StatusChip(
-                label: orderStatusLabel(order.status, l10n),
+                label: orderStatusLabel(
+                  order.status,
+                  l10n,
+                  lite: lite,
+                  farmerView: isFarmerView,
+                ),
                 kind: orderStatusKind(order.status),
                 icon: orderStatusIcon(order.status),
               ),
-              if (underReview)
+              if (underReview && !lite)
                 const EscrowStatusBadge(status: PaymentStatus.held),
             ],
           ),
@@ -206,7 +223,9 @@ class OrderCard extends StatelessWidget {
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size.fromHeight(48),
                       ),
-                      child: Text(l10n.rejectOrder),
+                      child: Text(
+                        lite ? l10n.truckerDeclineRequest : l10n.rejectOrder,
+                      ),
                     ),
                   ),
                 if (onAccept != null && !underReview) ...[
@@ -267,7 +286,28 @@ IconData? orderStatusIcon(OrderStatus status) {
 
 /// Localized display label for an order status, shared by the status chip
 /// and the Home recent-activity feed.
-String orderStatusLabel(OrderStatus status, AppLocalizations l10n) {
+///
+/// Lite (WC-281): a new request waits for the farmer ([farmerView] picks the
+/// wording) and a `settled` one reads "Completed". [lite] defaults to
+/// [Environment.lite].
+String orderStatusLabel(
+  OrderStatus status,
+  AppLocalizations l10n, {
+  bool? lite,
+  bool farmerView = false,
+}) {
+  if (lite ?? Environment.lite) {
+    if (status == OrderStatus.created) {
+      return farmerView
+          ? l10n.liteRequestWaitingForYourAnswer
+          : l10n.liteRequestWaitingForFarmer;
+    }
+    if (status == OrderStatus.settled) return l10n.liteRequestCompleted;
+    // An order made in the full app has no Lite wording.
+    if (isLiteLegacyOrderStatus(status, lite: true)) {
+      return l10n.liteOlderOrder;
+    }
+  }
   return switch (status) {
     OrderStatus.created => l10n.statusCreated,
     OrderStatus.pendingPayment => l10n.statusPendingPayment,

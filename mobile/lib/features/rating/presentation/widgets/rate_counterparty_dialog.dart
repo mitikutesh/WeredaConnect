@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/features/rating/presentation/bloc/rating_bloc.dart';
 import 'package:wereda_connect/features/rating/presentation/bloc/rating_event.dart';
@@ -20,7 +21,7 @@ class RateCounterpartyDialog extends StatefulWidget {
   final String raterId;
   final String rateeId;
 
-  /// `farmer` or `trucker`.
+  /// `farmer`, `trucker`, or `buyer` (Lite only).
   final String rateeRole;
   final String rateeName;
 
@@ -50,8 +51,12 @@ class _RateCounterpartyDialogState extends State<RateCounterpartyDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final title =
-        widget.rateeRole == 'trucker' ? l10n.rateTrucker : l10n.rateFarmer;
+    final title = switch (widget.rateeRole) {
+      'trucker' => l10n.rateTrucker,
+      // WC-281: a Lite farmer rates the buyer of a completed request.
+      'buyer' => l10n.liteRateBuyer,
+      _ => Environment.lite ? l10n.liteRateFarmer : l10n.rateFarmer,
+    };
 
     return BlocConsumer<RatingBloc, RatingState>(
       listenWhen: (previous, current) =>

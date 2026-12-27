@@ -125,6 +125,12 @@ public sealed record UserProfileDto
     public string? CompanyName { get; init; }
     public required int Version { get; init; }
 
+    /// <summary>
+    /// WC-281 (lite-mode.md section 5): the caller's own block list. Only set in Lite; left out of
+    /// the answer (null) in the full app.
+    /// </summary>
+    public List<string>? BlockedUserIds { get; init; }
+
     public static UserProfileDto From(UserDto user) => new()
     {
         UserId = user.UserId,

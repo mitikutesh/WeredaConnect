@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_check_in.dart';
@@ -168,6 +169,15 @@ class WebOrderRepository extends BaseOrderRepository {
     String? dropoffNote,
     DeliveryPoint? deliveryPoint,
   }) async {
+    // Lite: a request carries no trip and no commission (the server refuses
+    // a trip with ORDER_TRIP_NOT_ALLOWED and stores commission 0).
+    final lite = Environment.lite;
+    if (lite) {
+      tripId = null;
+      truckerId = null;
+      truckerName = null;
+      transportCost = null;
+    }
     // UUID like the mobile repositories: the server rejects other id
     // shapes (for example a delivery's tripId must be a UUID).
     final orderId = _uuid.v4();
@@ -224,7 +234,7 @@ class WebOrderRepository extends BaseOrderRepository {
     // for an order that was never persisted.
     _ensureOrderAccepted(response);
 
-    final rate = commissionRate ?? 0.05;
+    final rate = lite ? 0.0 : commissionRate ?? 0.05;
     // SIM-30: the server's money, each leg to the santim.
     final pricing = OrderPricing(
       cropCost: quantity * pricePerUnit,
@@ -417,6 +427,24 @@ class WebOrderRepository extends BaseOrderRepository {
     await _sendOrderUpdate(orderId, 'accept', {
       'farmerResponse': CommitmentCommand.accept,
       'version': version,
+    });
+  }
+
+  /// Lite: the buyer or the farmer marks an accepted request as completed,
+  /// with the mobile guards. The server sets `settledAt`.
+  @override
+  Future<void> completeOrder(String orderId, String userId) async {
+    final order = await _currentOrder(orderId);
+    if (order.status == OrderStatus.settled) return;
+    if (!canCompleteOrder(order, userId)) {
+      throw OrderActionNotAllowedException(
+        'The request is ${order.status.name}; only an accepted request can '
+        'be marked as completed.',
+      );
+    }
+    await _sendOrderUpdate(orderId, 'complete', {
+      'status': orderStatusToWire(OrderStatus.settled.name),
+      'version': order.version,
     });
   }
 

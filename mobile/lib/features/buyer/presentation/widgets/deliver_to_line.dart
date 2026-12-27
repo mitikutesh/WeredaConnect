@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
@@ -27,7 +28,9 @@ class DeliverToLine extends StatelessWidget {
         Flexible(
           child: Text.rich(
             TextSpan(
-              text: '${l10n.deliverTo} ',
+              // Lite delivers nothing: the line says where the buyer is.
+              text:
+                  '${Environment.lite ? l10n.liteYourAreaLine : l10n.deliverTo} ',
               children: [
                 TextSpan(
                   text: woreda,

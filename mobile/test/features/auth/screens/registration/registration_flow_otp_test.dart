@@ -85,6 +85,25 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
+  // WC-281: the name-field handling of this refusal is Lite's only.
+  testWidgets('the full app shows AUTH_007 for displayName as a message',
+      (tester) async {
+    useTallPhone(tester);
+    await tester.pumpWidget(app());
+    await settle(tester);
+
+    states.add(
+      const AuthError(
+        errorCode: 'AUTH_007',
+        errorMessage: 'displayName is required.',
+      ),
+    );
+    await settle(tester);
+
+    expect(find.byType(SnackBar), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('a 202 register (otpRequired) opens the OTP screen once',
       (tester) async {
     useTallPhone(tester);

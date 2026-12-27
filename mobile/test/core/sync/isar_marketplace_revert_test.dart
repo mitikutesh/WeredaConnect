@@ -982,6 +982,22 @@ void main() {
       verifyZeroInteractions(api);
     });
 
+    // WC-281: the Lite refusals remove the local copy too.
+    for (final refusal in [
+      'MESSAGE_RATE_LIMITED: daily message limit reached',
+      'MESSAGE_BLOCKED: the recipient blocked the sender',
+    ]) {
+      test('a message refused with ${refusal.split(':').first} is removed',
+          () async {
+        final op = await sentMessage();
+
+        await sync.revertRejected(op, refusal);
+
+        expect(await loadMessage(), isNull);
+        verifyZeroInteractions(api);
+      });
+    }
+
     test('any other message refusal keeps it', () async {
       final op = await sentMessage();
 

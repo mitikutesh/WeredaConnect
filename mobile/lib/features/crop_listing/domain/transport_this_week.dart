@@ -4,9 +4,55 @@ import 'package:wereda_connect/core/models/trip_capacity.dart';
 import 'package:wereda_connect/core/utils/ethiopia_time.dart';
 import 'package:wereda_connect/features/buyer/domain/services/match_scorer.dart';
 import 'package:wereda_connect/features/buyer/domain/woreda_centroids.dart';
+import 'package:wereda_connect/features/delivery_verification/data/services/gps_distance_service.dart';
 import 'package:wereda_connect/shared/services/place_normalizer.dart';
 
 const MatchScorer _scorer = MatchScorer();
+
+/// Lite (WC-281) arranges no transport, so its market is not sorted by a
+/// transport match: [listings] nearest to the buyer's [buyerWoreda] first
+/// (the straight distance between the two woredas as [locate] places
+/// them), the newest first among equally near ones. A listing whose place
+/// cannot be located comes after those that can. Without a buyer place
+/// [locate] knows: newest first. Every listing stays.
+List<CropListing> sortedByNearness(
+  List<CropListing> listings,
+  String? buyerWoreda, {
+  WoredaLocator locate = WoredaCentroids.lookup,
+}) {
+  final home = liteNearnessPlace(buyerWoreda, locate: locate) == null
+      ? null
+      : locate(buyerWoreda!);
+  final kmOfWoreda = <String, double>{};
+  double km(CropListing listing) => kmOfWoreda.putIfAbsent(
+        listing.locationName,
+        () {
+          final at = home == null ? null : locate(listing.locationName);
+          return at == null
+              ? double.infinity
+              : GpsDistanceService.haversineDistance(
+                  home!.latitude,
+                  home.longitude,
+                  at.latitude,
+                  at.longitude,
+                );
+        },
+      );
+  return [...listings]..sort((a, b) {
+      final near = km(a).compareTo(km(b));
+      return near != 0 ? near : b.createdAt.compareTo(a.createdAt);
+    });
+}
+
+/// The buyer's place when [sortedByNearness] can sort by it: [buyerWoreda]
+/// if it is set and [locate] places it, else null (newest first).
+String? liteNearnessPlace(
+  String? buyerWoreda, {
+  WoredaLocator locate = WoredaCentroids.lookup,
+}) {
+  final place = buyerWoreda?.trim() ?? '';
+  return place.isEmpty || locate(place) == null ? null : place;
+}
 
 /// Open trips that could carry [listing] this week (Buyer · Find crops board:
 /// "Transport Thu, 18 q room", "2 trips this week", "No trip yet"): leaving

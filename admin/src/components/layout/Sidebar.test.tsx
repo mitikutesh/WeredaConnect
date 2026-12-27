@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SidebarProvider } from "@/hooks/SidebarProvider";
 import { OPEN_DISPUTE_COUNT_MAX_PAGES } from "@/hooks/useQuery";
@@ -208,5 +208,38 @@ describe("Sidebar open dispute count", () => {
     await user.click(screen.getByRole("link", { name: "go to a dispute" }));
     await waitFor(() => expect(disputesLink().textContent).toBe("Disputes"));
     expect(disputesLink().getAttribute("aria-label")).toBeNull();
+  });
+});
+
+/* Lite (specs/contracts/lite-mode.md): no money, disputes or deliveries to show, and no full-app manual. */
+describe("Sidebar in Lite mode", () => {
+  beforeEach(() => {
+    vi.stubEnv("VITE_LITE", "true");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("links only the pages Lite keeps", () => {
+    renderSidebar();
+
+    const nav = screen.getByRole("navigation", { name: "Admin" });
+    const hrefs = within(nav)
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href"));
+    expect(hrefs).toEqual(["/", "/fraud-review", "/listing-reports", "/users", "/audit-log", "/system-health"]);
+    // The manual is the full-app one (escrow, payouts), so it is not linked.
+    expect(within(nav).queryByRole("link", { name: "Manual" })).toBeNull();
+  });
+
+  it("does not read the disputes list, on mount or on moving between pages", async () => {
+    const user = userEvent.setup();
+    renderSidebar("/");
+
+    await user.click(screen.getByRole("link", { name: "go to a dispute" }));
+    await user.click(screen.getByRole("link", { name: "go to an escrow" }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.get).not.toHaveBeenCalled();
   });
 });

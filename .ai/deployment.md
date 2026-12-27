@@ -839,6 +839,12 @@ can assume it. A dispatch from another branch, a job without `environment:`, or 
 another environment fails at "Configure AWS credentials" with
 `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
 
+One exception (WC-281): when the GithubActions stack is deployed from the `release/lite` branch, where
+dev is the Lite release, the dev role trusts a second subject as well,
+`repo:mitikutesh/WeredaConnect:environment:dev:ref:refs/heads/release/lite`, so a dispatch from that
+branch can deploy to dev. Staging and prod stay main only, and so does dev when the stack is deployed
+from main. See "Lite release on dev (release/lite)" below.
+
 The main-only rule is only as strong as write control on main. main has no branch protection on
 GitHub Free, so a job on any branch that holds `contents: write` and `actions: write` can push to main
 and dispatch `deploy-server.yml` there. That is not a regression (the old trust let any branch in
@@ -920,6 +926,76 @@ cat > /tmp/trust-dev-wildcard.json <<'JSON'
 JSON
 aws iam update-assume-role-policy --role-name wereda-connect-dev-github-deploy --policy-document file:///tmp/trust-dev-wildcard.json
 ```
+
+### Lite release on dev (release/lite) (WC-281)
+
+The Lite release (`specs/contracts/lite-mode.md`) is the dev environment as the `release/lite` branch
+builds it: `paymentsEnabled: false` and `faydaEnabled: false` on the dev entry of
+`infra/lib/config/environments.ts`. It is not an environment of its own, and it is deployed by hand.
+No workflow deploys on a push to `release/lite`.
+
+Prerequisites:
+- Owner approval for this deploy. It replaces the full app on dev.
+- Fresh AWS credentials for the dev account on the machine that runs step 1.
+- `release/lite` checked out and up to date, `npm ci` done in `infra/`.
+- Main's dev auto-deploy paused (step 0). It needs the pause switch on main (PR #574) merged first.
+
+Step 0, pause main's dev auto-deploy (owner's decision, 2026-12-27). A repository variable; while it is
+`true`, a push to `main` skips the deploy job of `deploy-server.yml`, `deploy-webapp.yml` and
+`deploy-admin.yml`. A hand-started run is never paused:
+
+```bash
+export GH_TOKEN=$(gh auth token --user mitikutesh)
+gh variable set DEV_AUTO_DEPLOY_PAUSED --body true
+```
+
+Step 1, from `release/lite`, by hand. The dev deploy role trusts main only until this runs, so CI on
+`release/lite` cannot do it for itself:
+
+```bash
+cd infra && npx cdk deploy WeredaConnect-dev-GithubActions --exclusively -c environment=dev
+```
+
+After it the dev role trusts `main` and `release/lite`, each only with the `dev` GitHub environment.
+
+Step 2, three hand-started runs (workflow_dispatch) on `release/lite`, environment `dev`, in this order.
+Wait for each to finish before the next:
+
+```bash
+export GH_TOKEN=$(gh auth token --user mitikutesh)
+gh workflow run deploy-server.yml --ref release/lite -f environment=dev
+gh workflow run deploy-webapp.yml --ref release/lite -f environment=dev
+gh workflow run deploy-admin.yml  --ref release/lite -f environment=dev
+```
+
+`deploy-server.yml` reads the Lite flags from the CDK config, skips the escrow-cron invoke and runs the
+admin API e2e with `--lite`. The web app is built with `--dart-define=LITE=true` and the admin with
+`VITE_LITE=true`, because the environment is dev.
+
+What a Lite deploy removes from dev:
+- The `escrow`, `escrow-cron`, `telebirr-webhook` and `auth-fayda-verify` Lambdas, with their log
+  groups, routes and schedules (`/escrow/*`, `/webhooks/telebirr`, `/auth/fayda-*`, `/user/fayda-*`,
+  the admin money routes, the three escrow-cron rules).
+- The Fayda mock provider (the `fayda-mock` Lambda) and its codes table.
+- The Fayda SSM parameters stay, but their values change to placeholders:
+  `/wereda-connect-dev/fayda/client-id` becomes `PLACEHOLDER` and `/wereda-connect-dev/fayda/issuer-url`
+  the live default. The signing secret is kept (it is the OTP HMAC key).
+- Nothing in the Database stack: every table stays, the escrow and payments tables included.
+- No Monitoring stack is built for Lite, and `-c monitoringEnabled=true` is refused.
+
+It adds `POST /contact/reveal`.
+
+> **WARNING: main and Lite cannot both own dev.** Any push to `main` that touches `server/**` or
+> `infra/**` (and `mobile/**`, `admin/**` for the web builds) redeploys the FULL app to dev: the escrow
+> and Fayda pieces come back, the Lite web builds are replaced, and the GithubActions stack resets the
+> role trust to main only, so the next dispatch from `release/lite` fails at "Configure AWS credentials".
+> Step 0 prevents this. If `DEV_AUTO_DEPLOY_PAUSED` is not `true`, or the pause switch is not on main
+> yet, do not start a Lite deploy. A hand-started run from `main` to dev is not paused and has the
+> same effect: after one, run step 1 and step 2 again.
+
+Going back to the full app on dev: run the three deploy workflows from `main` by hand (dispatch,
+`deploy-server.yml` first; it also puts the role trust back to main only), then resume the auto-deploy
+with `gh variable delete DEV_AUTO_DEPLOY_PAUSED`. Pushes skipped while paused are not replayed.
 
 ---
 

@@ -124,7 +124,8 @@ public partial class SyncFunction
     private async Task TryRecordChatContactAsync(
         string contextType, string contextId, string senderId, string? body, ILambdaContext context)
     {
-        if (_fraudService == null || !Validation.ContactInText.ContainsPhoneNumber(body))
+        // WC-281: in Lite contact is open by design, so a number in a message is no signal.
+        if (Lite || _fraudService == null || !Validation.ContactInText.ContainsPhoneNumber(body))
         {
             return;
         }

@@ -1,3 +1,4 @@
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_check_in.dart';
 import 'package:wereda_connect/core/models/order_commitment.dart';
@@ -80,6 +81,60 @@ const Set<OrderStatus> contactOpenOrderStatuses = {
   OrderStatus.disputed,
 };
 
+/// Lite (WC-281, `specs/contracts/lite-mode.md` sections 3 and 4): the buyer
+/// and the farmer of a request write to each other from `created` on, until
+/// it is rejected or cancelled. A completed (`settled`) request stays open.
+const Set<OrderStatus> liteContactOpenOrderStatuses = {
+  OrderStatus.created,
+  OrderStatus.accepted,
+  OrderStatus.settled,
+};
+
+/// Lite: every status a request can have. A Lite client can still hold an
+/// order in another one (paid, in delivery, disputed: made in the full app
+/// before Lite was installed over it, or old data on the server). Such an
+/// order is shown as an older order, with nothing to do
+/// ([isLiteLegacyOrderStatus]).
+const Set<OrderStatus> liteOrderStatuses = {
+  OrderStatus.created,
+  OrderStatus.accepted,
+  OrderStatus.rejected,
+  OrderStatus.cancelled,
+  OrderStatus.settled,
+};
+
+/// Lite: the requests My Crops counts against a listing, those still open
+/// (waiting for the farmer, or accepted). A request reserves no stock, so
+/// one that is completed, rejected or cancelled no longer asks for any.
+const Set<OrderStatus> liteListingRequestedOrderStatuses = {
+  OrderStatus.created,
+  OrderStatus.accepted,
+};
+
+/// The statuses My Crops counts per listing in this build:
+/// [liteListingRequestedOrderStatuses] in Lite, else
+/// [listingStockTakenOrderStatuses].
+Set<OrderStatus> currentListingCountedOrderStatuses() => Environment.lite
+    ? liteListingRequestedOrderStatuses
+    : listingStockTakenOrderStatuses;
+
+/// Whether this is a Lite build looking at a full-app [status].
+bool isLiteLegacyOrderStatus(OrderStatus status, {bool? lite}) =>
+    (lite ?? Environment.lite) && !liteOrderStatuses.contains(status);
+
+/// Lite (lite-mode.md 1.1.0): the statuses at which a request carries the
+/// two phone numbers. Not `created`: until the farmer accepts, the buyer
+/// reveals the number from the crop listing and the farmer has no Call.
+const Set<OrderStatus> litePhoneOpenOrderStatuses = {
+  OrderStatus.accepted,
+  OrderStatus.settled,
+};
+
+/// The statuses at which contact is open in this build:
+/// [liteContactOpenOrderStatuses] in Lite, else [contactOpenOrderStatuses].
+Set<OrderStatus> currentContactOpenOrderStatuses() =>
+    Environment.lite ? liteContactOpenOrderStatuses : contactOpenOrderStatuses;
+
 /// ESC-48: statuses before contact opens, when the order screens say when it
 /// will open (`funded`: at the farmer's accept; earlier: after payment).
 const Set<OrderStatus> contactNotYetOpenOrderStatuses = {
@@ -94,7 +149,16 @@ const Set<OrderStatus> contactNotYetOpenOrderStatuses = {
 /// other. The server's [Order.contactOpen] decides; a status outside the open
 /// set always closes (a local cancel or reject not synced yet), and so does a
 /// funded order the farmer has not accepted (ESC-15).
+///
+/// Lite: the thread is open in [liteContactOpenOrderStatuses], whatever
+/// [Order.contactOpen] says: since lite-mode.md 1.1.0 that flag follows the
+/// phones (absent at `created`, and when one side blocked the other), not the
+/// thread. A message the server will not take comes back refused
+/// (`MESSAGE_BLOCKED`, `MESSAGE_CONTACT_LOCKED`) and says why.
 bool isOrderContactOpen(Order order) {
+  if (Environment.lite) {
+    return liteContactOpenOrderStatuses.contains(order.status);
+  }
   if (!contactOpenOrderStatuses.contains(order.status)) return false;
   if ((order.status == OrderStatus.funded ||
           order.status == OrderStatus.awaitingTransport) &&
@@ -108,6 +172,13 @@ bool isOrderContactOpen(Order order) {
 /// is closed for contact or the server sent no number.
 String? orderPartyPhone(Order order, String userId) {
   if (!isOrderContactOpen(order)) return null;
+  // Lite: numbers only once accepted, and never when the server closed
+  // them (a block). A number kept from before is not shown either.
+  if (Environment.lite &&
+      (!litePhoneOpenOrderStatuses.contains(order.status) ||
+          order.contactOpen == false)) {
+    return null;
+  }
   final phone = userId == order.buyerId
       ? order.buyerPhone
       : userId == order.farmerId

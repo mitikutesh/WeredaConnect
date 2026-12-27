@@ -6,12 +6,12 @@ name: Server Tests (.NET 10)
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, release/lite]
     paths:
       - 'server/**'
       - '.github/workflows/server-tests.yml'
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, release/lite]
     paths:
       - 'server/**'
   workflow_dispatch:

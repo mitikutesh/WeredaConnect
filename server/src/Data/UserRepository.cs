@@ -304,6 +304,73 @@ public sealed class UserRepository : IUserRepository
     /// <summary>Rounds of BatchGetItem for the keys DynamoDB left unprocessed (throttling, size cap).</summary>
     private const int MaxBatchGetAttempts = 3;
 
+    /// <summary>WC-281: the users-row attribute of the block list (a string set, absent when empty).</summary>
+    public const string BlockedUserIdsAttribute = "blockedUserIds";
+
+    public async Task<UserBlockResult> BlockUserAsync(string userId, string blockedUserId, int maxBlocked)
+    {
+        try
+        {
+            await _dynamoDb.UpdateItemAsync(new UpdateItemRequest
+            {
+                TableName = _tableName,
+                Key = new Dictionary<string, AttributeValue> { { "userId", new AttributeValue { S = userId } } },
+                UpdateExpression = "ADD #blocked :one",
+                ConditionExpression =
+                    "attribute_exists(userId) AND attribute_not_exists(#deletionState) "
+                    + "AND (attribute_not_exists(#blocked) OR size(#blocked) < :max OR contains(#blocked, :id))",
+                ExpressionAttributeNames = new Dictionary<string, string>
+                {
+                    { "#blocked", BlockedUserIdsAttribute },
+                    { "#deletionState", "deletionState" }
+                },
+                ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+                {
+                    { ":one", new AttributeValue { SS = [blockedUserId] } },
+                    { ":id", new AttributeValue { S = blockedUserId } },
+                    { ":max", new AttributeValue { N = maxBlocked.ToString(System.Globalization.CultureInfo.InvariantCulture) } }
+                },
+                ReturnValuesOnConditionCheckFailure = ReturnValuesOnConditionCheckFailure.ALL_OLD
+            });
+            return UserBlockResult.Blocked;
+        }
+        catch (ConditionalCheckFailedException ex)
+        {
+            // A live row whose list is full, or no live row at all.
+            var live = ex.Item is { Count: > 0 } old
+                       && !(old.TryGetValue("deletionState", out var state) && !string.IsNullOrEmpty(state.S));
+            return live ? UserBlockResult.ListFull : UserBlockResult.AccountGone;
+        }
+    }
+
+    public async Task<bool> UnblockUserAsync(string userId, string blockedUserId)
+    {
+        try
+        {
+            await _dynamoDb.UpdateItemAsync(new UpdateItemRequest
+            {
+                TableName = _tableName,
+                Key = new Dictionary<string, AttributeValue> { { "userId", new AttributeValue { S = userId } } },
+                UpdateExpression = "DELETE #blocked :one",
+                ConditionExpression = "attribute_exists(userId) AND attribute_not_exists(#deletionState)",
+                ExpressionAttributeNames = new Dictionary<string, string>
+                {
+                    { "#blocked", BlockedUserIdsAttribute },
+                    { "#deletionState", "deletionState" }
+                },
+                ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+                {
+                    { ":one", new AttributeValue { SS = [blockedUserId] } }
+                }
+            });
+            return true;
+        }
+        catch (ConditionalCheckFailedException)
+        {
+            return false;
+        }
+    }
+
     public Task<IReadOnlyDictionary<string, string>> GetPhoneNumbersAsync(IReadOnlyCollection<string> userIds)
         => GetStringAttributeAsync(userIds, "phoneNumber");
 
@@ -319,6 +386,42 @@ public sealed class UserRepository : IUserRepository
         IReadOnlyCollection<string> userIds, string attribute)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        await BatchReadAsync(userIds, $"userId, {attribute}", (id, item) =>
+        {
+            var value = item.TryGetValue(attribute, out var av) ? av.S : null;
+            if (!string.IsNullOrEmpty(value))
+            {
+                values[id] = value;
+            }
+        });
+        return values;
+    }
+
+    public async Task<IReadOnlyDictionary<string, UserContactCard>> GetContactCardsAsync(IReadOnlyCollection<string> userIds)
+    {
+        var cards = new Dictionary<string, UserContactCard>(StringComparer.Ordinal);
+        await BatchReadAsync(userIds, $"userId, phoneNumber, {BlockedUserIdsAttribute}", (id, item) =>
+        {
+            var phone = item.TryGetValue("phoneNumber", out var av) ? av.S : null;
+            if (!string.IsNullOrEmpty(phone))
+            {
+                cards[id] = new UserContactCard(
+                    phone,
+                    item.TryGetValue(BlockedUserIdsAttribute, out var blocked) && blocked.SS is { Count: > 0 }
+                        ? new HashSet<string>(blocked.SS, StringComparer.Ordinal)
+                        : new HashSet<string>(StringComparer.Ordinal));
+            }
+        });
+        return cards;
+    }
+
+    /// <summary>
+    /// BatchGetItem of many users by userId with one projection; <paramref name="read"/> gets each
+    /// row found. Keys DynamoDB still leaves unprocessed after a few retries are left out.
+    /// </summary>
+    private async Task BatchReadAsync(
+        IReadOnlyCollection<string> userIds, string projection, Action<string, Dictionary<string, AttributeValue>> read)
+    {
         var distinct = userIds.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
 
         // BatchGetItem takes at most 100 keys per request.
@@ -332,7 +435,7 @@ public sealed class UserRepository : IUserRepository
                     {
                         { "userId", new AttributeValue { S = id } }
                     }).ToList(),
-                    ProjectionExpression = $"userId, {attribute}"
+                    ProjectionExpression = projection
                 }
             };
 
@@ -350,10 +453,9 @@ public sealed class UserRepository : IUserRepository
                     foreach (var item in items)
                     {
                         var id = item.TryGetValue("userId", out var uid) ? uid.S : null;
-                        var value = item.TryGetValue(attribute, out var av) ? av.S : null;
-                        if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(value))
+                        if (!string.IsNullOrEmpty(id))
                         {
-                            values[id] = value;
+                            read(id, item);
                         }
                     }
                 }
@@ -363,8 +465,6 @@ public sealed class UserRepository : IUserRepository
                     : new Dictionary<string, KeysAndAttributes>();
             }
         }
-
-        return values;
     }
 
     public async Task<UserDto?> GetUserByFaydaIdAsync(string faydaId)
@@ -482,6 +582,7 @@ public sealed class UserRepository : IUserRepository
             Suspended = item.TryGetValue("suspended", out var susp) && susp.BOOL == true,
             SuspendReason = item.TryGetValue("suspendReason", out var sr) && sr.S != null ? sr.S : null,
             KnownDevices = item.TryGetValue("knownDevices", out var kd) && kd.SS is { Count: > 0 } ? [.. kd.SS] : [],
+            BlockedUserIds = item.TryGetValue(BlockedUserIdsAttribute, out var blocked) && blocked.SS is { Count: > 0 } ? [.. blocked.SS] : [],
             ProfilePhotoRef = item.TryGetValue("profilePhotoRef", out var photo) && photo.S != null ? photo.S : null,
             BuyerType = item.TryGetValue("buyerType", out var bt) && bt.S != null ? bt.S : null,
             CompanyName = item.TryGetValue("companyName", out var cn) && cn.S != null ? cn.S : null,

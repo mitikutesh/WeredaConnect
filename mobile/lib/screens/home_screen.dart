@@ -11,6 +11,7 @@ import 'package:go_router/go_router.dart';
 // direct import so QAfterFilterCondition resolves on both platforms.
 // ignore: unnecessary_import
 import 'package:isar/isar.dart' show QAfterFilterCondition;
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/isar_service.dart'
     if (dart.library.html) 'package:wereda_connect/core/database/isar_service_web.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
@@ -82,10 +83,16 @@ class HomeScreen extends StatefulWidget {
   final ValueChanged<int>? onNavigateToTab;
   final bool isOnline;
 
+  /// Whether this is the Lite build (WC-281): no trip card, no goods on the
+  /// road, no escrow or deliveries tiles, no Payments row. Null (the app)
+  /// reads [Environment.lite]; tests set it.
+  final bool? lite;
+
   const HomeScreen({
     super.key,
     this.onNavigateToTab,
     this.isOnline = true,
+    this.lite,
   });
 
   @override
@@ -101,6 +108,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Track the last userId so we can detect auth transitions on web.
   String _lastUserId = '';
+
+  bool get _lite => widget.lite ?? Environment.lite;
 
   @override
   void initState() {
@@ -149,7 +158,8 @@ class _HomeScreenState extends State<HomeScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // ── Trucker: today's trip, the card the page leads with ──
-        if (trucker)
+        // Not in Lite: the card opens trip mode (live trip, deliveries).
+        if (trucker && !_lite)
           Padding(
             padding: const EdgeInsets.only(bottom: 18),
             child: TruckerHeroCard(
@@ -163,7 +173,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _buildActionNeeded(role: role, userId: userId),
 
         // ── Farmer: "Your wheat is on the road" (LT-11) ──────────
-        if (role == UserRole.farmer) _buildFarmerOnTheRoad(userId: userId),
+        if (role == UserRole.farmer && !_lite)
+          _buildFarmerOnTheRoad(userId: userId),
 
         // ── At a glance: counts and amounts, every tile tappable ──
         Padding(
@@ -277,6 +288,7 @@ class _HomeScreenState extends State<HomeScreen> {
       role: role,
       userId: userId,
       l10n: l10n,
+      lite: _lite,
       afterTiles: afterTiles,
       onNavigateToTab: widget.onNavigateToTab,
       onRefresh: _refreshData,
@@ -293,6 +305,7 @@ class _HomeScreenState extends State<HomeScreen> {
       role: role,
       userId: userId,
       l10n: l10n,
+      lite: _lite,
       onNavigateToTab: widget.onNavigateToTab,
       onRefresh: _refreshData,
     );
@@ -625,13 +638,14 @@ class _SyncChipState extends State<_SyncChip> {
 /// their answer: funded, the farmer's answer still pending (an unstamped
 /// funded row is still theirs to answer). The wire side of
 /// [canFarmerRespond], so Home's Pending Orders tile and the Orders tab's
-/// "Waiting for you" agree.
+/// "Waiting for you" agree. In Lite the farmer answers a `created` request
+/// ([farmerAnswerableOrderStatus]).
 @visibleForTesting
 int farmerTurnOrderCount(List<dynamic> items) => items.where((item) {
       if (item is! Map) return false;
       final status = item['status'];
       if (status is! String ||
-          orderStatusFromWire(status) != OrderStatus.funded.name) {
+          orderStatusFromWire(status) != farmerAnswerableOrderStatus().name) {
         return false;
       }
       final answer = item['farmerResponse'];
@@ -1076,6 +1090,9 @@ class _OverviewStats extends StatefulWidget {
   final ValueChanged<int>? onNavigateToTab;
   final VoidCallback? onRefresh;
 
+  /// Lite: no escrow, deliveries or payments; nothing is read for them.
+  final bool lite;
+
   /// Under the tiles (the buyer's intents, the Recent line). The trucker's
   /// Payments row, which shows the escrow these stats read, comes after it.
   final Widget? afterTiles;
@@ -1084,6 +1101,7 @@ class _OverviewStats extends StatefulWidget {
     required this.role,
     required this.userId,
     required this.l10n,
+    required this.lite,
     super.key,
     this.onNavigateToTab,
     this.onRefresh,
@@ -1170,7 +1188,7 @@ class _OverviewStatsState extends State<_OverviewStats> {
 
   @override
   Widget build(BuildContext context) {
-    final compact = widget.role == UserRole.trucker;
+    final compact = widget.role == UserRole.trucker && !widget.lite;
     return FutureBuilder<_HomeStats>(
       future: _statsFuture,
       builder: (context, snapshot) {
@@ -1204,8 +1222,8 @@ class _OverviewStatsState extends State<_OverviewStats> {
             ),
             if (widget.afterTiles case final after?) after,
             // Trucker home board: Payments left the trucker's bar; this row
-            // (and the account sheet) opens it.
-            if (widget.role == UserRole.trucker)
+            // (and the account sheet) opens it. Lite has no payments.
+            if (widget.role == UserRole.trucker && !widget.lite)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: _PaymentsRow(
@@ -1267,6 +1285,15 @@ class _OverviewStatsState extends State<_OverviewStats> {
         }
       }
 
+      // Lite has no deliveries: nothing is asked of `/deliveries`.
+      final lite = widget.lite;
+      Future<Map<String, dynamic>> deliveriesGet(
+        Map<String, dynamic> queryParameters,
+      ) =>
+          lite
+              ? Future.value(<String, dynamic>{})
+              : safeGet('/deliveries', queryParameters: queryParameters);
+
       final _HomeStats stats;
       // One GET per resource, with the same path and params the Recent
       // line and the Action needed card use, so ApiClient folds the
@@ -1283,10 +1310,8 @@ class _OverviewStatsState extends State<_OverviewStats> {
             params: {'farmerId': userId},
             maxPages: _ownListMaxPages,
           );
-          final deliveriesFuture = safeGet(
-            '/deliveries',
-            queryParameters: {'farmerId': userId, 'limit': '50'},
-          );
+          final deliveriesFuture =
+              deliveriesGet({'farmerId': userId, 'limit': '50'});
           final orderItems =
               await _fetchOrderPages(safeGet, {'farmerId': userId});
           final cropPages = await cropsFuture;
@@ -1317,10 +1342,8 @@ class _OverviewStatsState extends State<_OverviewStats> {
         case UserRole.buyer:
           // The server scopes a buyer via mine=true (ParticipantIndex); a
           // buyerId= filter is not a delivery query parameter.
-          final deliveriesFuture = safeGet(
-            '/deliveries',
-            queryParameters: {'mine': 'true', 'limit': '50'},
-          );
+          final deliveriesFuture =
+              deliveriesGet({'mine': 'true', 'limit': '50'});
           // One page of every farmer's available crops (the buyer sees
           // them all): the tile reads "50+" when there are more, rather than
           // reading every page on 3G for a count (SIM-33).
@@ -1354,7 +1377,8 @@ class _OverviewStatsState extends State<_OverviewStats> {
           // like the farmer's listings (FUP-126), so the matched count is
           // not that of the first 50 only. The escrow tile sums the
           // transport pay of the orders assigned to this trucker
-          // (truckerId=, the Action needed card's read).
+          // (truckerId=, the Action needed card's read). A trucker is not
+          // part of a Lite request: no orders are read.
           final tripsFuture = fetchApiPages(
             safeGet,
             '/trips',
@@ -1362,8 +1386,9 @@ class _OverviewStatsState extends State<_OverviewStats> {
             params: {'truckerId': userId},
             maxPages: _ownListMaxPages,
           );
-          final orderItems =
-              await _fetchOrderPages(safeGet, {'truckerId': userId});
+          final orderItems = lite
+              ? const <dynamic>[]
+              : await _fetchOrderPages(safeGet, {'truckerId': userId});
           final tripPages = await tripsFuture;
           final trips = tripPages.items;
           stats = _HomeStats(
@@ -1470,7 +1495,7 @@ class _OverviewStatsState extends State<_OverviewStats> {
           final funded = await isar.orders
               .filter()
               .farmerIdEqualTo(userId)
-              .statusEqualTo(OrderStatus.funded)
+              .statusEqualTo(farmerAnswerableOrderStatus())
               .findAll();
           final pending =
               funded.where((o) => canFarmerRespond(o, userId)).length;
@@ -1618,6 +1643,62 @@ class _OverviewStatsState extends State<_OverviewStats> {
       );
     }
 
+    if (widget.lite) {
+      // Lite: no escrow and no deliveries. Counts only, two across.
+      return switch (role) {
+        UserRole.farmer => [
+            tile(
+              _HomeDest.myCrops,
+              label: l10n.myCrops,
+              value: count(stats.listings, more: stats.moreListings),
+              sub: unknown != null
+                  ? null
+                  : l10n.homeTileActiveReserved(
+                      stats.activeListings,
+                      stats.reservedListings,
+                    ),
+              emphasized: true,
+            ),
+            tile(
+              _HomeDest.ordersYourTurn,
+              label: l10n.liteHomeTileNewRequests,
+              value: count(stats.pendingOrders),
+              sub: l10n.homeTileWaitingForYou,
+            ),
+          ],
+        UserRole.trucker => [
+            tile(
+              _HomeDest.myTrips,
+              label: l10n.myTrips,
+              value: count(stats.trips, more: stats.moreTrips),
+              emphasized: true,
+            ),
+          ],
+        // Buyers browse ALL crops and ALL trips.
+        UserRole.buyer => [
+            tile(
+              _HomeDest.findCrops,
+              label: l10n.findCrops,
+              value: count(stats.listings, more: stats.moreListings),
+              sub: l10n.homeTileAvailableNow,
+              emphasized: true,
+            ),
+            tile(
+              _HomeDest.findTrips,
+              label: l10n.findTrips,
+              icon: Icons.route_outlined,
+              sub: l10n.homeTileBrowseAllTrips,
+            ),
+            tile(
+              _HomeDest.orders,
+              label: l10n.liteHomeTileMyRequests,
+              value: count(stats.activeOrders),
+              sub: l10n.homeTileInProgress,
+            ),
+          ],
+      };
+    }
+
     switch (role) {
       case UserRole.farmer:
         // Farmer home board: My Crops leads, black; Sell is in the bar.
@@ -1732,10 +1813,14 @@ class _RecentActivityList extends StatefulWidget {
   final ValueChanged<int>? onNavigateToTab;
   final VoidCallback? onRefresh;
 
+  /// Lite: no delivery is read or shown.
+  final bool lite;
+
   const _RecentActivityList({
     required this.role,
     required this.userId,
     required this.l10n,
+    required this.lite,
     super.key,
     this.onNavigateToTab,
     this.onRefresh,
@@ -1846,7 +1931,7 @@ class _RecentActivityListState extends State<_RecentActivityList> {
       // limit. The old code took the 3 globally-newest then filtered, so a
       // device holding any newer non-participant rows would hide this user's
       // own deliveries (the limit-before-filter bug).
-      final userDeliveries = userId.isEmpty
+      final userDeliveries = userId.isEmpty || widget.lite
           ? <Delivery>[]
           : await isar.deliverys
               .filter()
@@ -1972,10 +2057,13 @@ class _RecentActivityListState extends State<_RecentActivityList> {
         safeGet('/orders', {partyParam: userId, 'limit': '50'}),
         // Deliveries: farmerId= (FarmerIdCreatedAtIndex), mine=true (buyer
         // via ParticipantIndex), truckerId= (TruckerIdCreatedAtIndex, SIM-16).
-        safeGet('/deliveries', {
-          if (role == UserRole.buyer) 'mine': 'true' else partyParam: userId,
-          'limit': '50',
-        }),
+        if (widget.lite)
+          Future<Map<String, dynamic>>.value(<String, dynamic>{})
+        else
+          safeGet('/deliveries', {
+            if (role == UserRole.buyer) 'mine': 'true' else partyParam: userId,
+            'limit': '50',
+          }),
         // Role-specific: trips for truckers, crops for farmers.
         switch (role) {
           UserRole.trucker =>
@@ -2214,7 +2302,8 @@ String orderActivityDescription(
   String cropLabel,
   OrderStatus status,
 ) =>
-    '${l10n.orders}: $cropLabel (${orderStatusLabel(status, l10n)})';
+    '${Environment.lite ? l10n.liteRequests : l10n.orders}: $cropLabel '
+    '(${orderStatusLabel(status, l10n)})';
 
 /// Recent-activity title for a payment, with the status in the user's
 /// language (it showed the enum name, such as "held payment").

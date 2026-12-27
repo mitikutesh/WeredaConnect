@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_event.dart';
@@ -92,6 +93,18 @@ void main() {
   }
 
   group('CreateTripScreen (single page, Trucker · Create trip board)', () {
+    // WC-281: nobody books a trip in Lite.
+    testWidgets('Lite has no booking cutoff note', (tester) async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      useTallPhone(tester);
+      await tester.pumpWidget(buildTestWidget());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Departure Date'), findsOneWidget);
+      expect(find.textContaining('can book'), findsNothing);
+    });
+
     testWidgets('shows every trip field on one page with a pinned Save',
         (tester) async {
       useTallPhone(tester);

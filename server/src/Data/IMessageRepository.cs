@@ -48,4 +48,29 @@ public interface IMessageRepository
         string senderId,
         string? since,
         int limit = 100);
+
+    /// <summary>
+    /// WC-281: records that <paramref name="userId"/> wrote in the conversation (a marker row keyed by
+    /// the conversation and the user, in no index). Idempotent. Written before the first message of a
+    /// listing conversation is stored, so <see cref="HasWrittenInConversationAsync"/> never depends on
+    /// where a message sorts by its client <c>createdAt</c>.
+    /// </summary>
+    Task MarkConversationWriterAsync(string conversationId, string userId);
+
+    /// <summary>
+    /// WC-281: whether <paramref name="userId"/> wrote in the conversation. One consistent read of
+    /// the marker (<see cref="MarkConversationWriterAsync"/>), whatever the thread's length and
+    /// whatever the clocks of the two phones. A thread without a marker (stored before markers were
+    /// written) is searched for a message from the user, at most <paramref name="maxEvaluated"/>
+    /// index rows of ConversationIdCreatedAtIndex (counted, nothing returned), and marked when one is found.
+    /// </summary>
+    Task<bool> HasWrittenInConversationAsync(string conversationId, string userId, int maxEvaluated = 1000);
+
+    /// <summary>
+    /// WC-281: whether <paramref name="senderId"/> has sent <paramref name="recipientId"/> a message,
+    /// looking at the recipient's newest messages only: at most <paramref name="maxEvaluated"/> index
+    /// rows are read (RecipientIdCreatedAtIndex, newest first, counted, nothing returned), never the
+    /// whole inbox.
+    /// </summary>
+    Task<bool> HasRecentMessageFromAsync(string recipientId, string senderId, int maxEvaluated = 500);
 }

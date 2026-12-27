@@ -46,6 +46,12 @@ public sealed record UserDto
     public string? SuspendReason { get; init; }
     /// <summary>Install ids (X-Device-Id) that have signed in; a new one triggers a notice.</summary>
     public List<string> KnownDevices { get; init; } = [];
+    /// <summary>
+    /// WC-281 (lite-mode.md section 5): the users this account blocked (at most 200). Server-side
+    /// only on this DTO; the caller reads their own list on <c>GET /user/profile</c>.
+    /// </summary>
+    [JsonIgnore]
+    public List<string> BlockedUserIds { get; init; } = [];
     public string? ProfilePhotoRef { get; init; }
     // Buyer-only identity fields (F-32); null for farmers/truckers.
     public string? BuyerType { get; init; }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/core/routing/route_names.dart';
 import 'package:wereda_connect/core/utils/entity_id.dart';
@@ -62,6 +63,8 @@ String? webRedirect(AuthState authState, String location) {
   // Only a plain id: an encoded slash or dot segment never reaches a path.
   if (location.startsWith(orderDetailRoutePrefix) &&
       isPlainEntityId(location.substring(orderDetailRoutePrefix.length))) {
+    // WC-281: a Lite trucker has no part in any request.
+    if (Environment.lite && authState.role == UserRole.trucker) return landing;
     return null;
   }
   // A role without a Home (the buyer) lands on its first tab, also from

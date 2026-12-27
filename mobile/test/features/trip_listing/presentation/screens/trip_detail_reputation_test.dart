@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/schemas/trip.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
@@ -172,6 +173,23 @@ void main() {
         expect(find.text('Low reputation'), findsOneWidget);
         expect(find.byIcon(Icons.error_outline), findsOneWidget);
         expect(find.text(_lowInfo), findsOneWidget);
+      });
+
+      // WC-281: reputation is silent in Lite.
+      testWidgets('Lite shows neither the label nor its line', (tester) async {
+        Environment.debugLiteOverride = true;
+        addTearDown(() => Environment.debugLiteOverride = null);
+        signIn('buyer-001', UserRole.buyer);
+        final trip = await tester.runAsync(
+          () => tripWith(_copy(tier: 'low', rating: 3.9, count: 8)),
+        );
+
+        await open(tester, trip!);
+
+        expect(find.text('Low reputation'), findsNothing);
+        expect(find.byType(LowReputationPill), findsNothing);
+        expect(find.text(_lowInfo), findsNothing);
+        expect(find.textContaining('paid'), findsNothing);
       });
 
       testWidgets('a low trucker without ratings shows the label alone',

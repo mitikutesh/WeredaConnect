@@ -71,6 +71,12 @@ public class OrderNotifyStreamFunction
     internal Func<string, string, StreamImage, StreamImage, DateTime, IReadOnlyList<NotificationEvent>> Derive { get; set; }
         = NotificationRules.Derive;
 
+    /// <summary>
+    /// WC-281: <c>PAYMENTS_ENABLED</c>. Off (Lite), the request rules and words run
+    /// (<see cref="NotificationRules.DeriveLite"/>, <see cref="PushText.RenderLite"/>). Defaults to the env flag; tests set it.
+    /// </summary>
+    internal bool PaymentsEnabled { get; init; } = LiteFlags.PaymentsEnabled;
+
     /// <summary>Default constructor for the Lambda runtime.</summary>
     public OrderNotifyStreamFunction()
     {
@@ -229,7 +235,10 @@ public class OrderNotifyStreamFunction
         var oldImage = new StreamImage(dynamodb.TryGetProperty("OldImage", out var oldElement) ? oldElement : null);
         var newImage = new StreamImage(dynamodb.TryGetProperty("NewImage", out var newElement) ? newElement : null);
 
-        var events = Derive(table, eventName, oldImage, newImage, recordTimeUtc);
+        // WC-281 (lite-mode.md section 6): in Lite a request speaks on INSERT and on its own status moves only.
+        var events = PaymentsEnabled
+            ? Derive(table, eventName, oldImage, newImage, recordTimeUtc)
+            : NotificationRules.DeriveLite(table, eventName, oldImage, newImage, recordTimeUtc);
         return events.Count == 0 ? null : new RecordWork(sequenceNumber, events, recordTimeUtc);
     }
 
@@ -289,7 +298,9 @@ public class OrderNotifyStreamFunction
             return; // no registered device: the inbox row covers them on their next pull
         }
 
-        var (title, body) = PushText.Render(notification.Type, language, notification.Params);
+        var (title, body) = PaymentsEnabled
+            ? PushText.Render(notification.Type, language, notification.Params)
+            : PushText.RenderLite(notification.Type, language, notification.Params);
         var message = BuildFcmMessage(title, body, notification, notificationId);
         var ttlSeconds = PushTtlSeconds(notification, _clock.GetUtcNow().UtcDateTime);
 

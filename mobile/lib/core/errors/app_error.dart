@@ -1,3 +1,4 @@
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
 import 'package:wereda_connect/core/security/security_events.dart';
 import 'package:wereda_connect/core/sync/handoff_check_in_rules.dart';
@@ -140,6 +141,24 @@ enum AppErrorCode {
   /// (`MESSAGE_CONTACT_LOCKED`); it was not sent.
   contactLocked,
 
+  /// WC-281: a Lite message was refused and not sent: the sender is over the
+  /// daily cap (`MESSAGE_RATE_LIMITED`), the recipient blocked the sender
+  /// (`MESSAGE_BLOCKED`), or, on web, the sender may not write in that
+  /// thread yet (`MESSAGE_FORBIDDEN`).
+  messageRateLimited,
+  messageBlocked,
+  messageForbidden,
+
+  /// WC-281 (lite-mode.md 1.1.0): a Lite request was not sent: the farmer
+  /// blocked the buyer (`ORDER_BLOCKED`), or the buyer reached the daily
+  /// limit of requests (`ORDER_RATE_LIMITED`).
+  orderBlocked,
+  orderRateLimited,
+
+  /// WC-281: a Lite buyer's first message on a listing that is no longer
+  /// available (`MESSAGE_VALIDATION`); it was not sent.
+  messageListingGone,
+
   /// A response to an order came after its deadline
   /// (`ORDER_DEADLINE_PASSED`); nothing changed, or the local change was
   /// undone.
@@ -204,6 +223,10 @@ enum AppErrorCode {
   /// FUP-67: the server refused a buyer's listing report for good (for
   /// example the listing is gone); it was not sent.
   reportNotSent,
+
+  /// WC-281: a report about a user was refused: the two never exchanged a
+  /// message or a request.
+  reportUserNoContact,
 
   /// FUP-67: the buyer reached the daily report limit
   /// (`SYNC_VALIDATION: report limit reached`); the report was not sent.
@@ -372,6 +395,9 @@ AppErrorCode mapErrorToCode(Object error) {
         when isListingReportLimitMessage(message) =>
       AppErrorCode.reportLimitReached,
     SyncRejectedException(:final message)
+        when isListingReportUserNoContactMessage(message) =>
+      AppErrorCode.reportUserNoContact,
+    SyncRejectedException(:final message)
         when isPaymentTotalOutOfRangeMessage(message) =>
       AppErrorCode.paymentTotalOutOfRange,
     SyncRejectedException(:final message)
@@ -409,6 +435,11 @@ AppErrorCode mapErrorToCode(Object error) {
     SyncRejectedException(:final message)
         when isCropHasActiveOrdersMessage(message) =>
       AppErrorCode.cropHasActiveOrders,
+    SyncRejectedException(:final message) when isOrderBlockedMessage(message) =>
+      AppErrorCode.orderBlocked,
+    SyncRejectedException(:final message)
+        when isOrderRateLimitedMessage(message) =>
+      AppErrorCode.orderRateLimited,
     SyncRejectedException(:final message)
         when isOrderDeadlinePassedMessage(message) =>
       AppErrorCode.deadlinePassed,
@@ -460,8 +491,13 @@ AppErrorCode mapErrorToCode(Object error) {
         when isDeliveryGpsProximityMessage(message) =>
       _deliveryGpsErrorCode(message),
     SyncRejectedException(:final message)
-        when isContactLockedMessage(message) =>
-      AppErrorCode.contactLocked,
+        when isMessageRefusedMessage(message) =>
+      _messageRefusalErrorCode(message),
+    // WC-281: only a Lite listing thread has this refusal to explain (web
+    // sends at once and shows it).
+    SyncRejectedException(:final message)
+        when Environment.lite && message.startsWith(messageForbiddenCode) =>
+      AppErrorCode.messageForbidden,
     OrderCancelNotAllowedException() => AppErrorCode.orderCancelNotAllowed,
     CheckInNotAllowedException(:final code) => code,
     OrderActionNotAllowedException() => AppErrorCode.orderRefused,
@@ -542,10 +578,13 @@ String localizeErrorCode(
     AppErrorCode.kycFarmerRequired => l10n.kycFarmerNotVerifiedMessage,
     AppErrorCode.kycUnavailable => l10n.kycUnavailableMessage,
     AppErrorCode.accountHeld => l10n.fraudAccountHeld,
-    AppErrorCode.orderRefused => l10n.errorOrderRefused,
+    AppErrorCode.orderRefused =>
+      Environment.lite ? l10n.liteErrorRequestRefused : l10n.errorOrderRefused,
     AppErrorCode.paymentTotalOutOfRange => l10n.paymentTotalOutOfRange,
     AppErrorCode.paymentMethodUnavailable => l10n.paymentMethodUnavailable,
-    AppErrorCode.orderNotPlaced => l10n.errorOrderNotPlaced,
+    AppErrorCode.orderNotPlaced => Environment.lite
+        ? l10n.liteErrorRequestNotSent
+        : l10n.errorOrderNotPlaced,
     AppErrorCode.alreadyRated => l10n.alreadyRated,
     AppErrorCode.deliveryCancelNotAllowed => l10n.deliveryErrorCancelNotAllowed,
     AppErrorCode.deliveryDisputeRefused => l10n.deliveryErrorDisputeRefused,
@@ -562,13 +601,21 @@ String localizeErrorCode(
       l10n.deliveryErrorGpsSelfPickupNoFarmPoint,
     AppErrorCode.deliveryGpsSelfPickupFar => l10n.deliveryErrorGpsSelfPickupFar,
     AppErrorCode.deliveryGpsDropoffFar => l10n.deliveryErrorGpsDropoffFar,
-    AppErrorCode.orderCancelNotAllowed => l10n.errorOrderCancelNotAllowed,
+    AppErrorCode.orderCancelNotAllowed => Environment.lite
+        ? l10n.liteErrorRequestCancelNotAllowed
+        : l10n.errorOrderCancelNotAllowed,
     AppErrorCode.orderCancelPaymentBusy => l10n.errorOrderCancelPaymentBusy,
     AppErrorCode.orderCancelPaymentHeld => l10n.errorOrderCancelPaymentHeld,
     AppErrorCode.contactLocked => l10n.contactClosedNote,
+    AppErrorCode.messageRateLimited => l10n.liteMessageRateLimited,
+    AppErrorCode.messageBlocked => l10n.liteMessageBlocked,
+    AppErrorCode.messageForbidden => l10n.liteChatOwnerRepliesOnly,
     AppErrorCode.deadlinePassed => l10n.errorDeadlinePassed,
     AppErrorCode.responseNotPending => l10n.errorResponseNotPending,
     AppErrorCode.tripNotEligible => l10n.errorTripNotEligible,
+    AppErrorCode.messageListingGone => l10n.liteMessageListingGone,
+    AppErrorCode.orderBlocked => l10n.liteOrderBlocked,
+    AppErrorCode.orderRateLimited => l10n.liteOrderRateLimited,
     AppErrorCode.transportAttemptsExceeded =>
       l10n.errorTransportAttemptsExceeded,
     AppErrorCode.tripCapacityExceeded => l10n.errorTripCapacityExceeded,
@@ -576,12 +623,15 @@ String localizeErrorCode(
     AppErrorCode.counterpartyRestricted => l10n.errorCounterpartyRestricted,
     AppErrorCode.tripHasBookings => l10n.errorTripHasBookings,
     AppErrorCode.duplicateTrip => l10n.errorDuplicateTrip,
-    AppErrorCode.cropHasActiveOrders => l10n.errorCropHasActiveOrders,
+    AppErrorCode.cropHasActiveOrders => Environment.lite
+        ? l10n.liteErrorCropHasOpenRequests
+        : l10n.errorCropHasActiveOrders,
     AppErrorCode.appUpdateRequired => l10n.errorAppUpdateRequired,
     AppErrorCode.appUpdateRequiredKept => l10n.errorAppUpdateRequiredKept,
     AppErrorCode.contactInText => l10n.errorContactInText,
     AppErrorCode.dropoffNoteLocked => l10n.errorDropoffNoteLocked,
     AppErrorCode.reportNotSent => l10n.errorReportNotSent,
+    AppErrorCode.reportUserNoContact => l10n.liteReportUserNoContact,
     AppErrorCode.reportLimitReached => l10n.errorReportLimitReached(
         listingReportDailyLimit,
       ),
@@ -612,7 +662,9 @@ String localizeErrorCode(
     AppErrorCode.deliveryPartyNameMissingKept =>
       l10n.errorDeliveryPartyNameMissingKept,
     AppErrorCode.ratingInDispute => l10n.errorRatingInDispute,
-    AppErrorCode.ratingNotDelivered => l10n.errorRatingNotDelivered,
+    AppErrorCode.ratingNotDelivered => Environment.lite
+        ? l10n.liteErrorRatingNotCompleted
+        : l10n.errorRatingNotDelivered,
     AppErrorCode.validation ||
     AppErrorCode.notFound ||
     AppErrorCode.server ||
@@ -662,6 +714,9 @@ AppErrorCode syncRejectionErrorCode({
   if (isFraudAccountHeldMessage(message)) return AppErrorCode.accountHeld;
   // FUP-67: a refused report says so; nothing local was changed.
   if (entityType == listingReportEntityType) {
+    if (isListingReportUserNoContactMessage(message)) {
+      return AppErrorCode.reportUserNoContact;
+    }
     return isListingReportLimitMessage(message)
         ? AppErrorCode.reportLimitReached
         : AppErrorCode.reportNotSent;
@@ -689,6 +744,10 @@ AppErrorCode syncRejectionErrorCode({
     }
     if (isOrderTripNotEligibleMessage(message)) {
       return AppErrorCode.tripNotEligible;
+    }
+    if (isOrderBlockedMessage(message)) return AppErrorCode.orderBlocked;
+    if (isOrderRateLimitedMessage(message)) {
+      return AppErrorCode.orderRateLimited;
     }
     if (action == 'create') return AppErrorCode.orderNotPlaced;
     if (isOrderCancelPaymentHeldMessage(message)) {
@@ -753,8 +812,14 @@ AppErrorCode syncRejectionErrorCode({
   if (isDeliveryGpsProximityMessage(message)) {
     return _deliveryGpsErrorCode(message);
   }
-  if (isContactLockedMessage(message)) {
-    return AppErrorCode.contactLocked;
+  if (isMessageRefusedMessage(message)) {
+    return _messageRefusalErrorCode(message);
+  }
+  // WC-281: the queue removes this one on a Lite listing thread only.
+  if (Environment.lite &&
+      entityType == 'message' &&
+      message.startsWith(messageForbiddenCode)) {
+    return AppErrorCode.messageForbidden;
   }
   if (isContactInTextMessage(message)) {
     return AppErrorCode.contactInText;
@@ -871,4 +936,17 @@ String localizeLoadError(AppErrorCode code, AppLocalizations l10n) {
     AppErrorCode.network || AppErrorCode.timeout => l10n.dataWillSyncWhenOnline,
     _ => localizeErrorCode(code, l10n),
   };
+}
+
+/// The code of a refused message ([isMessageRefusedMessage]).
+AppErrorCode _messageRefusalErrorCode(String? message) {
+  final text = message ?? '';
+  if (text.startsWith(messageRateLimitedCode)) {
+    return AppErrorCode.messageRateLimited;
+  }
+  if (text.startsWith(messageBlockedCode)) return AppErrorCode.messageBlocked;
+  if (isLiteMessageValidationMessage(text)) {
+    return AppErrorCode.messageListingGone;
+  }
+  return AppErrorCode.contactLocked;
 }

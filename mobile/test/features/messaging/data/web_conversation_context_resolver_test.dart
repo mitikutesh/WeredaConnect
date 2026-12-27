@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
 import 'package:wereda_connect/core/network/api_exception.dart';
@@ -201,6 +202,42 @@ void main() {
         expect(contact.open, isFalse);
         expect(contact.phone, isNull);
         expect(contact.closedReason, ContactClosedReason.closed);
+      });
+
+      // WC-281, lite-mode.md section 4.
+      group('Lite', () {
+        setUp(() => Environment.debugLiteOverride = true);
+        tearDown(() => Environment.debugLiteOverride = null);
+
+        test('crop and trip threads take messages, with no number', () async {
+          for (final type in ['crop', 'trip']) {
+            final contact = await resolver.resolveContact(type, 'x-1', 'u-1');
+            expect(contact.open, isTrue, reason: type);
+            expect(contact.phone, isNull, reason: type);
+          }
+          verifyZeroInteractions(api);
+        });
+
+        test('a delivery thread is closed without a lookup', () async {
+          final contact =
+              await resolver.resolveContact('delivery', 'delivery-1', 'u-1');
+          expect(contact.open, isFalse);
+          expect(contact.closedReason, ContactClosedReason.closed);
+          verifyZeroInteractions(api);
+        });
+
+        test('a request the server closed says closed, never "pay first"',
+            () async {
+          stubGet(
+            '/orders/order-1',
+            serverOrder('cancelled', contactOpen: false),
+          );
+
+          final contact =
+              await resolver.resolveContact('order', 'order-1', 'farmer-1');
+          expect(contact.open, isFalse);
+          expect(contact.closedReason, ContactClosedReason.closed);
+        });
       });
 
       test('a delivery thread reads its order', () async {

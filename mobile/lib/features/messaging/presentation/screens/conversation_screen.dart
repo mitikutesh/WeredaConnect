@@ -1,21 +1,31 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
+import 'package:wereda_connect/core/errors/app_error.dart';
+import 'package:wereda_connect/core/models/message.dart';
+import 'package:wereda_connect/core/sync/listing_report_rules.dart';
 import 'package:wereda_connect/core/utils/party_name.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/crop_listing/presentation/bloc/crop_listing_bloc.dart';
 import 'package:wereda_connect/features/crop_listing/presentation/screens/crop_listing_detail_screen.dart';
+import 'package:wereda_connect/features/listing_report/domain/base_listing_report_repository.dart';
+import 'package:wereda_connect/features/listing_report/presentation/report_listing_sheet.dart';
 import 'package:wereda_connect/features/messaging/domain/conversation_context_resolver.dart';
 import 'package:wereda_connect/features/messaging/domain/repositories/base_message_repository.dart';
 import 'package:wereda_connect/features/messaging/presentation/bloc/conversation_bloc.dart';
 import 'package:wereda_connect/features/messaging/presentation/bloc/conversation_event.dart';
 import 'package:wereda_connect/features/messaging/presentation/bloc/conversation_state.dart';
 import 'package:wereda_connect/features/messaging/presentation/bloc/inbox_bloc.dart';
+import 'package:wereda_connect/features/messaging/presentation/bloc/inbox_event.dart';
 import 'package:wereda_connect/features/messaging/presentation/widgets/conversation_context_tag.dart';
 import 'package:wereda_connect/features/messaging/presentation/widgets/message_arrival_listener.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/bloc/trip_listing_bloc.dart';
 import 'package:wereda_connect/features/trip_listing/presentation/screens/trip_detail_screen.dart';
+import 'package:wereda_connect/features/user_block/domain/base_user_block_repository.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 import 'package:wereda_connect/shared/widgets/clock_text.dart';
@@ -99,12 +109,66 @@ class _ConversationView extends StatefulWidget {
   State<_ConversationView> createState() => _ConversationViewState();
 }
 
-class _ConversationViewState extends State<_ConversationView> {
+class _ConversationViewState extends State<_ConversationView>
+    with WidgetsBindingObserver {
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
 
+  /// The thread as last loaded: what stays on screen when a send is
+  /// refused in Lite.
+  List<Message> _shown = const [];
+
+  /// Whether the thread was loaded at least once: a later failure (a send
+  /// the server refused, a refresh without network) then leaves it on
+  /// screen in Lite.
+  bool _loaded = false;
+
+  /// WC-281: in Lite a failure is said in the app's own words, never as an
+  /// exception's text, and never takes the loaded thread off the screen.
+  bool _keepsThread(ConversationState state) =>
+      Environment.lite && state is ConversationError && _loaded;
+
+  /// WC-281: chat is the product in Lite. While this screen is open and the
+  /// app is in front, the thread is refreshed every [liteRefreshInterval];
+  /// nothing runs in the background.
+  static const Duration liteRefreshInterval = Duration(seconds: 20);
+  Timer? _refreshTimer;
+
+  void _refreshNow() {
+    if (!mounted) return;
+    context.read<InboxBloc>().add(const InboxPollRequested());
+  }
+
+  void _startRefreshing() {
+    _refreshTimer ??= Timer.periodic(liteRefreshInterval, (_) => _refreshNow());
+  }
+
+  void _stopRefreshing() {
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!Environment.lite) return;
+    if (state == AppLifecycleState.resumed) {
+      // Back in front (the tab shown again on web): catch up at once.
+      _refreshNow();
+      _startRefreshing();
+    } else {
+      _stopRefreshing();
+    }
+  }
+
   /// ESC-48: unknown until resolved; never cached across screens.
   ConversationContact _contact = ConversationContact.unknown;
+
+  /// WC-281: the Lite block list, when the app provides one; null hides
+  /// Block and Unblock.
+  BaseUserBlockRepository? _blocks;
+
+  /// Whether the signed-in user has blocked the counterpart.
+  bool _blocked = false;
 
   @override
   void initState() {
@@ -112,6 +176,106 @@ class _ConversationViewState extends State<_ConversationView> {
     // Suppress arrival banners for the thread the user is looking at.
     ActiveConversation.id = widget.conversationId;
     _loadContact();
+    if (Environment.lite) {
+      _loadBlocked();
+      WidgetsBinding.instance.addObserver(this);
+      _startRefreshing();
+    }
+  }
+
+  /// WC-281: what this device knows. The server's list is read once per
+  /// session ([watchLiteSession]), not once per conversation.
+  Future<void> _loadBlocked() async {
+    final BaseUserBlockRepository blocks;
+    try {
+      blocks = context.read<BaseUserBlockRepository>();
+    } on Object {
+      return;
+    }
+    _blocks = blocks;
+    Future<void> read() async {
+      final blocked = await blocks.isBlocked(
+        userId: widget.me,
+        otherUserId: widget.counterpartId,
+      );
+      if (mounted) setState(() => _blocked = blocked);
+    }
+
+    await read();
+  }
+
+  /// WC-281: blocks the counterpart after a confirm, or unblocks them.
+  Future<void> _toggleBlock() async {
+    final blocks = _blocks;
+    if (blocks == null) return;
+    final l10n = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+    final block = !_blocked;
+    if (block) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(l10n.liteBlockUser),
+          content: Text(l10n.liteBlockUserConfirmBody),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              key: const Key('conversation_block_confirm'),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppTheme.statusError,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(0, 48),
+              ),
+              child: Text(l10n.liteBlockUser),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    try {
+      await blocks.setBlocked(
+        userId: widget.me,
+        otherUserId: widget.counterpartId,
+        blocked: block,
+      );
+    } on Object catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(localizeErrorCode(mapErrorToCode(e), l10n))),
+      );
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _blocked = block);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(block ? l10n.liteUserBlocked : l10n.liteUserUnblocked),
+      ),
+    );
+  }
+
+  /// WC-281: reports the counterpart to the admins, with a reason.
+  void _reportUser() {
+    showReportListingSheet(
+      context,
+      listingType: ReportedListingType.user,
+      listingId: widget.counterpartId,
+      reporterId: widget.me,
+    );
+  }
+
+  /// WC-281: whether the app above provides the report repository.
+  bool get _canReport {
+    try {
+      context.read<BaseListingReportRepository>();
+      return true;
+    } on Object {
+      return false;
+    }
   }
 
   Future<void> _loadContact() async {
@@ -131,6 +295,8 @@ class _ConversationViewState extends State<_ConversationView> {
     if (ActiveConversation.id == widget.conversationId) {
       ActiveConversation.id = null;
     }
+    WidgetsBinding.instance.removeObserver(this);
+    _stopRefreshing();
     _controller.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -204,6 +370,9 @@ class _ConversationViewState extends State<_ConversationView> {
             body: text,
           ),
         );
+    // WC-281: the other side may have written meanwhile; ask now, not at
+    // the next tick.
+    if (Environment.lite) _refreshNow();
     _controller.clear();
   }
 
@@ -277,6 +446,31 @@ class _ConversationViewState extends State<_ConversationView> {
               ),
             ),
           ],
+          // WC-281: Block or Unblock, and Report user.
+          if (Environment.lite && (_blocks != null || _canReport))
+            PopupMenuButton<String>(
+              key: const Key('conversation_menu'),
+              tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+              icon: const Icon(Icons.more_vert, color: AppTheme.ink),
+              onSelected: (value) =>
+                  value == 'block' ? _toggleBlock() : _reportUser(),
+              itemBuilder: (_) => [
+                if (_blocks != null)
+                  PopupMenuItem(
+                    key: const Key('conversation_menu_block'),
+                    value: 'block',
+                    child: Text(
+                      _blocked ? l10n.liteUnblockUser : l10n.liteBlockUser,
+                    ),
+                  ),
+                if (_canReport)
+                  PopupMenuItem(
+                    key: const Key('conversation_menu_report'),
+                    value: 'report',
+                    child: Text(l10n.liteReportUser),
+                  ),
+              ],
+            ),
         ],
       ),
     );
@@ -292,7 +486,24 @@ class _ConversationViewState extends State<_ConversationView> {
               Expanded(
                 child: BlocConsumer<ConversationBloc, ConversationState>(
                   listener: (context, state) {
+                    // WC-281: a refused Lite message (web sends at once, so
+                    // the refusal lands here) is said in a snackbar; the
+                    // thread stays on screen.
+                    if (_keepsThread(state)) {
+                      state as ConversationError;
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              localizeErrorCode(state.code, l10n),
+                            ),
+                          ),
+                        );
+                    }
                     if (state is ConversationLoaded) {
+                      _shown = state.messages;
+                      _loaded = true;
                       WidgetsBinding.instance.addPostFrameCallback((_) {
                         if (_scrollController.hasClients) {
                           _scrollController.jumpTo(
@@ -303,16 +514,21 @@ class _ConversationViewState extends State<_ConversationView> {
                     }
                   },
                   builder: (context, state) {
-                    if (state is ConversationLoaded) {
-                      if (state.messages.isEmpty) {
+                    final messages = state is ConversationLoaded
+                        ? state.messages
+                        : _keepsThread(state)
+                            ? _shown
+                            : null;
+                    if (messages != null) {
+                      if (messages.isEmpty) {
                         return _EmptyThread(text: l10n.noMessagesInThread);
                       }
                       return ListView.builder(
                         controller: _scrollController,
                         padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-                        itemCount: state.messages.length,
+                        itemCount: messages.length,
                         itemBuilder: (context, i) {
-                          final m = state.messages[i];
+                          final m = messages[i];
                           return _MessageBubble(
                             body: m.body,
                             time: m.createdAt,
@@ -322,7 +538,12 @@ class _ConversationViewState extends State<_ConversationView> {
                       );
                     }
                     if (state is ConversationError) {
-                      return _EmptyThread(text: state.message);
+                      return _EmptyThread(
+                        // Lite: the thread never loaded. Still no raw text.
+                        text: Environment.lite
+                            ? localizeErrorCode(state.code, l10n)
+                            : state.message,
+                      );
                     }
                     return const Center(child: CircularProgressIndicator());
                   },

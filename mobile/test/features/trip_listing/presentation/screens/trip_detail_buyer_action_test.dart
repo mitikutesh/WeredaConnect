@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/schemas/crop_listing.dart';
 import 'package:wereda_connect/core/database/schemas/trip.dart';
 import 'package:wereda_connect/core/database/schemas/user.dart';
@@ -196,6 +197,43 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(findCrops), findsNothing);
+    });
+
+    // WC-281: only a buyer reaches the trucker from a trip.
+    for (final (userId, role) in [
+      ('trucker-999', UserRole.trucker),
+      ('farmer-001', UserRole.farmer),
+    ]) {
+      testWidgets(
+          'Lite: ${role.name} on a trip not theirs has no Call or '
+          'Message', (tester) async {
+        Environment.debugLiteOverride = true;
+        addTearDown(() => Environment.debugLiteOverride = null);
+        tallView(tester);
+        signIn(userId, role);
+
+        await tester.pumpWidget(screen(trip()));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('lite_listing_contact')), findsNothing);
+        expect(find.byKey(const Key('lite_listing_call')), findsNothing);
+        expect(find.byKey(const Key('lite_listing_message')), findsNothing);
+        expect(find.byKey(const Key('report_listing_button')), findsNothing);
+      });
+    }
+
+    testWidgets('Lite: a buyer on an open trip has Call and Message',
+        (tester) async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      tallView(tester);
+      signIn('buyer-001', UserRole.buyer);
+
+      await tester.pumpWidget(screen(trip()));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('lite_listing_call')), findsOneWidget);
+      expect(find.byKey(const Key('lite_listing_message')), findsOneWidget);
     });
 
     testWidgets('the owner keeps the owner actions instead', (tester) async {

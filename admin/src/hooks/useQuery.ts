@@ -32,11 +32,12 @@ export function useEscrowDetail(id: string) {
   });
 }
 
-export function useEscrowAudit(id: string) {
+/** With enabled false (a Lite build, which has no escrow routes) nothing is read. */
+export function useEscrowAudit(id: string, enabled = true) {
   return useQuery({
     queryKey: ["admin", "escrows", id, "audit"],
     queryFn: () => api.get(`/admin/escrows/${id}/audit`),
-    enabled: !!id,
+    enabled: enabled && !!id,
   });
 }
 
@@ -101,10 +102,11 @@ export const OPEN_DISPUTE_COUNT_MAX_PAGES = 10;
  * once when the shell mounts and again when the admin enters or leaves a dispute page; a verdict
  * refreshes it too, through the ["admin", "disputes"] key it shares with the list. Null while it
  * loads, when the read failed, and when the list is longer than the pages read: no count is shown
- * rather than a wrong one.
+ * rather than a wrong one. With enabled false (a Lite build, which has no disputes route) nothing is read.
  */
-export function useOpenDisputeCount(onDisputePage: boolean): number | null {
+export function useOpenDisputeCount(onDisputePage: boolean, enabled = true): number | null {
   const query = useQuery({
+    enabled,
     queryKey: ["admin", "disputes", "open-count"],
     queryFn: async () => {
       let count = 0;
@@ -129,8 +131,8 @@ export function useOpenDisputeCount(onDisputePage: boolean): number | null {
   useEffect(() => {
     if (last.current === onDisputePage) return;
     last.current = onDisputePage;
-    void refetch();
-  }, [onDisputePage, refetch]);
+    if (enabled) void refetch();
+  }, [onDisputePage, refetch, enabled]);
   return query.isSuccess ? query.data : null;
 }
 

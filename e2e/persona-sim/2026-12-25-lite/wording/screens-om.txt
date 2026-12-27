@@ -1,0 +1,956 @@
+## login
+WeredaConnect
+Neetworkii malee ni hojjeta
+Oomisha kee galmeessi, bittoonni si qunnamu
+Gara WeredaConnect baga nagaan dhuftan
+Gahee kee
+Qotee Bulaa
+Konkolaataa Fe'aa
+Bitaa
+AFAAN
+English
+አማርኛ
+Afaan Oromoo
+Lakkoofsa Bilbilaa
+Fakkeenya: 0911234567 ykn +251911234567
+Jecha Icciitii
+Jecha Icciitii Irraanfatteettaa?
+Akka Qotee Bulaatti Seeni
+Akkaawuntii hin qabduu? Galmaa'i
+
+## register: role
+Deebi'i
+Deebi'i
+Tarkaanfii 1 kan 3
+Afaan
+Ga'ee Filadhu
+WeredaConnect akkamitti fayyadamtu filadhu
+Qotee Bulaa
+Midhaan gurgurtaaf galmeessi, bittoonni si qunnamu
+Konkolaataa Fe'aa
+Bittoonni akka siif bilbilaniif imala kee galmeessi
+Bitaa
+Midhaanii fi imala argadhu, ergasii bilbili ykn ergaa ergi
+Itti fufi
+
+## register: personal info (trucker)
+Deebi'i
+Deebi'i
+Tarkaanfii 2 kan 2
+Afaan
+Odeeffannoo Dhuunfaa
+Herrega uumuuf odeeffannoo kee galchi
+Maqaa Agarsiisaa
+Maqaa gabaatti namoota birootiif mul'atu
+Lakkoofsa Bilbilaa
+Fakkeenya: 0911234567 ykn +251911234567
+Aanaa
+Aanaa ykn magaalaa barbaadi
+Bakkeewwanii fi magaalota barbaadi, interneetii malee hojjeta
+Jecha Icciitii
+Jecha Icciitii Mirkaneessi
+Jecha icciitiin yoo xiqqaate qubeelee 8, qubee xixiqqaa fi lakkoofsa of keessatti qabaachuu qaba
+Galmaa'i
+
+## farmer: home
+Bishooftuu · Oromiya
+Hundi ergameera
+Beeksisa
+Ibsa
+Baga nagaan dhuftan,
+Abebe
+TARKAANFIIN BARBAACHISA
+Gaaffii haaraa deebisaa
+Meron Alemu · Xaafii · 100 kg
+Bani
+ILAALCHA GABAABAA
+Midhaan Koo
+1
+1 hojiirra, 0 qabame
+Gaaffiiwwan haaraa
+1
+isin eegaa jira
+Dhiyoo: Gaaffiiwwan: Xaafii (Qonnaan bulaa eegaa jira)
+Daqiiqaa 0 dura
+Mana
+Midhaan Koo
+Gaaffiiwwan
+Midhaan Gurguri
+
+## farmer: notifications
+Scrim
+Beeksisa
+2
+Hunda haqi
+Gaaffii haaraa
+Meron Alemu midhaan keessan barbaada. Fudhadhaa ykn didaa.
+Xaafii · 100 kg
+Daqiiqaa 0 dura
+Gaaffiin haqameera
+Gaaffichi haqameera.
+Xaafii · 500 kg
+Daqiiqaa 0 dura
+
+## farmer: my crops
+Abebe Kebede · Bishoftu
+Qotee Bulaa
+Ibsa
+Midhaan Koo
+Ka'aa Jiru · 1
+Qabamee
+Gurguramee Jira
+Qophiiwwan
+Xaafii
+Bishoftu · har'a galmaa'e
+120 Birrii/kg
+Ka'aa Jiru
+kg 2,000 keessaa 300 gaafatameera (kuntaala 20 keessaa 3) 15
+Tarree keessan asitti kan argitu isin qofa. Bitoonni Midhaan Barbaadi keessatti argu.
+Mana
+Midhaan Koo
+Gaaffiiwwan
+Midhaan Gurguri
+
+## farmer: create listing
+Deebi'i
+Tarree Uumi
+GOSA MIDHAAN FILADHU
+Xaafii
+Qamadii
+Garbuu
+Boqqolloo
+Shumburaa
+Misira
+Mashilaa
+Buna
+Saliixaa
+Suuraa midhaan keessanii
+4 keessaa 0
+Suuraa ifa ta'an 2 hanga 4 ifa guyyaatiin dabalaa: tuullaa guutuu fi suuraa midhaanii dhihoo.
+Suuraa kaasi
+Gaalarii irraa
+Hamma (kg)
+Gatii (Birrii/kg)
+BAKKA
+Bakka
+Aanaa
+GPS Hin Argamne
+Irra Deebi'ii Yaali
+Hayyamni bakkaa hin kennamne. Irra deebi'aa yaalaatii hayyamaa, ykn aanaa keessan tarree irraa filadhaa.
+Ibsa
+Yaadannoo Sagalee Galmeessi
+Guddaan sekoondii 30
+Olkaa'i
+
+## farmer: requests
+Abebe Kebede · Bishoftu
+Gaaffiiwwan
+Beeksisa
+Ibsa
+Hunda
+Isin kan eegan
+Fudhatame
+Xumurameera
+Didame
+Haqame
+Xaafii · 100 kg (kuntaala 1)
+Bitaa: Meron Alemu
+Gatii tilmaamame
+Birrii 12,000
+Mudde 18, 2019 (Mud 27)
+Deebii keessan eegaa jira
+Didi
+Fudhuu
+Xaafii · 200 kg (kuntaala 2)
+Bitaa: Meron Alemu
+Gatii tilmaamame
+Birrii 24,000
+Mudde 18, 2019 (Mud 27)
+Fudhatame
+Xaafii · 300 kg (kuntaala 3)
+Bitaa: Meron Alemu
+Gatii tilmaamame
+Birrii 36,000
+Mudde 18, 2019 (Mud 27)
+Xumurameera
+Xaafii · 400 kg (kuntaala 4)
+Bitaa: Meron Alemu
+Gatii tilmaamame
+Birrii 48,000
+Mudde 18, 2019 (Mud 27)
+Didame
+Xaafii · 500 kg (kuntaala 5)
+Bitaa: Meron Alemu
+Gatii tilmaamame
+Birrii 60,000
+Mudde 18, 2019 (Mud 27)
+Haqame
+Mana
+Midhaan Koo
+Gaaffiiwwan
+Midhaan Gurguri
+
+## farmer: request (created)
+Deebi'i
+Bitaa: Meron Alemu
+Deebii keessan eegaa jira
+Xaafii · 100 kg
+Bitataan tokko midhaan kana barbaada. Fudhadhaa ykn didaa. Dura ergaa erguu dandeessu. Erga fudhattanii booda bilbiluu dandeessu.
+BAL'INA GAAFFII
+Bitaa
+Meron Alemu
+Gatii
+120 Birrii/kg
+Gatii tilmaamame
+Birrii 12,000
+Gaaffiin ergameera
+Qonnaan bulaan deebiseera
+Waliigalteen xumurameera
+MA
+Meron Alemu
+Bitaa
+Meron Alemuf ergaa ergi
+WeredaConnect namoota qofa wal quunnamsiisa. Maallaqa hin qabatu, eenyummaas hin mirkaneessu. Waliigalteen gootan kamiyyuu itti gaafatamummaa keessaniin.
+Fudhuu
+Didi
+
+## farmer: decline reasons
+Maaliif diddu?
+Akka diddan bitataatti ni himama.
+Guyyaan naaf hin mijatu
+Gatiin naaf hin mijatu
+Midhaan qophaa'aa miti
+Sababa biraa
+Dhiisi
+Scrim
+
+## farmer: request (accepted)
+Deebi'i
+Bitaa: Meron Alemu
+Xaafii · 200 kg
+Fudhatame
+Fudhatameera. Kaffaltii fi fudhannaa bilbilaan ykn ergaadhaan walii galaa, sana booda akka xumurametti mallatteessaa.
+BAL'INA GAAFFII
+Bitaa
+Meron Alemu
+Gatii
+120 Birrii/kg
+Gatii tilmaamame
+Birrii 24,000
+Gaaffiin ergameera
+Qonnaan bulaan deebiseera
+Waliigalteen xumurameera
+MA
+Meron Alemu
+Bitaa
+Meron Alemuf ergaa ergi
+Meron Alemuf bilbili
+WeredaConnect namoota qofa wal quunnamsiisa. Maallaqa hin qabatu, eenyummaas hin mirkaneessu. Waliigalteen gootan kamiyyuu itti gaafatamummaa keessaniin.
+Akka xumurametti mallatteessi
+Gaaffii haqi
+
+## farmer: contact sheet (buyer)
+Meron Alemu
+Bitaa
++251900100003
+Garagalchi
+Bilbili
+Ergaa ergi
+Cufi
+Scrim
+
+## farmer: mark completed confirm
+Dismiss
+Akka xumurametti mallatteessi
+Kana kan gootan erga isinii fi namni kaan waliigaltee xumurtanii booda. Appii keessatti maallaqni hin socho'u.
+Gaafficha tursi
+Akka xumurametti mallatteessi
+
+## farmer: cancel confirm
+Dismiss
+Gaaffii haqi
+Nama kaanitti ni himama. Kun deebi'uu hin danda'u.
+Gaafficha tursi
+Gaaffii haqi
+
+## farmer: request (settled)
+Deebi'i
+Bitaa: Meron Alemu
+Xaafii · 300 kg
+Xumurameera
+Waliigalteen kun akka xumurametti galmaa'eera. Wal sadarkeessuu dandeessu.
+BAL'INA GAAFFII
+Bitaa
+Meron Alemu
+Gatii
+120 Birrii/kg
+Gatii tilmaamame
+Birrii 36,000
+Gaaffiin ergameera
+Qonnaan bulaan deebiseera
+Waliigalteen xumurameera
+MA
+Meron Alemu
+Bitaa
+Meron Alemuf ergaa ergi
+Meron Alemuf bilbili
+Bitataa sadarkeessi
+WeredaConnect namoota qofa wal quunnamsiisa. Maallaqa hin qabatu, eenyummaas hin mirkaneessu. Waliigalteen gootan kamiyyuu itti gaafatamummaa keessaniin.
+
+## farmer: rating dialog
+Dismiss
+Bitataa sadarkeessi
+Meron Alemu
+Urjii 5 keessaa 1
+Urjii 5 keessaa 2
+Urjii 5 keessaa 3
+Urjii 5 keessaa 4
+Urjii 5 keessaa 5
+Yaada dabaluu (filannoo)
+500 characters remaining
+Dhiisi
+Sadarkaa Galchi
+
+## farmer: request (rejected)
+Deebi'i
+Bitaa: Meron Alemu
+Xaafii · 400 kg
+Didame
+Qonnaan bulaan gaaffii kana dideera.
+BAL'INA GAAFFII
+Bitaa
+Meron Alemu
+Gatii
+120 Birrii/kg
+Gatii tilmaamame
+Birrii 48,000
+Gaaffiin ergameera
+Qonnaan bulaan deebiseera
+Waliigalteen xumurameera
+
+## farmer: request (cancelled)
+Deebi'i
+Bitaa: Meron Alemu
+Xaafii · 500 kg
+Haqame
+Gaaffiin kun haqameera.
+BAL'INA GAAFFII
+Bitaa
+Meron Alemu
+Gatii
+120 Birrii/kg
+Gatii tilmaamame
+Birrii 60,000
+Gaaffiin ergameera
+Qonnaan bulaan deebiseera
+Waliigalteen xumurameera
+
+## farmer: messages
+Abebe Kebede · Bishoftu
+Ergaawwan
+Meron Alemu
+Gaaffii • Xaafii • 400 kg
+Selam
+8:05 waaree booda
+1
+Meron Alemu
+Gaaffii • Xaafii • 200 kg
+Selam, 0911223344
+8:05 waaree booda
+1
+Mana
+Midhaan Koo
+Gaaffiiwwan
+
+## farmer: chat (open thread)
+Deebi'i
+Meron Alemu
+Gaaffii • Xaafii • 200 kg
+Quunnamtii
+Quunnamtii
+Show menu
+Selam
+8:05 waaree booda
+Selam, 0911223344
+8:05 waaree booda
+Ergaa barreessi…
+Ergi
+
+## farmer: chat menu
+Fayyadamaa ugguri
+Fayyadamaa gabaasi
+Dismiss menu
+
+## farmer: block confirm
+Dismiss
+Fayyadamaa ugguri
+Namni kun waa'ee tarree keessanii isinitti bilbiluu ykn ergaa erguu hin danda'u.
+Dhiisi
+Fayyadamaa ugguri
+
+## farmer: report user
+Fayyadamaa gabaasi
+Namni kun eenyu akka isa gabaase hin argu. Gareen keenya gabaasa hunda ni ilaala.
+Odeeffannoo dogoggoraa ykn kan nama dogoggorsu
+Shira fakkaata
+Kan nama arrabsu ykn kan hin malle
+Waan biraa
+Gabaasa ergi
+Dhiisi
+Scrim
+
+## farmer: profile
+Qotee Bulaa
+Ibsa
+Qindaa'ina
+Abebe Kebede
+Qotee Bulaa
+Sadarkaa
+-
+AKKAAWUNTII
+Piroofaayilii gulaali
+Maqaa fi aanaa
+APPII
+Qindaa'ina
+Afaan, Beeksisa
+Herrega haqi
+Herrega fi odeeffannoo dhuunfaa keessan haqaa
+Ba'i
+Mana
+Midhaan Koo
+Gaaffiiwwan
+
+## farmer: settings
+Afaan, Beeksisa
+Qindaa'ina
+AFAAN FI YEROO
+Afaan
+Afaan Oromoo
+Sa'aatii
+Ofumaan · 7:20 waaree booda
+DAATAA
+Itti Fayyadama Deetaa
+Haalata Deetaa Qusachuu
+Itti fayyadama daataa hir'isi
+Waa'ee
+WeredaConnect
+Mana
+Midhaan Koo
+Gaaffiiwwan
+
+## trucker: home
+Baga nagaan dhuftan, Tadesse
+Hundi ergameera
+Ibsa
+Har'a
+ILAALCHA GABAABAA
+Imala Koo
+1
+Dhiyoo: Imala Koo: Bishoftu → Addis Ababa (Banaa)
+Daqiiqaa 1 dura
+Mana
+Imala Koo
+Ergaawwan
+Imala Galmeessi
+
+## trucker: my trips
+Tadesse Worku · Adama
+Imala Koo
+Beeksisa
+Ibsa
+Irraa
+Gara
+Karaan cali
+Hundaa
+Banaa · 1
+Cufame
+Bishoftu → Addis Ababa
+Rob Mudde 21 (Mud 30)
+150 Birrii/kg 100
+Banaa
+kg 4,000 duwwaa (kuntaala 40) 0
+Imala Haqi
+Imala kee asitti si qofatu arga. Bitattoonni Gabaa keessatti argatu.
+Mana
+Imala Koo
+Ergaawwan
+Imala Galmeessi
+
+## trucker: trip detail
+Deebi'i
+Rob Mudde 21 (Mud 30) · kg 100f Birrii 150 (kuntaala)
+Bishoftu → Addis Ababa
+Imala Haqi
+
+## trucker: create trip
+Deebi'i
+Imala Uumi
+Imala Darbe Irra Deebi'i · Bishoftu → Addis Ababa
+Irraa (Ka'umsaa)
+Aanaa ykn magaalaa barbaadi
+Gara (Ga'umsaa)
+Ka'umsaa fi bakka gahumsaa wal jijjiiri
+Ka'umsaa fi bakka gahumsaa wal jijjiiri
+Aanaa ykn magaalaa barbaadi
+Guyyaa Ka'umsaa
+Guyyaa ka'umsaa filadhu
+Dandeettii (kg)
+Gatii kg 100 (Birrii)
+(kuntaala tokkoof)
+Lakkoofsa Gabatee Konkolaataa
+3-AA-12345
+Ibsa Konkolaataa
+Isuzu FSR 5 t
+Olkaa'i
+
+## trucker: messages
+Tadesse Worku · Adama
+Ergaawwan
+Meron Alemu
+Bishoftu → Addis Ababa
+Selam
+8:05 waaree booda
+1
+Mana
+Imala Koo
+Ergaawwan
+Imala Galmeessi
+
+## trucker: chat (trip thread)
+Deebi'i
+Meron Alemu
+Bishoftu → Addis Ababa
+Show menu
+Selam
+8:05 waaree booda
+Ergaa barreessi…
+Ergi
+
+## trucker: profile
+Konkolaataa Fe'aa
+Ibsa
+Qindaa'ina
+Tadesse Worku
+Konkolaataa Fe'aa
+Sadarkaa
+-
+AKKAAWUNTII
+Piroofaayilii gulaali
+Maqaa fi aanaa
+APPII
+Qindaa'ina
+Afaan, Beeksisa
+Herrega haqi
+Herrega fi odeeffannoo dhuunfaa keessan haqaa
+Ba'i
+Mana
+Imala Koo
+Ergaawwan
+
+## buyer: market
+Naannoo kee: Addis Ababa
+Midhaan Barbaadi
+Beeksisa
+Ibsa
+Barbaadi
+Midhaan Ani Barbaadu
+Barbaacha fi gingilchaa gatii
+Hunda
+Xaafii
+Qamadii
+Garbuu
+Boqqolloo
+Shumburaa
+Misira
+Mashilaa
+Buna
+Saliixaa
+Xaafii · 2,000 kg hafe (kuntaala 20)
+Abebe Kebede, Bishoftu
+120
+Birrii/kg
+Boqqolloo · 3,500 kg hafe (kuntaala 35)
+Chaltu Bekele, Adama
+45
+Birrii/kg
+Tarree qonnaan bultoota hundaa, kan Addis Ababatti dhihaatu dursa.
+Gabaa
+Gaaffiiwwan
+Ergaawwan
+Fedhii Bittaa Haaraa
+
+## buyer: crop detail
+Deebi'i
+Ka'aa Jiru
+Xaafii
+2,000 kg hafe (kuntaala 20) · Mudde 18 (Mud 27) tarreeffame
+120
+Birrii/kg
+AK
+Abebe Kebede
+Sadarkaa Qonnaan Bulaa: Hanga ammaatti sadarkaan hin jiru
+Agarsiisa karaa Bishoftu irraa gara Finfinnee
+Gara km 40 hanga isinitti
+IBSA
+White teff, this season
+Gatii, kaffaltii fi fudhannaa irratti walii galuuf bilbilaa ykn ergaa ergaa.
+Qonnaan bulaatti bilbili
+Ergaa ergi
+Tarree kana gabaasi
+Gaaffii ergi
+
+## buyer: reveal disclaimer
+Dismiss
+Osoo hin bilbilin dura
+WeredaConnect namoota qofa wal quunnamsiisa. Maallaqa hin qabatu, eenyummaas hin mirkaneessu. Waliigalteen gootan kamiyyuu itti gaafatamummaa keessaniin.
+Dhiisi
+Lakkoofsa agarsiisi
+
+## buyer: contact sheet (farmer)
+Abebe Kebede
+Qotee Bulaa
++251900100001
+Garagalchi
+Bilbili
+Ergaa ergi
+Cufi
+Scrim
+
+## buyer: send request
+Deebi'i
+Gaaffii ergi
+Cuunfaa Tarree
+Xaafii · 120 Birrii/kg
+Abebe Kebede · Bishoftu
+Hamma (kg)
+kg 2,000 ni jira
+100 kg (kuntaala 1)
+Hir'isi
+Dabali
+Hundaa 100
+CACCABSAA GATII
+Gatii tilmaamame
+Birrii 12,000
+Appii keessatti maallaqni hin socho'u. Kaffaltii fi geejjiba isinii fi qonnaan bulaan walii galtu.
+WeredaConnect namoota qofa wal quunnamsiisa. Maallaqa hin qabatu, eenyummaas hin mirkaneessu. Waliigalteen gootan kamiyyuu itti gaafatamummaa keessaniin.
+Gaaffii ergi
+
+## buyer: trips
+Meron Alemu · Addis Ababa
+Imaltuu
+Beeksisa
+Ibsa
+Irraa
+Gara
+Karaan cali
+Bishoftu → Addis Ababa
+Konkolaataa Fe'aa: Tadesse Worku
+Rob Mudde 21 (Mud 30)
+150 Birrii/kg 100
+Banaa
+kg 4,000 duwwaa (kuntaala 40) 0
+Adama → Addis Ababa
+Konkolaataa Fe'aa: Girma Tesfaye
+Rob Mudde 21 (Mud 30)
+130 Birrii/kg 100
+Banaa
+kg 6,000 duwwaa (kuntaala 60) 0
+Imala banaa konkolaachisaa hunda irraa.
+Gabaa
+Gaaffiiwwan
+Ergaawwan
+
+## buyer: trip detail
+Deebi'i
+Rob Mudde 21 (Mud 30) · kg 100f Birrii 150 (kuntaala)
+Bishoftu → Addis Ababa
+Tadesse Worku
+Konkolaataa Fe'aa
+Gatii, kaffaltii fi fudhannaa irratti walii galuuf bilbilaa ykn ergaa ergaa.
+Konkolaachisaatti bilbili
+Ergaa ergi
+Tarree kana gabaasi
+
+## buyer: requests
+Meron Alemu · Addis Ababa
+Gaaffiiwwan
+Beeksisa
+Ibsa
+Hunda
+Qonnaan bulaa eegaa jira
+Fudhatame
+Xumurameera
+Didame
+Haqame
+Xaafii · 100 kg (kuntaala 1)
+Qotee Bulaa: Abebe Kebede
+Gatii tilmaamame
+Birrii 12,000
+Mudde 18, 2019 (Mud 27)
+Qonnaan bulaa eegaa jira
+Xaafii · 200 kg (kuntaala 2)
+Qotee Bulaa: Abebe Kebede
+Gatii tilmaamame
+Birrii 24,000
+Mudde 18, 2019 (Mud 27)
+Fudhatame
+Xaafii · 300 kg (kuntaala 3)
+Qotee Bulaa: Abebe Kebede
+Gatii tilmaamame
+Birrii 36,000
+Mudde 18, 2019 (Mud 27)
+Xumurameera
+Xaafii · 400 kg (kuntaala 4)
+Qotee Bulaa: Abebe Kebede
+Gatii tilmaamame
+Birrii 48,000
+Mudde 18, 2019 (Mud 27)
+Didame
+Xaafii · 500 kg (kuntaala 5)
+Qotee Bulaa: Abebe Kebede
+Gatii tilmaamame
+Birrii 60,000
+Mudde 18, 2019 (Mud 27)
+Haqame
+Gabaa
+Gaaffiiwwan
+Ergaawwan
+Fedhii Bittaa Haaraa
+
+## buyer: request (created)
+Deebi'i
+Abebe Kebede irraa
+Qonnaan bulaa eegaa jira
+Xaafii · 100 kg
+Qonnaan bulaan deebisuuf guyyaa 7 qaba. Amma bilbiluu ykn ergaa erguu dandeessu.
+BAL'INA GAAFFII
+Qotee Bulaa
+Abebe Kebede
+Gatii
+120 Birrii/kg
+Gatii tilmaamame
+Birrii 12,000
+Gaaffiin ergameera
+Qonnaan bulaan deebiseera
+Waliigalteen xumurameera
+AK
+Abebe Kebede
+Qotee Bulaa
+Abebe Kebedef ergaa ergi
+Abebe Kebedef bilbili
+WeredaConnect namoota qofa wal quunnamsiisa. Maallaqa hin qabatu, eenyummaas hin mirkaneessu. Waliigalteen gootan kamiyyuu itti gaafatamummaa keessaniin.
+Gaaffii haqi
+
+## buyer: request (accepted)
+Deebi'i
+Abebe Kebede irraa
+Xaafii · 200 kg
+Fudhatame
+Fudhatameera. Kaffaltii fi fudhannaa bilbilaan ykn ergaadhaan walii galaa, sana booda akka xumurametti mallatteessaa.
+BAL'INA GAAFFII
+Qotee Bulaa
+Abebe Kebede
+Gatii
+120 Birrii/kg
+Gatii tilmaamame
+Birrii 24,000
+Gaaffiin ergameera
+Qonnaan bulaan deebiseera
+Waliigalteen xumurameera
+AK
+Abebe Kebede
+Qotee Bulaa
+Abebe Kebedef ergaa ergi
+Abebe Kebedef bilbili
+WeredaConnect namoota qofa wal quunnamsiisa. Maallaqa hin qabatu, eenyummaas hin mirkaneessu. Waliigalteen gootan kamiyyuu itti gaafatamummaa keessaniin.
+Akka xumurametti mallatteessi
+Gaaffii haqi
+
+## buyer: request (settled)
+Deebi'i
+Abebe Kebede irraa
+Xaafii · 300 kg
+Xumurameera
+Waliigalteen kun akka xumurametti galmaa'eera. Wal sadarkeessuu dandeessu.
+BAL'INA GAAFFII
+Qotee Bulaa
+Abebe Kebede
+Gatii
+120 Birrii/kg
+Gatii tilmaamame
+Birrii 36,000
+Gaaffiin ergameera
+Qonnaan bulaan deebiseera
+Waliigalteen xumurameera
+AK
+Abebe Kebede
+Qotee Bulaa
+Abebe Kebedef ergaa ergi
+Abebe Kebedef bilbili
+Qonnaan bulaa sadarkeessi
+WeredaConnect namoota qofa wal quunnamsiisa. Maallaqa hin qabatu, eenyummaas hin mirkaneessu. Waliigalteen gootan kamiyyuu itti gaafatamummaa keessaniin.
+
+## buyer: request (rejected)
+Deebi'i
+Abebe Kebede irraa
+Xaafii · 400 kg
+Didame
+Qonnaan bulaan gaaffii kana dideera.
+BAL'INA GAAFFII
+Qotee Bulaa
+Abebe Kebede
+Gatii
+120 Birrii/kg
+Gatii tilmaamame
+Birrii 48,000
+Gaaffiin ergameera
+Qonnaan bulaan deebiseera
+Waliigalteen xumurameera
+
+## buyer: request (cancelled)
+Deebi'i
+Abebe Kebede irraa
+Xaafii · 500 kg
+Haqame
+Gaaffiin kun haqameera.
+BAL'INA GAAFFII
+Qotee Bulaa
+Abebe Kebede
+Gatii
+120 Birrii/kg
+Gatii tilmaamame
+Birrii 60,000
+Gaaffiin ergameera
+Qonnaan bulaan deebiseera
+Waliigalteen xumurameera
+
+## buyer: notifications
+Scrim
+Beeksisa
+3
+Hunda haqi
+Gaaffiin fudhatameera
+Abebe Kebede gaaffii keessan fudhateera. Kaffaltii fi fudhannaa walii galuuf bilbilaa ykn ergaa ergaa.
+Xaafii · 200 kg
+Daqiiqaa 1 dura
+Gaaffiin didameera
+Abebe Kebede gaaffii keessan dideera.
+Xaafii · 400 kg
+Daqiiqaa 1 dura
+Waliigalteen xumurameera
+Gaaffichi akka xumurametti galmaa'eera. Wal sadarkeessuu dandeessu.
+Xaafii · 300 kg
+Daqiiqaa 1 dura
+
+## buyer: intent form
+Deebi'i
+Maal barbaaddu?
+Waan barbaaddan nutti himaa waan walsimatu isiniif barbaanna
+GOSA MIDHAAN FILADHU
+Xaafii
+Qamadii
+Garbuu
+Boqqolloo
+Shumburaa
+Misira
+Mashilaa
+Buna
+Saliixaa
+Baay'ina barbaadamu (kg)
+500
+Gatii ol'aanaa (Birrii/kg)
+45
+Filannoo — gatii hunda arguuf duwwaa dhiisi
+Naannoo kee
+Guyyaa barbaachisu (filannoo)
+Guyyaa filadhu
+Midhaan guyyaa keetiin walsimu argachuuf itti fayyadamna
+Kana olkaa'uun yommuu walsimannaan haaraan dhufu si beeksifna
+Walsimatu Barbaadi
+
+## buyer: intent matches
+Deebi'i
+Walsimatoota Xaafii
+Xaafii · 500 kg (kuntaala 5) · Gatii kamiyyuu
+Addis Ababa · 1 walsimatu argame
+<1 min dura haaromfame
+Xaafii · 2,000 kg hafe (kuntaala 20)
+Abebe Kebede, Bishoftu
+120
+Birrii/kg
+Hamma guutuu ni uwwisa
+Gatii tilmaamame
+Birrii 60,000
+Bal'ina Ilaali
+Gaaffii ergi
+Kuufame! Yoo walsimatu haaraan jiraate isin beeksifna
+
+## buyer: messages
+Meron Alemu · Addis Ababa
+Ergaawwan
+Tadesse Worku
+Bishoftu → Addis Ababa
+Selam
+8:05 waaree booda
+Abebe Kebede
+Gaaffii • Xaafii • 400 kg
+Selam
+8:05 waaree booda
+Abebe Kebede
+Gaaffii • Xaafii • 200 kg
+Selam, 0911223344
+8:05 waaree booda
+1
+Kuufame! Yoo walsimatu haaraan jiraate isin beeksifna
+Gabaa
+Gaaffiiwwan
+Ergaawwan
+Fedhii Bittaa Haaraa
+
+## buyer: chat (closed thread)
+Deebi'i
+Abebe Kebede
+Gaaffii • Xaafii • 400 kg
+Show menu
+Selam
+8:05 waaree booda
+Quunnamtiin haasaa kanaaf cufameera.
+
+## buyer: profile
+Bitaa
+Ibsa
+Qindaa'ina
+Meron Alemu
+Bitaa
+Sadarkaa
+-
+AKKAAWUNTII
+Piroofaayilii gulaali
+Maqaa fi aanaa
+APPII
+Qindaa'ina
+Afaan, Beeksisa
+Herrega haqi
+Herrega fi odeeffannoo dhuunfaa keessan haqaa
+Ba'i
+Gabaa
+Gaaffiiwwan
+Ergaawwan
+
+## buyer: settings
+Afaan, Beeksisa
+Qindaa'ina
+AFAAN FI YEROO
+Afaan
+Afaan Oromoo
+Sa'aatii
+Ofumaan · 7:20 waaree booda
+DAATAA
+Itti Fayyadama Deetaa
+Haalata Deetaa Qusachuu
+Itti fayyadama daataa hir'isi
+Waa'ee
+WeredaConnect
+Gabaa
+Gaaffiiwwan
+Ergaawwan

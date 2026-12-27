@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/app_notification.dart';
 import 'package:wereda_connect/core/utils/date_locale.dart';
 import 'package:wereda_connect/core/utils/ethiopia_time.dart';
@@ -116,6 +117,12 @@ const Set<String> actionRequiredNotificationTypes = {
   final buyer = name('buyerName', l10n.buyer);
   final farmer = name('farmerName', l10n.farmer);
   final trucker = name('truckerName', l10n.trucker);
+  // WC-281 (lite-mode.md section 6): a Lite entry speaks of a request,
+  // never of payment, a refund or a payout.
+  if (Environment.lite) {
+    final lite = _liteText(l10n, notification.type, buyer, farmer);
+    if (lite != null) return lite;
+  }
   return switch (notification.type) {
     'payment_confirmed' => (
         title: l10n.notifPaymentConfirmedTitle,
@@ -310,7 +317,9 @@ const Set<String> actionRequiredNotificationTypes = {
         title: l10n.notifDeliveryCancelledTitle,
         body: l10n.notifDeliveryCancelledBody,
       ),
-    _ => (title: l10n.notifGenericTitle, body: l10n.notifGenericBody),
+    _ => Environment.lite
+        ? (title: l10n.liteNotifGenericTitle, body: l10n.liteNotifGenericBody)
+        : (title: l10n.notifGenericTitle, body: l10n.notifGenericBody),
   };
 }
 
@@ -541,3 +550,43 @@ ClockLabel? notificationDetailLine(
     _ => (icon: Icons.notifications_outlined, color: AppTheme.statusInfo),
   };
 }
+
+/// WC-281: the Lite wording of the order types a Lite server writes; null
+/// for a type that reads the same in both builds.
+({String title, String body})? _liteText(
+  AppLocalizations l10n,
+  String type,
+  String buyer,
+  String farmer,
+) =>
+    switch (type) {
+      'order_request' => (
+          title: l10n.liteNotifRequestTitle,
+          body: l10n.liteNotifRequestBody(buyer),
+        ),
+      'farmer_accepted' || 'order_confirmed' => (
+          title: l10n.liteNotifAcceptedTitle,
+          body: l10n.liteNotifAcceptedBody(farmer),
+        ),
+      'order_rejected' => (
+          title: l10n.liteNotifRejectedTitle,
+          body: l10n.liteNotifRejectedBody(farmer),
+        ),
+      'order_cancelled' => (
+          title: l10n.liteNotifCancelledTitle,
+          body: l10n.liteNotifCancelledBody,
+        ),
+      'order_settled' => (
+          title: l10n.liteNotifCompletedTitle,
+          body: l10n.liteNotifCompletedBody,
+        ),
+      'request_reminder' => (
+          title: l10n.notifRequestReminderTitle,
+          body: l10n.liteNotifReminderBody,
+        ),
+      'rating_reminder' => (
+          title: l10n.liteNotifRateReminderTitle,
+          body: l10n.liteNotifRateReminderBody,
+        ),
+      _ => null,
+    };

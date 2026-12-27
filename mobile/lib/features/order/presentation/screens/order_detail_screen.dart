@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:uuid/uuid.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/delivery.dart';
 import 'package:wereda_connect/core/models/order.dart';
@@ -12,6 +13,7 @@ import 'package:wereda_connect/core/models/order_dropoff_note.dart';
 import 'package:wereda_connect/core/models/order_status_sets.dart';
 import 'package:wereda_connect/core/models/payment.dart';
 import 'package:wereda_connect/core/models/user.dart';
+import 'package:wereda_connect/core/network/api_client.dart';
 import 'package:wereda_connect/core/utils/ethiopian_clock.dart';
 import 'package:wereda_connect/core/utils/board_day.dart';
 import 'package:wereda_connect/core/utils/date_locale.dart';
@@ -20,6 +22,8 @@ import 'package:wereda_connect/core/utils/party_name.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
 import 'package:wereda_connect/features/auth/widgets/step_up_dialog.dart';
+import 'package:wereda_connect/features/contact/data/contact_reveal_repository.dart';
+import 'package:wereda_connect/features/contact/presentation/listing_contact_actions.dart';
 import 'package:wereda_connect/features/crop_listing/domain/models/crop_type.dart';
 import 'package:wereda_connect/features/delivery_verification/data/services/device_signing_key_service.dart';
 import 'package:wereda_connect/features/delivery_verification/data/services/gps_capture_service.dart';
@@ -52,7 +56,9 @@ import 'package:wereda_connect/features/order/presentation/widgets/dropoff_note.
 import 'package:wereda_connect/features/order/presentation/widgets/order_card.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/order_commitment_section.dart';
 import 'package:wereda_connect/features/order/presentation/widgets/pickup_check_in_card.dart';
+import 'package:wereda_connect/features/rating/presentation/bloc/rating_bloc.dart';
 import 'package:wereda_connect/features/rating/presentation/widgets/rate_counterparties_section.dart';
+import 'package:wereda_connect/features/rating/presentation/widgets/rate_counterparty_dialog.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/services/place_repository.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
@@ -143,6 +149,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
   @override
   void onServerReadHeldBack() => _contactPullTried = false;
 
+  /// WC-281: the request's create was refused (the farmer blocked the
+  /// buyer, the daily limit) and the queue removed it. Nothing is left to
+  /// show: the page closes. The reason is the queue's announcement, a
+  /// snackbar over whatever screen is up (SecurityPromptListener).
+  @override
+  void onFollowedOrderGone() => leaveOrderDetail(context);
+
   @override
   void initState() {
     super.initState();
@@ -195,7 +208,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
   Future<void> _checkHold(Order order) async {
     final check = ++_holdCheck;
     Payment? escrow;
-    if (orderHoldableStatuses.contains(order.status)) {
+    // WC-281: Lite has no escrow to read.
+    if (!Environment.lite && orderHoldableStatuses.contains(order.status)) {
       BaseEscrowRepository? repository;
       try {
         repository = context.read<EscrowBloc>().repository;
@@ -265,6 +279,26 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
               SnackBar(content: Text(l10n.paymentSubmittedSuccess)),
             );
             // Reload order
+            context
+                .read<OrderBloc>()
+                .add(LoadOrderById(orderId: widget.orderId));
+          } else if (Environment.lite &&
+              (state is OrderAccepted ||
+                  state is OrderRejected ||
+                  state is OrderCompleted ||
+                  state is OrderCancelled)) {
+            // WC-281: the request stays on screen with its new state (an
+            // accepted one shows what comes next). Sent, or saved on the
+            // phone to send later; no money is mentioned.
+            showSavedOrSent(
+              context,
+              sent: switch (state) {
+                OrderAccepted() => l10n.liteRequestAcceptedSent,
+                OrderRejected() => l10n.liteRequestDeclinedSent,
+                OrderCompleted() => l10n.liteRequestMarkedCompleted,
+                _ => l10n.liteRequestCancelled,
+              },
+            ).ignore();
             context
                 .read<OrderBloc>()
                 .add(LoadOrderById(orderId: widget.orderId));
@@ -359,7 +393,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                               // BUG-30: someone else's order (the server
                               // answers 403) says so, not "an error".
                               state.code == AppErrorCode.forbidden
-                                  ? l10n.unauthorizedAccess
+                                  ? (Environment.lite
+                                      ? l10n.liteUnauthorizedRequest
+                                      : l10n.unauthorizedAccess)
                                   : localizeErrorCode(state.code, l10n),
                               key: const Key('order_detail_load_error'),
                               textAlign: TextAlign.center,
@@ -456,11 +492,23 @@ class _OrderDetailBody extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Text(
-            l10n.unauthorizedAccess,
+            Environment.lite
+                ? l10n.liteUnauthorizedRequest
+                : l10n.unauthorizedAccess,
             style: theme.textTheme.bodyLarge,
             textAlign: TextAlign.center,
           ),
         ),
+      );
+    }
+
+    // WC-281: a Lite request has its own, much shorter page.
+    if (Environment.lite) {
+      return _LiteRequestBody(
+        order: order,
+        userId: userId,
+        busy: busy,
+        onRefresh: onRefresh,
       );
     }
 
@@ -1541,7 +1589,11 @@ class _OrderHeader extends StatelessWidget {
             children: [
               Text(subtitle, style: muted),
               StatusChip(
-                label: orderStatusLabel(order.status, l10n),
+                label: orderStatusLabel(
+                  order.status,
+                  l10n,
+                  farmerView: isFarmer,
+                ),
                 kind: orderStatusKind(order.status),
                 icon: orderStatusIcon(order.status),
               ),
@@ -2486,6 +2538,14 @@ class _OrderContactSection extends StatelessWidget {
       );
     }
 
+    // WC-281 (lite-mode.md 1.1.0): a request carries no numbers before the
+    // farmer accepts. Until then the buyer calls through the reveal of the
+    // request's crop listing (same daily limit and refusals as on the
+    // listing), and the farmer has Message only.
+    final liteBeforeAccept =
+        Environment.lite && order.status == OrderStatus.created;
+    final buyerReveals = liteBeforeAccept && userId == order.buyerId;
+
     final truckerId = order.truckerId ?? '';
     final parties =
         <({String id, String name, String role, UserRole as, Key key})>[
@@ -2534,15 +2594,17 @@ class _OrderContactSection extends StatelessWidget {
                 partyRole: party.as,
                 // Call shows only once the server sent this party's
                 // number (ESC-48); until then the row offers Message.
-                canCall: orderPartyPhone(order, party.id) != null,
+                canCall:
+                    buyerReveals || orderPartyPhone(order, party.id) != null,
                 name: switch (partyDisplayName(party.name, l10n)) {
                   '' => party.role,
                   final shown => shown,
                 },
                 role: party.role,
                 divider: party != parties.last || truckerPending,
-                onOpen: () =>
-                    _openSheet(context, party.id, party.name, party.role),
+                onOpen: () => buyerReveals
+                    ? _revealFarmer(context)
+                    : _openSheet(context, party.id, party.name, party.role),
                 onMessage: () => _message(context, party.id, party.name),
               ),
             if (truckerPending)
@@ -2554,6 +2616,26 @@ class _OrderContactSection extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// The farmer's number from the request's crop listing. A screen above
+  /// may provide the repository (tests do); else the app's own.
+  void _revealFarmer(BuildContext context) {
+    ContactRevealRepository? provided;
+    try {
+      provided = context.read<ContactRevealRepository>();
+    } on ProviderNotFoundException {
+      provided = null;
+    }
+    revealListingContact(
+      context,
+      repository: provided ?? ContactRevealRepository(api: ApiClient()),
+      buyerId: userId,
+      listingType: ContactRevealRepository.cropListing,
+      listingId: order.listingId,
+      ownerName: order.farmerName,
+      onMessage: () => _message(context, order.farmerId, order.farmerName),
+    ).ignore();
   }
 
   void _openSheet(BuildContext context, String id, String name, String role) {
@@ -2853,6 +2935,423 @@ class _TransportFailureNotice extends StatelessWidget {
     return FwNoteBox.cream(
       icon: Icons.warning_amber,
       child: Text(text),
+    );
+  }
+}
+
+/// WC-281, `specs/contracts/lite-mode.md` section 2: a Lite request. What
+/// was asked and from whom, where it stands, how to reach the other person
+/// (from the moment it is sent) and the one or two things the viewer can do:
+/// the farmer answers a new request, the buyer withdraws it, and either side
+/// of an accepted request marks it as completed or cancels it. No money, no
+/// transport, no delivery.
+class _LiteRequestBody extends StatelessWidget {
+  final Order order;
+  final String userId;
+  final bool busy;
+  final Future<void> Function() onRefresh;
+
+  const _LiteRequestBody({
+    required this.order,
+    required this.userId,
+    required this.busy,
+    required this.onRefresh,
+  });
+
+  bool get _isFarmer => userId == order.farmerId;
+
+  /// An order made in the full app: shown, with nothing to do.
+  bool get _legacy => isLiteLegacyOrderStatus(order.status, lite: true);
+
+  /// Where the request stands, in a sentence.
+  String _note(AppLocalizations l10n) => switch (order.status) {
+        _ when _legacy => l10n.liteOlderOrderNote,
+        OrderStatus.created => _isFarmer
+            ? l10n.liteRequestCreatedFarmerNote
+            : l10n.liteRequestCreatedBuyerNote,
+        OrderStatus.accepted => l10n.liteRequestAcceptedNote,
+        OrderStatus.rejected => l10n.liteRequestRejectedNote,
+        OrderStatus.settled => l10n.liteRequestCompletedNote,
+        _ => switch (order.cancelReason) {
+            'request_expired' => l10n.liteRequestExpiredNote,
+            'request_closed_unconfirmed' =>
+              l10n.liteRequestClosedUnconfirmedNote,
+            'account_deleted' => l10n.liteRequestAccountDeletedNote,
+            _ => l10n.liteRequestCancelledNote,
+          },
+      };
+
+  Future<void> _decline(BuildContext context) async {
+    final l10n = AppLocalizations.of(context)!;
+    final bloc = context.read<OrderBloc>();
+    final reason = await showDeclineReasonSheet(
+      context,
+      warning: l10n.liteDeclineRequestNote,
+      reasons: farmerDeclineReasons,
+    );
+    if (reason == null || bloc.isClosed) return;
+    bloc.add(
+      RejectOrder(
+        orderId: order.orderId,
+        farmerId: userId,
+        declineReason: reason,
+      ),
+    );
+  }
+
+  /// Asks before a step that cannot be undone, then sends [event].
+  Future<void> _confirm(
+    BuildContext context, {
+    required String title,
+    required String body,
+    required OrderEvent event,
+    bool destructive = false,
+  }) async {
+    final l10n = AppLocalizations.of(context)!;
+    final bloc = context.read<OrderBloc>();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(l10n.liteKeepRequest),
+          ),
+          FilledButton(
+            key: const Key('lite_request_confirm'),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: destructive ? AppTheme.statusError : null,
+              foregroundColor: destructive ? Colors.white : null,
+              minimumSize: const Size(0, 48),
+            ),
+            child: Text(title),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || bloc.isClosed) return;
+    bloc.add(event);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final now = DateTime.now().toUtc();
+    final legacy = _legacy;
+    final answering = !legacy && canFarmerRespond(order, userId);
+    final mayComplete = !legacy && canCompleteOrder(order, userId);
+    final mayCancel = !legacy && canCancelOrder(order, userId, now);
+    final closed = legacy ||
+        order.status == OrderStatus.rejected ||
+        order.status == OrderStatus.cancelled;
+    final other = _isFarmer ? order.buyerName : order.farmerName;
+
+    final actions = <Widget>[
+      if (answering) ...[
+        FilledButton(
+          key: const Key('lite_request_accept'),
+          onPressed: busy
+              ? null
+              : () => context.read<OrderBloc>().add(
+                    AcceptOrder(orderId: order.orderId, farmerId: userId),
+                  ),
+          child: Text(l10n.acceptOrder),
+        ),
+        OutlinedButton(
+          key: const Key('lite_request_decline'),
+          onPressed: busy ? null : () => _decline(context),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppTheme.statusError,
+            side: const BorderSide(color: AppTheme.statusError),
+            minimumSize: const Size.fromHeight(48),
+          ),
+          // Lite says Decline everywhere.
+          child: Text(l10n.truckerDeclineRequest),
+        ),
+      ],
+      if (mayComplete)
+        FilledButton(
+          key: const Key('lite_request_complete'),
+          onPressed: busy
+              ? null
+              : () => _confirm(
+                    context,
+                    title: l10n.liteMarkCompleted,
+                    body: l10n.liteMarkCompletedConfirmBody,
+                    event: CompleteOrder(
+                      orderId: order.orderId,
+                      userId: userId,
+                    ),
+                  ),
+          child: Text(l10n.liteMarkCompleted),
+        ),
+      if (mayCancel)
+        OutlinedButton(
+          key: const Key('lite_request_cancel'),
+          onPressed: busy
+              ? null
+              : () => _confirm(
+                    context,
+                    title: l10n.liteCancelRequest,
+                    body: l10n.liteCancelRequestConfirmBody,
+                    event: CancelOrder(orderId: order.orderId, userId: userId),
+                    destructive: true,
+                  ),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppTheme.statusError,
+            side: const BorderSide(color: AppTheme.statusError),
+            minimumSize: const Size.fromHeight(48),
+          ),
+          child: Text(l10n.liteCancelRequest),
+        ),
+    ];
+
+    return Scaffold(
+      body: _OrderRefreshArea(
+        onRefresh: onRefresh,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: FwContentWidth(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _OrderHeader(
+                  order: order,
+                  userId: userId,
+                  farmerAnswering: false,
+                ),
+                if (busy)
+                  const LinearProgressIndicator(
+                    key: Key('order_detail_busy'),
+                    minHeight: 2,
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FwNoteBox(
+                        key: const Key('lite_request_note'),
+                        icon: closed
+                            ? Icons.info_outline
+                            : order.status == OrderStatus.settled
+                                ? Icons.check_circle_outline
+                                : Icons.schedule,
+                        child: Text(_note(l10n)),
+                      ),
+                      const SizedBox(height: 12),
+                      FwCard(
+                        raised: true,
+                        padding: const EdgeInsets.all(18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            FwSectionLabel(l10n.liteRequestDetails),
+                            const SizedBox(height: 12),
+                            _FactRow(
+                              label: _isFarmer ? l10n.buyer : l10n.farmer,
+                              value: partyDisplayName(other, l10n),
+                            ),
+                            const SizedBox(height: 9),
+                            _FactRow(
+                              label: l10n.detailPrice,
+                              value: '${formatEtbAmount(order.pricePerUnit)} '
+                                  '${l10n.etbPerKg}',
+                            ),
+                            const SizedBox(height: 9),
+                            _FactRow(
+                              label: l10n.liteEstimatedValue,
+                              value: l10n.etbCurrency(
+                                formatEtbAmount(
+                                  order.quantity * order.pricePerUnit,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _LiteRequestTimeline(order: order),
+                      const SizedBox(height: 12),
+                      // Call and Message, from the moment it is sent. An
+                      // older order has neither, and no escrow note.
+                      if (!legacy)
+                        _OrderContactSection(order: order, userId: userId),
+                      if (order.status == OrderStatus.settled) ...[
+                        if (_isFarmer)
+                          _LiteRateBuyer(order: order)
+                        else
+                          RateCounterpartiesSection(
+                            orderId: order.orderId,
+                            buyerId: userId,
+                            farmerId: order.farmerId,
+                            farmerName: order.farmerName,
+                          ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (!closed)
+                        Text(
+                          l10n.liteDisclaimer,
+                          key: const Key('lite_disclaimer'),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            height: 1.5,
+                            color: AppTheme.slate,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      bottomNavigationBar:
+          actions.isEmpty ? null : FwBottomActions(children: actions),
+    );
+  }
+}
+
+/// The three steps of a request: sent, answered, completed. A request that
+/// ended early stops at the step it reached.
+class _LiteRequestTimeline extends StatelessWidget {
+  final Order order;
+
+  const _LiteRequestTimeline({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final status = order.status;
+    final answered = status == OrderStatus.accepted ||
+        status == OrderStatus.rejected ||
+        status == OrderStatus.settled;
+    final steps = <(String, bool)>[
+      (l10n.liteTimelineSent, true),
+      (l10n.liteTimelineAnswered, answered),
+      (l10n.liteTimelineCompleted, status == OrderStatus.settled),
+    ];
+    return FwCard(
+      key: const Key('lite_request_timeline'),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      child: Column(
+        children: [
+          for (final (label, done) in steps)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                children: [
+                  Icon(
+                    done ? Icons.check_circle : Icons.radio_button_unchecked,
+                    size: 20,
+                    color: done ? context.roleColors.primary : AppTheme.sketch,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: done ? FontWeight.w700 : FontWeight.w500,
+                        color: done ? AppTheme.ink : AppTheme.slate,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The farmer rates the buyer of a completed request (lite-mode.md section
+/// 2: ratings go both ways between buyer and farmer). Nothing while the
+/// rating state is unread, a "Rated" line once given.
+class _LiteRateBuyer extends StatefulWidget {
+  final Order order;
+
+  const _LiteRateBuyer({required this.order});
+
+  @override
+  State<_LiteRateBuyer> createState() => _LiteRateBuyerState();
+}
+
+class _LiteRateBuyerState extends State<_LiteRateBuyer> {
+  bool? _rated;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    bool rated;
+    try {
+      rated = await context.read<RatingBloc>().repository.hasRated(
+            orderId: widget.order.orderId,
+            rateeId: widget.order.buyerId,
+          );
+    } on Object {
+      // No rating side above this screen, or the read failed: offer nothing.
+      return;
+    }
+    if (mounted) setState(() => _rated = rated);
+  }
+
+  Future<void> _rate() async {
+    final l10n = AppLocalizations.of(context)!;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => BlocProvider.value(
+        value: context.read<RatingBloc>(),
+        child: RateCounterpartyDialog(
+          orderId: widget.order.orderId,
+          raterId: widget.order.farmerId,
+          rateeId: widget.order.buyerId,
+          rateeRole: 'buyer',
+          rateeName: partyDisplayName(widget.order.buyerName, l10n),
+        ),
+      ),
+    );
+    if (result == true) await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final rated = _rated;
+    if (rated == null || widget.order.buyerName == deletedUserSentinel) {
+      return const SizedBox.shrink();
+    }
+    if (rated) {
+      return Row(
+        children: [
+          const Icon(
+            Icons.check_circle,
+            color: AppTheme.statusSuccess,
+            size: 18,
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(l10n.alreadyRated)),
+        ],
+      );
+    }
+    return FilledButton.icon(
+      key: const Key('lite_rate_buyer'),
+      style: FilledButton.styleFrom(
+        backgroundColor: AppTheme.ink,
+        foregroundColor: Colors.white,
+      ),
+      onPressed: _rate,
+      icon: const Icon(Icons.star_outline),
+      label: Text(l10n.liteRateBuyer),
     );
   }
 }

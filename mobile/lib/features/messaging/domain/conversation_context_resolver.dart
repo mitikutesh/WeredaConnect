@@ -1,3 +1,4 @@
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_commitment.dart';
 import 'package:wereda_connect/core/models/order_status_sets.dart';
@@ -101,9 +102,21 @@ abstract class ConversationContextResolver {
     String counterpartId,
   ) async {
     if (contextType == 'crop' || contextType == 'trip') {
+      // WC-281 (lite-mode.md section 4): a Lite listing thread takes
+      // messages. Only a buyer has a way to start one, and its owner only
+      // sees it once the buyer wrote; the server refuses anything else
+      // (MESSAGE_FORBIDDEN). The number is revealed from the listing.
+      if (Environment.lite) return const ConversationContact(open: true);
       return const ConversationContact(
         open: false,
         closedReason: ContactClosedReason.beforePayment,
+      );
+    }
+    // WC-281: Lite has no deliveries; a delivery thread stays closed.
+    if (Environment.lite && contextType == 'delivery') {
+      return const ConversationContact(
+        open: false,
+        closedReason: ContactClosedReason.closed,
       );
     }
     try {
@@ -118,6 +131,14 @@ abstract class ConversationContextResolver {
         return ConversationContact(
           open: true,
           phone: orderPartyPhone(order, counterpartId),
+        );
+      }
+      // WC-281: a Lite request is open from the start; one that is not
+      // open was rejected or cancelled.
+      if (Environment.lite) {
+        return const ConversationContact(
+          open: false,
+          closedReason: ContactClosedReason.closed,
         );
       }
       return ConversationContact(

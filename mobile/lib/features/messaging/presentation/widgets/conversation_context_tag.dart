@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/features/crop_listing/domain/models/crop_type.dart';
 import 'package:wereda_connect/features/messaging/domain/conversation_context_resolver.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
@@ -26,9 +27,10 @@ String conversationContextLabel(
       return l10n.messageContextTrip;
     case 'order':
       final crop = _cropLabel(l10n, info);
-      return crop == null
-          ? l10n.messageContextOrder
-          : '${l10n.messageContextOrder} • $crop';
+      // A Lite order is a request.
+      final order =
+          Environment.lite ? l10n.liteRequest : l10n.messageContextOrder;
+      return crop == null ? order : '$order • $crop';
     case 'delivery':
       final crop = _cropLabel(l10n, info);
       return crop == null

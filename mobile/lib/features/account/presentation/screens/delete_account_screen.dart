@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
 import 'package:wereda_connect/core/sync/connectivity_monitor.dart';
 import 'package:wereda_connect/features/account/data/repositories/account_deletion_repository.dart';
@@ -212,10 +213,12 @@ class _DeleteAccountView extends StatelessWidget {
                             Icons.remove_circle_outline,
                             l10n.deleteAccountDeletedProfile,
                           ),
-                          _Bullet(
-                            Icons.remove_circle_outline,
-                            l10n.deleteAccountDeletedFayda,
-                          ),
+                          // Lite accounts have no Fayda link to remove.
+                          if (!Environment.lite)
+                            _Bullet(
+                              Icons.remove_circle_outline,
+                              l10n.deleteAccountDeletedFayda,
+                            ),
                           _Bullet(
                             Icons.remove_circle_outline,
                             l10n.deleteAccountDeletedListings,
@@ -244,12 +247,16 @@ class _DeleteAccountView extends StatelessWidget {
                         children: [
                           _Bullet(
                             Icons.inventory_2_outlined,
-                            l10n.deleteAccountKeptRecords,
+                            Environment.lite
+                                ? l10n.liteDeleteAccountKeptRecords
+                                : l10n.deleteAccountKeptRecords,
                           ),
                           Padding(
                             padding: const EdgeInsets.only(left: 32, top: 2),
                             child: Text(
-                              l10n.deleteAccountKeptReason,
+                              Environment.lite
+                                  ? l10n.liteDeleteAccountKeptReason
+                                  : l10n.deleteAccountKeptReason,
                               style: FwText.body.copyWith(
                                 color: AppTheme.inkSoft,
                               ),
@@ -350,7 +357,9 @@ class _BlockersCard extends StatelessWidget {
 
   static String _line(String type, int count, AppLocalizations l10n) =>
       switch (type) {
-        'order' => l10n.deleteAccountBlockerOrder(count),
+        'order' => Environment.lite
+            ? l10n.liteDeleteAccountBlockerRequest(count)
+            : l10n.deleteAccountBlockerOrder(count),
         'escrow' => l10n.deleteAccountBlockerEscrow(count),
         'delivery' => l10n.deleteAccountBlockerDelivery(count),
         'dispute' => l10n.deleteAccountBlockerDispute(count),
@@ -369,7 +378,9 @@ class _BlockersCard extends StatelessWidget {
     final id = target.id;
     final short = id.length > 8 ? id.substring(0, 8) : id;
     return switch (target.kind) {
-      DeletionBlockerKind.order => l10n.escrowOrderShort(short),
+      DeletionBlockerKind.order => Environment.lite
+          ? l10n.liteRequestShort(short)
+          : l10n.escrowOrderShort(short),
       DeletionBlockerKind.delivery => l10n.deliveryIdLabel(short),
     };
   }

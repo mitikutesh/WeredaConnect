@@ -2,12 +2,12 @@ name: Infrastructure Tests (CDK)
 
 on:
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, release/lite]
     paths:
       - 'infra/**'
       - '.github/workflows/infra-tests.yml'
   push:
-    branches: [main, develop]
+    branches: [main, develop, release/lite]
     paths:
       - 'infra/**'
   workflow_call:  # Allow this workflow to be called from pr-validation.yml

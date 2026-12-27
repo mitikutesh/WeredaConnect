@@ -1,3 +1,4 @@
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_check_in.dart';
@@ -88,8 +89,16 @@ String truckerResponseOf(Order order) {
       : CommitmentResponse.accepted;
 }
 
-bool _farmerDecides(OrderStatus status) =>
-    status == OrderStatus.funded || status == OrderStatus.awaitingTransport;
+bool _farmerDecides(OrderStatus status) => Environment.lite
+    ? status == OrderStatus.created
+    : status == OrderStatus.funded || status == OrderStatus.awaitingTransport;
+
+/// The status in which the farmer answers an order. The full app asks the
+/// farmer once the money is held (`funded`). A Lite request (WC-281,
+/// `specs/contracts/lite-mode.md` section 2) holds no money: the farmer
+/// answers it as soon as it is `created`.
+OrderStatus farmerAnswerableOrderStatus() =>
+    Environment.lite ? OrderStatus.created : OrderStatus.funded;
 
 /// The Orders filter of the orders waiting for [canFarmerRespond] (or
 /// [canTruckerRespond]): what Home's Pending Orders tile counts, so the two
@@ -98,7 +107,7 @@ const String ordersFilterYourTurn = 'yourTurn';
 
 /// Whether [userId] is this order's farmer and may accept or decline it now.
 bool canFarmerRespond(Order order, String userId) =>
-    order.status == OrderStatus.funded &&
+    order.status == farmerAnswerableOrderStatus() &&
     userId == order.farmerId &&
     farmerResponseOf(order) == CommitmentResponse.pending;
 
@@ -166,8 +175,18 @@ const Set<OrderStatus> buyerCancellableOrderStatuses = {
 /// - the farmer: after the transport fell through (no penalty), or an
 ///   accepted order before pickup on a server with commitments (counts
 ///   against the farmer; the server asks for a fresh sign-in).
+///
+/// Lite: the buyer withdraws a `created` request; the buyer or the farmer
+/// cancels an `accepted` one (no deadline, no penalty).
 bool canCancelOrder(Order order, String userId, DateTime nowUtc) {
   if (userId.isEmpty) return false;
+  if (Environment.lite) {
+    if (userId == order.buyerId) {
+      return order.status == OrderStatus.created ||
+          order.status == OrderStatus.accepted;
+    }
+    return userId == order.farmerId && order.status == OrderStatus.accepted;
+  }
   if (userId == order.buyerId) {
     return buyerCancellableOrderStatuses.contains(order.status) ||
         (order.status == OrderStatus.funded && !orderUsesCommitments(order)) ||
@@ -179,6 +198,15 @@ bool canCancelOrder(Order order, String userId, DateTime nowUtc) {
   }
   return false;
 }
+
+/// Lite only: whether [userId] (the buyer or the farmer) may mark an
+/// `accepted` request as completed, which moves it to `settled`. It means
+/// "we completed the deal"; no money moves.
+bool canCompleteOrder(Order order, String userId) =>
+    Environment.lite &&
+    userId.isNotEmpty &&
+    order.status == OrderStatus.accepted &&
+    (userId == order.buyerId || userId == order.farmerId);
 
 /// Throws [OrderCancelNotAllowedException] unless [canCancelOrder].
 void checkOrderCancelAllowed(Order order, String userId, DateTime nowUtc) {

@@ -112,6 +112,13 @@ public interface IAccountDeletionRepository
     /// </summary>
     Task<bool> TryCancelUnpaidOrderAsync(Dictionary<string, object> order, string now);
 
+    /// <summary>
+    /// WC-281 (lite-mode.md section 2): cancel an open request as the system
+    /// (<c>cancelReason = account_deleted</c>, <c>cancelledBy = system</c>), only while it is
+    /// <c>created</c> or <c>accepted</c> at the version read. False on a lost condition.
+    /// </summary>
+    Task<bool> TryCancelRequestAsync(Dictionary<string, object> order, string now);
+
     // ── step 10: per-table policy ──
 
     /// <summary>The user's copied names on the order become the sentinel. True when it wrote.</summary>

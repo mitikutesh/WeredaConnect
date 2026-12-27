@@ -195,6 +195,17 @@ class CancelOrder extends OrderEvent {
   List<Object?> get props => [orderId, userId, reason];
 }
 
+/// Lite: the buyer or the farmer marks an accepted request as completed.
+class CompleteOrder extends OrderEvent {
+  final String orderId;
+  final String userId;
+
+  const CompleteOrder({required this.orderId, required this.userId});
+
+  @override
+  List<Object?> get props => [orderId, userId];
+}
+
 /// LT-12: the buyer adds, changes or clears (null or blank) the drop-off
 /// landmark of an order before pickup.
 class UpdateDropoffNote extends OrderEvent {

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/trip_capacity.dart';
 import 'package:wereda_connect/core/models/trip_departure.dart';
 import 'package:wereda_connect/core/utils/date_locale.dart';
@@ -27,6 +28,8 @@ import 'package:wereda_connect/core/models/place.dart';
 import 'package:wereda_connect/core/utils/etb_format.dart';
 import 'package:wereda_connect/core/utils/party_name.dart';
 import 'package:wereda_connect/features/buyer/presentation/widgets/suggested_trip_card.dart';
+import 'package:wereda_connect/features/contact/data/contact_reveal_repository.dart';
+import 'package:wereda_connect/features/contact/presentation/listing_contact_actions.dart';
 import 'package:wereda_connect/features/crop_listing/domain/models/crop_type.dart';
 import 'package:wereda_connect/features/crop_listing/presentation/bloc/crop_listing_bloc.dart';
 import 'package:wereda_connect/features/crop_listing/presentation/bloc/crop_listing_event.dart';
@@ -123,8 +126,11 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _pickPreselectedTrip();
-    if (widget.currentUserRole == UserRole.buyer &&
+    // WC-281: a Lite request carries no transport, so no truck is chosen
+    // or suggested here.
+    if (!Environment.lite) _pickPreselectedTrip();
+    if (!Environment.lite &&
+        widget.currentUserRole == UserRole.buyer &&
         widget.deliveryWoreda != null) {
       _loadSuggestedTrips();
     }
@@ -400,7 +406,8 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
     final l10n = AppLocalizations.of(context)!;
     final cropType = CropType.fromKey(_listing.cropType);
     final isBuyer = widget.currentUserRole == UserRole.buyer;
-    final showTransport = isBuyer && widget.deliveryWoreda != null;
+    final lite = Environment.lite;
+    final showTransport = !lite && isBuyer && widget.deliveryWoreda != null;
 
     return Scaffold(
       body: SafeArea(
@@ -519,16 +526,32 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
 
                   if (isBuyer) ...[
                     const SizedBox(height: 16),
-                    // ESC-48: no contact before the money is held. The buyer
-                    // reaches the farmer from the order once accepted.
-                    Text(
-                      l10n.contactAfterEscrowNote,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        height: 1.4,
-                        color: AppTheme.slate,
+                    if (lite) ...[
+                      // WC-281: a Lite buyer calls or messages the farmer
+                      // straight from the listing (never on a listing of
+                      // their own). Only on an active listing: the server
+                      // refuses a first message and a reveal on any other.
+                      if (_listing.farmerId != widget.currentUserId &&
+                          _listing.status == ListingStatus.active)
+                        ListingContactActions(
+                          listingType: ContactRevealRepository.cropListing,
+                          listingId: _listing.listingId,
+                          ownerId: _listing.farmerId,
+                          ownerName: _listing.farmerName,
+                          buyerId: widget.currentUserId,
+                        ),
+                    ] else
+                      // ESC-48: no contact before the money is held. The
+                      // buyer reaches the farmer from the order once
+                      // accepted.
+                      Text(
+                        l10n.contactAfterEscrowNote,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          height: 1.4,
+                          color: AppTheme.slate,
+                        ),
                       ),
-                    ),
                     // FUP-67: a buyer reports what no check can catch (a
                     // number in a voice note or a photo, a scam).
                     if (_listing.farmerId != widget.currentUserId) ...[
@@ -779,7 +802,9 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
         SnackBar(
           content: Text(
             reread
-                ? l10n.editListingChanged
+                ? (Environment.lite
+                    ? l10n.liteEditListingChanged
+                    : l10n.editListingChanged)
                 : localizeErrorCode(AppErrorCode.network, l10n),
           ),
         ),
@@ -860,7 +885,10 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final bloc = context.read<CropListingBloc>();
     setState(() => _deleting = true);
-    final ordersInProgress = await _hasOrdersInProgress();
+    // WC-281: no money rides on a Lite request, so one never keeps a
+    // listing from being removed (the server ends its open requests).
+    final ordersInProgress =
+        Environment.lite ? false : await _hasOrdersInProgress();
     if (!mounted) return;
     if (ordersInProgress != false) {
       setState(() => _deleting = false);
@@ -939,6 +967,18 @@ class _CropListingDetailScreenState extends State<CropListingDetailScreen> {
       case UserRole.trucker:
         return null;
       case UserRole.buyer:
+        if (Environment.lite) {
+          // WC-281: one action, a request with no transport and no money.
+          return FwBottomActions(
+            children: [
+              FilledButton(
+                key: const Key('crop_detail_place_order'),
+                onPressed: () => _openPlaceOrder(),
+                child: Text(l10n.liteSendRequest),
+              ),
+            ],
+          );
+        }
         final withTransport =
             widget.deliveryWoreda != null && _selectedTrip != null;
         return FwBottomActions(
@@ -1337,15 +1377,20 @@ class _FarmerCardState extends State<_FarmerCard> {
                       if (_reputation.isPresent && reliability != null) ...[
                         const SizedBox(height: 2),
                         Text(
-                          l10n.reputationReliability('$reliability'),
+                          Environment.lite
+                              ? l10n.liteReputationReliability('$reliability')
+                              : l10n.reputationReliability('$reliability'),
                           style: muted,
                         ),
                       ],
                       if (low) ...[
                         const SizedBox(height: 6),
                         const LowReputationPill(),
-                        const SizedBox(height: 4),
-                        Text(l10n.reputationLowInfo, style: muted),
+                        // "Paid orders" means nothing in Lite.
+                        if (!Environment.lite) ...[
+                          const SizedBox(height: 4),
+                          Text(l10n.reputationLowInfo, style: muted),
+                        ],
                       ],
                       if (_reputation.isPresent && asOf != null) ...[
                         const SizedBox(height: 2),
