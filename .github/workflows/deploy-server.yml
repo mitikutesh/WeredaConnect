@@ -44,6 +44,10 @@ jobs:
     name: Build AOT & Deploy Server
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # WC-281: while the Lite release (branch release/lite) runs on dev, the repository variable
+    # DEV_AUTO_DEPLOY_PAUSED=true stops a push to main from deploying the full app over it.
+    # A manual run (workflow_dispatch) is never paused. Unset or any other value: as before.
+    if: ${{ github.event_name != 'push' || vars.DEV_AUTO_DEPLOY_PAUSED != 'true' }}
     environment: ${{ github.event.inputs.environment || 'dev' }}
 
     permissions:

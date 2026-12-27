@@ -3268,7 +3268,7 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get appUpdateBannerStoreHint =>
-      'መደብሩ ካልተከፈተ ወይም መተግበሪያውን ካላሳየ፣ የቅርብ ጊዜውን WeredaConnect መተግበሪያውን ካገኙበት ቦታ ያግኙ።';
+      'ያዘምኑ የቅርብ ጊዜውን WeredaConnect ከWeredaConnect ድረ-ገጽ ያወርዳል። ለመጫን የወረደውን ፋይል ይክፈቱ።';
 
   @override
   String get appUpdateReloadFailed =>

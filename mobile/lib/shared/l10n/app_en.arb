@@ -3989,15 +3989,15 @@
   },
   "appUpdateBannerUpdate": "Update",
   "@appUpdateBannerUpdate": {
-    "description": "FUP-75: the update banner's button on the phone; opens the app's store page"
+    "description": "FUP-75: the update banner's button on the phone; downloads the latest app from the WeredaConnect website (WC-280)"
   },
   "appUpdateBannerReload": "Reload page",
   "@appUpdateBannerReload": {
     "description": "FUP-75: the update banner's button on the web app; reloads the page with the latest version"
   },
-  "appUpdateBannerStoreHint": "If the store does not open or does not show the app, get the latest WeredaConnect from where you got it.",
+  "appUpdateBannerStoreHint": "Update downloads the latest WeredaConnect from the WeredaConnect website. Open the downloaded file to install it.",
   "@appUpdateBannerStoreHint": {
-    "description": "FUP-75: second line of the update banner on the phone, under the message. The Play listing is not live yet, so the Update button may land on a page without the app"
+    "description": "FUP-75, WC-280: second line of the update banner on the phone, under the message. The Update button opens the APK on the WeredaConnect website in the browser; the user then opens the downloaded file to install it"
   },
   "appUpdateReloadFailed": "Could not get the latest version. Check your connection and try again.",
   "@appUpdateReloadFailed": {

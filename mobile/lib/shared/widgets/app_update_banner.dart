@@ -8,7 +8,7 @@ import 'package:wereda_connect/core/security/security_events.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
 
-/// Opens the store or reloads the page; true when it went.
+/// Opens the APK download or reloads the page; true when it went.
 typedef AppUpdateAction = Future<bool> Function();
 
 /// The "update the app" banner above the signed-in shell's screens (FUP-75).
@@ -21,9 +21,11 @@ typedef AppUpdateAction = Future<bool> Function();
 /// back a flag kept by an earlier run on the same build
 /// ([SecurityEvents.restoreAppUpdateRequired]).
 ///
-/// On the phone the button opens the store page, and a second line says
-/// where else to get the app (the Play listing is not live yet, FUP-242, so
-/// the page may not show it whatever the launch returns). On web the button
+/// On the phone the button opens the latest APK of the build's environment
+/// in the browser, which downloads it ([openAppDownload], WC-280), and a
+/// second line says to open the downloaded file to install it. When nothing
+/// can open the address, nothing changes and the banner stays. On web the
+/// button
 /// reloads the latest app ([reloadLatestWebApp]); when that cannot happen
 /// (offline) nothing changes and a snackbar says so.
 ///
@@ -33,7 +35,7 @@ class AppUpdateBanner extends StatefulWidget {
   const AppUpdateBanner({
     required this.child,
     this.events,
-    this.openStore = openAppStorePage,
+    this.openDownload = openAppDownload,
     this.reloadWeb = reloadLatestWebApp,
     this.isWeb = kIsWeb,
     super.key,
@@ -45,7 +47,7 @@ class AppUpdateBanner extends StatefulWidget {
   final SecurityEvents? events;
 
   /// The phone's button (tests inject one).
-  final AppUpdateAction openStore;
+  final AppUpdateAction openDownload;
 
   /// The web button (tests inject one).
   final AppUpdateAction reloadWeb;
@@ -86,8 +88,9 @@ class _AppUpdateBannerState extends State<AppUpdateBanner> {
 
   Future<void> _onPressed() async {
     if (!widget.isWeb) {
-      // The second line covers a store page that does not show the app.
-      await widget.openStore();
+      // The browser downloads the APK; the second line says how to install
+      // it. Nothing to open it (offline, no browser): the banner stays.
+      await widget.openDownload();
       return;
     }
     final messenger = ScaffoldMessenger.maybeOf(context);
