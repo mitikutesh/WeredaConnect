@@ -1,4 +1,6 @@
+import { execFile } from 'child_process';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as cdk from 'aws-cdk-lib';
 import { Annotations, Match, Template } from 'aws-cdk-lib/assertions';
@@ -20,10 +22,16 @@ type TemplateJson = {
   Outputs?: Record<string, unknown>;
 };
 
+/**
+ * What a test reads of one synthesized app: the two templates (plain JSON) and the error annotations
+ * of the API stack. It holds no construct, so the app and its whole tree can be collected as soon as
+ * `build` returns: an ApiStack tree is large, and the unit job runs under Node's default heap.
+ */
 interface Built {
   api: TemplateJson;
-  apiStack: ApiStack;
   database: TemplateJson;
+  /** The messages of the error annotations on the API stack. */
+  errors: string[];
 }
 
 /** Each build is its own app with the same stack ids, so two templates differ only by their config. */
@@ -65,8 +73,10 @@ function build(envConfig: EnvironmentConfig): Built {
   const assembly = app.synth();
   return {
     api: assembly.getStackByName(apiStack.stackName).template as TemplateJson,
-    apiStack,
     database: assembly.getStackByName(db.stackName).template as TemplateJson,
+    errors: Annotations.fromStack(apiStack)
+      .findError('*', Match.anyValue())
+      .map((found) => String(found.entry.data)),
   };
 }
 
@@ -236,13 +246,105 @@ describe('WC-281: an unknown environment name never falls back to dev', () => {
   });
 });
 
+describe('WC-281: the CDK app itself (bin/wereda-connect.ts), run as `cdk synth` runs it', () => {
+  // The app is run in a child process, with the context `cdk -c name=value` would pass, so the real
+  // entry point decides and the heap it needs is not this worker's. The child reads environments.ts
+  // as it is on disk (no full-dev baseline there), so its dev is the dev this branch deploys.
+  const infraDir = path.join(__dirname, '..', '..');
+
+  interface AppRun {
+    code: number;
+    stderr: string;
+    /** The ids of the stacks in the cloud assembly; empty when the app failed. */
+    stacks: string[];
+  }
+
+  function runApp(context: Record<string, string>): Promise<AppRun> {
+    const outdir = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-lite-app-'));
+    return new Promise((resolve) => {
+      execFile(
+        process.execPath,
+        ['-r', 'ts-node/register', path.join('bin', 'wereda-connect.ts')],
+        {
+          cwd: infraDir,
+          env: {
+            ...process.env,
+            CI: 'true',
+            // Type errors are the linter's to find (npm run lint): the child only has to run the app.
+            TS_NODE_TRANSPILE_ONLY: 'true',
+            CDK_CONTEXT_JSON: JSON.stringify(context),
+            CDK_OUTDIR: outdir,
+            CDK_DEFAULT_ACCOUNT: '123456789012',
+            // Jest's own flags (coverage, heap size) are not the child's.
+            NODE_OPTIONS: '',
+          },
+          maxBuffer: 16 * 1024 * 1024,
+        },
+        (error, _stdout, stderr) => {
+          let stacks: string[] = [];
+          const manifest = path.join(outdir, 'manifest.json');
+          if (!error && fs.existsSync(manifest)) {
+            const artifacts = JSON.parse(fs.readFileSync(manifest, 'utf8')).artifacts as Record<
+              string,
+              { type: string }
+            >;
+            stacks = Object.entries(artifacts)
+              .filter(([, artifact]) => artifact.type === 'aws:cloudformation:stack')
+              .map(([id]) => id)
+              .sort();
+          }
+          fs.rmSync(outdir, { recursive: true, force: true });
+          const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
+          resolve({ code, stderr, stacks });
+        },
+      );
+    });
+  }
+
+  let asDeployed: AppRun;
+  let monitoringAsked: AppRun;
+
+  beforeAll(async () => {
+    [asDeployed, monitoringAsked] = await Promise.all([
+      runApp({ environment: 'dev' }),
+      runApp({ environment: 'dev', monitoringEnabled: 'true' }),
+    ]);
+  }, 240_000);
+
+  test('the Lite dev app synthesizes, and without the Monitoring stack', () => {
+    expect([asDeployed.code, asDeployed.stderr.split('\n').filter((line) => /Error/.test(line))]).toEqual([0, []]);
+    expect(asDeployed.stacks).toEqual([
+      'WeredaConnect-dev-API',
+      'WeredaConnect-dev-Certificate',
+      'WeredaConnect-dev-Database',
+      'WeredaConnect-dev-GithubActions',
+      'WeredaConnect-dev-Web',
+    ]);
+    expect(asDeployed.stacks.filter((id) => /monitoring/i.test(id))).toEqual([]);
+  });
+
+  test('the Lite dev app refuses -c monitoringEnabled=true: it fails and writes no stack', () => {
+    expect(monitoringAsked.code).not.toBe(0);
+    expect(monitoringAsked.stderr).toContain(
+      "The Monitoring stack cannot be deployed while paymentsEnabled is false (environment 'dev')",
+    );
+    expect(monitoringAsked.stacks).toEqual([]);
+  });
+});
+
 describe('WC-281: the dev (Lite) API stack', () => {
   let lite: Built;
   let full: Built;
 
+  // Each of the two stacks is built once for the whole block and let go when it ends.
   beforeAll(() => {
     lite = build(deployedDevConfig);
     full = build(fullDevConfig);
+  });
+
+  afterAll(() => {
+    lite = undefined as unknown as Built;
+    full = undefined as unknown as Built;
   });
 
   test('has no escrow, escrow-cron, telebirr-webhook or Fayda Lambda', () => {
@@ -308,7 +410,7 @@ describe('WC-281: the dev (Lite) API stack', () => {
   });
 
   test('synthesizes without an error annotation', () => {
-    Annotations.fromStack(lite.apiStack).hasNoError('*', Match.anyValue());
+    expect(lite.errors).toEqual([]);
   });
 
   test('POST /contact/reveal is behind the mobile authorizer, on the sync Lambda', () => {
@@ -482,6 +584,10 @@ describe('WC-281: a stack that is not Lite is as before (staging)', () => {
     staging = build(environments['staging']);
   });
 
+  afterAll(() => {
+    staging = undefined as unknown as Built;
+  });
+
   test('has the escrow, escrow-cron and Fayda verify Lambdas', () => {
     const names = functionNames(staging.api);
     for (const suffix of ['escrow', 'escrow-cron', 'auth-fayda-verify']) {
@@ -565,23 +671,23 @@ describe('WC-281: each flag on its own', () => {
 
   test('production refuses either flag off', () => {
     for (const flags of [{ paymentsEnabled: false }, { faydaEnabled: false }]) {
-      const built = build({ ...environments['prod'], ...flags });
-      Annotations.fromStack(built.apiStack).hasError(
-        '*',
-        Match.stringLikeRegexp('paymentsEnabled and faydaEnabled cannot be false in a production environment'),
-      );
+      const { errors } = build({ ...environments['prod'], ...flags });
+      expect([flags, errors]).toEqual([
+        flags,
+        expect.arrayContaining([
+          expect.stringMatching(/paymentsEnabled and faydaEnabled cannot be false in a production environment/),
+        ]),
+      ]);
     }
-    Annotations.fromStack(build(environments['prod']).apiStack).hasNoError(
-      '*',
-      Match.stringLikeRegexp('paymentsEnabled and faydaEnabled'),
-    );
+    expect(build(environments['prod']).errors.filter((e) => /paymentsEnabled and faydaEnabled/.test(e))).toEqual([]);
   });
 
   test('the live Telebirr gateway is refused without payments', () => {
-    const built = build({ ...deployedDevConfig, enableTelebirrLive: true });
-    Annotations.fromStack(built.apiStack).hasError(
-      '*',
-      Match.stringLikeRegexp('enableTelebirrLive cannot be on while paymentsEnabled is false'),
+    const { errors } = build({ ...deployedDevConfig, enableTelebirrLive: true });
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/enableTelebirrLive cannot be on while paymentsEnabled is false/),
+      ]),
     );
   });
 });
@@ -677,6 +783,18 @@ describe('WC-281: the deploy workflows on the release/lite branch', () => {
     );
     const deployScript = fs.readFileSync(path.join(repo, 'scripts', 'deploy.sh'), 'utf8');
     expect(deployScript).toMatch(/if \[\[ "\$ENV" == "dev" \]\]; then\n  DART_DEFINES="\$DART_DEFINES --dart-define=LITE=true"/);
+  });
+
+  test('the dev admin build is a Lite build exactly while the dev config is Lite', () => {
+    expect(deployedDevConfig.paymentsEnabled === false && deployedDevConfig.faydaEnabled === false).toBe(true);
+    // The same test as the web app's LITE define: the string true for dev, false for staging and prod.
+    const lines = workflow('deploy-admin.yml')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => !line.startsWith('#') && line.includes('VITE_LITE'));
+    expect(lines).toEqual([
+      "VITE_LITE: ${{ (github.event.inputs.environment || 'dev') == 'dev' && 'true' || 'false' }}",
+    ]);
   });
 
   test('the admin e2e leaves the money routes out for a Lite stack', () => {
