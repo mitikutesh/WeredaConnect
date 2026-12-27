@@ -1346,9 +1346,15 @@ void main() {
         {'operationId': 'op-2', 'status': 'success'},
       ]);
 
-      await executor.executeBatch();
+      final result = await executor.executeBatch();
 
       expect(await syncQueue.getOperation('op-1'), isNull);
+      // Not a failure the user should see: no partial batch, no error kept.
+      expect(result.failed, 0);
+      expect(result.succeeded, 1);
+      expect(result.status, SyncBatchStatus.success);
+      expect(result.hasErrors, isFalse);
+      expect(result.operationErrors, isEmpty);
       // The rest of the queue went through.
       expect(
         (await syncQueue.getOperation('op-2'))!.status,

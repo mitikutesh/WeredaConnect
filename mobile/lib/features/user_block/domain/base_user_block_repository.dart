@@ -74,9 +74,22 @@ abstract class BaseUserBlockRepository {
   }) async =>
       (await _read(userId)).contains(otherUserId);
 
+  /// The blocks and unblocks of [userId] this device still has to send,
+  /// oldest first. The phone reads its sync queue; web sends at once and
+  /// has none.
+  @protected
+  Future<List<({String otherUserId, bool blocked})>> unsentChanges(
+    String userId,
+  ) async =>
+      const [];
+
   /// Reads the user's list from the server into the device. Best effort and
   /// silent: offline, or a profile without the list (the full app's server),
   /// leaves what the device holds.
+  ///
+  /// The server does not know a block or unblock made offline and not sent
+  /// yet, so those are applied again on top of its list: the menu keeps
+  /// saying "Unblock" while the block waits in the queue.
   Future<void> refresh(String userId) async {
     final api = _api;
     if (api == null) return;
@@ -89,7 +102,15 @@ abstract class BaseUserBlockRepository {
           : response;
       final ids = profile['blockedUserIds'];
       if (ids is! List) return;
-      await _write(userId, ids.whereType<String>().toSet());
+      final blocked = ids.whereType<String>().toSet();
+      for (final change in await unsentChanges(userId)) {
+        if (change.blocked) {
+          blocked.add(change.otherUserId);
+        } else {
+          blocked.remove(change.otherUserId);
+        }
+      }
+      await _write(userId, blocked);
     } on Object catch (e) {
       debugPrint('[UserBlock] refresh failed: $e');
     }
