@@ -193,4 +193,79 @@ public class LiteOrderCronTests
         _written["day-old"]["cancelReason"].ToString().Should().StartWith("Auto-cancelled: no payment");
         _written["day-old"].Should().NotContainKey("cancelledBy");
     }
+
+    // ===== one request that cannot be cancelled does not stop the run =====
+
+    [Fact]
+    public async Task AWriteThatThrows_IsCounted_AndTheOtherRequestsAreStillExpired()
+    {
+        Request("first", "created", TimeSpan.FromDays(8));
+        Request("broken", "created", TimeSpan.FromDays(8));
+        Request("last", "created", TimeSpan.FromDays(8));
+        Request("unconfirmed", "accepted", TimeSpan.FromDays(20), TimeSpan.FromDays(15));
+        _orders.UpdateAsync("broken", Arg.Any<Dictionary<string, object>>(), Arg.Any<int>())
+            .Returns<AuthResult<Dictionary<string, object>>>(_ => throw new InvalidOperationException("+251911000001 throttled"));
+
+        var response = await Lite().FunctionHandler(Run(), _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        response.Body.Should().Contain("\"expired\":\"2\"").And.Contain("\"closedUnconfirmed\":\"1\"")
+            .And.Contain("\"cancelled\":\"3\"").And.Contain("\"failed\":\"1\"");
+        _written.Keys.Should().BeEquivalentTo("first", "last", "unconfirmed");
+        var log = ((TestLambdaLogger)_context.Logger).Buffer.ToString();
+        log.Should().Contain(OrderCronFunction.LiteExpiryFailedToken).And.Contain("[InvalidOperationException]");
+        // The exception's text (it may quote a row) never reaches the log.
+        log.Should().NotContain("+251911000001").And.NotContain("throttled");
+    }
+
+    [Fact]
+    public async Task AStatusThatCannotBeRead_IsCounted_AndTheOtherStatusStillRuns()
+    {
+        Request("unconfirmed", "accepted", TimeSpan.FromDays(20), TimeSpan.FromDays(15));
+        _orders.QueryByStatusForCronAsync("created", Arg.Any<string?>())
+            .Returns<List<Dictionary<string, object>>>(_ => throw new InvalidOperationException("index unreachable"));
+
+        var response = await Lite().FunctionHandler(Run(), _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        response.Body.Should().Contain("\"closedUnconfirmed\":\"1\"").And.Contain("\"failed\":\"1\"");
+        _written.Keys.Should().BeEquivalentTo("unconfirmed");
+    }
+
+    [Fact]
+    public async Task ACleanRun_ReportsNoFailure()
+    {
+        Request("old", "created", TimeSpan.FromDays(8));
+
+        var response = await Lite().FunctionHandler(Run(), _context);
+
+        response.Body.Should().Contain("\"failed\":\"0\"");
+    }
+
+    // ===== 1.1.2: commitments are off in Lite whatever COMMITMENTS_ENABLED says =====
+
+    [Fact]
+    public void InLite_TheCommitmentWalkIsOff_WhateverTheVariableSays()
+    {
+        new OrderCronFunction(_orders, _audit) { PaymentsEnabled = false, CommitmentsEnabled = true }
+            .CommitmentsEnabled.Should().BeFalse();
+        new OrderCronFunction(_orders, _audit) { PaymentsEnabled = true, CommitmentsEnabled = true }
+            .CommitmentsEnabled.Should().BeTrue();
+        new OrderCronFunction(_orders, _audit) { PaymentsEnabled = true, CommitmentsEnabled = false }
+            .CommitmentsEnabled.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("commitment_deadlines")]
+    [InlineData("deadline_repair")]
+    public async Task InLite_TheCommitmentJobs_TouchNoOrder_EvenWithCommitmentsOn(string action)
+    {
+        var function = new OrderCronFunction(_orders, _audit) { PaymentsEnabled = false, CommitmentsEnabled = true };
+
+        var response = await function.FunctionHandler(
+            new APIGatewayProxyRequest { HttpMethod = "POST", Body = $"{{\"action\":\"{action}\"}}" }, _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        _orders.ReceivedCalls().Should().BeEmpty();
+    }
 }

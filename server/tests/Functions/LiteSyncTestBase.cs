@@ -53,6 +53,9 @@ public abstract class LiteSyncTestBase
 
     protected readonly Dictionary<string, UserDto> UserRows = new();
     protected readonly List<Dictionary<string, object>> Conversation = new();
+
+    /// <summary>The (conversation, user) writer markers the server wrote.</summary>
+    protected readonly HashSet<(string ConversationId, string UserId)> WriterMarkers = new();
     protected readonly List<ListingReportRow> WrittenReports = new();
     protected readonly List<Dictionary<string, object>> AuditRows = new();
 
@@ -127,10 +130,35 @@ public abstract class LiteSyncTestBase
             .Returns(call => (
                 Conversation.Where(m => m["conversationId"].ToString() == call.ArgAt<string>(0)).ToList(),
                 (Dictionary<string, AttributeValue>?)null));
-        Messages.QueryOldestInConversationAsync(Arg.Any<string>(), Arg.Any<int>())
-            .Returns(call => Conversation
-                .Where(m => m["conversationId"].ToString() == call.ArgAt<string>(0))
-                .Take(call.ArgAt<int>(1)).ToList());
+        // As the repository: the marker first, else the thread as its index sorts it (by the
+        // senders' createdAt), a bounded number of rows, marked when a message is found.
+        Messages.MarkConversationWriterAsync(Arg.Any<string>(), Arg.Any<string>())
+            .Returns(call =>
+            {
+                WriterMarkers.Add((call.ArgAt<string>(0), call.ArgAt<string>(1)));
+                return Task.CompletedTask;
+            });
+        Messages.HasWrittenInConversationAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>())
+            .Returns(call =>
+            {
+                var key = (call.ArgAt<string>(0), call.ArgAt<string>(1));
+                if (WriterMarkers.Contains(key))
+                {
+                    return true;
+                }
+
+                var found = Conversation
+                    .Where(m => m["conversationId"].ToString() == key.Item1)
+                    .OrderBy(m => m["createdAt"].ToString(), StringComparer.Ordinal)
+                    .Take(call.ArgAt<int>(2))
+                    .Any(m => m["senderId"].ToString() == key.Item2);
+                if (found)
+                {
+                    WriterMarkers.Add(key);
+                }
+
+                return found;
+            });
         Messages.HasRecentMessageFromAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>())
             .Returns(call => Conversation.Any(m => m["recipientId"].ToString() == call.ArgAt<string>(0)
                                                    && m["senderId"].ToString() == call.ArgAt<string>(1)));
@@ -188,12 +216,17 @@ public abstract class LiteSyncTestBase
         return order;
     }
 
-    /// <summary>A message already stored in a conversation.</summary>
-    protected void Stored(string contextType, string contextId, string senderId, string recipientId, string messageId = "msg-0")
+    /// <summary>
+    /// A message already stored in a conversation, with no writer marker (a thread from before the
+    /// markers). <paramref name="createdAt"/> is the sender's phone clock.
+    /// </summary>
+    protected void Stored(
+        string contextType, string contextId, string senderId, string recipientId, string messageId = "msg-0",
+        string createdAt = "2026-12-19T10:00:00Z")
         => Conversation.Add(new Dictionary<string, object>
         {
             { "messageId", messageId }, { "conversationId", ConversationId(contextType, contextId, senderId, recipientId) },
-            { "senderId", senderId }, { "recipientId", recipientId }, { "createdAt", "2026-12-19T10:00:00Z" }
+            { "senderId", senderId }, { "recipientId", recipientId }, { "createdAt", createdAt }
         });
 
     protected static string ConversationId(string contextType, string contextId, string a, string b)
@@ -203,15 +236,29 @@ public abstract class LiteSyncTestBase
         return $"{contextType}:{contextId}:{ids[0]}:{ids[1]}";
     }
 
+    /// <summary>The <c>reputationPenalties</c> flag of the function (the restriction gates); off unless a test sets it.</summary>
+    protected bool ReputationGates;
+
+    /// <summary>Restricts <paramref name="userId"/> (a reputation restriction with no end date yet).</summary>
+    protected void Restricted(string userId)
+        => UserRows[userId] = UserRows[userId] with
+        {
+            Reputation = new ReputationSnapshot { HasRestriction = true, RestrictionSince = Now.AddDays(-1) }
+        };
+
+    /// <summary>The fraud service of the function; null (no risk gate) unless a test sets it.</summary>
+    protected IFraudDetectionService? Fraud;
+
     protected SyncFunction Build(bool paymentsEnabled = false) =>
-        new(SyncMeta, Crops, Dynamo, TripsTable, DeliveriesTable,
+        new(SyncMeta, Crops, Dynamo, TripsTable, DeliveriesTable, fraudService: Fraud,
             userRepo: Users, orderRepo: Orders, escrowRepo: Escrows, ratingRepo: Ratings,
             transactionAuditRepo: Audit, messageRepo: Messages)
         {
             PaymentsEnabled = paymentsEnabled,
             ListingReportRepo = Reports,
             ReportRateLimits = Limits,
-            ReportClock = () => Now
+            ReportClock = () => Now,
+            ReputationGatesEnabled = ReputationGates
         };
 
     protected static SyncOperationRequest Op(
@@ -228,7 +275,8 @@ public abstract class LiteSyncTestBase
 
     protected static SyncOperationRequest MessageOp(
         string contextType, string contextId, string senderId, string recipientId,
-        string body = "Selam, is this still available?", string messageId = "msg-1")
+        string body = "Selam, is this still available?", string messageId = "msg-1",
+        string createdAt = "2026-12-20T09:30:00Z")
         => Op("message", messageId, "create", new Dictionary<string, object>
         {
             { "messageId", messageId },
@@ -238,7 +286,7 @@ public abstract class LiteSyncTestBase
             { "senderId", senderId },
             { "recipientId", recipientId },
             { "body", body },
-            { "createdAt", "2026-12-20T09:30:00Z" }
+            { "createdAt", createdAt }
         }, senderId);
 
     protected static SyncOperationRequest OrderUpdate(string caller, Dictionary<string, object> data)
@@ -269,6 +317,20 @@ public abstract class LiteSyncTestBase
         var response = await (function ?? Build()).FunctionHandler(SyncRequestOf(caller, role, operation), Context);
         response.StatusCode.Should().Be(200, response.Body);
         return JsonDocument.Parse(response.Body).RootElement.GetProperty("results")[0].Clone();
+    }
+
+    /// <summary>Puts <paramref name="userId"/> at the CRITICAL risk tier (a computed score).</summary>
+    protected void HeldForReview(string userId)
+    {
+        Fraud ??= Substitute.For<IFraudDetectionService>();
+        Fraud.GetUserRiskScoreAsync(Arg.Any<string>()).Returns(RiskScoreResult.Unscored(RiskScoreSource.Computed));
+        Fraud.GetUserRiskScoreAsync(userId).Returns(new RiskScoreResult
+        {
+            Score = 100,
+            EnforcementScore = 100,
+            Tier = RiskTier.Critical,
+            Source = RiskScoreSource.Computed
+        });
     }
 
     protected static string StatusOf(JsonElement result) => result.GetProperty("status").GetString()!;

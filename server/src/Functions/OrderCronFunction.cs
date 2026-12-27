@@ -76,8 +76,16 @@ public partial class OrderCronFunction
     /// <summary>
     /// ESC-15: the <c>COMMITMENTS_ENABLED</c> gate of the commitment walk. Defaults to the
     /// process-wide flag; a test sets it in the object initializer instead of toggling the static.
+    /// WC-281 (lite-mode.md 1.1.2): always off in Lite, whatever the variable says, so the
+    /// commitment walk and the deadline repair never move an order of the full app.
     /// </summary>
-    public bool CommitmentsEnabled { get; init; } = OrderCommitment.IsEnabled;
+    public bool CommitmentsEnabled
+    {
+        get => _commitmentsEnabled && PaymentsEnabled;
+        init => _commitmentsEnabled = value;
+    }
+
+    private readonly bool _commitmentsEnabled = OrderCommitment.IsEnabled;
 
     /// <summary>
     /// ESC-34: <c>pickupClassification</c>. On, an order stamped <c>pickupJudgement: pending</c> is judged

@@ -211,4 +211,66 @@ public class LiteAccountDeletionTests
             AccountDeletionPolicy.LiteOrderBlockerType(status, role, buyerPaymentEvidence: false, legacyMoney: false).Should().BeNull();
         }
     }
+
+    // ===== 1.1.2: an order of the full app that never took money is cancelled, not left open =====
+
+    [Theory]
+    [InlineData(BuyerId, "buyer", "pending_payment")]
+    [InlineData(FarmerId, "farmer", "pending_payment")]
+    [InlineData(BuyerId, "buyer", "payment_failed")]
+    [InlineData(FarmerId, "farmer", "payment_failed")]
+    public async Task AnUnpaidOrderOfTheFullApp_IsCancelledByTheDeletion(string userId, string role, string status)
+    {
+        AddUser(userId, role);
+        var order = AddRequest("order-unpaid", status);
+
+        var outcome = await Delete(userId);
+
+        outcome.Result.Should().Be(AccountDeletionResult.Completed);
+        outcome.Blockers.Should().BeEmpty();
+        order["status"].Should().Be("cancelled");
+        order["cancelReason"].Should().Be("account_deleted");
+        _repo.Count(nameof(IAccountDeletionRepository.TryCancelUnpaidOrderAsync)).Should().Be(1);
+        _repo.Count(nameof(IAccountDeletionRepository.TryCancelRequestAsync)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("pending_payment")]
+    [InlineData("payment_failed")]
+    public async Task AnOrderWithAVerifiedPayment_IsNeverCancelledByTheDeletion(string status)
+    {
+        AddUser(FarmerId, "farmer");
+        var order = AddRequest("order-paid", status);
+        order["paymentVerifiedAt"] = "2026-11-01T08:00:00Z";
+
+        await Delete(FarmerId);
+
+        order["status"].Should().Be(status);
+        _repo.Count(nameof(IAccountDeletionRepository.TryCancelUnpaidOrderAsync)).Should().Be(0);
+        _repo.Count(nameof(IAccountDeletionRepository.TryCancelRequestAsync)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("pending_payment", null, true)]
+    [InlineData("payment_failed", null, true)]
+    [InlineData("payment_failed", "cbeTransactionId", true)]
+    [InlineData("pending_payment", "telebirrMerchOrderId", true)]
+    [InlineData("pending_payment", "paymentVerifiedAt", false)]
+    [InlineData("payment_failed", "paymentVerifiedAt", false)]
+    [InlineData("payment_failed", "escrowId", false)]
+    [InlineData("payment_submitted", null, false)]
+    [InlineData("funded", null, false)]
+    [InlineData("accepted", null, false)]
+    [InlineData("created", null, false)]
+    [InlineData("settled", null, false)]
+    public void ARowIsLegacyUnpaid_OnlyBeforeAnyMoneyWasTaken(string status, string? mark, bool unpaid)
+    {
+        var order = new Dictionary<string, object> { ["orderId"] = "o", ["status"] = status };
+        if (mark != null)
+        {
+            order[mark] = "x";
+        }
+
+        LiteRequests.IsLegacyUnpaidOrder(order).Should().Be(unpaid);
+    }
 }

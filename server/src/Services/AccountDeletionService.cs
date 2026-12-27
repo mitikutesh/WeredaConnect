@@ -135,9 +135,17 @@ public sealed class AccountDeletionService
 
     private bool Lite => !PaymentsEnabled;
 
-    /// <summary>Whether step 8 cancels an order in this status.</summary>
-    private bool IsCancellable(string status)
-        => Lite ? AccountDeletionPolicy.IsOpenRequestStatus(status) : AccountDeletionPolicy.IsUnpaidOrderStatus(status);
+    /// <summary>
+    /// Whether step 8 cancels this order. In Lite: an open request, or an order of the full app that
+    /// never took money (lite-mode.md 1.1.2), which would otherwise stay open with a deleted party.
+    /// </summary>
+    private bool IsCancellable(Dictionary<string, object> order)
+    {
+        var status = AccountDeletionPolicy.Text(order, "status");
+        return Lite
+            ? AccountDeletionPolicy.IsOpenRequestStatus(status) || Helpers.LiteRequests.IsLegacyUnpaidOrder(order)
+            : AccountDeletionPolicy.IsUnpaidOrderStatus(status);
+    }
 
     private string? OrderBlockerType(Dictionary<string, object> order, string status, string role, bool evidence)
         => Lite
@@ -386,7 +394,7 @@ public sealed class AccountDeletionService
         var blockers = new List<AccountDeletionBlocker>();
         foreach (var row in await _repo.QueryOrdersAsync(user.UserId))
         {
-            if (!IsCancellable(AccountDeletionPolicy.Text(row.Item, "status")))
+            if (!IsCancellable(row.Item))
             {
                 continue;
             }
@@ -418,12 +426,13 @@ public sealed class AccountDeletionService
                     break;
                 }
 
-                if (!IsCancellable(status))
+                if (!IsCancellable(order))
                 {
                     break;
                 }
 
-                if (Lite
+                // An unpaid order of the full app keeps the full app's cancel (its status condition).
+                if (Lite && !Helpers.LiteRequests.IsLegacyUnpaidOrder(order)
                         ? await _repo.TryCancelRequestAsync(order, Iso(_clock()))
                         : await _repo.TryCancelUnpaidOrderAsync(order, Iso(_clock())))
                 {

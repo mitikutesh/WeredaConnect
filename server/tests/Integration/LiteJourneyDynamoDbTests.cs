@@ -1546,4 +1546,135 @@ public sealed class LiteJourneyDynamoDbTests : IClassFixture<LiteJourneyTables>,
         await PutLegacyOrderAsync(settled, "settled", _buyer, _farmer, ("paymentVerifiedAt", "2026-11-20T08:00:00.0000000Z"));
         Succeeded(await SyncAsync(_buyer, RatingOp(_buyer, _farmer, settled, 5)));
     }
+
+    // ══════════════════════════════════════════════
+    // 14. The owner's reply and the clocks of the two phones (1.1.2)
+    // ══════════════════════════════════════════════
+
+    private Task<JsonElement> SayAtAsync(Party from, Party to, string contextType, string contextId, string createdAt)
+    {
+        var op = MessageOp(from, to, contextType, contextId, "Selam");
+        op.Data!["createdAt"] = createdAt;
+        return SyncAsync(from, op);
+    }
+
+    /// <summary>The senders of a thread in the order its index holds it (by the phones' createdAt), oldest first.</summary>
+    private async Task<List<string>> SendersOldestFirstAsync(string conversationId)
+        => (await Ddb.QueryAsync(new QueryRequest
+        {
+            TableName = _t.Messages,
+            IndexName = "ConversationIdCreatedAtIndex",
+            KeyConditionExpression = "conversationId = :c",
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue> { [":c"] = new() { S = conversationId } },
+            ScanIndexForward = true
+        })).Items.Select(m => m["senderId"].S).ToList();
+
+    [LocalDynamoDbFact]
+    public async Task S14_TheOwnersReply_DoesNotDependOnTheClocksOfTheTwoPhones()
+    {
+        var teff = await ListCropAsync(_farmer, "teff", 500, 45.5);
+        var trip = await ListTripAsync(_trucker, "Adama", "Addis Ababa");
+
+        // The farmer's phone says 2001: every reply sorts before the buyer's first message.
+        Succeeded(await SayAsync(_buyer, _farmer, "crop", teff));
+        for (var i = 0; i < 35; i++)
+        {
+            Succeeded(await SayAtAsync(_farmer, _buyer, "crop", teff, $"2001-01-01T00:{i:00}:00.000Z"));
+        }
+
+        var cropSenders = await SendersOldestFirstAsync(ConversationId("crop", teff, _buyer, _farmer));
+        cropSenders.Should().HaveCount(36);
+        cropSenders.Take(35).Should().OnlyContain(id => id == _farmer.Id);
+
+        // The buyer's phone says 2031: their message sorts after every reply of the trucker.
+        Succeeded(await SayAtAsync(_buyer, _trucker, "trip", trip, "2031-06-01T08:00:00.000Z"));
+        for (var i = 0; i < 35; i++)
+        {
+            Succeeded(await SayAsync(_trucker, _buyer, "trip", trip, $"Reply {i}"));
+        }
+
+        var tripSenders = await SendersOldestFirstAsync(ConversationId("trip", trip, _buyer, _trucker));
+        tripSenders.Take(35).Should().OnlyContain(id => id == _trucker.Id);
+        tripSenders.Last().Should().Be(_buyer.Id);
+
+        // The marker is in no thread, inbox or sent list.
+        (await ThreadAsync(_buyer, ConversationId("crop", teff, _buyer, _farmer))).Should().OnlyContain(m => Text(m, "body") != null);
+        var pull = await MessageApi.FunctionHandler(
+            Call(_buyer, "GET", "/messages", query: new Dictionary<string, string> { { "since", "" } }), _context);
+        Json(pull).GetProperty("messages").GetArrayLength().Should().Be(72);
+
+        // A thread stored before the markers, the owner's rows first by more than a page: found, then marked.
+        var wheat = await ListCropAsync(_farmer2, "wheat", 300, 38);
+        var legacyThread = ConversationId("crop", wheat, _buyer2, _farmer2);
+        for (var i = 0; i < 120; i++)
+        {
+            (await Messages.CreateAsync(NewId("old"), LegacyMessage(_farmer2, _buyer2, legacyThread, wheat,
+                $"2001-01-01T{i / 60:00}:{i % 60:00}:00.000Z"))).IsSuccess.Should().BeTrue();
+        }
+
+        // Only the owner ever wrote here: the owner still cannot write to this buyer.
+        Refused(await SayAsync(_farmer2, _buyer2, "crop", wheat), "MESSAGE_FORBIDDEN");
+
+        (await Messages.CreateAsync(NewId("old"), LegacyMessage(_buyer2, _farmer2, legacyThread, wheat,
+            "2026-12-01T08:00:00.000Z"))).IsSuccess.Should().BeTrue();
+        (await Messages.HasWrittenInConversationAsync(legacyThread, _buyer2.Id, maxEvaluated: 100)).Should().BeFalse();
+        Succeeded(await SayAsync(_farmer2, _buyer2, "crop", wheat));
+        // Marked by the reply's check: the answer is now the one key read, whatever the bound.
+        (await Messages.HasWrittenInConversationAsync(legacyThread, _buyer2.Id, maxEvaluated: 1)).Should().BeTrue();
+    }
+
+    private static Dictionary<string, object> LegacyMessage(Party from, Party to, string conversationId, string cropId, string createdAt) => new()
+    {
+        { "conversationId", conversationId }, { "contextType", "crop" }, { "contextId", cropId },
+        { "senderId", from.Id }, { "recipientId", to.Id }, { "body", "Selam" }, { "createdAt", createdAt }
+    };
+
+    // ══════════════════════════════════════════════
+    // 15. An order of the full app that never took money (1.1.2)
+    // ══════════════════════════════════════════════
+
+    [LocalDynamoDbFact]
+    public async Task S15_AnUnpaidOrderOfTheFullApp_IsCancelledByItsBuyerOrByADeletion_AndMovesNowhereElse()
+    {
+        foreach (var status in new[] { "pending_payment", "payment_failed" })
+        {
+            var unpaid = NewId("legacy");
+            await PutLegacyOrderAsync(unpaid, status, _buyer, _farmer, ("cbeTransactionId", "FT20261120"));
+
+            Refused(await MoveRequestAsync(_farmer, unpaid, "accepted"), "ORDER_STATUS_NOT_AVAILABLE");
+            Refused(await MoveRequestAsync(_buyer, unpaid, "settled"), "ORDER_STATUS_NOT_AVAILABLE");
+            Refused(await MoveRequestAsync(_buyer, unpaid, "payment_submitted"), "ORDER_STATUS_NOT_AVAILABLE");
+            Refused(await MoveRequestAsync(_farmer, unpaid, "cancelled"), "ORDER_UNAUTHORIZED");
+            (await OrderRowAsync(unpaid))["status"].ToString().Should().Be(status);
+
+            Succeeded(await MoveRequestAsync(_buyer, unpaid, "cancelled"));
+            var row = await OrderRowAsync(unpaid);
+            row["status"].ToString().Should().Be("cancelled");
+            row["cancelledBy"].ToString().Should().Be("buyer");
+            row["version"].ToString().Should().Be("4");
+            row["orderTotal"].ToString().Should().Be("4725");
+
+            // With a verified payment the same status is money: nobody moves it.
+            var paid = NewId("legacy");
+            await PutLegacyOrderAsync(paid, status, _buyer, _farmer, ("paymentVerifiedAt", "2026-11-20T08:00:00.0000000Z"));
+            Refused(await MoveRequestAsync(_buyer, paid, "cancelled"), "ORDER_STATUS_NOT_AVAILABLE");
+            (await OrderRowAsync(paid))["status"].ToString().Should().Be(status);
+        }
+
+        // A deletion cancels the unpaid ones of the account instead of leaving them open.
+        var pending = NewId("legacy");
+        var failed = NewId("legacy");
+        await PutLegacyOrderAsync(pending, "pending_payment", _buyer2, _farmer2);
+        await PutLegacyOrderAsync(failed, "payment_failed", _buyer2, _farmer2);
+        var outcome = await Deletion.RequestAsync(_farmer2.Id, true, true,
+            new AuditContext { Actor = _farmer2.Id, IpAddress = "203.0.113.7", CorrelationId = $"corr15-{_run}" },
+            DeletionBudget.Unlimited, _context);
+        outcome.Result.Should().Be(AccountDeletionResult.Completed);
+        foreach (var orderId in new[] { pending, failed })
+        {
+            var row = await OrderRowAsync(orderId);
+            row["status"].ToString().Should().Be("cancelled");
+            row["cancelReason"].ToString().Should().Be("account_deleted");
+        }
+    }
 }
