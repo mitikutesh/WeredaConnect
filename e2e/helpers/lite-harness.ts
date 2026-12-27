@@ -52,9 +52,22 @@ export const test = base.extend<LiteFixtures>({
       path: logFile,
       contentType: "application/json",
     });
-    // Nothing may leave localhost, and the app must not call a route the
-    // Lite server does not have.
+    // Nothing may leave localhost.
     expect(fake.leaks, "requests that tried to leave localhost").toEqual([]);
+    // The Lite app must not call a route the Lite server does not have
+    // (escrow, Telebirr, Fayda, the admin money routes) or one the fake does
+    // not know. A spec that expects such a call names it in
+    // `fake.expectedUnhandled` and asserts on it itself. The full-mode fake
+    // (journey 14) is not a complete full server, so it is not held to this.
+    if (fake.mode === "lite") {
+      const unexpected = fake.unhandled.filter(
+        (call) => !fake.expectedUnhandled.some((expected) => expected.test(call)),
+      );
+      expect(
+        unexpected,
+        "calls to a route the Lite server does not have",
+      ).toEqual([]);
+    }
   },
 
   openAs: async ({ browser, fake }, use) => {

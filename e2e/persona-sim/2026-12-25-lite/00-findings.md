@@ -2,6 +2,8 @@
 
 The Lite web app used as a farmer, a trucker and a buyer with Playwright. Branch `lite/e2e-app-sim`, cut from `lite/mobile-lite-mode`. Nothing under `mobile/`, `server/`, `infra/`, `admin/` or `website/` was changed: bugs are recorded here, not fixed.
 
+Screenshots: the PNG files named in this report (`jNN-*.png`) are local run artifacts and are not committed (`e2e/.gitignore`). `cd e2e && npm run build:lite && npm run test:lite` writes them again to `e2e/persona-sim/2026-12-25-lite/screenshots/`.
+
 ## Rerun 2026-12-26 (after the fixes)
 
 Same journeys on `release/lite` merged into this branch (contract 1.1.1), both web builds rebuilt, the fake and the specs updated for the new behaviour. Everything below this section is the first run, kept as it was.
@@ -197,6 +199,6 @@ Not on the forbidden list, but wrong for Lite:
 
 ## Evidence
 
-- `screenshots/jNN-*.png`: one per key step, 101 files.
+- `screenshots/jNN-*.png`: one per key step. Local run artifacts, not committed: `npm run test:lite` (in `e2e/`) regenerates them.
 - `wording/wording-en.json`, `-am.json`, `-om.json`: screens read, forbidden words found, per language. `wording/screens-*.txt`: every screen's words.
 - `e2e/test-results/<test>/api-log.json` after a run: every call and the fake's answer (not committed).

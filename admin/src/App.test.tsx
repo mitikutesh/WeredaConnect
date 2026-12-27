@@ -47,6 +47,9 @@ const LITE_REMOVED: [string, string][] = [
   ["/transactions/order-1", "TransactionDetail"],
   ["/analytics", "Analytics"],
   ["/compliance", "Compliance"],
+  // The manual is the full-app one (escrow, payouts), so Lite does not serve it.
+  ["/manual", "Manual"],
+  ["/manual/getting-started", "Manual"],
 ];
 
 /** The pages both builds route. */
@@ -58,8 +61,6 @@ const KEPT: [string, string][] = [
   ["/users/user-1", "UserDetail"],
   ["/audit-log", "AuditLog"],
   ["/system-health", "SystemHealth"],
-  ["/manual", "Manual"],
-  ["/manual/getting-started", "Manual"],
 ];
 
 function pageAt(path: string): string | null {
