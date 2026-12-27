@@ -38,7 +38,8 @@ build on 8081.
 ## Output
 
 - `persona-sim/2026-12-25-lite/00-findings.md`: results and bugs of the run of 2026-12-25.
-- `persona-sim/2026-12-25-lite/screenshots/`: one PNG per key step (`jNN-...`).
+- `persona-sim/2026-12-25-lite/screenshots/`: one PNG per key step (`jNN-...`). Local run
+  artifacts, ignored by git (`e2e/.gitignore`): `npm run test:lite` writes them again.
 - `persona-sim/2026-12-25-lite/wording/`: what each screen said in each language,
   and the forbidden words found (written by journey 12).
 - `test-results/<test>/api-log.json`: every call the app made in a test and the fake's answer.
