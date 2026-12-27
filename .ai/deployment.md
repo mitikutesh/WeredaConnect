@@ -938,7 +938,16 @@ Prerequisites:
 - Owner approval for this deploy. It replaces the full app on dev.
 - Fresh AWS credentials for the dev account on the machine that runs step 1.
 - `release/lite` checked out and up to date, `npm ci` done in `infra/`.
-- A decision on main's dev auto-deploy (see the WARNING below) before step 1.
+- Main's dev auto-deploy paused (step 0). It needs the pause switch on main (PR #574) merged first.
+
+Step 0, pause main's dev auto-deploy (owner's decision, 2026-12-27). A repository variable; while it is
+`true`, a push to `main` skips the deploy job of `deploy-server.yml`, `deploy-webapp.yml` and
+`deploy-admin.yml`. A hand-started run is never paused:
+
+```bash
+export GH_TOKEN=$(gh auth token --user mitikutesh)
+gh variable set DEV_AUTO_DEPLOY_PAUSED --body true
+```
 
 Step 1, from `release/lite`, by hand. The dev deploy role trusts main only until this runs, so CI on
 `release/lite` cannot do it for itself:
@@ -980,12 +989,13 @@ It adds `POST /contact/reveal`.
 > `infra/**` (and `mobile/**`, `admin/**` for the web builds) redeploys the FULL app to dev: the escrow
 > and Fayda pieces come back, the Lite web builds are replaced, and the GithubActions stack resets the
 > role trust to main only, so the next dispatch from `release/lite` fails at "Configure AWS credentials".
-> While Lite runs on dev, main's dev auto-deploy must be paused, or step 1 run again after each deploy
-> from main (followed by step 2). How that is done is an owner decision that is still pending: do not
-> start a Lite deploy before it is made.
+> Step 0 prevents this. If `DEV_AUTO_DEPLOY_PAUSED` is not `true`, or the pause switch is not on main
+> yet, do not start a Lite deploy. A hand-started run from `main` to dev is not paused and has the
+> same effect: after one, run step 1 and step 2 again.
 
-Going back to the full app on dev: run the three deploy workflows from `main` (dispatch, or the next
-push). That also puts the role trust back to main only.
+Going back to the full app on dev: run the three deploy workflows from `main` by hand (dispatch,
+`deploy-server.yml` first; it also puts the role trust back to main only), then resume the auto-deploy
+with `gh variable delete DEV_AUTO_DEPLOY_PAUSED`. Pushes skipped while paused are not replayed.
 
 ---
 
