@@ -124,12 +124,128 @@ void main() {
       );
     });
 
+    Map<String, dynamic> serverList(List<String> ids) =>
+        {'userId': 'farmer-1', 'blockedUserIds': ids};
+
+    Future<void> markAll(Future<void> Function(String operationId) mark) async {
+      for (final op in await isar.syncOperations.where().findAll()) {
+        await mark(op.operationId);
+      }
+    }
+
+    test('a block queued offline survives a refresh', () async {
+      await repo.setBlocked(
+        userId: 'farmer-1',
+        otherUserId: 'buyer-9',
+        blocked: true,
+      );
+      // The server has not seen it yet.
+      when(() => api.get<Map<String, dynamic>>('/user/profile'))
+          .thenAnswer((_) async => serverList(['buyer-3']));
+
+      await repo.refresh('farmer-1');
+
+      expect(
+        await repo.isBlocked(userId: 'farmer-1', otherUserId: 'buyer-9'),
+        isTrue,
+      );
+      expect(
+        await repo.isBlocked(userId: 'farmer-1', otherUserId: 'buyer-3'),
+        isTrue,
+      );
+    });
+
+    test('an unblock queued offline survives a refresh', () async {
+      await repo.setBlocked(
+        userId: 'farmer-1',
+        otherUserId: 'buyer-9',
+        blocked: true,
+      );
+      await markAll(queue.markAsSynced);
+      await repo.setBlocked(
+        userId: 'farmer-1',
+        otherUserId: 'buyer-9',
+        blocked: false,
+      );
+      // The server still lists the user: the unblock has not gone out.
+      when(() => api.get<Map<String, dynamic>>('/user/profile'))
+          .thenAnswer((_) async => serverList(['buyer-9']));
+
+      await repo.refresh('farmer-1');
+
+      expect(
+        await repo.isBlocked(userId: 'farmer-1', otherUserId: 'buyer-9'),
+        isFalse,
+      );
+    });
+
+    test('a block then an unblock, both waiting: the last one stands',
+        () async {
+      await repo.setBlocked(
+        userId: 'farmer-1',
+        otherUserId: 'buyer-9',
+        blocked: true,
+      );
+      await repo.setBlocked(
+        userId: 'farmer-1',
+        otherUserId: 'buyer-9',
+        blocked: false,
+      );
+      when(() => api.get<Map<String, dynamic>>('/user/profile'))
+          .thenAnswer((_) async => serverList([]));
+
+      await repo.refresh('farmer-1');
+
+      expect(
+        await repo.isBlocked(userId: 'farmer-1', otherUserId: 'buyer-9'),
+        isFalse,
+      );
+    });
+
+    test('a block the server refused for good is not applied again', () async {
+      await repo.setBlocked(
+        userId: 'farmer-1',
+        otherUserId: 'buyer-9',
+        blocked: true,
+      );
+      await markAll(queue.markAsRejected);
+      when(() => api.get<Map<String, dynamic>>('/user/profile'))
+          .thenAnswer((_) async => serverList([]));
+
+      await repo.refresh('farmer-1');
+
+      expect(
+        await repo.isBlocked(userId: 'farmer-1', otherUserId: 'buyer-9'),
+        isFalse,
+      );
+    });
+
+    test("another user's queued block on the same phone is not applied",
+        () async {
+      await repo.setBlocked(
+        userId: 'farmer-2',
+        otherUserId: 'buyer-9',
+        blocked: true,
+      );
+      when(() => api.get<Map<String, dynamic>>('/user/profile'))
+          .thenAnswer((_) async => serverList([]));
+
+      await repo.refresh('farmer-1');
+
+      expect(
+        await repo.isBlocked(userId: 'farmer-1', otherUserId: 'buyer-9'),
+        isFalse,
+      );
+    });
+
     test('the server list replaces what the phone holds', () async {
       await repo.setBlocked(
         userId: 'farmer-1',
         otherUserId: 'buyer-9',
         blocked: true,
       );
+      // That block reached the server, which has since dropped it.
+      await markAll(queue.markAsSynced);
       when(() => api.get<Map<String, dynamic>>('/user/profile')).thenAnswer(
         (_) async => {
           'userId': 'farmer-1',

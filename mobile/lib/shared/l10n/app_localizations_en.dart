@@ -5503,6 +5503,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'Every farmer\'s listing, sorted by the best transport match.';
 
   @override
+  String liteMarketFootnote(String place) {
+    return 'Every farmer\'s listing, nearest to $place first.';
+  }
+
+  @override
+  String get liteMarketFootnoteNoPlace =>
+      'Every farmer\'s listing, newest first.';
+
+  @override
   String marketQuintalsLeft(String quantity) {
     return '$quantity quintals left';
   }

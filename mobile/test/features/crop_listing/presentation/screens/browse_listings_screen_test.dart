@@ -840,6 +840,87 @@ void main() {
       expect(bars.last.value, 0);
     });
 
+    // WC-281: a Lite request reserves no stock. The total is the listing's
+    // own quantity, and only the requests still open count: one waiting
+    // for the farmer and one accepted, never a completed, rejected or
+    // cancelled one.
+    testWidgets('Lite: My Crops cards count the open requests of the listing',
+        (tester) async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      when(() => authBloc.state).thenReturn(
+        const AuthAuthenticated(
+          userId: 'farmer-001',
+          tokens: _testTokens,
+          role: UserRole.farmer,
+        ),
+      );
+      final orderBloc = MockOrderBloc();
+      final orders = MockOrderRepository();
+      when(() => orderBloc.repository).thenReturn(orders);
+      when(() => orderBloc.state).thenReturn(const OrderInitial());
+      when(() => orderBloc.stream).thenAnswer((_) => const Stream.empty());
+      Order order(String listingId, double kg, OrderStatus status) => Order()
+        ..orderId = '$listingId-$kg-${status.name}'
+        ..listingId = listingId
+        ..buyerId = 'b'
+        ..farmerId = 'farmer-001'
+        ..cropType = 'teff'
+        ..quantity = kg
+        ..pricePerUnit = 40
+        ..totalPrice = kg * 40
+        ..status = status
+        ..createdAt = DateTime(2026, 10)
+        ..version = 1;
+      when(() => orders.getOrdersByFarmer('farmer-001')).thenAnswer(
+        (_) async => [
+          order('wheat', 200, OrderStatus.created), // waiting for the farmer
+          order('wheat', 100, OrderStatus.accepted),
+          order('wheat', 400, OrderStatus.settled), // completed
+          order('wheat', 500, OrderStatus.rejected),
+          order('wheat', 600, OrderStatus.cancelled),
+          order('wheat', 700, OrderStatus.funded), // an older full-app order
+          order('teff', 150, OrderStatus.created),
+          order('chickpea', 900, OrderStatus.settled),
+        ],
+      );
+      final wheat = _listing(id: 'wheat', farmerId: 'farmer-001')
+        ..quantity = 10;
+      final teff = _listing(id: 'teff', farmerId: 'farmer-001')..quantity = 6;
+      final chickpea = _listing(id: 'chickpea', farmerId: 'farmer-001')
+        ..quantity = 8;
+      loaded([wheat, teff, chickpea]);
+
+      await tester.pumpWidget(
+        buildTestWidget(ownerMode: true, orderBloc: orderBloc),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('300 of 1,000 kg requested (3 of 10 quintals)'),
+        findsOneWidget,
+      );
+      // A request the farmer has not answered is not "no requests yet".
+      expect(
+        find.text('150 of 600 kg requested (1.5 of 6 quintals)'),
+        findsOneWidget,
+      );
+      // Only a completed request: nothing is asked for any more.
+      expect(
+        find.text('800 kg (8 quintals) · no requests yet'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('ordered'), findsNothing);
+      final bars = tester
+          .widgetList<LinearProgressIndicator>(
+            find.byType(LinearProgressIndicator),
+          )
+          .toList();
+      expect(bars[0].value, closeTo(3 / 10, 1e-9));
+      expect(bars[1].value, closeTo(1.5 / 6, 1e-9));
+      expect(bars[2].value, 0);
+    });
+
     // MyCrops board: "Almaz Bekele · Meki" over "My Crops", and each card
     // says where and when it was listed instead of the farmer's own name.
     testWidgets('My Crops header and card lines', (tester) async {
@@ -923,6 +1004,228 @@ void main() {
       expect(find.textContaining('1,800 kg room'), findsOneWidget);
       expect(find.text('2 trips this week'), findsOneWidget);
       expect(find.text('No trip yet'), findsOneWidget);
+    });
+
+    // WC-281: Lite arranges no transport, so its market cards carry no
+    // transport pill, as its crop detail and match card carry none.
+    testWidgets('Lite: buyer cards have no transport pill', (tester) async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      when(() => authBloc.state).thenReturn(
+        const AuthAuthenticated(
+          userId: 'buyer-001',
+          tokens: _testTokens,
+          role: UserRole.buyer,
+          woreda: 'Addis Ababa',
+        ),
+      );
+      final tripBloc = MockTripListingBloc();
+      final trips = MockTripListingRepository();
+      when(() => tripBloc.repository).thenReturn(trips);
+      when(() => tripBloc.state).thenReturn(const TripListingInitial());
+      when(() => tripBloc.stream).thenAnswer((_) => const Stream.empty());
+      final today = DateTime.now().toUtc();
+      Trip trip(String id, String from) => Trip()
+        ..tripId = id
+        ..truckerId = 't1'
+        ..fromWoreda = from
+        ..toWoreda = 'Addis Ababa'
+        ..departureDate = today.add(const Duration(days: 1))
+        ..capacity = 50
+        ..remainingQuintals = 18
+        ..pricePerQuintal = 150
+        ..status = TripStatus.open
+        ..matchedListings = <String>[]
+        ..createdAt = today
+        ..updatedAt = today
+        ..version = 1;
+      when(
+        () => trips.getOpenTrips(
+          fromWoreda: any(named: 'fromWoreda'),
+          toWoreda: any(named: 'toWoreda'),
+        ),
+      ).thenAnswer(
+        (_) async =>
+            [trip('m1', 'Meki'), trip('k1', 'Koka'), trip('k2', 'Koka')],
+      );
+      loaded([
+        _listing(id: 'meki')..locationName = 'Meki',
+        _listing(id: 'koka')..locationName = 'Koka',
+        _listing(id: 'bichena')..locationName = 'Bichena',
+      ]);
+
+      await tester.pumpWidget(buildTestWidget(tripBloc: tripBloc));
+      await tester.pumpAndSettle();
+
+      // No trip is read for the Lite market.
+      verifyNever(
+        () => trips.getOpenTrips(
+          fromWoreda: any(named: 'fromWoreda'),
+          toWoreda: any(named: 'toWoreda'),
+        ),
+      );
+      // Every farmer's listing is still there.
+      expect(find.byType(ListingCard), findsNWidgets(3));
+      expect(find.textContaining(RegExp(r'^Transport ')), findsNothing);
+      expect(find.textContaining('kg room'), findsNothing);
+      expect(find.text('2 trips this week'), findsNothing);
+      expect(find.text('No trip yet'), findsNothing);
+      for (final card
+          in tester.widgetList<ListingCard>(find.byType(ListingCard))) {
+        expect(card.detail, isNull);
+        expect(card.detailHighlighted, isFalse);
+      }
+    });
+
+    // WC-281: the Lite market is sorted by nearness to the buyer's place,
+    // newest first among equally near ones, and says so. No transport.
+    group('Lite market order', () {
+      const points = {
+        'addis ababa': (9.0, 38.75),
+        'bishoftu': (8.75, 38.98),
+        'meki': (8.15, 38.82),
+        'hawassa': (7.05, 38.48),
+      };
+      Future<WoredaLocator> locator() async => (String woreda) {
+            final at = points[woreda.trim().toLowerCase()];
+            return at == null
+                ? null
+                : (LatLng()
+                  ..latitude = at.$1
+                  ..longitude = at.$2);
+          };
+
+      void buyerAt(String? woreda) => when(() => authBloc.state).thenReturn(
+            AuthAuthenticated(
+              userId: 'buyer-001',
+              tokens: _testTokens,
+              role: UserRole.buyer,
+              woreda: woreda,
+            ),
+          );
+
+      List<CropListing> market() => [
+            _listing(id: 'hawassa')
+              ..locationName = 'Hawassa'
+              ..createdAt = DateTime.utc(2026, 12, 5),
+            _listing(id: 'nowhere')
+              ..locationName = 'Somewhere unknown'
+              ..createdAt = DateTime.utc(2026, 12, 6),
+            _listing(id: 'meki-old')
+              ..locationName = 'Meki'
+              ..createdAt = DateTime.utc(2026, 12, 3),
+            _listing(id: 'bishoftu')
+              ..locationName = 'Bishoftu'
+              ..createdAt = DateTime.utc(2026, 12, 2),
+            _listing(id: 'meki-new')
+              ..locationName = 'Meki'
+              ..createdAt = DateTime.utc(2026, 12, 4),
+          ];
+
+      List<String> shownPlaces(WidgetTester tester) => [
+            for (final card
+                in tester.widgetList<ListingCard>(find.byType(ListingCard)))
+              card.location,
+          ];
+
+      testWidgets('with a place: nearest first, then newest, none lost',
+          (tester) async {
+        Environment.debugLiteOverride = true;
+        addTearDown(() => Environment.debugLiteOverride = null);
+        tester.view.physicalSize = const Size(1200, 6000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        buyerAt('Addis Ababa');
+        loaded(market());
+
+        await tester.pumpWidget(buildTestWidget(woredaLocator: locator));
+        await tester.pumpAndSettle();
+
+        expect(shownPlaces(tester), [
+          'Bishoftu',
+          'Meki',
+          'Meki',
+          'Hawassa',
+          'Somewhere unknown',
+        ]);
+        expect(
+          find.text("Every farmer's listing, nearest to Addis Ababa first."),
+          findsOneWidget,
+        );
+        expect(find.textContaining('transport'), findsNothing);
+        expect(find.textContaining('best match'), findsNothing);
+      });
+
+      for (final woreda in [null, 'A place nobody mapped']) {
+        testWidgets('place ${woreda ?? 'not set'}: newest first',
+            (tester) async {
+          Environment.debugLiteOverride = true;
+          addTearDown(() => Environment.debugLiteOverride = null);
+          tester.view.physicalSize = const Size(1200, 6000);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          buyerAt(woreda);
+          loaded(market());
+
+          await tester.pumpWidget(buildTestWidget(woredaLocator: locator));
+          await tester.pumpAndSettle();
+
+          expect(shownPlaces(tester), [
+            'Somewhere unknown',
+            'Hawassa',
+            'Meki',
+            'Meki',
+            'Bishoftu',
+          ]);
+          expect(
+            find.text("Every farmer's listing, newest first."),
+            findsOneWidget,
+          );
+          expect(find.textContaining('transport'), findsNothing);
+        });
+      }
+
+      testWidgets('the footnote is translated', (tester) async {
+        Environment.debugLiteOverride = true;
+        addTearDown(() => Environment.debugLiteOverride = null);
+        buyerAt('Addis Ababa');
+        loaded([_listing(id: 'a')]);
+
+        await tester.pumpWidget(
+          buildTestWidget(
+            woredaLocator: locator,
+            locale: const Locale('am'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            'የሁሉም ገበሬዎች ዝርዝር፣ ለAddis Ababa ቅርብ የሆነው በመጀመሪያ።',
+          ),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('the full app keeps its transport footnote', (tester) async {
+        tester.view.physicalSize = const Size(1200, 6000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        buyerAt('Addis Ababa');
+        loaded(market());
+
+        await tester.pumpWidget(buildTestWidget(woredaLocator: locator));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            "Every farmer's listing, sorted by the best match for "
+            'Addis Ababa.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('nearest to'), findsNothing);
+      });
     });
 
     // Market board: "Every farmer's listing, sorted by the best match for
@@ -1695,11 +1998,51 @@ void main() {
       Environment.debugLiteOverride = true;
       addTearDown(() => Environment.debugLiteOverride = null);
       await pumpCard(tester, free: 20, ordered: 5);
+      // A request takes nothing off the listing: the total is the listing.
       expect(
-        find.text('500 of 2,500 kg requested (5 of 25 quintals)'),
+        find.text('500 of 2,000 kg requested (5 of 20 quintals)'),
         findsOneWidget,
       );
       expect(find.textContaining('ordered'), findsNothing);
+      final bar = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator),
+      );
+      expect(bar.value, closeTo(5 / 20, 1e-9));
+    });
+
+    testWidgets('Lite: 300 kg asked of a 1,000 kg listing', (tester) async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      await pumpCard(tester, free: 10, ordered: 3);
+      expect(
+        find.text('300 of 1,000 kg requested (3 of 10 quintals)'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Lite: more asked for than listed fills the bar, no more',
+        (tester) async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      await pumpCard(tester, free: 10, ordered: 13);
+      expect(
+        find.text('1,300 of 1,000 kg requested (13 of 10 quintals)'),
+        findsOneWidget,
+      );
+      final bar = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator),
+      );
+      expect(bar.value, 1);
+    });
+
+    testWidgets('Lite: no request yet', (tester) async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      await pumpCard(tester, free: 10);
+      expect(
+        find.text('1,000 kg (10 quintals) · no requests yet'),
+        findsOneWidget,
+      );
     });
   });
 }

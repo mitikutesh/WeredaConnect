@@ -1150,10 +1150,12 @@ class SyncExecutor {
           }
           // WC-281: a delivery, handoff or check-in a Lite build inherited
           // from a full-app install. The Lite server never takes it and the
-          // user has nothing to act on: removed, not counted, not announced.
+          // user has nothing to act on: removed, not counted as a failure
+          // (no "partial" batch, no backoff, no error kept for it) and not
+          // announced.
           if (isLiteDeliveryNotAvailableMessage(message)) {
             await _syncQueue.dropOperation(operationId);
-            failed++;
+            operationErrors.remove(operationId);
             continue;
           }
           // Permanent server rejections (fraud, validation, ORDER_*) will

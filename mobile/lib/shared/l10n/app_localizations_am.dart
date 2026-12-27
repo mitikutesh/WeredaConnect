@@ -5361,6 +5361,14 @@ class AppLocalizationsAm extends AppLocalizations {
       'የሁሉም ገበሬዎች ዝርዝር፣ በተሻለ የትራንስፖርት ተዛማጅነት ተደርድሯል።';
 
   @override
+  String liteMarketFootnote(String place) {
+    return 'የሁሉም ገበሬዎች ዝርዝር፣ ለ$place ቅርብ የሆነው በመጀመሪያ።';
+  }
+
+  @override
+  String get liteMarketFootnoteNoPlace => 'የሁሉም ገበሬዎች ዝርዝር፣ አዲሱ በመጀመሪያ።';
+
+  @override
   String marketQuintalsLeft(String quantity) {
     return '$quantity ኩንታል ቀርቷል';
   }

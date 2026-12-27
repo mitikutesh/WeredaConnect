@@ -210,6 +210,8 @@ void main() {
   test(
       'WC-281: the numbers a Lite buyer revealed are dropped too, even '
       'when the reputation clear fails', () async {
+    Environment.debugLiteOverride = true;
+    addTearDown(() => Environment.debugLiteOverride = null);
     final forgotten = <String>[];
     final forget = signOutForgetter(
       handoffs,
@@ -226,6 +228,8 @@ void main() {
   test(
       'WC-281: the blocked users list is dropped too, even when the '
       'revealed numbers clear fails', () async {
+    Environment.debugLiteOverride = true;
+    addTearDown(() => Environment.debugLiteOverride = null);
     final forgotten = <String>[];
     final forget = signOutForgetter(
       handoffs,
@@ -243,6 +247,8 @@ void main() {
   test(
       'WC-281: a logout through the AuthBloc wipes the revealed numbers '
       'and the blocked users list from the device', () async {
+    Environment.debugLiteOverride = true;
+    addTearDown(() => Environment.debugLiteOverride = null);
     SharedPreferences.setMockInitialValues({
       '${BaseUserBlockRepository.keyPrefix}$_trucker': ['user-9'],
       '${BaseUserBlockRepository.keyPrefix}other': ['user-8'],
@@ -289,6 +295,52 @@ void main() {
       prefs.getStringList('${BaseUserBlockRepository.keyPrefix}other'),
       ['user-8'],
     );
+  });
+
+  test(
+      'the full app clears what it always did: neither the revealed '
+      'numbers nor the blocked users list is touched', () async {
+    Environment.debugLiteOverride = false;
+    addTearDown(() => Environment.debugLiteOverride = null);
+    final contactsForgotten = <String>[];
+    final blocksForgotten = <String>[];
+    final forget = signOutForgetter(
+      handoffs,
+      forgetTrackSnapshots: (userId) async => tracksForgotten.add(userId),
+      forgetReputation: (userId) async => reputationForgotten.add(userId),
+      forgetRevealedContacts: (userId) async => contactsForgotten.add(userId),
+      forgetBlockedUsers: (userId) async => blocksForgotten.add(userId),
+    );
+
+    await forget(_trucker);
+
+    expect(tracksForgotten, [_trucker]);
+    expect(await handoffs.read(_trucker, 'd-1'), isNull);
+    expect(reputationForgotten, [_trucker]);
+    expect(contactsForgotten, isEmpty);
+    expect(blocksForgotten, isEmpty);
+  });
+
+  test('Lite clears all five stores', () async {
+    Environment.debugLiteOverride = true;
+    addTearDown(() => Environment.debugLiteOverride = null);
+    final contactsForgotten = <String>[];
+    final blocksForgotten = <String>[];
+    final forget = signOutForgetter(
+      handoffs,
+      forgetTrackSnapshots: (userId) async => tracksForgotten.add(userId),
+      forgetReputation: (userId) async => reputationForgotten.add(userId),
+      forgetRevealedContacts: (userId) async => contactsForgotten.add(userId),
+      forgetBlockedUsers: (userId) async => blocksForgotten.add(userId),
+    );
+
+    await forget(_trucker);
+
+    expect(tracksForgotten, [_trucker]);
+    expect(await handoffs.read(_trucker, 'd-1'), isNull);
+    expect(reputationForgotten, [_trucker]);
+    expect(contactsForgotten, [_trucker]);
+    expect(blocksForgotten, [_trucker]);
   });
 
   // Web keeps the numbers in the browser's storage (the preferences) and

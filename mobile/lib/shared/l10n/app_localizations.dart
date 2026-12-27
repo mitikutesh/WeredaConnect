@@ -9407,6 +9407,18 @@ abstract class AppLocalizations {
   /// **'Every farmer\'s listing, sorted by the best transport match.'**
   String get marketFootnoteNoPlace;
 
+  /// Lite (WC-281). Find Crops: line under the list; the buyer sees every listing, those nearest to their own area first, newest first among equally near ones. No transport in Lite. am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Every farmer\'s listing, nearest to {place} first.'**
+  String liteMarketFootnote(String place);
+
+  /// Lite (WC-281). Find Crops: line under the list when the buyer's profile has no place the app can locate; the newest listings come first. am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'Every farmer\'s listing, newest first.'**
+  String get liteMarketFootnoteNoPlace;
+
   /// Fieldway design alignment (specs/design-canvas). Find Crops card title after the crop: what the listing still has; a number
   ///
   /// In en, this message translates to:
