@@ -64,7 +64,7 @@
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
 
     <!-- AWS Cognito -->
-    <PackageReference Include="AWSSDK.CognitoIdentityProvider" Version="4.1.100.1" />
+    <PackageReference Include="AWSSDK.CognitoIdentityProvider" Version="4.1.101" />
 
     <!-- Crop photo renditions (crop-listing-api 1.6.0). Pure managed, no native libs, so it
          compiles into the single AOT bootstrap. Six Labors Split License: Apache 2.0 terms for
