@@ -58,8 +58,8 @@
     <!-- JWT Validation (AOT-Compatible) -->
     <!-- ❌ BANNED: Microsoft.AspNetCore.Authentication.JwtBearer -->
     <!-- ✅ USE: System.IdentityModel.Tokens.Jwt -->
-    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
-    <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.25.0" />
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.26.0" />
+    <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.26.0" />
     <!-- Pinned above the 10.0.2 that IdentityModel brings in: CVE-2026-128145 (GHSA-jhxf-6qff-p2jg). Drop it when IdentityModel asks for 10.0.16 or later. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
 
