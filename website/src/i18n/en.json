@@ -11,7 +11,8 @@
     "download": "Download app",
     "homeLabel": "WeredaConnect home",
     "mainLabel": "Main",
-    "languageLabel": "Language"
+    "languageLabel": "Language",
+    "skip": "Skip to main content"
   },
   "hero": {
     "eyebrow": "Offline-first · Amharic · Afan Oromo · Telebirr",
@@ -64,14 +65,14 @@
   "features": {
     "eyebrow": "Why WeredaConnect",
     "heading": "Built for Ethiopia's reality, not for perfect networks",
-    "subtitle": "Every feature works without internet, in your language, with payments you can trust.",
+    "subtitle": "Made for weak networks, in your language, with payment held until delivery.",
     "offline": {
       "title": "Works offline",
-      "description": "Full functionality without internet. Everything syncs automatically when you reconnect, which is how rural Ethiopia actually works."
+      "description": "Create listings and trips without internet in the Android app. They are saved on your phone and sent when you reconnect. Payments and identity checks need a connection."
     },
     "voice": {
-      "title": "Voice in your language",
-      "description": "Voice-to-text in Amharic, Afan Oromo and English. Designed for everyone, whatever their level of literacy."
+      "title": "In your language",
+      "description": "Use the app in Amharic, Afan Oromo or English, and switch at any time."
     },
     "payment": {
       "title": "Telebirr escrow",
@@ -79,7 +80,7 @@
     },
     "logistics": {
       "title": "Smart logistics",
-      "description": "Find available trucks, plan routes and track deliveries from farm to market."
+      "description": "Find available trucks, arrange transport and track deliveries from farm to market."
     },
     "lowData": {
       "title": "Low data usage",
@@ -88,32 +89,6 @@
     "community": {
       "title": "Community trust",
       "description": "Ratings, reviews and verified profiles build trust between farmers, truckers and buyers."
-    }
-  },
-  "stats": {
-    "heading": "Growing impact",
-    "farmers": "Farmers connected",
-    "trips": "Deliveries completed",
-    "regions": "Regions served",
-    "saved": "Saved in transport costs"
-  },
-  "testimonials": {
-    "heading": "Voices from the field",
-    "title": "Farmers, drivers and buyers, in their own words",
-    "farmer": {
-      "quote": "Before WeredaConnect, I had to travel to Addis to find buyers. Now they come to me.",
-      "name": "Almaz Bekele",
-      "role": "Coffee farmer, Jimma"
-    },
-    "trucker": {
-      "quote": "I used to drive back empty half the time. Now I always find cargo for the return trip.",
-      "name": "Dawit Haile",
-      "role": "Truck driver, Hawassa"
-    },
-    "buyer": {
-      "quote": "I can source fresh produce directly from farmers at fair prices. Everyone wins.",
-      "name": "Sara Mohammed",
-      "role": "Wholesaler, Addis Ababa"
     }
   },
   "howItWorks": {
@@ -129,7 +104,7 @@
       "intro": "Sell directly to buyers who come to you, and get paid without travelling to the city.",
       "step1": {
         "title": "List your produce",
-        "description": "Add what you are selling: type, quantity and price. Speak it in Amharic or Afan Oromo. Works offline."
+        "description": "Add what you are selling: type, quantity and price. Works offline in the Android app."
       },
       "step2": {
         "title": "Get matched",
@@ -143,7 +118,7 @@
     "trucker": {
       "title": "For truckers",
       "short": "Truckers",
-      "tagline": "Never drive back empty",
+      "tagline": "Fill your return trip",
       "intro": "Fill the return trip. Post your route once and let buyers book you.",
       "step1": {
         "title": "Post your trip",
@@ -202,7 +177,7 @@
   "downloadCta": {
     "eyebrow": "Get the app",
     "heading": "Ready to connect?",
-    "subtitle": "Download WeredaConnect and join thousands of Ethiopian farmers, truckers and buyers.",
+    "subtitle": "Get WeredaConnect to sell, buy and transport farm produce in your language.",
     "download": "Download for Android",
     "versionSize": "Version {version}, {size} MB",
     "requirement": "Android {version} or newer",
@@ -222,28 +197,28 @@
   "about": {
     "eyebrow": "About WeredaConnect",
     "heading": "Technology that puts farmers first",
-    "lead": "WeredaConnect was born from a simple observation: Ethiopian farmers lose a large share of their income to middlemen and inefficient logistics. We are building technology that connects them directly to buyers and transport, even where there is no internet.",
+    "lead": "WeredaConnect was born from a simple observation: Ethiopian farmers can lose income to middlemen and inefficient logistics. We are building technology that connects them directly to buyers and transport, even where the internet is weak.",
     "partner": "Partner with us",
     "stat1": {
-      "value": "40%",
-      "text": "of a farmer's income can be lost to middlemen and inefficient logistics"
+      "value": "3",
+      "text": "languages: Amharic, Afan Oromo and English"
     },
     "stat2": {
-      "value": "80%",
-      "text": "of Ethiopians depend on agriculture for their livelihood"
+      "value": "2G",
+      "text": "networks and low-cost phones are what we design for"
     },
-    "location": "Built in Addis Ababa, for weredas across 8 regions of Ethiopia.",
+    "location": "Built for rural Ethiopia.",
     "problem": {
       "title": "The challenge",
       "heading": "Traditional solutions assume connectivity that does not exist",
-      "text": "Over 80% of Ethiopians depend on agriculture, yet rural farmers face enormous barriers: unreliable internet, limited market access, expensive transport and a cash economy that is vulnerable to exploitation."
+      "text": "Many Ethiopians depend on agriculture, yet rural farmers face big barriers: unreliable internet, limited market access, expensive transport and a cash economy that is vulnerable to exploitation."
     },
     "solution": {
       "title": "Our approach",
       "heading": "We built for Ethiopia's reality, not Silicon Valley's assumptions",
-      "text": "WeredaConnect works offline-first. Every feature functions without internet and syncs when connected.",
+      "text": "WeredaConnect is offline-first. What you create without internet in the Android app is saved on your phone and syncs when you reconnect. Payments, identity checks and account deletion need a connection.",
       "point1": "Offline-first, with automatic sync",
-      "point2": "Voice-to-text in Amharic and Afan Oromo",
+      "point2": "Amharic, Afan Oromo and English",
       "point3": "Secure digital payments through Telebirr"
     },
     "values": {
@@ -273,18 +248,6 @@
     "eyebrow": "Contact",
     "heading": "Get in touch",
     "subtitle": "Have questions? Want to partner with us? We would love to hear from you.",
-    "name": "Your name",
-    "email": "Your email",
-    "message": "Your message",
-    "namePlaceholder": "Almaz Bekele",
-    "emailPlaceholder": "you@example.com",
-    "messagePlaceholder": "Tell us who you are and how we can help.",
-    "note": "We reply by email. No account needed.",
-    "send": "Send message",
-    "sending": "Sending…",
-    "successTitle": "Thank you. Your message is on its way.",
-    "successText": "We will get back to you by email. In the meantime, have a look at how WeredaConnect works.",
-    "error": "We could not send your message. Check your connection and try again, or email us.",
     "info": {
       "email": "hello@weredaconnect.com",
       "location": "Addis Ababa, Ethiopia",
@@ -294,6 +257,13 @@
     "partnerships": {
       "title": "Partnerships",
       "text": "Working with farmers, transport or buyers in a region we should know about? Tell us about your organisation and where you operate."
+    },
+    "write": {
+      "title": "Write to us by email",
+      "text": "Tell us who you are and how we can help. You do not need an account.",
+      "button": "Write an email",
+      "privacy": "We use your email address and message only to answer you.",
+      "privacyLink": "Read our privacy policy"
     }
   },
   "notFound": {
@@ -325,7 +295,7 @@
       "items": [
         "Your profile, name and phone number",
         "Your Fayda (national ID) verification link",
-        "Your location and any free text you entered",
+        "The places saved in your profile and listings, and any free text you entered",
         "Your crop listings, trips, buying intents and payment intents",
         "Your in-app messages",
         "Your device and notification tokens"
@@ -333,7 +303,7 @@
     },
     "kept": {
       "title": "What is kept, and why",
-      "text": "For legal, accounting and dispute reasons we keep records of completed orders, deliveries, escrow payments and the related audit logs. Before keeping them we remove your name and link them only to an anonymous account id, so they no longer identify you."
+      "text": "For legal, accounting and dispute reasons we keep records of completed orders, deliveries, escrow payments and the related audit logs. This includes delivery photos and the place and time of pickup and drop-off, as proof of delivery. Before keeping them we remove your name and phone number and link them only to an account id."
     },
     "timeline": {
       "title": "When it happens",
@@ -341,7 +311,7 @@
         "Deletion is immediate and final. There is no grace period, and the password step protects you from deleting by mistake.",
         "Your live personal data is removed as soon as the request succeeds, and in every case within 24 hours.",
         "Copies in encrypted backups are rotated out within 35 days.",
-        "The anonymous money and audit records above are kept longer where the law requires it. They do not identify you."
+        "The order, delivery, money and audit records above are kept longer where the law requires it, without your name and phone number."
       ]
     },
     "blocked": {
@@ -355,19 +325,22 @@
   },
   "privacyPolicy": {
     "title": "Privacy Policy",
-    "updated": "Last updated: 24 October 2026",
+    "updated": "Last updated: 30 December 2026",
     "intro": "WeredaConnect connects Ethiopian farmers, truckers and buyers, with Telebirr escrow payments. This policy explains what personal data we collect, how we use it, and the choices you have. It applies to the WeredaConnect app and this website.",
     "collect": {
       "title": "Data we collect",
-      "intro": "We collect only what we need to run the marketplace:",
+      "intro": "This is the data we collect to run the marketplace:",
       "items": [
-        "Account details: your phone number, name and the role you choose (farmer, trucker or buyer).",
-        "Identity verification: your Fayda (national ID) link, used to verify you for higher-value payments.",
-        "Marketplace activity: the crop listings, trips, buying intents, orders and deliveries you create.",
+        "Account details: your phone number, name, wereda and the role you choose (farmer, trucker or buyer). Buyers also tell us if they buy as a company, and its name.",
+        "Identity verification: every account needs a Fayda (national ID) check when you register. We ask Fayda for your name and phone number and keep the link to your verified identity. We ask again for higher-value payments.",
+        "Marketplace activity: the crop listings, trips, buying intents, orders, deliveries, ratings and reports you create.",
         "Payments: Telebirr and bank payment references needed to hold and release escrow. We do not store your Telebirr PIN or full card details.",
-        "Location: the places you enter for listings, trips and deliveries.",
+        "Places: the places you enter for listings, trips and deliveries.",
+        "Live location: if a trucker agrees to share it, the truck's location about once an hour and at each QR scan, and about every 15 minutes near a drop-off, until the last delivery of the trip. The trucker can refuse or pause. We may also record the location when a pickup or delivery is confirmed.",
+        "Photos: photos you add to crop listings, deliveries or appeals.",
         "Messages: the in-app messages you send and receive about an order or delivery.",
-        "Device data: notification tokens and basic usage counters so the app works offline and can send you updates."
+        "Device and security data: notification tokens, a random device id, a short device name, your IP address and data usage counters.",
+        "Emails: your email address and message when you write to us."
       ]
     },
     "use": {
@@ -383,15 +356,25 @@
     },
     "share": {
       "title": "Who we share it with",
-      "text": "We do not sell your data. We share it only where it is needed to provide the service: with Telebirr and banks to process payments, with the Fayda identity service to verify you, with the cloud providers that host the platform, and with our support and admin staff when they resolve a dispute or a support request. We may also disclose data where the law requires it."
+      "text": "We do not sell your data. We share it only where it is needed to provide the service:",
+      "items": [
+        "Other users: buyers see crop listings and trips. When an order is paid and accepted, the buyer, farmer and trucker of that order can see the names and phone numbers they need to reach each other. If a trucker shares live location, only the buyer and farmer of each order on the trip see it.",
+        "Telebirr and banks, to process payments.",
+        "The Fayda identity service, to verify you.",
+        "Amazon Web Services, which hosts the platform and stores the data.",
+        "Google: Firebase delivers notifications, and the web app loads some fonts and program files from Google, which then receives your IP address.",
+        "Anthropic, an AI provider, in our test environment only: it reviews activity records of accounts with a high fraud risk, without names, phone numbers or messages. The result is advice for our staff and does not decide about your money.",
+        "Our support and admin staff, when they resolve a dispute or a support request.",
+        "Authorities, where the law requires it."
+      ]
     },
     "retention": {
       "title": "How long we keep it",
-      "text": "We keep your personal data while your account is active. When you delete your account we remove your personal data. For legal, accounting and dispute reasons we keep anonymous records of completed orders, deliveries and payments, with your name removed."
+      "text": "We keep your account data while your account is active. Live trip locations are deleted after 60 days and crop listing photos after one year. When you delete your account we remove your personal data, and copies in encrypted backups are gone within 35 days. For legal, accounting and dispute reasons we keep records of completed orders, deliveries and payments, including delivery photos and the place of pickup and drop-off, without your name and phone number."
     },
     "rights": {
       "title": "Your choices and rights",
-      "text": "You can view and update your profile in the app, and you can delete your account and personal data at any time."
+      "text": "You can view and update your profile in the app, stop sharing live location, and delete your account at any time. You can also ask us for a copy of your data, ask us to correct it, or object to how we use it. If you are not satisfied with our answer, you can complain to the Ethiopian Communications Authority."
     },
     "deletion": {
       "title": "Deleting your account",
@@ -400,7 +383,7 @@
     },
     "security": {
       "title": "Security",
-      "text": "We protect your data with encryption in transit and access controls. Data on your phone is stored in the app and cleared when you delete your account or sign out."
+      "text": "We protect your data with encryption in transit and access controls. Use a screen lock, and sign out if you share your phone or browser."
     },
     "children": {
       "title": "Children",
@@ -413,6 +396,18 @@
     "contact": {
       "title": "Contact us",
       "text": "For any question about this policy or your data, contact us at:"
+    },
+    "device": {
+      "title": "What stays on your phone",
+      "text": "The app asks truckers for a photo of their driving licence, and farmers can record a voice note for a listing. These files stay on your device. We do not upload them to our servers."
+    },
+    "storage": {
+      "title": "Where your data is stored",
+      "text": "Our servers are outside Ethiopia. The current test service stores data in Sweden. We will update this policy before we store data in another country."
+    },
+    "browser": {
+      "title": "Cookies and browser storage",
+      "text": "This website sets no cookies and uses no analytics or advertising trackers. The web app keeps your sign-in, language and data usage counters in your browser's storage. It needs them to work and does not use them for advertising."
     }
   },
   "footer": {

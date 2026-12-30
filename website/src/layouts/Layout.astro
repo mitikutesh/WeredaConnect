@@ -37,8 +37,11 @@ const altOm = localePath('om', currentPath);
     <link rel="alternate" hreflang="x-default" href={altEn} />
   </head>
   <body class="min-h-screen flex flex-col">
+    <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-ink focus:px-5 focus:py-3 focus:font-bold focus:text-white">
+      {t(locale, 'nav.skip')}
+    </a>
     <Navbar locale={locale} />
-    <main class="flex-1">
+    <main id="main" tabindex="-1" class="flex-1 outline-none!">
       <slot />
     </main>
     <Footer locale={locale} />

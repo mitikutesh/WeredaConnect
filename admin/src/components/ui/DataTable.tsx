@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { useLocale } from "@/hooks/useLocale";
 
 interface Column<T> {
@@ -21,6 +21,18 @@ export function DataTable<T extends Record<string, unknown>>({
   isLoading,
 }: DataTableProps<T>) {
   const { t } = useLocale();
+
+  /** Makes a clickable row reachable with Tab and openable with Enter, like a link. */
+  const rowKeyProps = (row: T) =>
+    onRowClick
+      ? {
+          tabIndex: 0,
+          onKeyDown: (e: KeyboardEvent) => {
+            // Keys pressed on a control inside the row belong to that control.
+            if (e.key === "Enter" && e.target === e.currentTarget) onRowClick(row);
+          },
+        }
+      : {};
 
   if (isLoading) {
     return (
@@ -60,7 +72,8 @@ export function DataTable<T extends Record<string, unknown>>({
               <tr
                 key={i}
                 onClick={() => onRowClick?.(row)}
-                className={`border-b border-track ${onRowClick ? "cursor-pointer hover:bg-paper" : ""}`}
+                {...rowKeyProps(row)}
+                className={`border-b border-track ${onRowClick ? "cursor-pointer hover:bg-paper focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink" : ""}`}
               >
                 {columns.map((col) => (
                   <td key={col.key} className="px-4 py-3">
@@ -81,7 +94,8 @@ export function DataTable<T extends Record<string, unknown>>({
           <div
             key={i}
             onClick={() => onRowClick?.(row)}
-            className={`rounded-[14px] border border-line bg-ground p-4 ${onRowClick ? "cursor-pointer active:bg-paper" : ""}`}
+            {...rowKeyProps(row)}
+            className={`rounded-[14px] border border-line bg-ground p-4 ${onRowClick ? "cursor-pointer active:bg-paper focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink" : ""}`}
           >
             {columns.map((col) => (
               <div

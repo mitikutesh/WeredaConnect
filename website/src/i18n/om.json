@@ -11,7 +11,8 @@
     "download": "Appii Buufadhaa",
     "homeLabel": "Fuula jalqabaa WeredaConnect",
     "mainLabel": "Ijoo",
-    "languageLabel": "Afaan"
+    "languageLabel": "Afaan",
+    "skip": "Gara qabiyyee ijootti darbi"
   },
   "hero": {
     "eyebrow": "Oflaayinii dursa · Afaan Amaaraa · Afaan Oromoo · Telebirr",
@@ -64,14 +65,14 @@
   "features": {
     "eyebrow": "Maaliif WeredaConnect",
     "heading": "Dhugaa Itoophiyaaf kan ijaarame, neetwoorkii guutuuf miti",
-    "subtitle": "Amalli hunduu interneetii malee, afaan keetiin, kaffaltii amanamaa ta'een hojjeta.",
+    "subtitle": "Neetwoorkii laafaaf, afaan keetiin, kaffaltii hanga geejjibaatti qabamuun kan ijaarame.",
     "offline": {
       "title": "Oflaayiniin hojjeta",
-      "description": "Tajaajila guutuu interneetii malee. Yeroo deebitee walqunnamtu hundi ofumaan walsimsiifama; baadiyyaan Itoophiyaa akkasitti hojjeta."
+      "description": "Appii Android keessatti interneetii malee tarree fi imala uumi. Bilbila kee irratti ni kuufamu, yeroo deebitee walqunnamtu ni ergamu. Kaffaltii fi mirkaneessi eenyummaa walqunnamtii barbaadu."
     },
     "voice": {
-      "title": "Sagalee afaan keetiin",
-      "description": "Sagalee-gara-barreeffamaatti Afaan Amaaraa, Afaan Oromoo fi Ingiliffaan. Sadarkaan dubbisuu kamiyyuu yoo ta'e, nama hundaaf kan qophaa'e."
+      "title": "Afaan keetiin",
+      "description": "Appii kana Afaan Amaaraa, Afaan Oromoo yookaan Ingiliffaan fayyadami, yeroo barbaaddetti jijjiiri."
     },
     "payment": {
       "title": "Iskiroowii Telebirr",
@@ -79,7 +80,7 @@
     },
     "logistics": {
       "title": "Loojistikii ogummaa",
-      "description": "Konkolaataa jiru argadhaa, karaa karoorsaa, geejjiba qonnaa irraa hanga gabaatti hordofaa."
+      "description": "Konkolaataa jiru argadhaa, geejjiba qopheessaa, geejjiba qonnaa irraa hanga gabaatti hordofaa."
     },
     "lowData": {
       "title": "Itti fayyadama deetaa xiqqaa",
@@ -88,32 +89,6 @@
     "community": {
       "title": "Amantaa hawaasaa",
       "description": "Sadarkaa kennuu, gamaaggama fi piroofaayilii mirkanaa'e qonnaan bultoota, konkolaachiftootaa fi bitootaa gidduutti amantaa ijaara."
-    }
-  },
-  "stats": {
-    "heading": "Dhiibbaa guddachaa jiru",
-    "farmers": "Qonnaan bultoota walqunnamsiifaman",
-    "trips": "Geejjibni xumuraman",
-    "regions": "Naannoo tajaajilaman",
-    "saved": "Baasii geejjibaa irratti qusatame"
-  },
-  "testimonials": {
-    "heading": "Sagalee dirree irraa",
-    "title": "Qonnaan bultoota, konkolaachiftootaa fi bitootaa, jecha mataa isaaniitiin",
-    "farmer": {
-      "quote": "WeredaConnect dura, bitootaa argachuuf Finfinnee deemuu qaba ture. Amma ofumaanuu natti dhufu.",
-      "name": "Almaz Baqqalaa",
-      "role": "Qonnaan bulaa bunaa, Jimmaa"
-    },
-    "trucker": {
-      "quote": "Kanaan dura yeroo walakkaa duwwaan deebi'a ture. Amma yeroo hundaa imala deebiitiif fe'umsa nan argadha.",
-      "name": "Daawit Hayilee",
-      "role": "Konkolaachisaa, Hawaasaa"
-    },
-    "buyer": {
-      "quote": "Oomisha qulqulluu kallattiin qonnaan bultoota irraa gatii haqa qabuun argachuu nan danda'a. Hunduu ni fayyadama.",
-      "name": "Saaraa Mohaammad",
-      "role": "Daldaalaa jumulaa, Finfinnee"
     }
   },
   "howItWorks": {
@@ -129,7 +104,7 @@
       "intro": "Bitootaa gara kee dhufaniif kallattiin gurguri, magaalaa osoo hin deemin kaffalami.",
       "step1": {
         "title": "Oomisha kee galmeessi",
-        "description": "Maal akka gurgurtu itti dabali: gosa, hamma fi gatii. Afaan Amaaraa yookaan Afaan Oromootiin dubbadhu. Oflaayiniin hojjeta."
+        "description": "Maal akka gurgurtu itti dabali: gosa, hamma fi gatii. Appii Android keessatti oflaayiniin hojjeta."
       },
       "step2": {
         "title": "Walsimuu argadhu",
@@ -143,7 +118,7 @@
     "trucker": {
       "title": "Konkolaachiftootaaf",
       "short": "Konkolaachiftoota",
-      "tagline": "Gonkumaa duwwaa hin deebi'in",
+      "tagline": "Imala deebii kee guuti",
       "intro": "Imala deebii guuti. Karaa kee al tokko maxxansiitii bitootni akka si qacaran godhi.",
       "step1": {
         "title": "Imala kee maxxansi",
@@ -202,7 +177,7 @@
   "downloadCta": {
     "eyebrow": "Appii argadhaa",
     "heading": "Walqunnamuuf qophiidhaa?",
-    "subtitle": "WeredaConnect buufadhaa qonnaan bultoota, konkolaachiftootaa fi bitootaa Itoophiyaa kumaatamaan lakkaa'aman waliin makamaa.",
+    "subtitle": "Oomisha qonnaa afaan keessaniin gurguruuf, bituuf fi geejjibuuf WeredaConnect argadhaa.",
     "download": "Android-f buufadhaa",
     "versionSize": "Gosa {version}, {size} MB",
     "requirement": "Android {version} ykn isa haaraa",
@@ -222,28 +197,28 @@
   "about": {
     "eyebrow": "Waa'ee WeredaConnect",
     "heading": "Teknooloojii qonnaan bultoota dursa godhu",
-    "lead": "WeredaConnect hubannoo salphaa tokko irraa dhalate: qonnaan bultootni Itoophiyaa galii isaanii keessaa qooda guddaa daldaltoota giddu-galeessaa fi loojistikii bu'a-qabeessa hin taaneen dhabu. Bakka interneetiin hin jirrettillee kallattiin bitootaa fi geejjiba waliin kan isaan walqunnamsiisu teknooloojii ijaaraa jirra.",
+    "lead": "WeredaConnect hubannoo salphaa tokko irraa dhalate: qonnaan bultootni Itoophiyaa daldaltoota giddu-galeessaa fi loojistikii bu'a-qabeessa hin taaneen galii dhabuu danda'u. Bakka interneetiin laafaa ta'ettillee kallattiin bitootaa fi geejjiba waliin kan isaan walqunnamsiisu teknooloojii ijaaraa jirra.",
     "partner": "Nu waliin hojjedhaa",
     "stat1": {
-      "value": "40%",
-      "text": "galii qonnaan bulaa daldaltoota giddu-galeessaa fi loojistikii bu'a-qabeessa hin taaneen bada"
+      "value": "3",
+      "text": "afaanota: Afaan Amaaraa, Afaan Oromoo fi Ingiliffa"
     },
     "stat2": {
-      "value": "80%",
-      "text": "Itoophiyaanotaa jireenya isaaniitiif qonnaarratti hirkatu"
+      "value": "2G",
+      "text": "neetwoorkii fi bilbila gatii xiqqaaf qopheessina"
     },
-    "location": "Finfinnee keessatti kan ijaarame, aanaalee naannolee Itoophiyaa 8 keessa jiraniif.",
+    "location": "Baadiyyaa Itoophiyaaf kan ijaarame.",
     "problem": {
       "title": "Qormaata",
       "heading": "Furmaatonni durii walqunnamtii hin jirre yaadu",
-      "text": "Itoophiyaanonni 80% ol ta'an qonnaarratti hirkatu, garuu qonnaan bultootni baadiyyaa gufuuwwan guguddaa isaan mudatu: interneetii amansiisaa hin taane, qaqqabummaa gabaa murtaa'aa, geejjiba qaalii fi diinagdee maallaqa harkaa saamichaaf saaxilamaa."
+      "text": "Itoophiyaanonni baay'een qonnaarratti hirkatu, garuu qonnaan bultootni baadiyyaa gufuuwwan guguddaa isaan mudatu: interneetii amansiisaa hin taane, qaqqabummaa gabaa murtaa'aa, geejjiba qaalii fi diinagdee maallaqa harkaa saamichaaf saaxilamaa."
     },
     "solution": {
       "title": "Mala keenya",
       "heading": "Kan nuti ijaarre dhugaa Itoophiyaaf, tilmaama Silicon Valley miti",
-      "text": "WeredaConnect oflaayinii dursa hojjeta. Amalli hunduu interneetii malee hojjeta, yeroo walqunnamtan walsimsiifama.",
+      "text": "WeredaConnect oflaayinii dursa hojjeta. Wanti appii Android keessatti interneetii malee uumtu bilbila kee irratti kuufama, yeroo deebitee walqunnamtu walsimsiifama. Kaffaltii, mirkaneessi eenyummaa fi herrega haaquun walqunnamtii barbaadu.",
       "point1": "Oflaayinii dursa, walsimsiisa ofumaan",
-      "point2": "Sagalee-gara-barreeffamaatti Afaan Amaaraa fi Afaan Oromootiin",
+      "point2": "Afaan Amaaraa, Afaan Oromoo fi Ingiliffa",
       "point3": "Kaffaltii dijitaalaa nageenya qabu Telebirriin"
     },
     "values": {
@@ -273,18 +248,6 @@
     "eyebrow": "Quunnamtii",
     "heading": "Nu quunnamaa",
     "subtitle": "Gaaffii qabduu? Nuu waliin hojjechuuf barbaadduu? Isin irraa dhagahuuf ni jaalanna.",
-    "name": "Maqaa keessan",
-    "email": "Imeelii keessan",
-    "message": "Ergaa keessan",
-    "namePlaceholder": "Almaz Baqqalaa",
-    "emailPlaceholder": "you@example.com",
-    "messagePlaceholder": "Eenyu akka taatanii fi akkamitti isin gargaaruu akka dandeenyu nutti himaa.",
-    "note": "Imeeliin deebii kennina. Herregni hin barbaachisu.",
-    "send": "Ergaa ergaa",
-    "sending": "Ergamaa jira…",
-    "successTitle": "Galatoomaa. Ergaan keessan karaa irra jira.",
-    "successText": "Imeeliin isinitti deebina. Hanga sanatti, WeredaConnect akkamitti akka hojjetu ilaalaa.",
-    "error": "Ergaa keessan erguu hin dandeenye. Walqunnamtii keessan mirkaneeffadhaatii irra deebi'aa yaalaa, yookaan imeeliin nu quunnamaa.",
     "info": {
       "email": "hello@weredaconnect.com",
       "location": "Finfinnee, Itoophiyaa",
@@ -294,6 +257,13 @@
     "partnerships": {
       "title": "Hojii waliinii",
       "text": "Naannoo nuti beekuu qabnu keessatti qonnaan bultoota, geejjiba yookaan bitootaa waliin hojjettuu? Waa'ee dhaabbata keessanii fi bakka itti hojjettan nutti himaa."
+    },
+    "write": {
+      "title": "Imeeliin nuuf barreessaa",
+      "text": "Eenyu akka taatanii fi akkamitti isin gargaaruu akka dandeenyu nutti himaa. Herregni hin barbaachisu.",
+      "button": "Imeelii barreessaa",
+      "privacy": "Teessoo imeelii fi ergaa keessan kan fayyadamnu deebii isiniif kennuuf qofa.",
+      "privacyLink": "Imaammata dhuunfaa keenya dubbisaa"
     }
   },
   "notFound": {
@@ -325,7 +295,7 @@
       "items": [
         "Piroofaayilii kee, maqaa kee fi lakkoofsa bilbilaa kee",
         "Hidhata mirkaneessa Fayda (eenyummaa biyyaalessaa) kee",
-        "Bakka kee fi barruu bilisaa ati galchite kamiyyuu",
+        "Bakkeewwan piroofaayilii fi tarree kee keessatti kuufaman fi barruu bilisaa ati galchite kamiyyuu",
         "Tarreeffama midhaanii kee, imala kee, fedhii bittaa kee fi fedhii kaffaltii kee",
         "Ergaawwan appii keessaa kee",
         "Tookinoota meeshaa fi beeksisaa kee"
@@ -333,7 +303,7 @@
     },
     "kept": {
       "title": "Maaltu hafa, maaliif",
-      "text": "Sababoota seeraa, herregaa fi falmii irraa kan ka'e galmee ajajawwan xumuraman, geejjibaa, kaffaltii eskiroo fi galmeewwan odiitii walqabatan ni qabanna. Osoo hin qabanne dura maqaa kee ni haaqna, akkasumas eenyummaa kee kan hin agarsiifne id herrega wajjin qofa hidhina, kanaafuu isaan booda eenyummaa kee hin agarsiisan."
+      "text": "Sababoota seeraa, herregaa fi falmii irraa kan ka'e galmee ajajawwan xumuraman, geejjibaa, kaffaltii eskiroo fi galmeewwan odiitii walqabatan ni qabanna. Kunis suuraawwan geejjibaa fi bakkaa fi yeroo fudhannaa fi geessuu ragaa geejjibaa ta'an ni dabalata. Osoo hin qabanne dura maqaa kee fi lakkoofsa bilbilaa kee ni haaqna, id herregaa wajjin qofas hidhina."
     },
     "timeline": {
       "title": "Yoom akka ta'u",
@@ -341,7 +311,7 @@
         "Haquun hatattamaa fi dhumaa dha. Yeroo ayyaama hin jiru, akkasumas tarkaanfiin jecha darbii dogoggoraan haquu irraa si eega.",
         "Daataan dhuunfaa kee kan ammaa gaaffiin yeroo milkaa'u battalumatti ni haaqama, haala kamiyyuu keessatti immoo sa'aatii 24 keessatti.",
         "Garagalchoonni baakaappii icciitaa'an keessa jiran guyyaa 35 keessatti ni haaqamu.",
-        "Galmeewwan maallaqaa fi odiitii eenyummaa hin agarsiifne armaan olii hamma seerri barbaadutti yeroo dheeraaf ni turu. Isaan eenyummaa kee hin agarsiisan."
+        "Galmeewwan ajajaa, geejjibaa, maallaqaa fi odiitii armaan olii maqaa fi lakkoofsa bilbilaa kee malee hamma seerri barbaadutti yeroo dheeraaf ni turu."
       ]
     },
     "blocked": {
@@ -355,19 +325,22 @@
   },
   "privacyPolicy": {
     "title": "Imaammata Dhuunfaa",
-    "updated": "Yeroo dhumaa kan haaromfame: Onkoloolessa 24, 2026",
+    "updated": "Yeroo dhumaa kan haaromfame: Mudde 30, 2026",
     "intro": "WeredaConnect qonnaan bultoota, konkolaachisaa fi bitoota Itoophiyaa kaffaltii eskiroo Telebirr waliin walitti hidha. Imaammanni kun daataa dhuunfaa maal akka walitti qabnu, akkamitti akka itti fayyadamnu fi filannoowwan ati qabdu ibsa. Appii WeredaConnect fi weebsaayitii kanaaf hojjeta.",
     "collect": {
       "title": "Daataa walitti qabnu",
-      "intro": "Gabaa gaggeessuuf wanta nu barbaachisu qofa walitti qabna:",
+      "intro": "Daataan gabaa gaggeessuuf walitti qabnu kana:",
       "items": [
-        "Ragaa herregaa: lakkoofsa bilbilaa kee, maqaa kee fi gahee ati filattu (qonnaan bulaa, konkolaachisaa yookiin bitaa).",
-        "Mirkaneessa eenyummaa: kaffaltii gatii ol'aanaadhaaf si mirkaneessuuf kan tajaajilu hidhata Fayda (eenyummaa biyyaalessaa) kee.",
-        "Sochii gabaa: tarreeffama midhaanii, imala, fedhii bittaa, ajaja fi geejjiba ati uumtu.",
+        "Ragaa herregaa: lakkoofsa bilbilaa kee, maqaa kee, aanaa kee fi gahee ati filattu (qonnaan bulaa, konkolaachisaa yookiin bitaa). Bitootni akka dhaabbataatti yoo bitan maqaa dhaabbatichaas nutti himu.",
+        "Mirkaneessa eenyummaa: herregni hundi yeroo galmaa'u mirkaneessa Fayda (eenyummaa biyyaalessaa) barbaada. Fayda irraa maqaa kee fi lakkoofsa bilbilaa kee gaafanna, hidhata eenyummaa kee mirkanaa'e waliin jirus ni qabanna. Kaffaltii gatii ol'aanaadhaaf irra deebinee gaafanna.",
+        "Sochii gabaa: tarreeffama midhaanii, imala, fedhii bittaa, ajaja, geejjiba, sadarkaa fi gabaasa ati uumtu.",
         "Kaffaltii: eskiroo qabuu fi gadhiisuuf wantoota barbaachisan wabii kaffaltii Telebirr fi baankii. PIN Telebirr yookiin ragaa kaardii guutuu kee hin kuusnu.",
-        "Bakka: tarreeffama, imala fi geejjibaaf bakkeewwan ati galchitu.",
+        "Bakkeewwan: tarreeffama, imala fi geejjibaaf bakkeewwan ati galchitu.",
+        "Bakka yeroo ammaa: konkolaachisaan qooduuf yoo walii gale, bakka konkolaataan jiru tilmaamaan sa'aatii tokkotti al tokko fi yeroo QR iskaan ta'u hunda, bakka geessuu biratti immoo tilmaamaan daqiiqaa 15 15n, hanga geejjibni imala sanaa inni dhumaa xumuramutti. Konkolaachisaan diduu yookiin yeroof dhaabuu danda'a. Yeroo fudhannaan yookiin geejjibni mirkanaa'us bakka galmeessuu dandeenya.",
+        "Suuraawwan: suuraawwan tarree midhaanii, geejjiba yookiin ol'iyyannoo irratti dabaltu.",
         "Ergaawwan: waa'ee ajaja yookiin geejjibaa ergaawwan appii keessaa ati ergitu fi fudhattu.",
-        "Daataa meeshaa: appiin sararaan ala akka hojjetuu fi beeksisa siif erguu danda'uuf tookinoota beeksisaa fi lakkaawwaa fayyadamaa bu'uuraa."
+        "Daataa meeshaa fi nageenyaa: tookinoota beeksisaa, id meeshaa tasa uumame, maqaa meeshaa gabaabaa, teessoo IP kee fi lakkaawwaa itti fayyadama deetaa.",
+        "Imeelii: yeroo nuuf barreessitu teessoo imeelii kee fi ergaa kee."
       ]
     },
     "use": {
@@ -383,15 +356,25 @@
     },
     "share": {
       "title": "Eenyu waliin qooddanna",
-      "text": "Daataa kee hin gurgurru. Tajaajila kennuuf bakka barbaachisu qofatti qooddanna: kaffaltii adeemsisuuf Telebirr fi baankii waliin, si mirkaneessuuf tajaajila eenyummaa Fayda waliin, kan platformii kana keessummeessu dhaabbilee klaawudii waliin, akkasumas yeroo falmii yookiin gaaffii deeggarsaa furan hojjettoota deeggarsaa fi bulchiinsaa keenya waliin. Bakka seerri barbaadutti daataa saaxiluu dandeenya."
+      "text": "Daataa kee hin gurgurru. Tajaajila kennuuf bakka barbaachisu qofatti qooddanna:",
+      "items": [
+        "Fayyadamtoota biroo: bitootni tarree midhaanii fi imala ni argu. Ajajni kaffalamee yeroo fudhatamu, bitaan, qonnaan bulaan fi konkolaachisaan ajaja sanaa maqaa fi lakkoofsa bilbilaa wal qunnamuuf isaan barbaachisu arguu danda'u. Konkolaachisaan bakka yeroo ammaa yoo qoode, kan argan bitaa fi qonnaan bulaa ajaja imala sana irra jiruu qofa.",
+        "Telebirr fi baankiiwwan, kaffaltii adeemsisuuf.",
+        "Tajaajila eenyummaa Fayda, si mirkaneessuuf.",
+        "Amazon Web Services, kan platformii keessummeessu fi daataa kuusu.",
+        "Google: Firebase beeksisa geessa, appiin weebii immoo bocquu fi faayiloota sagantaa tokko tokko Google irraa fe'a, kanaaf Google teessoo IP kee ni argata.",
+        "Anthropic, dhiyeessaa AI, naannoo yaalii keenyaa keessatti qofa: galmee sochii herregoota balaa gowwoomsaa ol'aanaa qabanii maqaa, lakkoofsa bilbilaa yookiin ergaa malee ni ilaala. Bu'aan isaa hojjettoota keenyaaf gorsa, waa'ee maallaqa keetii hin murteessu.",
+        "Hojjettoota deeggarsaa fi bulchiinsaa keenya, yeroo falmii yookiin gaaffii deeggarsaa furan.",
+        "Aangawoota, bakka seerri barbaadutti."
+      ]
     },
     "retention": {
       "title": "Hangam akka turfachiisnu",
-      "text": "Hamma herregni kee socho'aa ta'etti daataa dhuunfaa kee ni qabanna. Yeroo herrega kee haaqxu daataa dhuunfaa kee ni haaqna. Sababoota seeraa, herregaa fi falmii irraa kan ka'e galmee ajajawwan xumuraman, geejjibaa fi kaffaltii eenyummaa hin agarsiifne maqaa kee haaqamee ni qabanna."
+      "text": "Hamma herregni kee socho'aa ta'etti daataa herrega keetii ni qabanna. Bakkeewwan imala yeroo ammaa guyyaa 60 booda, suuraawwan tarree midhaanii waggaa tokko booda ni haaqamu. Yeroo herrega kee haaqxu daataa dhuunfaa kee ni haaqna, garagalchoonni baakaappii icciitaa'an keessa jiranis guyyaa 35 keessatti ni badu. Sababoota seeraa, herregaa fi falmii irraa kan ka'e galmee ajajawwan xumuraman, geejjibaa fi kaffaltii, suuraawwan geejjibaa fi bakka fudhannaa fi geessuu dabalatee, maqaa fi lakkoofsa bilbilaa kee malee ni qabanna."
     },
     "rights": {
       "title": "Filannoowwan fi mirgoota kee",
-      "text": "Piroofaayilii kee appii keessatti ilaaluu fi haaromsuu dandeessa, akkasumas herrega kee fi daataa dhuunfaa kee yeroo barbaadde haaquu dandeessa."
+      "text": "Piroofaayilii kee appii keessatti ilaaluu fi haaromsuu, bakka yeroo ammaa qooduu dhaabuu fi herrega kee yeroo barbaadde haaquu dandeessa. Garagalcha daataa keetii akka siif kenninu, akka sirreessinu gaafachuu yookiin akkaataa itti fayyadamnu mormuus dandeessa. Deebii keenyatti yoo quufuu baatte, Abbaa Taayitaa Komunikeeshinii Itoophiyaatti iyyachuu dandeessa."
     },
     "deletion": {
       "title": "Herrega kee haaquu",
@@ -400,7 +383,7 @@
     },
     "security": {
       "title": "Nageenya",
-      "text": "Daataa kee yeroo dabarsinu icciiteffannaa fi to'annaa argannoo waliin eegna. Daataan bilbila kee irra jiru appii keessatti kuufama, akkasumas yeroo herrega kee haaqxu yookiin baatu ni qulqullaa'a."
+      "text": "Daataa kee yeroo dabarsinu icciiteffannaa fi to'annaa argannoo waliin eegna. Cufaa iskiriinii fayyadami, bilbila yookiin barbaadaa kee namoota biroo waliin yoo qooddattes keessaa ba'i."
     },
     "children": {
       "title": "Ijoollee",
@@ -413,6 +396,18 @@
     "contact": {
       "title": "Nu quunnamaa",
       "text": "Waa'ee imaammata kanaa yookiin daataa kee ilaalchisee gaaffii kamiyyuu yoo qabaatte asitti nu quunnami:"
+    },
+    "device": {
+      "title": "Waan bilbila kee irratti hafu",
+      "text": "Appiin konkolaachiftoota suuraa hayyama konkolaachisummaa gaafata, qonnaan bultootnis tarreedhaaf yaadannoo sagalee waraabuu danda'u. Faayiloonni kun meeshaa kee irratti hafu. Gara sarvaroota keenyaatti hin fe'nu."
+    },
+    "storage": {
+      "title": "Daataan kee eessatti kuufama",
+      "text": "Sarvaroonni keenya Itoophiyaan ala jiru. Tajaajilli yaalii ammaa daataa Siwiidin keessatti kuusa. Biyya biraa keessatti daataa kuusuu keenyaan dura imaammata kana ni haaromsina."
+    },
+    "browser": {
+      "title": "Kukii fi kuusaa barbaadaa",
+      "text": "Weebsaayitiin kun kukii hin kaa'u, hordoftuu xiinxalaa yookiin beeksisaas hin fayyadamu. Appiin weebii seensa kee, afaan kee fi lakkaawwaa itti fayyadama deetaa kuusaa barbaadaa kee keessatti kuusa. Hojjechuuf isaan barbaada, beeksisaaf itti hin fayyadamu."
     }
   },
   "footer": {
