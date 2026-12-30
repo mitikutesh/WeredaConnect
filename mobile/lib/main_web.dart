@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
+import 'package:web/web.dart' as web;
 
 import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
@@ -162,6 +163,12 @@ Future<void> main() async {
     authBloc: authBloc,
     languageProvider: languageProvider,
   );
+
+  // Screen readers and browser translation read the page language from <html>.
+  void showPageLanguage() => web.document.documentElement
+      ?.setAttribute('lang', languageProvider.locale.languageCode);
+  showPageLanguage();
+  languageProvider.addListener(showPageLanguage);
 
   // SIM-37: web has no offline sync queue, so push a language change straight to
   // the server profile (best effort) through the shared /sync endpoint, so the

@@ -69,6 +69,12 @@ describe("LoginPage phone validation", () => {
     loginMock.mockResolvedValue({ status: "success" });
   });
 
+  it("names the phone and password fields through their labels", () => {
+    renderLogin();
+    expect(screen.getByLabelText("Phone Number").getAttribute("type")).toBe("tel");
+    expect(screen.getByLabelText("Password").getAttribute("type")).toBe("password");
+  });
+
   it("shows localized required message and skips Cognito on empty phone", async () => {
     const user = userEvent.setup();
     renderLogin();
