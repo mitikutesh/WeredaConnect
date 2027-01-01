@@ -44,11 +44,7 @@ class WebOrderRepository extends BaseOrderRepository {
     if (statusFilter != null) {
       params['status'] = orderStatusToWire(statusFilter);
     }
-    final data = await _api.get<Map<String, dynamic>>(
-      '/orders',
-      queryParameters: params,
-    );
-    return _filterByStatus(_parseOrders(data), statusFilter);
+    return _filterByStatus(await _fetchAllOrders(params), statusFilter);
   }
 
   @override
@@ -63,11 +59,7 @@ class WebOrderRepository extends BaseOrderRepository {
     if (statusFilter != null) {
       params['status'] = orderStatusToWire(statusFilter);
     }
-    final data = await _api.get<Map<String, dynamic>>(
-      '/orders',
-      queryParameters: params,
-    );
-    return _filterByStatus(_parseOrders(data), statusFilter);
+    return _filterByStatus(await _fetchAllOrders(params), statusFilter);
   }
 
   @override
@@ -97,11 +89,38 @@ class WebOrderRepository extends BaseOrderRepository {
     if (statusFilter != null) {
       params['status'] = orderStatusToWire(statusFilter);
     }
-    final data = await _api.get<Map<String, dynamic>>(
-      '/orders',
-      queryParameters: params,
-    );
-    return _filterByStatus(_parseOrders(data), statusFilter);
+    return _filterByStatus(await _fetchAllOrders(params), statusFilter);
+  }
+
+  /// The most rows one `GET /orders` page carries (the server's cap).
+  static const _orderPageSize = 50;
+
+  /// Upper bound on the pages one list read follows: 2,000 rows, far past
+  /// any one user's orders, so a server that kept answering with a token
+  /// could not hold the screen forever.
+  static const _maxOrderPages = 40;
+
+  /// Every order `GET /orders` holds for [params], across its pages.
+  ///
+  /// The server answers a page at a time (20 rows unless `limit` says
+  /// otherwise) and applies the `status` filter after cutting the page, so
+  /// one request showed only the newest 20 and a status tab could come back
+  /// empty with a `nextToken` while the matching request sat on a later
+  /// page. The list follows the token to the end.
+  Future<List<Order>> _fetchAllOrders(Map<String, dynamic> params) async {
+    final query = <String, dynamic>{...params, 'limit': _orderPageSize};
+    final orders = <Order>[];
+    for (var page = 0; page < _maxOrderPages; page++) {
+      final data = await _api.get<Map<String, dynamic>>(
+        '/orders',
+        queryParameters: Map<String, dynamic>.of(query),
+      );
+      orders.addAll(_parseOrders(data));
+      final next = data['nextToken'] as String?;
+      if (next == null || next.isEmpty) break;
+      query['nextToken'] = next;
+    }
+    return orders;
   }
 
   /// Defensive client-side status filter. The server SHOULD honour the `status`
