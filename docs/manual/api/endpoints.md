@@ -180,7 +180,7 @@ Admin console: users and account actions.
 
 | Method | Path | Sign-in | Who may call | What it does | Handler |
 |---|---|---|---|---|---|
-| GET | `/admin/users` | Admin token | admin | One Scan page of users, optionally filtered | `server/src/Functions/AdminFunction.cs` |
+| GET | `/admin/users` | Admin token | admin | One page of users, optionally filtered | `server/src/Functions/AdminFunction.cs` |
 | GET | `/admin/users/{id}` | Admin token | admin | One user, the suspend reason and the profile edit history | `server/src/Functions/AdminFunction.cs` |
 | POST | `/admin/users/{id}/action` | Admin token | admin | Suspend, unsuspend, verify or change the role of a user | `server/src/Functions/AdminFunction.cs` |
 

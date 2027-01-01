@@ -135,6 +135,9 @@ paths:
 
         Buyer, farmer and trucker display names missing on a row are filled from the users table. `total` is the
         number of rows on this page, not in the table. Read only.
+
+        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
+        anything is read or written (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -183,6 +186,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: "`ADMIN_002`: only in Lite (`PAYMENTS_ENABLED=false`), where the route does not exist."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: "`ADMIN_500`: unexpected failure."
           content:
@@ -201,6 +210,9 @@ paths:
         admin group releases or refunds a held escrow with a reason through `POST /escrow/release` or
         `POST /escrow/refund` (not admin routes). The rows carry the admin-only hold fields (`holdReason`, `heldAt`,
         `heldBy`, `heldFromStatus`, `heldFor`). Read only.
+
+        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
+        anything is read or written (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -242,6 +254,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: "`ADMIN_002`: only in Lite (`PAYMENTS_ENABLED=false`), where the route does not exist."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: "`ADMIN_500`: unexpected failure."
           content:
@@ -265,6 +283,9 @@ paths:
         order-funded and names an order, the handler also reads the order's own escrow (`escrow-order-{orderId}`)
         and returns `orderEscrowStatus` and `doubleEscrow` (true when that own escrow holds or paid the trade's
         money, so this escrow is a second payment). Read only.
+
+        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
+        anything is read or written (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -293,7 +314,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_003`: escrow not found."
+          description: "`ADMIN_003`: escrow not found. In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist."
           content:
             application/json:
               schema:
@@ -314,6 +335,9 @@ paths:
         With a real escrow id: that escrow's escrow-audit rows (an unknown id answers an empty list, not 404).
         With the sentinel id `all` (compared without case): the 100 most recent escrow-audit rows across every
         escrow, newest first (a bounded scan). Read only.
+
+        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
+        anything is read or written (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -341,6 +365,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: "`ADMIN_002`: only in Lite (`PAYMENTS_ENABLED=false`), where the route does not exist."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: "`ADMIN_500`: unexpected failure."
           content:
@@ -363,6 +393,9 @@ paths:
         One page of the escrow's ledger rows in ref order (a Query on the escrow's partition of the ledger table).
         An escrow that settles on the 1.x path answers `settlementModel: legacy` with no rows: its money is on the
         escrow row and the audit trail. Payee display names are filled from the users table. Nothing is written.
+
+        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
+        anything is read or written (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -413,7 +446,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_003`: escrow not found (or the id is not a safe escrow id)."
+          description: "`ADMIN_003`: escrow not found (or the id is not a safe escrow id). In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist."
           content:
             application/json:
               schema:
@@ -526,6 +559,9 @@ paths:
         The `disputed` partition of the escrows `StatusExpiresIndex`, oldest `expiresAt` first. Each escrow carries
         its nested `dispute` (reason, description, evidence refs, handoff evidence stamped when the dispute was
         raised). `total` is the number of rows on this page. Read only.
+
+        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
+        anything is read or written (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -567,6 +603,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: "`ADMIN_002`: only in Lite (`PAYMENTS_ENABLED=false`), where the route does not exist."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: "`ADMIN_500`: unexpected failure."
           content:
@@ -593,6 +635,9 @@ paths:
         transaction-audit row `admin_dispute_messages_read` (entity `escrow`, metadata `messages={n};threads={n}`)
         must be written before any message is returned; if it cannot be written the answer is `503 ADMIN_020`
         and no message is shown. The trip trail is on `GET /admin/deliveries/{id}/trail`.
+
+        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
+        anything is read or written (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -634,6 +679,7 @@ paths:
           description: |
             `ADMIN_003`: escrow not found. `ADMIN_019`: the escrow never had a dispute (so the messages of an order
             nobody disputed are never read here).
+            In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist.
           content:
             application/json:
               schema:
@@ -712,6 +758,9 @@ paths:
         disposition message). The verdict's escrow-audit row is put once at the verdict's time
         (`disputeResolvedAt`), so a replay writes it when the first request lost it, with a split's reason as stored
         on the escrow (`verdictReason`), and never writes it twice.
+
+        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
+        anything is read or written (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -782,7 +831,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_003`: escrow not found."
+          description: "`ADMIN_003`: escrow not found. In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist."
           content:
             application/json:
               schema:
@@ -915,6 +964,9 @@ paths:
           `dispute_resolved`, `held`) from the buyer, farmer and trucker indexes, read only, at most 50 and 5
           pages of 100 per index (`openEscrowsComplete` false when a bound cut the read or it failed). If the
           signal row expired between the read and the stamp, the suspension stands and the answer says so.
+          In Lite the suspension also hides the user's listings, as on `POST /admin/users/{id}/action`; when
+          that copy failed the answer carries `listingsLeft: true` and the message says to suspend the user
+          again from the user page.
         - `whitelist`: the stamp and the user's whitelist row are written in one transaction. The whitelist ends
           `FRAUD_WHITELIST_DAYS` days from now (default 30, accepted 1 to 365; infra does not set the variable,
           so 30 in dev, staging and prod). The signal no longer counts, and the user's soft signals do not count
@@ -1076,6 +1128,15 @@ paths:
         Acting on the owner is not done here. When `reviewed` is more than 0, a transaction-audit row
         `listing_report_{decision}` is written (transaction `listing-report-{listingId}`, entity `listing_report`,
         `open` to the decision, metadata `reports={n}` and the note).
+
+        Lite only (`PAYMENTS_ENABLED=false`, `lite-mode.md` section 5): `takeDown: true` with `actioned` also
+        takes the reported crop listing or trip off the market, before any report is decided. A crop is
+        soft-deleted (`status: deleted`, `deletedAt`); an `open` trip is cancelled (`cancelReason: admin_takedown`).
+        A transaction-audit row `listing_taken_down` (transaction `listing-report-{listingId}`, entity `crop` or
+        `trip`, metadata the owner id, the status it had and the note) is written before the listing. The answer
+        then carries `takenDown`: true when this call took the listing down, false when it was already gone or
+        no longer active (the reports are decided either way). A refusal (`409 ADMIN_023`, `503`) writes
+        nothing and decides no report. The owner is not notified and the account is not touched.
       security:
         - adminJwt: []
       x-roles:
@@ -1085,7 +1146,7 @@ paths:
         - name: listingId
           in: path
           required: true
-          description: The crop or trip id. Not blank, at most 128 characters, no `#`.
+          description: The crop or trip id (or, for a user report, the user id). Not blank, at most 128 characters, no `#`.
           schema:
             type: string
             maxLength: 128
@@ -1107,7 +1168,9 @@ paths:
                 $ref: "#/components/schemas/AdminListingReviewResponse"
         "400":
           description: |
-            `ADMIN_005`: invalid listing id, invalid JSON, no body, or `note` longer than 500 characters.
+            `ADMIN_005`: invalid listing id, invalid JSON, no body, or `note` longer than 500 characters. Also
+            (field `takeDown`) `takeDown: true` outside Lite, with `dismissed`, or for an id that has no crop or
+            trip report (a user report, or a listing nobody reported).
             `ADMIN_009`: `decision` missing or not `dismissed` or `actioned`.
           content:
             application/json:
@@ -1121,6 +1184,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: |
+            `ADMIN_023`: `takeDown` on a crop that an order of the full app still depends on, or on a trip that
+            is `matched` or `in_transit`. Nothing is written and no report is decided.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: "`ADMIN_500`: unexpected failure."
           content:
@@ -1128,7 +1199,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "503":
-          description: "`ADMIN_004`: the listing-reports table is not configured."
+          description: "`ADMIN_004`: the listing-reports table is not configured, or (with `takeDown`) the crops, trips, orders or transaction-audit table is not configured."
           content:
             application/json:
               schema:
@@ -1138,13 +1209,16 @@ paths:
       tags:
         - Admin Users
       operationId: adminListUsers
-      summary: One Scan page of users, optionally filtered
+      summary: One page of users, optionally filtered
       description: |
-        One Scan page of the users table. DynamoDB applies `limit` before the filter, so a filtered page can hold
-        fewer rows than `limit`, or none, while `nextToken` is set. `role` is compared exactly (roles are stored
-        lowercase). `search` matches users whose `phoneNumber` or `displayName` contains it (case-sensitive). A
-        `nextToken` that does not decode starts again at the first page. `total` is the rows on this page.
-        Server-only user fields (suspend reason, deletion state, reputation map) are never in the JSON. Read only.
+        One page of the users table, in Scan order. The server reads on until `limit` users matched or the table
+        ended, at most 10 reads of 200 rows a request, and answers `nextToken` while users remain. A page can be
+        short or empty while `nextToken` is set (the reads ran out); ask again with the token. `role` is compared
+        exactly (roles are stored lowercase). `search` ignores case and matches users whose `phoneNumber`,
+        `displayName` or `fullName` contains it; a search made of digits (with `+`, spaces, `-`, brackets) also
+        matches the phone by its digits without leading zeros, so `0900100003` finds `+251900100003`; a whole
+        user id matches its row. `total` is the users on this page. Server-only user fields (suspend reason,
+        deletion state, reputation map) are never in the JSON. Read only.
       security:
         - adminJwt: []
       x-roles:
@@ -1163,13 +1237,13 @@ paths:
         - name: search
           in: query
           required: false
-          description: Substring of the phone number or display name.
+          description: Part of the name or phone number (any case), or a whole user id.
           schema:
             type: string
         - name: limit
           in: query
           required: false
-          description: Rows scanned per page. Values outside 1 to 100 fall back to 20.
+          description: Users per page. Values outside 1 to 100 fall back to 20.
           schema:
             type: integer
             minimum: 1
@@ -1187,6 +1261,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AdminUserList"
+        "400":
+          description: "`ADMIN_005`: the nextToken does not decode."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
         "403":
@@ -1281,7 +1361,7 @@ paths:
         |---|---|---|
         | `suspend` | `suspended: true`; `suspendReason` = `reason` when given | user disabled, then global sign-out (refresh tokens revoked; live tokens end within 15 minutes) |
         | `unsuspend` | `suspended: false`; `suspendReason` removed | user enabled |
-        | `verify` | `faydaVerified: true` | nothing |
+        | `verify` | `faydaVerified: true`. Refused (`400 ADMIN_009`) while `FAYDA_REQUIRED=false` (Lite) | nothing |
         | `change_role` | `role` = `newRole` (farmer, trucker or buyer, matched without case, stored lowercase), with `ratingSum`, `ratingCount` and `ratingsAggregatedAt` rebuilt for the new role | `custom:role` rewritten, then global sign-out |
 
         Every action also sets `updatedAt`. `admin` can never be assigned. The reason `fraud_confirmed` is
@@ -1305,6 +1385,12 @@ paths:
         with the change already stored. With `reputationPenalties` on, a suspend or unsuspend also refreshes the
         owner fields on the user's listings (best effort, with a daily heal marker); `reputationPenalties` is off in
         dev, staging and prod.
+
+        Lite (`PAYMENTS_ENABLED=false`, `lite-mode.md` section 7), with `reputationPenalties` off: a suspend stamps
+        the user's active crops and trips `ownerTier: restricted` in this request, so they leave the buyers'
+        browse and matches, and an unsuspend stamps them `good` again. When that copy fails the action still
+        answers 200, with `listingsLeft: true` and a message; the same action again writes it (a second `suspend`
+        keeps the stored reason). Nothing retries it on its own.
       security:
         - adminJwt: []
       x-roles:
@@ -1336,7 +1422,7 @@ paths:
                   newRole: trucker
       responses:
         "200":
-          description: The action is stored. `message` mentions a Cognito step that failed or a kept fraud reason.
+          description: The action is stored. `message` mentions a Cognito step that failed, a kept fraud reason, or (Lite) listings that could not be updated.
           content:
             application/json:
               schema:
@@ -1344,7 +1430,8 @@ paths:
         "400":
           description: |
             `ADMIN_005`: invalid JSON or no body.
-            `ADMIN_009`: `action` missing or blank (field `action`), or unknown.
+            `ADMIN_009`: `action` missing or blank (field `action`), or unknown (`verify` counts as unknown
+            while `FAYDA_REQUIRED=false`).
             `ADMIN_017`: `suspend` with the reserved reason `fraud_confirmed` (trimmed, any case).
             `ADMIN_008`: `change_role` without `newRole`.
             `ADMIN_011`: `newRole` is not farmer, trucker or buyer.
@@ -1457,6 +1544,9 @@ paths:
         `totalCommissions / transactionCount` (0 when no escrow is completed), so the numerator includes escrows
         that are not completed. `period` is echoed back and does not filter anything. `currency` is always `ETB`.
         Read only.
+
+        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
+        anything is read or written (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -1481,6 +1571,12 @@ paths:
           description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
         "403":
           description: "`ADMIN_001`: not an admin."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: "`ADMIN_002`: only in Lite (`PAYMENTS_ENABLED=false`), where the route does not exist."
           content:
             application/json:
               schema:
@@ -1717,6 +1813,9 @@ paths:
         (amount, registered phone, identity gate, status, the gateway reference to search the merchant portal
         for, and any claim). A claim is shown while it lives and for 24 hours after it lapsed (`claimLive`
         false then). `claimedByMe` compares against the calling admin. Read only.
+
+        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
+        anything is read or written (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -1754,6 +1853,12 @@ paths:
           description: No admin JWT, or one the admin JWT authorizer rejects. Answered by API Gateway.
         "403":
           description: "`ADMIN_001`: not an admin."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: "`ADMIN_002`: only in Lite (`PAYMENTS_ENABLED=false`), where the route does not exist."
           content:
             application/json:
               schema:
@@ -1801,6 +1906,9 @@ paths:
 
         A reference (`externalRef`) is 4 to 64 characters of letters, digits and `. _ : / -`, starting with a letter
         or digit.
+
+        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
+        anything is read or written (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -1892,6 +2000,7 @@ paths:
           description: |
             `ADMIN_002`: unknown `{action}`. `ESCROW_035`: no such payout leg, or this escrow has no open (or, for
             `correct`, no) manual payout for that leg. `ESCROW_016`: escrow not found.
+            In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist.
           content:
             application/json:
               schema:
@@ -1938,6 +2047,9 @@ paths:
         payments (the last page can add a few more). A page can be empty while `nextToken` is set.
         `mayStillApply: true` means only unprocessed rows exist and the order still waits for a payment: do not
         refund yet. Read only.
+
+        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
+        anything is read or written (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -1979,6 +2091,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: "`ADMIN_002`: only in Lite (`PAYMENTS_ENABLED=false`), where the route does not exist."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: "`ADMIN_500`: unexpected failure."
           content:
@@ -2011,6 +2129,9 @@ paths:
         transaction-audit row `admin_payment_refunded_manual` (metadata `paymentOrderId`, `telebirrRef`,
         `amount`, `amountChecked`, `reason`) and an `ORDER_PAYMENT_REFUNDED_MANUAL` log line. `amountChecked` is
         false when the captured amount was not on record.
+
+        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
+        anything is read or written (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -2061,7 +2182,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ESCROW_042`: no captured payment of this order (with this payment order id) waits for a manual refund."
+          description: "`ESCROW_042`: no captured payment of this order (with this payment order id) waits for a manual refund. In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist."
           content:
             application/json:
               schema:
@@ -2178,6 +2299,9 @@ paths:
         delivery status to `cancelled`, metadata the order status, escrows checked and the reason), and checks the
         order's and every escrow's status as read. No order, money, trip, booking or stock is written. The same
         request again answers `alreadyCancelled: true` and writes nothing.
+
+        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
+        anything is read or written (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -2233,7 +2357,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_002`: `{action}` is not `cancel`. `ADMIN_018`: delivery not found or soft-deleted."
+          description: "`ADMIN_002`: `{action}` is not `cancel`. `ADMIN_018`: delivery not found or soft-deleted. In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist."
           content:
             application/json:
               schema:
@@ -2320,6 +2444,9 @@ paths:
         `dropoffDeadlineAt`, the server-only `dropoffExtension` stamp and the next deadline re-derived (so the
         deadline index moves), and the transaction-audit row `dropoff_deadline_extended` (metadata from, to, hours,
         reason). No money, delivery or notification moves.
+
+        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
+        anything is read or written (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -2416,7 +2543,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_002`: unknown `{action}`. `ADMIN_012`: order not found."
+          description: "`ADMIN_002`: unknown `{action}`. `ADMIN_012`: order not found. In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist."
           content:
             application/json:
               schema:
@@ -9143,6 +9270,9 @@ components:
         sessionsEnded:
           type: boolean
           description: reject only; false when a Cognito step failed.
+        listingsLeft:
+          type: boolean
+          description: "reject in Lite only: true when the suspension could not be copied onto the user's listings, so buyers still see them. Absent otherwise."
         openEscrows:
           type: array
           description: reject only.
@@ -9265,6 +9395,9 @@ components:
         note:
           type: string
           maxLength: 500
+        takeDown:
+          type: boolean
+          description: Lite only, and only with `actioned`. Also take the reported crop listing or trip off the market.
     AdminListingReviewResponse:
       type: object
       required:
@@ -9285,6 +9418,9 @@ components:
           description: Reports this request changed.
         reviewedAt:
           type: string
+        takenDown:
+          type: boolean
+          description: Present only when `takeDown` was asked for. True when this call took the listing down, false when it was already gone or no longer active.
     AdminUser:
       type: object
       description: The user profile. Server-only fields (suspendReason, deletionState, reputation map, rating sums) are never serialized.
@@ -9449,6 +9585,9 @@ components:
           type: string
         message:
           type: string
+        listingsLeft:
+          type: boolean
+          description: "Lite only: true when a suspend or unsuspend stands but could not be copied onto the user's listings. Absent otherwise."
     AdminHealthOverview:
       type: object
       required:
