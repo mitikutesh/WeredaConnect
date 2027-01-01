@@ -7,6 +7,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/core/sync/marketplace_sync.dart';
@@ -109,6 +110,27 @@ void main() {
       ),
     );
   }
+
+  // WC-281: Lite has no payment, so the return link does nothing there.
+  testWidgets('Lite: the return link reads nothing and says nothing',
+      (tester) async {
+    Environment.debugLiteOverride = true;
+    addTearDown(() => Environment.debugLiteOverride = null);
+    await pump(tester);
+
+    links.add(returnLink);
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Checking your payment...'), findsNothing);
+    verifyNever(
+      () => orders.getOrdersByBuyer(
+        any(),
+        statusFilter: any(named: 'statusFilter'),
+      ),
+    );
+    verifyNever(() => sync.pullOrder(any()));
+  });
 
   testWidgets('checks the waiting orders and confirms a funded one',
       (tester) async {

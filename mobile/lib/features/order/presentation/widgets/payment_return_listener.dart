@@ -4,6 +4,7 @@ import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/core/sync/marketplace_sync.dart';
@@ -60,6 +61,9 @@ class _PaymentReturnListenerState extends State<PaymentReturnListener> {
   }
 
   Future<void> _onLink(Uri uri) async {
+    // WC-281: Lite has no payment. The Android manifest still registers
+    // the return link for every build; in Lite it does nothing.
+    if (Environment.lite) return;
     if (!isTelebirrReturnLink(uri) || TelebirrReturnWatchers.any) return;
     if (!mounted) return;
     final auth = context.read<AuthBloc>().state;
