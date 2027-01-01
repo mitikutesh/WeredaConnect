@@ -1200,6 +1200,73 @@ void main() {
       expect(await syncQueue.getFailedCount(), 0);
     });
 
+    // WC-281 (lite-mode.md section 7): a held account's first crop or trip
+    // message is refused and never stored. The local copy goes and the
+    // failed count stays clear.
+    test('a message refused with FRAUD_ACCOUNT_HELD is undone and announced',
+        () async {
+      await enqueue(
+        'op-1',
+        entityType: 'message',
+        entityId: 'msg-1',
+        action: 'create',
+        data: '{"messageId":"msg-1","contextType":"crop"}',
+      );
+      const refusal = 'FRAUD_ACCOUNT_HELD: Your account is under review.';
+      replyWith([error('op-1', refusal)]);
+
+      await executor.executeBatch();
+      await waitFor(() => rejections().isNotEmpty);
+
+      expect(await isRejected('op-1'), isTrue);
+      expect(await syncQueue.retryFailed(), 0);
+      expect(reverts.single.$1.entityType, 'message');
+      expect(reverts.single.$2, refusal);
+      expect((await syncQueue.getOperation('op-1'))!.reverted, isTrue);
+      expect(await syncQueue.getFailedCount(), 0);
+      expect(rejections().single.message, refusal);
+      expect(
+        syncRejectionErrorCode(
+          entityType: 'message',
+          action: 'create',
+          message: refusal,
+        ),
+        AppErrorCode.accountHeld,
+      );
+    });
+
+    // WC-281: a refused report has no local row and can never be sent
+    // again, so once announced it must not stay in the "Sync failed" count.
+    for (final refusal in [
+      'SYNC_VALIDATION: You can only report a user who has sent you a '
+          'message or a request.',
+      'SYNC_VALIDATION: report limit reached (10 per day)',
+    ]) {
+      test(
+          'a refused listing_report leaves no failed count: '
+          '${refusal.substring(17, 40)}', () async {
+        await enqueue(
+          'op-1',
+          entityType: 'listing_report',
+          entityId: 'user#buyer-9',
+          action: 'create',
+          data: '{"listingType":"user","listingId":"buyer-9","reason":"scam"}',
+        );
+        replyWith([error('op-1', refusal)]);
+
+        await executor.executeBatch();
+        await waitFor(() => rejections().isNotEmpty);
+
+        expect(await isRejected('op-1'), isTrue);
+        expect(await syncQueue.retryFailed(), 0);
+        expect((await syncQueue.getOperation('op-1'))!.reverted, isTrue);
+        expect(await syncQueue.getFailedCount(), 0);
+        // The user is still told why.
+        expect(rejections().single.entityType, 'listing_report');
+        expect(rejections().single.message, refusal);
+      });
+    }
+
     test('Lite: MESSAGE_VALIDATION is permanent, undone and announced',
         () async {
       Environment.debugLiteOverride = true;

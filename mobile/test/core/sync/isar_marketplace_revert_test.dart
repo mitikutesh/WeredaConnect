@@ -998,6 +998,41 @@ void main() {
       });
     }
 
+    // WC-281 (lite-mode.md section 7): the server stored nothing for a held
+    // account's refused message, so the thread must not show it as sent.
+    test('a message refused with FRAUD_ACCOUNT_HELD is removed', () async {
+      final op = await sentMessage();
+
+      await sync.revertRejected(
+        op,
+        'FRAUD_ACCOUNT_HELD: Your account is under review.',
+      );
+
+      expect(await loadMessage(), isNull);
+      verifyZeroInteractions(api);
+    });
+
+    test('a refused listing_report changes nothing local', () async {
+      await sentMessage();
+      final op = await queue.enqueue(
+        userId: 'buyer-1',
+        entityType: 'listing_report',
+        entityId: 'user#farmer-1',
+        action: 'create',
+        data: '{"listingType":"user","listingId":"farmer-1","reason":"scam"}',
+        operationId: 'op-report',
+      );
+
+      await sync.revertRejected(
+        op,
+        'SYNC_VALIDATION: You can only report a user who has sent you a '
+        'message or a request.',
+      );
+
+      expect(await loadMessage(), isNotNull);
+      verifyZeroInteractions(api);
+    });
+
     test('any other message refusal keeps it', () async {
       final op = await sentMessage();
 
