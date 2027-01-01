@@ -5,6 +5,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/database/schemas/delivery.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/core/sync/marketplace_sync.dart';
@@ -170,6 +171,47 @@ void main() {
       expect(screen.delivery.deliveryId, 'del-77');
       expect(screen.currentUserId, 'trucker-1');
       expect(openedOrders, isEmpty);
+    });
+
+    // WC-281, lite-mode.md section 2: Lite has no delivery screen (QR,
+    // payment, dispute). The blocker says so and opens nothing.
+    testWidgets('Lite: a delivery blocker opens no delivery screen',
+        (tester) async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      when(
+        () => repository.getDeliveryById('del-77', userId: 'trucker-1'),
+      ).thenAnswer((_) async => _delivery('del-77'));
+
+      await pumpAndOpen(
+        tester,
+        const AccountDeletionBlocker(type: 'delivery', id: 'del-77'),
+      );
+
+      expect(find.byType(DeliveryDetailScreen), findsNothing);
+      expect(
+        find.text(
+          'This is an older delivery. It is not available in this version '
+          'of the app.',
+        ),
+        findsOneWidget,
+      );
+      verifyNever(
+        () => repository.getDeliveryById(any(), userId: any(named: 'userId')),
+      );
+      expect(openedOrders, isEmpty);
+    });
+
+    testWidgets('Lite: an order blocker still opens the order', (tester) async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+
+      await pumpAndOpen(
+        tester,
+        const AccountDeletionBlocker(type: 'order', id: 'ord-9'),
+      );
+
+      expect(openedOrders, ['ord-9']);
     });
 
     testWidgets('a delivery the phone lacks is pulled first', (tester) async {

@@ -6193,5 +6193,9 @@
   "liteNotifGenericTitle": "Request update",
   "@liteNotifGenericTitle": {"description": "Lite notification title for a type this build does not know. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
   "liteNotifGenericBody": "Open the request to see what changed.",
-  "@liteNotifGenericBody": {"description": "Lite notification body for a type this build does not know. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."}
+  "@liteNotifGenericBody": {"description": "Lite notification body for a type this build does not know. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteSplashSubtitle": "One platform where farmers, truckers, and buyers find each other.",
+  "@liteSplashSubtitle": {"description": "First-launch splash subtitle in Lite: the full app's line promises escrow, Lite holds no money. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
+  "liteOlderDeliveryNote": "This is an older delivery. It is not available in this version of the app.",
+  "@liteOlderDeliveryNote": {"description": "Shown when a delete-account blocker names a delivery of the full app: Lite has no delivery screen. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."}
 }
