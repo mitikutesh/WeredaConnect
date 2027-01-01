@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -107,7 +107,9 @@ describe("UsersPage", () => {
     await userEvent.type(screen.getByRole("textbox"), " Abebe ");
 
     expect(mocks.searches[0]).toBeUndefined();
-    expect(mocks.searches[mocks.searches.length - 1]).toBe("Abebe");
+    await waitFor(() => expect(mocks.searches[mocks.searches.length - 1]).toBe("Abebe"));
+    // Sent once the typing stopped, never a read per keystroke.
+    expect(new Set(mocks.searches)).toEqual(new Set([undefined, "Abebe"]));
   });
 
   it("says a search can go on when nothing matched in the users read so far", () => {

@@ -8,7 +8,7 @@ import { UserDetailPage } from "./UserDetailPage";
 /* FRD-05: the Fraud Review page has its own wording for ADMIN_006 and ADMIN_007; the user page keeps
  * the shared errors.* text for its own answers. The hooks are mocked; the English strings are real. */
 
-type MutateOptions = { onError?: (err: unknown) => void };
+type MutateOptions = { onError?: (err: unknown) => void; onSuccess?: (res: unknown) => void };
 
 /* FUP-420: what the older history query answers once the admin asks for it (an infinite query's fields). */
 type OlderState = {
@@ -356,5 +356,75 @@ describe("UserDetailPage in Lite mode", () => {
     expect(screen.queryByText("Transaction History")).toBeNull();
     expect(screen.getByRole("button", { name: "Suspend" })).toBeTruthy();
     expect(screen.getByTestId("reputation-panel").textContent).toBe("user-1");
+    expect(screen.queryByRole("button", { name: "Hide listings again" })).toBeNull();
+  });
+
+  /* WC-281: the server's answer to the last action, as the mutation hands it to the page. */
+  function answer(res: unknown) {
+    const opts = mocks.mutate.mock.calls[mocks.mutate.mock.calls.length - 1][1];
+    act(() => opts?.onSuccess?.(res));
+  }
+
+  it("warns when a suspension could not hide the listings, and sends the same action again", async () => {
+    vi.stubEnv("VITE_LITE", "true");
+    renderPage();
+
+    await userEvent.click(screen.getByRole("button", { name: "Suspend" }));
+    answer({ status: "completed", listingsLeft: true });
+
+    expect(screen.getByRole("alert").textContent).toContain("listings could not be hidden or shown");
+    await userEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Try again" }));
+
+    expect(mocks.mutate).toHaveBeenCalledTimes(2);
+    expect(mocks.mutate.mock.calls[1][0]).toEqual({ id: "user-1", action: { action: "suspend" } });
+    answer({ status: "completed" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("This user's listings are hidden from buyers.");
+  });
+
+  it("offers the same unsuspend again when the listings could not be shown", async () => {
+    vi.stubEnv("VITE_LITE", "true");
+    mocks.detail = { user: { userId: "user-1", displayName: "Abebe", role: "farmer", suspended: true } };
+    renderPage();
+
+    await userEvent.click(screen.getByRole("button", { name: "Activate" }));
+    answer({ status: "completed", listingsLeft: true });
+    await userEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Try again" }));
+
+    expect(mocks.mutate.mock.calls[1][0]).toEqual({ id: "user-1", action: { action: "unsuspend" } });
+    answer({ status: "completed" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("shows no warning after an action whose listings followed", async () => {
+    vi.stubEnv("VITE_LITE", "true");
+    renderPage();
+
+    await userEvent.click(screen.getByRole("button", { name: "Suspend" }));
+    answer({ status: "completed" });
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("lets the admin hide the listings of a user who is already suspended, without unsuspending", async () => {
+    vi.stubEnv("VITE_LITE", "true");
+    mocks.detail = { user: { userId: "user-1", displayName: "Abebe", role: "farmer", suspended: true } };
+    renderPage();
+
+    await userEvent.click(screen.getByRole("button", { name: "Hide listings again" }));
+
+    expect(mocks.mutate).toHaveBeenCalledTimes(1);
+    expect(mocks.mutate.mock.calls[0][0]).toEqual({ id: "user-1", action: { action: "suspend" } });
+    answer({ status: "completed" });
+    expect(screen.getByRole("status").textContent).toBe("This user's listings are hidden from buyers.");
+  });
+
+  it("offers no listing button outside Lite", () => {
+    mocks.detail = { user: { userId: "user-1", displayName: "Abebe", role: "farmer", suspended: true } };
+    renderPage();
+
+    expect(screen.queryByRole("button", { name: "Hide listings again" })).toBeNull();
   });
 });

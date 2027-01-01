@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -16,12 +16,21 @@ const roleVariant: Record<string, "success" | "info" | "warning" | "danger"> = {
   admin: "danger",
 };
 
+/** How long the search box waits after the last keystroke before the list is read. */
+const SEARCH_DELAY_MS = 300;
+
 export function UsersPage() {
   const { t, locale } = useLocale();
   const [search, setSearch] = useState("");
+  // The search is sent once the admin pauses: each new search text can cost the server several table reads.
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search.trim()), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [search]);
   const navigate = useNavigate();
   const { data, isLoading, isError, hasNextPage, fetchNextPage, isFetchingNextPage } = useUsers(
-    search.trim() || undefined,
+    query || undefined,
   );
 
   // Every page loaded so far; a retried page cannot show a user twice.

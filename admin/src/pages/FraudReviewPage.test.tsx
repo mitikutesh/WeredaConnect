@@ -743,5 +743,18 @@ describe("FraudReviewPage in Lite mode", () => {
     expect(screen.getByRole("status").textContent).toContain("farmer-1");
     expect(screen.queryByText("Open escrows (read-only)")).toBeNull();
     expect(screen.queryByText("This user has no open escrows.")).toBeNull();
+    expect(screen.getByRole("status").textContent).not.toContain("listings could not be hidden");
+  });
+
+  it("warns when a reject suspended the user but could not hide their listings", async () => {
+    renderPage();
+
+    await userEvent.click(within(table()).getByRole("button", { name: "Reject" }));
+    await userEvent.click(within(table()).getByRole("button", { name: "Reject and suspend" }));
+    succeedWith({ resolution: "reject", userId: "farmer-1", suspended: true, sessionsEnded: true, listingsLeft: true });
+
+    expect(screen.getByRole("status").textContent).toContain(
+      "The user's listings could not be hidden. Open the user page and choose Hide listings again.",
+    );
   });
 });
