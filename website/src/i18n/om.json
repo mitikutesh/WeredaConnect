@@ -295,10 +295,10 @@
       "intro": "Yeroo haquun kee xumuramu, daataa dhuunfaa waa'ee kee qabnu ni haaqna, kanneen keessaa:",
       "items": [
         "Piroofaayilii kee, maqaa kee fi lakkoofsa bilbilaa kee",
-        "Bakkeewwan piroofaayilii fi tarree kee keessatti kuufaman fi barruu bilisaa ati galchite kamiyyuu",
+        "Bakkeewwan piroofaayilii fi tarree kee keessatti kuufaman, fi ibsa tarreeffama midhaanii fi imala kee irratti barreessite",
         "Tarreeffama midhaanii kee, imala kee fi fedhii bittaa kee",
         "Suuraawwan tarree midhaanii kee (battalumatti mul'achuu ni dhaabu, faayiloonni waggaa tokko keessatti ni haaqamu)",
-        "Yaada sadarkaa waa'ee kee kenname irratti jiru, fi yaada akka bitaatti sadarkaa irratti barreessite",
+        "Yaada sadarkaa ati kennite irratti jiru, fi yaada sadarkaa waa'ee kee kenname irratti jiru",
         "Ergaawwan appii keessaa kee",
         "Tookinoota meeshaa fi beeksisaa kee",
         "Gosa yaalii duraaniin yoo galmooftee turte, hidhata mirkaneessa Fayda (eenyummaa biyyaalessaa) kee"
@@ -306,7 +306,7 @@
     },
     "kept": {
       "title": "Maaltu hafa, maaliif",
-      "text": "Sababoota seeraa fi nageenyaa irraa kan ka'e galmee gaaffiiwwan xumuramanii, gabaasotaa fi galmeewwan odiitii walqabatan, akkasumas urjiilee sadarkaa (sadarkaa nama isa kaanii keessatti waan lakkaa'amaniif) ni qabanna. Osoo hin qabanne dura maqaa kee fi lakkoofsa bilbilaa kee ni haaqna, id herregaa wajjin qofas hidhina. Gosa yaalii duraanii kan kaffaltii keessummeessu yoo fayyadamtee turte, galmeen ajajaa, geejjibaa fi kaffaltii yeroo sanaas haaluma wal fakkaatuun ni turu."
+      "text": "Sababoota seeraa fi nageenyaa irraa kan ka'e galmee gaaffiiwwan xumuramanii, gabaasotaa fi galmeewwan odiitii walqabatan, akkasumas urjiilee sadarkaa ati kennitee fi siif kennamee, yaada isaanii malee (urjiileen ati kennite sadarkaa nama isa kaanii keessatti lakkaa'amuu waan itti fufaniif) ni qabanna. Osoo hin qabanne dura maqaa kee fi lakkoofsa bilbilaa kee ni haaqna, id herregaa wajjin qofas hidhina. Gosa yaalii duraanii kan kaffaltii keessummeessu yoo fayyadamtee turte, galmeen ajajaa, geejjibaa fi kaffaltii yeroo sanaas haaluma wal fakkaatuun ni turu."
     },
     "timeline": {
       "title": "Yoom akka ta'u",
@@ -370,7 +370,7 @@
     },
     "retention": {
       "title": "Hangam akka turfachiisnu",
-      "text": "Hamma herregni kee socho'aa ta'etti daataa herrega keetii ni qabanna. Suuraawwan tarree midhaanii waggaa tokko booda ni haaqamu. Yeroo herrega kee haaqxu daataa dhuunfaa kee ni haaqna, garagalchoonni baakaappii icciitaa'an keessa jiranis guyyaa 35 keessatti ni badu. Sababoota seeraa fi nageenyaa irraa kan ka'e galmee gaaffiiwwan xumuramanii, gabaasotaa fi galmeewwan odiitii walqabatan maqaa fi lakkoofsa bilbilaa kee malee ni qabanna."
+      "text": "Hamma herregni kee socho'aa ta'etti daataa herrega keetii ni qabanna. Suuraawwan tarree midhaanii waggaa tokko booda ni haaqamu. Yeroo herrega kee haaqxu daataa dhuunfaa kee ni haaqna, garagalchoonni baakaappii icciitaa'an keessa jiranis guyyaa 35 keessatti ni badu. Sababoota seeraa fi nageenyaa irraa kan ka'e galmee gaaffiiwwan xumuramanii, gabaasotaa fi galmeewwan odiitii walqabatan, akkasumas urjiilee sadarkaa yaada isaanii malee, hunda isaanii maqaa fi lakkoofsa bilbilaa kee malee ni qabanna."
     },
     "rights": {
       "title": "Filannoowwan fi mirgoota kee",

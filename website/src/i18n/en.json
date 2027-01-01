@@ -295,10 +295,10 @@
       "intro": "When your deletion finishes, we remove the personal data we hold about you, including:",
       "items": [
         "Your profile, name and phone number",
-        "The places saved in your profile and listings, and any free text you entered",
+        "The places saved in your profile and listings, and the descriptions you wrote on your crop listings and trips",
         "Your crop listings, trips and buying intents",
         "The photos on your crop listings (they stop being shown at once, the files are removed within one year)",
-        "The comments on ratings about you, and the comments you wrote on ratings as a buyer",
+        "The comments on the ratings you gave and on the ratings you received",
         "Your in-app messages",
         "Your device and notification tokens",
         "Your identity verification (Fayda) link, if you registered with an earlier test version of the app"
@@ -306,7 +306,7 @@
     },
     "kept": {
       "title": "What is kept, and why",
-      "text": "For legal and safety reasons we keep records of completed requests, reports and the related audit logs, and the stars of ratings (they count towards the other person's rating). Before keeping them we remove your name and phone number and link them only to an account id. If you used an earlier test version of the app that handled payments, the order, delivery and payment records from that time are kept in the same way."
+      "text": "For legal and safety reasons we keep records of completed requests, reports and the related audit logs, and the stars of the ratings you gave and received, without their comments (the stars you gave still count towards the other person's rating). Before keeping them we remove your name and phone number and link them only to an account id. If you used an earlier test version of the app that handled payments, the order, delivery and payment records from that time are kept in the same way."
     },
     "timeline": {
       "title": "When it happens",
@@ -370,7 +370,7 @@
     },
     "retention": {
       "title": "How long we keep it",
-      "text": "We keep your account data while your account is active. Crop listing photos are deleted after one year. When you delete your account we remove your personal data, and copies in encrypted backups are gone within 35 days. For legal and safety reasons we keep records of completed requests, reports and the related audit logs, without your name and phone number."
+      "text": "We keep your account data while your account is active. Crop listing photos are deleted after one year. When you delete your account we remove your personal data, and copies in encrypted backups are gone within 35 days. For legal and safety reasons we keep records of completed requests, reports and the related audit logs, and the stars of ratings without their comments, all without your name and phone number."
     },
     "rights": {
       "title": "Your choices and rights",
