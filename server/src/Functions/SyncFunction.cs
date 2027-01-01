@@ -2272,6 +2272,9 @@ public partial class SyncFunction
         operation.Data["senderName"] = sender.DisplayName ?? sender.FullName ?? "";
         operation.Data["recipientName"] = recipient.DisplayName ?? recipient.FullName ?? "";
 
+        operation.Data["createdAt"] = NormalizeMessageCreatedAt(
+            operation.Data.GetValueOrDefault("createdAt"), DateTime.UtcNow);
+
         var createResult = await _messageRepo.CreateAsync(operation.EntityId, operation.Data);
         if (createResult.IsSuccess)
         {
@@ -2433,12 +2436,33 @@ public partial class SyncFunction
         }
 
         if (data.TryGetValue("createdAt", out var caObj) && caObj != null
-            && !DateTime.TryParse(caObj.ToString(), out _))
+            && !TryParseMessageCreatedAtUtc(caObj.ToString(), out _))
         {
             errors.Add("createdAt must be a valid ISO-8601 timestamp.");
         }
 
         return errors;
+    }
+
+    private static bool TryParseMessageCreatedAtUtc(string? text, out DateTime utc)
+        => DateTime.TryParse(text, CultureInfo.InvariantCulture,
+            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out utc);
+
+    /// <summary>
+    /// WC-281: the createdAt a message is stored under. The client's compose time is kept (an
+    /// offline message sorts by when it was written) but never later than the server's clock,
+    /// and always as UTC round-trip text. createdAt is the sort key both apps use as their
+    /// `since` pull cursor, compared as text: one message dated 2099 moved the recipient's
+    /// cursor past every later message, and an offset or local form broke the text order.
+    /// Unlike a crop's createdAt there is no skew allowance: any time ahead of the server
+    /// hides the messages that arrive before it. Absent or unreadable: the server's clock.
+    /// </summary>
+    internal static string NormalizeMessageCreatedAt(object? raw, DateTime nowUtc)
+    {
+        var createdAtUtc = TryParseMessageCreatedAtUtc(raw?.ToString(), out var parsed) && parsed <= nowUtc
+            ? parsed
+            : nowUtc;
+        return DateTime.SpecifyKind(createdAtUtc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture);
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
 using Amazon.Lambda.APIGatewayEvents;
@@ -138,6 +139,36 @@ public class MessageFunctionTests
         Assert.Contains("inbound", response.Body);
         Assert.Contains("outbound", response.Body);
         AssertNoPhones(response.Body);
+    }
+
+    // WC-281: the pull is bounded to the newest MaxPullItems, oldest first, no nextToken.
+    [Fact]
+    public async Task Pull_OverTheCap_KeepsTheNewest_OldestFirst()
+    {
+        var cap = MessageRepository.MaxPullItems;
+        var inbound = Enumerable.Range(0, cap)
+            .Select(i => Item(messageId: $"in-{i}", senderId: "farmer-1", recipientId: "buyer-1",
+                createdAt: $"2026-07-09T10:00:00.{i * 2:D7}Z"))
+            .ToList();
+        var outbound = Enumerable.Range(0, cap)
+            .Select(i => Item(messageId: $"out-{i}", senderId: "buyer-1", recipientId: "farmer-1",
+                createdAt: $"2026-07-09T10:00:00.{i * 2 + 1:D7}Z"))
+            .ToList();
+        _messages.QueryByRecipientSinceAsync("buyer-1", Arg.Any<string?>(), Arg.Any<int>()).Returns(inbound);
+        _messages.QueryBySenderSinceAsync("buyer-1", Arg.Any<string?>(), Arg.Any<int>()).Returns(outbound);
+
+        var response = await _fn.FunctionHandler(
+            Get(query: new Dictionary<string, string> { { "since", "" } }), _ctx);
+
+        Assert.Equal(200, response.StatusCode);
+        using var doc = JsonDocument.Parse(response.Body);
+        var ids = doc.RootElement.GetProperty("messages").EnumerateArray()
+            .Select(m => m.GetProperty("messageId").GetString()).ToList();
+        Assert.Equal(cap, ids.Count);
+        Assert.Equal($"out-{cap - 1}", ids[^1]); // the newest of all is kept, last
+        Assert.Equal($"in-{cap / 2}", ids[0]); // the older half is cut
+        Assert.False(doc.RootElement.TryGetProperty("nextToken", out var token)
+            && token.ValueKind != JsonValueKind.Null);
     }
 
     [Fact]
