@@ -21,6 +21,7 @@ export function SearchInput({ value, onChange, placeholder }: SearchInputProps) 
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder || t("common.search")}
+        aria-label={placeholder || t("common.search")}
         className="w-full rounded-[14px] border border-field bg-ground py-2 pl-9 pr-4 text-sm outline-none focus:border-ink focus:ring-1 focus:ring-ink"
       />
     </div>

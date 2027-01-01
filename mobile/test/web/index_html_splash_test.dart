@@ -16,6 +16,10 @@ void main() {
     expect(html, contains('<p lang="om">'));
   });
 
+  test('the page names its language for screen readers', () {
+    expect(html, contains('<html lang="en">'));
+  });
+
   test('it leaves on Flutter\'s first frame', () {
     expect(html, contains("addEventListener('flutter-first-frame'"));
     expect(html, contains("getElementById('wc-splash')"));

@@ -202,11 +202,13 @@ export function LoginPage() {
         // aria-required semantics.
         <form onSubmit={handleCredentials} noValidate className="mt-6 space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate">
+            <label htmlFor="login-phone" className="block text-sm font-medium text-slate">
               {t("auth.phone")}
             </label>
             <input
+              id="login-phone"
               type="tel"
+              autoComplete="username"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="09XXXXXXXX or +251..."
@@ -222,11 +224,13 @@ export function LoginPage() {
             )}
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate">
+            <label htmlFor="login-password" className="block text-sm font-medium text-slate">
               {t("auth.password")}
             </label>
             <input
+              id="login-password"
               type="password"
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required

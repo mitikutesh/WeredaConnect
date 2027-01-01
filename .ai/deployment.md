@@ -825,6 +825,25 @@ Dev-only flags (blocked in prod by CDK guard):
 
 Auth: GitHub OIDC → AWS STS AssumeRoleWithWebIdentity (no stored credentials).
 
+### Pausing the dev auto-deploy (WC-281)
+
+`deploy-server.yml`, `deploy-webapp.yml` and `deploy-admin.yml` deploy to dev on every push to `main`.
+While another branch owns dev (the Lite release on `release/lite`), set the repository variable
+`DEV_AUTO_DEPLOY_PAUSED` to `true`: the deploy job of those three workflows is then skipped for a push
+to `main`. Only main is paused. On `release/lite` the same three workflows deploy to dev on a push to
+that branch, as they do on main for the full app.
+A manual run (workflow_dispatch) is never paused, so staging and prod deploys work as before, and so
+does a deliberate dev deploy.
+
+```bash
+gh variable set DEV_AUTO_DEPLOY_PAUSED --body true    # pause
+gh variable delete DEV_AUTO_DEPLOY_PAUSED             # resume
+```
+
+It must be a repository variable, not an environment one: a job's `if` is evaluated before its
+environment is loaded. After resuming, run the three workflows once by hand, because the pushes
+that were skipped are not replayed. `deploy-website.yml` is not paused (the website is not part of dev's app).
+
 ### CI deploy role trust (FUP-31)
 
 The deploy role `wereda-connect-<env>-github-deploy` (`infra/lib/stacks/github-actions-stack.ts`)
@@ -834,8 +853,15 @@ trusts one OIDC subject (with `aud` = `sts.amazonaws.com`):
 repo:mitikutesh/WeredaConnect:environment:<env>:ref:refs/heads/main
 ```
 
-Only a job that runs on `main` (push to main, or a dispatch from main) and sets `environment: <env>`
-can assume it. A dispatch from another branch, a job without `environment:`, or a job that names
+The dev role trusts a second one (WC-281), for the Lite release that CI deploys to dev from its own branch:
+
+```
+repo:mitikutesh/WeredaConnect:environment:dev:ref:refs/heads/release/lite
+```
+
+Only a job that runs on `main` (push to main, or a dispatch from main; for dev also `release/lite`)
+and sets `environment: <env>` can assume it. Staging and prod trust main only.
+A dispatch from another branch, a job without `environment:`, or a job that names
 another environment fails at "Configure AWS credentials" with
 `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
 

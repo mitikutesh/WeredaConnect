@@ -51,6 +51,15 @@ describe("context hooks and their providers", () => {
     });
   });
 
+  it("sets the page language for screen readers", () => {
+    const { result } = renderHook(() => useLocale(), {
+      wrapper: ({ children }: { children: ReactNode }) => <LocaleProvider>{children}</LocaleProvider>,
+    });
+    expect(document.documentElement.lang).toBe("en");
+    act(() => result.current.setLocale("am"));
+    expect(document.documentElement.lang).toBe("am");
+  });
+
   it("opens, toggles and closes the sidebar", () => {
     const { result } = renderHook(() => useSidebar(), {
       wrapper: ({ children }: { children: ReactNode }) => <SidebarProvider>{children}</SidebarProvider>,

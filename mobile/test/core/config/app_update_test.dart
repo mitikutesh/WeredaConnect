@@ -1,8 +1,8 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:wereda_connect/core/config/app_update.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 
 /// A browser that records what [reloadLatestApp] asked of it.
 class _FakeHost implements AppReloadHost {
@@ -34,20 +34,8 @@ class _FakeHost implements AppReloadHost {
   void reload() => calls.add('reload');
 }
 
-/// The application id the Android build declares.
-String _androidApplicationId() {
-  for (final name in ['build.gradle', 'build.gradle.kts']) {
-    final file = File('android/app/$name');
-    if (!file.existsSync()) continue;
-    final match = RegExp(r'''applicationId\s*=?\s*["']([^"']+)["']''')
-        .firstMatch(file.readAsStringSync());
-    if (match != null) return match.group(1)!;
-  }
-  throw StateError('No applicationId in android/app/build.gradle(.kts)');
-}
-
-/// FUP-75: how the web banner's "Reload page" gets the latest app, and
-/// where the phone's "Update" goes.
+/// FUP-75, WC-280: how the web banner's "Reload page" gets the latest app,
+/// and where the phone's "Update" goes.
 void main() {
   group('reloadLatestApp', () {
     test('offline: nothing is asked of the browser', () async {
@@ -83,13 +71,83 @@ void main() {
     expect(await reloadLatestWebApp(), isFalse);
   });
 
-  test('the store page is the Android build\'s own app on Play', () {
-    final id = _androidApplicationId();
+  // WC-280 AC-6: the APK address follows the build's environment.
+  group('AppDownload', () {
+    for (final (environment, url) in [
+      (
+        AppEnvironment.development,
+        'https://dev.weredaconnect.com/downloads/weredaconnect.apk',
+      ),
+      (
+        AppEnvironment.staging,
+        'https://staging.weredaconnect.com/downloads/weredaconnect.apk',
+      ),
+      (
+        AppEnvironment.production,
+        'https://www.weredaconnect.com/downloads/weredaconnect.apk',
+      ),
+    ]) {
+      test('${environment.name}: $url', () {
+        expect(AppDownload.apkUrlFor(environment).toString(), url);
+      });
+    }
 
-    expect(AppStore.androidPackageId, id);
-    expect(
-      AppStore.playStorePage.toString(),
-      'https://play.google.com/store/apps/details?id=$id',
-    );
+    test('no address is a Play Store address', () {
+      for (final environment in AppEnvironment.values) {
+        final url = AppDownload.apkUrlFor(environment);
+        expect(url.host, isNot(contains('play.google')));
+        expect(url.scheme, 'https');
+        expect(url.path, AppDownload.apkPath);
+      }
+    });
+
+    // Tests run without an ENVIRONMENT define: a development build.
+    test('this build: the development address', () {
+      expect(
+        AppDownload.apkUrl.toString(),
+        'https://dev.weredaconnect.com/downloads/weredaconnect.apk',
+      );
+    });
+  });
+
+  // WC-280 AC-5, AC-8: the phone hands the APK to the browser.
+  group('openAppDownload', () {
+    test('opens the APK outside the app', () async {
+      final opened = <(Uri, LaunchMode)>[];
+
+      final result = await openAppDownload(
+        launch: (url, {mode = LaunchMode.platformDefault}) async {
+          opened.add((url, mode));
+          return true;
+        },
+      );
+
+      expect(result, isTrue);
+      expect(opened, [
+        (
+          Uri.parse(
+            'https://dev.weredaconnect.com/downloads/weredaconnect.apk',
+          ),
+          LaunchMode.externalApplication,
+        ),
+      ]);
+    });
+
+    test('nothing can open it: false', () async {
+      final result = await openAppDownload(
+        launch: (url, {mode = LaunchMode.platformDefault}) async => false,
+      );
+
+      expect(result, isFalse);
+    });
+
+    test('the launch throws: false, nothing escapes', () async {
+      final result = await openAppDownload(
+        launch: (url, {mode = LaunchMode.platformDefault}) =>
+            throw StateError('no browser'),
+      );
+
+      expect(result, isFalse);
+    });
   });
 }
