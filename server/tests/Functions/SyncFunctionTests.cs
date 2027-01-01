@@ -1808,6 +1808,7 @@ public partial class SyncFunctionTests
     [Theory]
     [InlineData("vehiclePlate", 31)]
     [InlineData("vehicleDescription", 501)]
+    [InlineData("matchedListings", 4001)]
     public async Task TripCreate_OverLongVehicleText_ReturnsValidationErrorAndDoesNotWrite(string field, int length)
     {
         // Spaced letters, so the phone number screen has nothing to say.
@@ -1822,6 +1823,7 @@ public partial class SyncFunctionTests
     [Theory]
     [InlineData("vehiclePlate", 31)]
     [InlineData("vehicleDescription", 501)]
+    [InlineData("matchedListings", 4001)]
     public async Task TripUpdate_OverLongVehicleText_ReturnsValidationErrorAndDoesNotWrite(string field, int length)
     {
         SetupExistingTrip("trip-001", "trucker-001", "open", 1,
@@ -1867,6 +1869,7 @@ public partial class SyncFunctionTests
 
     [Theory]
     [InlineData("locationName", 101)]
+    [InlineData("listingId", 101)]
     [InlineData("audioNoteRef", 501)]
     public async Task CropUpdate_OverLongText_ReturnsValidationErrorAndDoesNotWrite(string field, int length)
     {
