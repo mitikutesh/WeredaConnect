@@ -477,6 +477,54 @@ void main() {
         ]);
       });
 
+      test(
+          'with only my own messages held, the poll does not download the '
+          'whole history each time', () async {
+        await isar.writeTxn(
+          () async => isar.messages.put(
+            Message()
+              ..messageId = 'out-1'
+              ..conversationId = 'crop:crop-1:buyer-1:farmer-1'
+              ..contextType = 'crop'
+              ..contextId = 'crop-1'
+              ..senderId = 'buyer-1'
+              ..recipientId = 'farmer-1'
+              ..body = 'mine'
+              ..createdAt = DateTime.utc(2026, 12, 20, 11)
+              ..version = 1,
+          ),
+        );
+
+        // The wide pull of the session still asks for everything.
+        await pulling.pullMessages('buyer-1');
+        now = now.add(const Duration(minutes: 1));
+        await pulling.pullMessages('buyer-1');
+        // A reply written two minutes before that poll is still found.
+        served = [wire('in-1', DateTime.utc(2026, 12, 20, 12))];
+        now = now.add(const Duration(minutes: 1));
+        expect(await pulling.pullMessages('buyer-1'), 1);
+
+        expect(sinces, [
+          '',
+          '2026-12-20T11:46:00.000Z',
+          '2026-12-20T11:47:00.000Z',
+        ]);
+      });
+
+      test(
+          'with only a future-dated inbound held, the poll does not download '
+          'the whole history each time', () async {
+        served = [wire('in-2030', DateTime.utc(2030))];
+        await pulling.pullMessages('buyer-1');
+        now = now.add(const Duration(minutes: 1));
+        await pulling.pullMessages('buyer-1');
+        now = now.add(const Duration(minutes: 15));
+        await pulling.pullMessages('buyer-1');
+
+        // Empty store, then the short window, then the wide pull again.
+        expect(sinces, ['', '2026-12-20T11:46:00.000Z', '']);
+      });
+
       test('a failed wide pull is tried again on the next pull', () async {
         await isar.writeTxn(
           () async => isar.messages.put(

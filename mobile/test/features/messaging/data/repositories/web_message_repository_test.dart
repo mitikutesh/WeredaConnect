@@ -229,6 +229,36 @@ void main() {
         expect(await inboxBodies(), ['hello']);
       });
 
+      test(
+          'with only my own messages held, the poll does not download the '
+          'whole history each time', () async {
+        served = [
+          wireMessage(
+            'out-1',
+            DateTime.utc(2026, 12, 20, 11),
+            senderId: 'buyer-1',
+            recipientId: 'farmer-1',
+          ),
+        ];
+        await repository.pullMessages('buyer-1');
+        now = now.add(const Duration(minutes: 1));
+        await repository.pullMessages('buyer-1');
+        // The wide pull still asks for everything while no inbound is held.
+        now = now.add(const Duration(minutes: 15));
+        await repository.pullMessages('buyer-1');
+        // A reply written a minute before the next poll is still found.
+        served.add(wireMessage('in-1', DateTime.utc(2026, 12, 20, 12, 16)));
+        now = now.add(const Duration(minutes: 1));
+        expect(await repository.pullMessages('buyer-1'), 1);
+
+        expect(sinces, [
+          '',
+          '2026-12-20T11:46:00.000Z',
+          '',
+          '2026-12-20T12:02:00.000Z',
+        ]);
+      });
+
       test('a wide pull runs again 15 minutes after the hydration', () async {
         served = [wireMessage('in-1', DateTime.utc(2026, 12, 20, 11))];
         await repository.loadConversations('buyer-1');

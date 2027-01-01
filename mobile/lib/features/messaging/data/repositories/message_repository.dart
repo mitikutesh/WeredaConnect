@@ -200,7 +200,9 @@ class MessageRepository extends BaseMessageRepository {
     final hadMessages = await _isar.messages.count() > 0;
     final deep = _deepPullUserId != currentUserId ||
         BaseMessageRepository.isDeepPullDue(_lastDeepPullAt, now);
-    // Nothing usable held: since='' (not omitted). The server's /messages
+    // Empty store, or a wide pull with no usable inbound: since='' (not
+    // omitted). With only my own messages held, the 60 s poll asks from now
+    // less the overlap instead, so it does not download the whole history. The server's /messages
     // endpoint requires either conversationId or since, and treats an empty
     // since as "no lower bound". Omitting it entirely 400s, so a recipient
     // who never chatted could never bootstrap their first inbound message.
@@ -208,6 +210,8 @@ class MessageRepository extends BaseMessageRepository {
     final since = BaseMessageRepository.pullSince(
       newestInbound?.createdAt,
       deep: deep,
+      hasMessages: hadMessages,
+      now: now,
     );
 
     try {

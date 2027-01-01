@@ -239,7 +239,8 @@ class WebMessageRepository extends BaseMessageRepository {
     // message another user sent to me (never my own, never one dated in the
     // future), reaching back behind it so a message written earlier that
     // arrives later is still fetched; the cache drops repeats by id. Empty
-    // = no lower bound.
+    // = no lower bound: the first load, an empty cache, or a wide pull with
+    // no usable inbound message held.
     final now = _now().toUtc();
     final deep = firstHydration ||
         BaseMessageRepository.isDeepPullDue(_lastDeepPullAt, now);
@@ -252,6 +253,8 @@ class WebMessageRepository extends BaseMessageRepository {
               now,
             ),
             deep: deep,
+            hasMessages: _cache.isNotEmpty,
+            now: now,
           );
 
     try {

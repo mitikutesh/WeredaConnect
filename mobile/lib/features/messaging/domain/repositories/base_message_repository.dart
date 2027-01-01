@@ -84,16 +84,30 @@ abstract class BaseMessageRepository {
     return newest;
   }
 
-  /// WC-281: the `since` of a pull: [newestInbound] less the overlap, or
-  /// empty (no lower bound) when nothing usable is held. The server's
-  /// contract is unchanged: it returns `createdAt > since`.
-  static String pullSince(DateTime? newestInbound, {required bool deep}) =>
-      newestInbound == null
-          ? ''
-          : newestInbound
-              .toUtc()
-              .subtract(deep ? deepPullOverlap : pullOverlap)
-              .toIso8601String();
+  /// WC-281: the `since` of a pull: [newestInbound] less the overlap. The
+  /// server's contract is unchanged: it returns `createdAt > since`.
+  ///
+  /// With no usable inbound message the answer depends on [hasMessages]:
+  /// an empty store asks with an empty `since` (no lower bound, the first
+  /// load). A store that holds only the user's own messages, or inbound
+  /// ones dated in the future, would download the whole history on every
+  /// poll that way (the server reads every page), so only the wide pull
+  /// asks for everything and the others ask from [now] less the overlap.
+  static String pullSince(
+    DateTime? newestInbound, {
+    required bool deep,
+    required bool hasMessages,
+    required DateTime now,
+  }) {
+    if (newestInbound == null) {
+      if (deep || !hasMessages) return '';
+      return now.toUtc().subtract(pullOverlap).toIso8601String();
+    }
+    return newestInbound
+        .toUtc()
+        .subtract(deep ? deepPullOverlap : pullOverlap)
+        .toIso8601String();
+  }
 
   /// Whether the next pull is a wide one: none ran yet for this user, or
   /// the last ran [deepPullEvery] ago (or the clock moved back).
