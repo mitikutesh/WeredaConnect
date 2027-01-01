@@ -880,12 +880,12 @@ describe('WC-281: the Lite marketing website (2027-01-01 audit)', () => {
     expect(deleteAccount.blocked.text).toContain('has to be finished or cancelled first');
     // lite-mode.md 1.1.1: Lite refuses every status write on such an order, so the page points to support.
     expect(deleteAccount.blocked.text).toContain('write to us');
-    // AccountDeletionService.ScrubRatingsAsync: comments on ratings received, and those authored as a buyer.
-    // A comment a farmer wrote about a buyer stays, so the page must not promise every authored comment.
+    // AccountDeletionService.ScrubRatingsAsync (account-deletion.md 1.8.2): the comment goes from every
+    // rating the person received or wrote, as a buyer or as a farmer. The stars stay.
     expect(deleteAccount.deleted.items[4]).toBe(
-      'The comments on ratings about you, and the comments you wrote on ratings as a buyer',
+      'The comments on the ratings you gave and on the ratings you received',
     );
-    expect(deleteAccount.deleted.items).not.toContain('The comments you wrote on ratings');
+    expect(deleteAccount.kept.text).toContain('without their comments');
   });
 
   test('the site offers the APK only once version.json is there, and the web app always', () => {
