@@ -521,6 +521,8 @@ After a successful online login or registration, the mobile client stores the fo
 | Rule | Configuration | Action |
 |------|---------------|--------|
 | Failed login lockout | 3 consecutive failures | 15-minute account lockout |
+| Failed login lockout on `verify-otp` (WC-281) | The same counter as login: a wrong password on `POST /auth/verify-otp` counts as a failed login, and a locked phone answers `403 AUTH_015` with `retryAfterSeconds` before the password or the code is checked | No password guessing beside `/auth/login`; a deleted account answers `401 AUTH_014` and a suspended one `403 AUTH_025`, with no tokens |
+| Wrong reset codes (WC-281) | 3 per phone per 5 minutes, counted apart from the `verify-otp` code attempts | Wrong `reset-password` codes refuse `forgot-password` and `reset-password` for that phone for the window, never `verify-otp` |
 | Fayda verify flood | 10 per IP per hour | Prevent Fayda API abuse |
 | Registration flood | 5 registrations per phone per day | Block further attempts |
 
