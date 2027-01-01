@@ -33,6 +33,7 @@ public interface IMessageRepository
     /// <summary>
     /// Query messages addressed to a recipient with createdAt &gt; since
     /// (oldest first), via RecipientIdCreatedAtIndex. Used by the sync-down pull.
+    /// WC-281: at most the newest <c>MessageRepository.MaxPullItems</c> of them.
     /// </summary>
     Task<List<Dictionary<string, object>>> QueryByRecipientSinceAsync(
         string recipientId,
@@ -43,6 +44,7 @@ public interface IMessageRepository
     /// Query messages sent by a user with createdAt &gt; since (oldest first),
     /// via SenderIdCreatedAtIndex. Used to reconstruct a user's own sent history
     /// on a fresh device / web client.
+    /// WC-281: at most the newest <c>MessageRepository.MaxPullItems</c> of them.
     /// </summary>
     Task<List<Dictionary<string, object>>> QueryBySenderSinceAsync(
         string senderId,

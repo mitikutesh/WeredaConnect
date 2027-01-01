@@ -111,14 +111,36 @@ buyer_token = buyer["tokens"]["idToken"]
 
 ## When to Use Which User
 
-| Scenario | User |
-|----------|------|
-| Create crop listings | farmer (`+251900100001`) |
-| Browse/buy crops, create orders | buyer (`+251900100003`) |
-| Create trip listings, accept deliveries | trucker (`+251900100002`) |
-| Full marketplace flow | All three |
-| Escrow payment testing | buyer initiates, farmer receives |
-| Delivery state machine | trucker updates status |
+| Scenario | User | On Lite dev (since 2026-12-27) |
+|----------|------|-------------------------------|
+| Create crop listings | farmer (`+251900100001`) | Works |
+| Browse/buy crops, create orders | buyer (`+251900100003`) | Works. An order is a request with no money |
+| Create trip listings, accept deliveries | trucker (`+251900100002`) | Trips work. Deliveries do not exist (`DELIVERY_NOT_AVAILABLE`) |
+| Full marketplace flow | All three | Listing, request, accept, mark completed, rate. No payment, no delivery |
+| Escrow payment testing | buyer initiates, farmer receives | Not available: `/escrow/*` answers 404 |
+| Delivery state machine | trucker updates status | Not available |
+
+## Lite on dev (WC-281)
+
+Dev is the Lite release (`specs/contracts/lite-mode.md`, runbook in `.ai/deployment.md`). What a tester needs to know:
+
+- **New sign-ups need no SMS.** Dev runs with `DEV_OTP_BYPASS=true` and `SMS_ENABLED=false`
+  (`infra/lib/stacks/api-stack.ts`), so no SMS is sent and the code is always `123456`
+  (`server/src/Services/OtpService.cs`). Register with any unused `+2519...` number, a name and a
+  password of 12 characters or more with a small letter, a capital letter, a number and a symbol,
+  then type `123456` on the code screen. There is no Fayda step.
+- **The three test users above still sign in** with the same password. Orders they made in the full
+  app are shown read-only as "Older order".
+- **Lite scenarios to test:** a buyer shows a farmer's or trucker's number (30 listings a day), opens a
+  chat from a listing (20 new conversations a day), sends a request (20 a day); the farmer accepts or
+  declines; either side marks an accepted request completed or cancels it; buyer and farmer rate each
+  other; Block user and Report user from the chat menu; account deletion.
+- **The fraud rules still run.** A test user who trips them can
+  reach the CRITICAL tier and is then refused new listings, trips, requests and reveals with
+  `FRAUD_ACCOUNT_HELD`. An admin clears it in the admin console, Fraud Review, by approving or
+  whitelisting the user's signals. After the audit of 2027-01-01 the shared farmer user was left in
+  that state (`TASK.md`, LITE-12).
+- **No real SMS, push or Android run has been done for Lite.** See `TASK.md`, "Lite release (WC-281)".
 
 ## Re-seeding
 

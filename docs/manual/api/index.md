@@ -9,6 +9,10 @@ The WeredaConnect API is an AWS HTTP API in front of .NET Native AOT Lambda func
 | Swagger UI (`/swagger/index.html` on this site) | The full OpenAPI file, browsable. Request and response shapes, examples and error codes. |
 | `openapi.yaml` | The merged OpenAPI 3.0.3 file. Opens in Postman, Redoc or any OpenAPI tool. |
 
+## Lite release
+
+This reference describes the full app. On a Lite deployment (`PAYMENTS_ENABLED=false`, the dev environment since 27 December 2026) the Fayda, escrow and Telebirr routes listed here answer `404`, and one route exists that is not listed: `POST /contact/reveal`. See [Lite API differences](../lite/03-api-differences.md).
+
 ## Signing in to the API
 
 | Caller | Token | Header |

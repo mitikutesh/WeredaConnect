@@ -84,12 +84,24 @@ cdk deploy --context env=dev
 
 ---
 
+## Lite release (this branch)
+
+The `release/lite` branch builds a reduced release (WC-281, live on the dev environment since
+2026-12-27): no Fayda verification, no escrow and no payments. Farmers list crops, truckers list
+trips, buyers see all of both, send a request and then call or chat. The deal and the money happen
+off the platform. The features below marked "full app" are switched off in a Lite build, not deleted.
+
+- Contract: `specs/contracts/lite-mode.md` (the single place that says how Lite differs)
+- Manual: `docs/manual/lite/index.md`
+- Deploy, and how to give dev back to the full app: `.ai/deployment.md`, "Lite release on dev (release/lite)"
+- Open decisions and owed work: `TASK.md`, "Lite release (WC-281)"
+
 ## Key Features
 
 - **Voice-to-Text Crop Listings** — Record in Amharic, Afan Oromo, or English; auto-categorized into searchable map
 - **Offline-First Logistics** — List crops, find transport, connect with buyers without connectivity; auto-sync when online
-- **CBE Bank Escrow** — Funds held via CBE bank transfer, released on verified delivery (GPS + photo + QR)
-- **Fayda ID Verification** — Biometric identity verification for all financial transactions
+- **CBE Bank Escrow** (full app, off in Lite): Funds held via CBE bank transfer, released on verified delivery (GPS + photo + QR)
+- **Fayda ID Verification** (full app, off in Lite): Biometric identity verification for all financial transactions
 - **Multi-Language** — Amharic (አማርኛ), Afan Oromo (Afaan Oromoo), English
 - **Low-End Device Optimized** — Android 8+ (API 26), 2GB RAM, <50MB APK, <100MB memory
 

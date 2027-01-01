@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/Badge";
 import { useLocale } from "@/hooks/useLocale";
 import { useListingReports, useReviewListingReports, type ListingReportStatus } from "@/hooks/useQuery";
 import { formatDate, formatDateTime } from "@/lib/i18n";
+import { isLite } from "@/lib/lite";
 import { partyName } from "@/lib/user";
 
 /* FUP-67 (listing-report-api.md 1.0.0): buyers' reports of crop listings and trips. Buyers see every
@@ -14,7 +15,10 @@ import { partyName } from "@/lib/user";
  *
  * lite-mode.md section 5: the same queue also holds reports about a user (listingType "user", listingId is
  * the reported user's id). The server answers found=false for these and puts that id in ownerId, so such a
- * group is shown as a user report with a link to the user, not as a listing that no longer exists. */
+ * group is shown as a user report with a link to the user, not as a listing that no longer exists.
+ *
+ * lite-mode.md 1.1.3 section 5: in a Lite build an open crop or trip group also has "Take listing down",
+ * which marks the reports actioned and takes the listing off the market in one call. */
 
 interface ListingReport {
   listingId: string;
@@ -62,12 +66,22 @@ const reasonVariant: Record<string, "danger" | "warning" | "default"> = {
   other: "default",
 };
 
+/* lite-mode.md 1.1.3 section 5: what an admin can still take off the market. A crop that is not
+ * deleted, a trip that is open; the server decides in the end (a booked trip is refused). */
+function canTakeDown(group: ListingGroup): boolean {
+  const listing = group.listing;
+  if (!listing || !listing.found) return false;
+  if (group.listingType === "crop") return listing.status !== "deleted";
+  return group.listingType === "trip" && listing.status === "open";
+}
+
 function fill(template: string, values: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (_, k: string) => values[k] ?? "");
 }
 
 export function ListingReportsPage() {
   const { t, locale } = useLocale();
+  const lite = isLite();
   const [tab, setTab] = useState<ListingReportStatus>("open");
   const { data, isLoading, isError, hasNextPage, fetchNextPage, isFetchingNextPage } = useListingReports(tab);
   const review = useReviewListingReports();
@@ -119,23 +133,33 @@ export function ListingReportsPage() {
     setErrorMsg(null);
   }
 
-  function decide(group: ListingGroup, decision: "dismissed" | "actioned") {
+  function decide(group: ListingGroup, decision: "dismissed" | "actioned", takeDown = false) {
+    // A takedown cannot be undone by the admin or the owner, so it asks first.
+    if (takeDown && !window.confirm(t("listingReports.takeDownConfirm"))) return;
     const note = (notes[group.listingId] ?? "").trim();
     setSubmitting(group.listingId);
     setNotice(null);
     setErrorMsg(null);
     review.mutate(
-      { listingId: group.listingId, decision, note: note || undefined },
+      { listingId: group.listingId, decision, note: note || undefined, takeDown: takeDown || undefined },
       {
         onSuccess: (result) => {
           const count = Number(result?.reviewed ?? 0);
-          setNotice(
-            count === 0
-              ? t("listingReports.alreadyDecided")
-              : fill(t(decision === "dismissed" ? "listingReports.dismissedNotice" : "listingReports.actionedNotice"), {
-                  count: String(count),
-                }),
-          );
+          if (takeDown) {
+            setNotice(
+              fill(t(result?.takenDown ? "listingReports.takenDownNotice" : "listingReports.takeDownAlreadyGone"), {
+                count: String(count),
+              }),
+            );
+          } else {
+            setNotice(
+              count === 0
+                ? t("listingReports.alreadyDecided")
+                : fill(t(decision === "dismissed" ? "listingReports.dismissedNotice" : "listingReports.actionedNotice"), {
+                    count: String(count),
+                  }),
+            );
+          }
           setNotes((prev) => {
             const next = { ...prev };
             delete next[group.listingId];
@@ -279,7 +303,7 @@ export function ListingReportsPage() {
                   rows={2}
                   className="w-full rounded-[10px] border border-field px-2 py-1 text-sm focus:border-ink focus:outline-none md:max-w-md"
                 />
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => decide(group, "dismissed")}
@@ -296,6 +320,16 @@ export function ListingReportsPage() {
                   >
                     {t("listingReports.markActioned")}
                   </button>
+                  {lite && canTakeDown(group) && (
+                    <button
+                      type="button"
+                      onClick={() => decide(group, "actioned", true)}
+                      disabled={busy}
+                      className="rounded-[10px] border border-danger/40 px-3 py-1 text-sm text-danger hover:bg-danger-tint disabled:opacity-50"
+                    >
+                      {t("listingReports.takeDown")}
+                    </button>
+                  )}
                 </div>
               </div>
             )}

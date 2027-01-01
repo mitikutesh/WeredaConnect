@@ -292,6 +292,13 @@ public sealed class MessageRepository : IMessageRepository
         return false;
     }
 
+    /// <summary>
+    /// WC-281: the most messages one direction of a sync-down pull reads, and the most the
+    /// pull returns. At 1000 characters a message this stays well under the Lambda response
+    /// limit.
+    /// </summary>
+    public const int MaxPullItems = 500;
+
     /// <inheritdoc />
     public Task<List<Dictionary<string, object>>> QueryByRecipientSinceAsync(
         string recipientId, string? since, int limit = 100)
@@ -332,12 +339,15 @@ public sealed class MessageRepository : IMessageRepository
             values[":since"] = new AttributeValue { S = since };
         }
 
-        // Drain ALL pages since the cursor. A single capped page is unsafe here: the
-        // sync-down caller merges the recipient and sender results and advances the
-        // client's `since` cursor to the merged max createdAt. If one direction were
-        // truncated at one page while the other carried later timestamps, the cursor
-        // would jump past the truncated direction's unreturned range and permanently
-        // drop those messages. `limit` is used as the per-page size.
+        // Drain the pages since the cursor, newest first, up to MaxPullItems. A single capped
+        // page of the OLDEST rows is unsafe here: the sync-down caller merges the recipient
+        // and sender results and the client advances its `since` cursor to the newest
+        // createdAt it holds (its own sent messages included), so a cut at the old end of
+        // one direction would be skipped for good by the other's later timestamps.
+        // WC-281: the read used to have no upper bound at all, so a long history passed the
+        // Lambda response limit and every pull of that user failed. Reading newest first
+        // keeps the newest MaxPullItems: the cursor still lands on the newest message, and
+        // only history older than the cap is left out of a pull. `limit` is the page size.
         var results = new List<Dictionary<string, object>>();
         Dictionary<string, AttributeValue>? startKey = null;
         do
@@ -349,8 +359,8 @@ public sealed class MessageRepository : IMessageRepository
                 KeyConditionExpression = keyCondition,
                 ExpressionAttributeNames = names,
                 ExpressionAttributeValues = values,
-                ScanIndexForward = true, // oldest first
-                Limit = limit
+                ScanIndexForward = false, // newest first, so the cap keeps the newest
+                Limit = Math.Min(limit, MaxPullItems - results.Count)
             };
             if (startKey != null)
             {
@@ -360,8 +370,10 @@ public sealed class MessageRepository : IMessageRepository
             var response = await _dynamoDb.QueryAsync(request);
             results.AddRange(response.Items.Select(DynamoDbHelper.FromItem));
             startKey = response.LastEvaluatedKey.Count > 0 ? response.LastEvaluatedKey : null;
-        } while (startKey != null);
+        } while (startKey != null && results.Count < MaxPullItems);
 
+        // Oldest first, as the interface promises.
+        results.Reverse();
         return results;
     }
 }

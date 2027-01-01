@@ -66,9 +66,10 @@ public class TripFunction
 
     /// <summary>
     /// ESC-29 (reputation-api.md 8.3), <c>reputationPenalties</c>: a buyer's read leaves out rows
-    /// whose owner is restricted. Off by default.
+    /// whose owner is restricted. Off by default. WC-281 (lite-mode.md 1.1.3 section 7): always on in
+    /// Lite, where an admin suspension stamps the owner's listings as restricted.
     /// </summary>
-    internal bool HideRestrictedOwners { get; init; } = ReputationFlags.PenaltiesEnabled;
+    internal bool HideRestrictedOwners { get; init; } = ReputationFlags.PenaltiesEnabled || LiteFlags.IsLite;
 
     /// <summary>ESC-29 (reputation-api.md section 7), <c>reputationPublicTags</c>: the owner fields are returned. Off by default.</summary>
     internal bool ReputationPublicTags { get; init; } = ReputationFlags.PublicTagsEnabled;
@@ -442,7 +443,7 @@ public class TripFunction
             return 0.0;
         }
 
-        return value switch
+        var number = value switch
         {
             double d => d,
             float f => f,
@@ -450,6 +451,10 @@ public class TripFunction
             string s => double.TryParse(s, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var result) ? result : 0.0,
             _ => 0.0
         };
+
+        // WC-281: a row stored before the write rule may hold "NaN" or "Infinity". They cannot
+        // be serialized, so one such trip failed the whole page. Read them as 0.
+        return double.IsFinite(number) ? number : 0.0;
     }
 
     /// <summary>

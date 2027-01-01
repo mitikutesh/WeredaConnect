@@ -763,7 +763,8 @@ public sealed class AccountDeletionService
 
     /// <summary>
     /// Rating comments go, stars stay: ratings about the user through the ratee index, and the
-    /// ratings a buyer wrote by their deterministic ids (there is no rater index).
+    /// ratings the user wrote by their deterministic ids (there is no rater index): a buyer rates
+    /// the farmer and the trucker of their order, a farmer rates the buyer (Lite). Truckers write none.
     /// </summary>
     private async Task ScrubRatingsAsync(string userId, DeletionScan scan, DeletionCounts counts, DeletionBudget budget)
     {
@@ -778,10 +779,13 @@ public sealed class AccountDeletionService
 
         // A rating needs a delivered order, so orders that never had a delivery have none.
         foreach (var order in scan.Orders.Where(o =>
-                     o.Role == "buyer" && AccountDeletionPolicy.MayHaveDelivery(AccountDeletionPolicy.Text(o.Item, "status"))))
+                     o.Role is "buyer" or "farmer" && AccountDeletionPolicy.MayHaveDelivery(AccountDeletionPolicy.Text(o.Item, "status"))))
         {
             var orderId = AccountDeletionPolicy.Text(order.Item, "orderId");
-            foreach (var rateeId in new[] { AccountDeletionPolicy.Text(order.Item, "farmerId"), AccountDeletionPolicy.Text(order.Item, "truckerId") })
+            var rateeIds = order.Role == "buyer"
+                ? new[] { AccountDeletionPolicy.Text(order.Item, "farmerId"), AccountDeletionPolicy.Text(order.Item, "truckerId") }
+                : new[] { AccountDeletionPolicy.Text(order.Item, "buyerId") };
+            foreach (var rateeId in rateeIds)
             {
                 if (rateeId.Length == 0)
                 {

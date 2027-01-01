@@ -282,6 +282,57 @@ public class RateLimitServiceTests
             RateLimitService.OtpWindowSeconds);
     }
 
+    // --- Password reset attempts (WC-281: their own key, apart from the registration OTP) ---
+
+    [Fact]
+    public async Task CheckResetAttemptAllowed_AtLimit_Returns400()
+    {
+        _mockRepo.GetAsync("RESET#+251912345678").Returns(new RateLimitEntry
+        {
+            Pk = "RESET#+251912345678",
+            Count = 3,
+            Ttl = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds()
+        });
+
+        var result = await _service.CheckResetAttemptAllowedAsync("+251912345678");
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(400, result.Error!.HttpStatus);
+        Assert.Equal("AUTH_012", result.Error.Code);
+    }
+
+    [Fact]
+    public async Task CheckResetAttemptAllowed_AtLimitButWindowExpired_ResetsAndAllows()
+    {
+        _mockRepo.GetAsync("RESET#+251912345678").Returns(new RateLimitEntry
+        {
+            Pk = "RESET#+251912345678",
+            Count = 3,
+            Ttl = DateTimeOffset.UtcNow.AddMinutes(-1).ToUnixTimeSeconds()
+        });
+
+        var result = await _service.CheckResetAttemptAllowedAsync("+251912345678");
+
+        Assert.True(result.IsSuccess);
+        await _mockRepo.Received(1).DeleteAsync("RESET#+251912345678");
+    }
+
+    [Fact]
+    public async Task FailedResetAttempts_DoNotTouchTheRegistrationOtpCounter()
+    {
+        await _service.RecordFailedResetAttemptAsync("+251912345678");
+        await _service.RecordFailedResetAttemptAsync("+251912345678");
+        await _service.RecordFailedResetAttemptAsync("+251912345678");
+
+        await _mockRepo.Received(3).IncrementAsync("RESET#+251912345678", RateLimitService.OtpWindowSeconds);
+        await _mockRepo.DidNotReceive().IncrementAsync("OTP#+251912345678", Arg.Any<int>());
+
+        // verify-otp reads OTP#, which those failures never wrote.
+        _mockRepo.GetAsync("OTP#+251912345678").Returns((RateLimitEntry?)null);
+        var otp = await _service.CheckOtpAttemptAllowedAsync("+251912345678");
+        Assert.True(otp.IsSuccess);
+    }
+
     // --- Sync rate limiting ---
 
     [Fact]

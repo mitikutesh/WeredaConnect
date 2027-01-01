@@ -84,7 +84,9 @@ public partial class SyncFunction
     private async Task<SyncOperationResult?> RefuseRestrictedCounterpartyAsync(
         SyncOperationRequest operation, ILambdaContext context, params string?[] ownerIds)
     {
-        if (!ReputationGatesEnabled || _userRepo == null)
+        // WC-281 (lite-mode.md 1.1.3 section 7): Lite refuses a request to a suspended owner whatever
+        // the flag says; a restriction still needs the flag.
+        if ((!ReputationGatesEnabled && !Lite) || _userRepo == null)
         {
             return null;
         }
@@ -95,7 +97,9 @@ public partial class SyncFunction
             foreach (var ownerId in ownerIds.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal))
             {
                 var owner = await _userRepo.GetUserByIdAsync(ownerId!, consistentRead: true);
-                message = ReputationGate.CheckCounterparty(owner, DateTime.UtcNow);
+                message = ReputationGatesEnabled
+                    ? ReputationGate.CheckCounterparty(owner, DateTime.UtcNow)
+                    : owner is { Suspended: true } ? ReputationGate.CounterpartyMessage : null;
                 if (message != null)
                 {
                     break;

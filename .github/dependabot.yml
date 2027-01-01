@@ -102,6 +102,63 @@ updates:
     versioning-strategy: increase
 
   # ============================================================================
+  # Admin console (npm, React + Vite). WC-281 audit: it is deployed with every release
+  # and was in no Dependabot entry. It has no pull request test job yet, and
+  # dependabot-auto-merge.yml labels every minor and patch update for auto-merge, so
+  # once this file is on main these updates merge with no build check. Add a build job
+  # or keep them out of auto-merge first (TASK.md, LITE-14).
+  # ============================================================================
+  - package-ecosystem: "npm"
+    directory: "/admin"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Africa/Addis_Ababa"
+    open-pull-requests-limit: 5
+    reviewers:
+      - "mitikutesh"
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore(admin)"
+      include: "scope"
+    groups:
+      dev-dependencies:
+        dependency-type: "development"
+        update-types:
+          - "minor"
+          - "patch"
+    versioning-strategy: increase
+
+  # ============================================================================
+  # Public website (npm, Astro). WC-281 audit: same gap as the admin console, and the
+  # same auto-merge warning (TASK.md, LITE-14).
+  # ============================================================================
+  - package-ecosystem: "npm"
+    directory: "/website"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Africa/Addis_Ababa"
+    open-pull-requests-limit: 5
+    reviewers:
+      - "mitikutesh"
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore(website)"
+      include: "scope"
+    groups:
+      dev-dependencies:
+        dependency-type: "development"
+        update-types:
+          - "minor"
+          - "patch"
+    versioning-strategy: increase
+
+  # ============================================================================
   # Server (.NET/NuGet)
   # ============================================================================
   - package-ecosystem: "nuget"

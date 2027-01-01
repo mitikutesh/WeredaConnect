@@ -1,10 +1,19 @@
 # Lite app simulation (WC-281)
 
 Playwright journeys that use the Lite web app as a farmer, a trucker and a
-buyer, the way `e2e/persona-sim/2026-11-19/` did for the full app. The Lite
-server is not deployed, so every API call is answered by one in-memory fake
-that follows `specs/contracts/lite-mode.md` (1.1.1). No request leaves
+buyer, the way `e2e/persona-sim/2026-11-19/` did for the full app. Every API
+call is answered by one in-memory fake that follows
+`specs/contracts/lite-mode.md` as it was at 1.1.1. No request leaves
 localhost: a test fails if one tries.
+
+The journeys were written before the Lite server was deployed. It has been live
+on dev since 2026-12-27, but nothing here talks to it: there is no Lite journey
+against the real server yet (`TASK.md`, LITE-09). The fake does not model the
+rules added in contract 1.1.2: the `FRAUD_ACCOUNT_HELD` refusals, the
+restricted owner's `CONTACT_NOT_FOUND`, and the buyer's cancel of an unpaid
+full-app order. No journey drives the 7 and 14 day expiry of requests or the
+daily caps on requests and messages (the fake holds the caps; it has no expiry
+run). These journeys run in no CI workflow, only by hand.
 
 ## Run
 

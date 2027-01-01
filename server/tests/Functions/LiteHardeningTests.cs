@@ -130,6 +130,65 @@ public class LiteHardeningTests : LiteSyncTestBase
         await Limits.DidNotReceive().IncrementAsync(Arg.Is<string>(k => k.StartsWith("ORDER_REQUEST_DAY#")), Arg.Any<int>());
     }
 
+    // ===== a suspended owner (lite-mode.md 1.1.3 section 7) =====
+
+    [Fact]
+    public async Task ARequestToASuspendedFarmer_IsRefused_WithTheReputationFlagOff()
+    {
+        UserRows[FarmerId] = UserRows[FarmerId] with { Suspended = true };
+
+        var result = await CreateRequestAsync();
+
+        StatusOf(result).Should().Be("error");
+        MessageOf(result).Should().Contain("This farmer or trucker can't take new orders right now.");
+        await Orders.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
+    }
+
+    [Fact]
+    public async Task ARequestToARestrictedFarmer_StillNeedsTheReputationFlag()
+    {
+        Restricted(FarmerId);
+
+        StatusOf(await CreateRequestAsync()).Should().Be("success");
+    }
+
+    [Fact]
+    public async Task InTheFullApp_WithTheFlagOff_ASuspendedFarmerIsNotChecked()
+    {
+        UserRows[FarmerId] = UserRows[FarmerId] with { Suspended = true };
+
+        var result = await CreateRequestAsync(Build(paymentsEnabled: true));
+
+        MessageOf(result).Should().NotContain("can't take new orders");
+    }
+
+    [Theory]
+    [InlineData("crop", CropId, FarmerId)]
+    [InlineData("trip", TripId, TruckerId)]
+    public async Task ABuyersFirstMessage_ToASuspendedOwner_IsRefused_AndCostsNoQuota(
+        string contextType, string contextId, string ownerId)
+    {
+        UserRows[ownerId] = UserRows[ownerId] with { Suspended = true };
+
+        var result = await RunAsync(BuyerId, "buyer", MessageOp(contextType, contextId, BuyerId, ownerId));
+
+        StatusOf(result).Should().Be("error");
+        MessageOf(result).Should().Be(SyncFunction.LiteOwnerUnavailableMessage);
+        await NoMessageStored();
+        await Limits.DidNotReceive().IncrementAsync(Arg.Any<string>(), Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task AnExistingThread_WithASuspendedOwner_GoesOn()
+    {
+        Stored("crop", CropId, BuyerId, FarmerId);
+        UserRows[FarmerId] = UserRows[FarmerId] with { Suspended = true };
+
+        var result = await RunAsync(BuyerId, "buyer", MessageOp("crop", CropId, BuyerId, FarmerId));
+
+        StatusOf(result).Should().Be("success");
+    }
+
     // ===== chat: the first message needs an active listing =====
 
     [Theory]

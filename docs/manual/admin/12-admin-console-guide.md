@@ -564,6 +564,7 @@ On the Open tab: an optional note for the audit log (at most 500 characters), "D
 
 - Every open report of that listing gets the decision together. A report another admin decided meanwhile is left alone.
 - The decision changes the reports only. It does not hide the listing and does not touch the owner. To act on the owner, open their user page and suspend them first, then mark the reports actioned.
+- Lite build only: an open crop or trip group whose listing is still on the market also has "Take listing down". After a confirmation it takes the listing off the market and marks the reports actioned in one call (`takeDown: true`). `409 ADMIN_023` when an order of the full app still depends on the crop, or the trip is booked or on the road.
 - One transaction-audit row `listing_report_dismissed` or `listing_report_actioned` is written when at least one report changed.
 - "These reports were already decided. Reload the page." means nothing was left open.
 
@@ -609,14 +610,14 @@ Sources: admin/src/pages/ReputationAppealsPage.tsx, admin/src/hooks/useAdminRepu
 
 Endpoint: `GET /admin/users`. Columns: Name ("Deleted user" for an erased account), Phone ("N/A" when erased), Role (Farmer, Trucker, Buyer), Woreda, Status (Active or Suspended), Joined. Click a row to open the user.
 
-How search works, and why it often finds nothing:
+How search works:
 
-- The server reads one page of 20 rows from an unordered scan of the users table, then keeps the rows whose phone number or display name contains the search text. It is case sensitive.
-- The filter runs on those 20 rows only. A user outside them is not found, even when the name matches exactly. There is no "Load more".
-- Phone numbers are stored as `+2519...`. Searching `0911...` does not match.
+- The page shows 20 users at a time, in no particular order, with "Load more" while users remain. The search is sent 300 ms after the last keystroke.
+- The search ignores case and matches part of the name or of the phone number, or a whole user id. Phone numbers are stored as `+2519...`; a search made of digits also matches the phone by its digits without a leading 0, so `0911...` finds `+251911...`.
+- For one page the server reads on until 20 users matched or the table ended, at most 10 reads of 200 rows. When those reads found no match but users remain, the page says "No match among the users read so far. Load more to keep searching."
 - The server accepts a `role` filter, but the page does not offer it.
 
-Better ways to reach a user: the owner and reporter links on Listing Reports, the user links on Fraud Review and Reputation Appeals, or typing `/users/{userId}` in the address bar.
+Other ways to reach a user: the owner and reporter links on Listing Reports, the user links on Fraud Review and Reputation Appeals, or typing `/users/{userId}` in the address bar.
 
 Sources: server/src/Functions/AdminFunction.cs (HandleListUsersAsync, ParseLimit), admin/src/pages/UsersPage.tsx, admin/src/lib/user.ts (isDeletedUser, userName, userPhone)
 
@@ -1001,7 +1002,7 @@ Sources: server/src/Functions/AdminFunction.cs (FunctionHandler route table), ad
 
 **I typed in the Escrows search and nothing changed.** The server ignores that search. Find the escrow through Transactions or type `/escrows/escrow-order-{orderId}`.
 
-**The Users search does not find a user I know exists.** It filters only 20 scanned rows, is case sensitive, and phones are stored as `+251...`. Use a link from another page or `/users/{userId}`.
+**The Users search does not find a user I know exists.** One request searches at most 2,000 users; choose "Load more" to keep searching. Or use a link from another page or `/users/{userId}`.
 
 **I suspended a user but they still use the app.** Tokens already issued work for up to 15 minutes. If it lasts longer, the Cognito step may have failed; the page does not show that note. Ask the developer to check `ADMIN_ACCOUNT_CONTROL_FAILED`.
 

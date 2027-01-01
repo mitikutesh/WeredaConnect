@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ListingReportsPage } from "./ListingReportsPage";
 
@@ -190,6 +190,119 @@ describe("ListingReportsPage", () => {
       expect.anything(),
     );
     expect(screen.getByRole("status").textContent).toBe("These reports were already decided. Reload the page.");
+  });
+
+  /* lite-mode.md 1.1.3 section 5: a Lite admin takes a reported listing down from the queue. */
+  describe("take listing down (Lite)", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    });
+
+    it("is not offered in the full admin", () => {
+      mocks.reports.data = pages({ reports: [report()], listings: [cropListing] });
+
+      renderPage();
+
+      expect(screen.queryByRole("button", { name: "Take listing down" })).toBeNull();
+    });
+
+    it("asks first, then takes the listing down with the reports marked actioned", async () => {
+      vi.stubEnv("VITE_LITE", "true");
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+      mocks.reports.data = pages({ reports: [report()], listings: [cropListing] });
+      mocks.mutate.mockImplementation((_vars, opts) => {
+        opts?.onSuccess?.({ listingId: "crop-1", decision: "actioned", reviewed: 1, reviewedAt: "t", takenDown: true });
+        opts?.onSettled?.();
+      });
+      const user = userEvent.setup();
+
+      renderPage();
+      await user.type(screen.getByLabelText("Note for the audit log (optional)"), "Scam");
+      await user.click(screen.getByRole("button", { name: "Take listing down" }));
+
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(mocks.mutate.mock.calls[0][0]).toEqual({
+        listingId: "crop-1",
+        decision: "actioned",
+        note: "Scam",
+        takeDown: true,
+      });
+      expect(screen.getByRole("status").textContent).toBe("The listing was taken down. 1 report(s) marked actioned.");
+    });
+
+    it("does nothing when the admin cancels the question", async () => {
+      vi.stubEnv("VITE_LITE", "true");
+      vi.spyOn(window, "confirm").mockReturnValue(false);
+      mocks.reports.data = pages({ reports: [report()], listings: [cropListing] });
+
+      renderPage();
+      await userEvent.click(screen.getByRole("button", { name: "Take listing down" }));
+
+      expect(mocks.mutate).not.toHaveBeenCalled();
+    });
+
+    it("says when the listing was already off the market", async () => {
+      vi.stubEnv("VITE_LITE", "true");
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      mocks.reports.data = pages({ reports: [report()], listings: [cropListing] });
+      mocks.mutate.mockImplementation((_vars, opts) => {
+        opts?.onSuccess?.({ listingId: "crop-1", decision: "actioned", reviewed: 1, reviewedAt: "t", takenDown: false });
+        opts?.onSettled?.();
+      });
+
+      renderPage();
+      await userEvent.click(screen.getByRole("button", { name: "Take listing down" }));
+
+      expect(screen.getByRole("status").textContent).toBe(
+        "The listing was already off the market. 1 report(s) marked actioned.",
+      );
+    });
+
+    it("shows the server's refusal of a listing a full-app order depends on", async () => {
+      vi.stubEnv("VITE_LITE", "true");
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      mocks.reports.data = pages({ reports: [report()], listings: [cropListing] });
+      mocks.mutate.mockImplementation((_vars, opts) => {
+        opts?.onError?.({ code: "ADMIN_023" });
+        opts?.onSettled?.();
+      });
+
+      renderPage();
+      await userEvent.click(screen.getByRole("button", { name: "Take listing down" }));
+
+      expect(screen.getByRole("alert").textContent).toContain("This listing cannot be taken down");
+    });
+
+    it("is offered only for a listing still on the market, never for a user report", () => {
+      vi.stubEnv("VITE_LITE", "true");
+      mocks.reports.data = pages({
+        reports: [
+          report({ listingId: "crop-2" }),
+          report({ listingId: "trip-1", listingType: "trip", ownerId: "trucker-1" }),
+          report({ listingId: "trip-2", listingType: "trip", ownerId: "trucker-1" }),
+          report({ listingId: "trip-3", listingType: "trip", ownerId: "trucker-1" }),
+          report({ listingId: "farmer-9", listingType: "user", ownerId: "farmer-9" }),
+        ],
+        listings: [
+          { ...cropListing, listingId: "crop-2", status: "deleted" },
+          { listingId: "trip-1", listingType: "trip", found: true, status: "open" },
+          { listingId: "trip-2", listingType: "trip", found: true, status: "cancelled" },
+          { listingId: "trip-3", listingType: "trip", found: false },
+          { listingId: "farmer-9", listingType: "user", found: false },
+        ],
+      });
+
+      renderPage();
+
+      const offered = (name: string) =>
+        within(screen.getByRole("region", { name })).queryByRole("button", { name: "Take listing down" }) !== null;
+      expect(offered("Crop listing crop-2")).toBe(false);
+      expect(offered("Trip trip-1")).toBe(true);
+      expect(offered("Trip trip-2")).toBe(false);
+      expect(offered("Trip trip-3")).toBe(false);
+      expect(offered("User report farmer-9")).toBe(false);
+    });
   });
 
   it("shows a refused review", async () => {

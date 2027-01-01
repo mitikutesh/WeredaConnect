@@ -188,6 +188,97 @@ public class SyncFunctionMessageTests
     private Task AssertNothingStored()
         => _messages.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
 
+    // --- WC-281: createdAt is never ahead of the server and always UTC round-trip text ---
+
+    private async Task<string> StoredCreatedAt(object? createdAt)
+    {
+        OrderWith();
+        Dictionary<string, object>? stored = null;
+        _messages.CreateAsync(Arg.Any<string>(), Arg.Do<Dictionary<string, object>>(d => stored = d))
+            .Returns(AuthResult<Dictionary<string, object>>.Success(
+                new Dictionary<string, object> { { "messageId", "msg-1" }, { "version", "1" } }));
+        var op = MessageOp();
+        if (createdAt == null)
+        {
+            op.Data!.Remove("createdAt");
+        }
+        else
+        {
+            op.Data!["createdAt"] = createdAt;
+        }
+
+        var result = await Send(op, "buyer-1", "buyer");
+
+        Assert.Equal("success", result.Status);
+        return stored!["createdAt"].ToString()!;
+    }
+
+    private static DateTime ParseStored(string stored)
+    {
+        Assert.Matches(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}Z\z", stored);
+        return DateTime.Parse(stored, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind);
+    }
+
+    [Theory]
+    [InlineData("2099-01-01T00:00:00Z")]
+    [InlineData("2099-01-01T00:00:00")]
+    [InlineData("2099-01-01T00:00:00+03:00")]
+    public async Task FutureCreatedAt_IsStoredAsTheServersClock(string createdAt)
+    {
+        var before = DateTime.UtcNow;
+
+        var stored = ParseStored(await StoredCreatedAt(createdAt));
+
+        Assert.InRange(stored, before, DateTime.UtcNow);
+    }
+
+    [Fact]
+    public async Task CreatedAtAFewMinutesAhead_IsStoredAsTheServersClock()
+    {
+        // No skew allowance: a message dated ahead hides every message that arrives before it.
+        var before = DateTime.UtcNow;
+
+        var stored = ParseStored(await StoredCreatedAt(DateTime.UtcNow.AddMinutes(10).ToString("o")));
+
+        Assert.InRange(stored, before, DateTime.UtcNow);
+    }
+
+    [Fact]
+    public async Task MissingCreatedAt_IsStoredAsTheServersClock()
+    {
+        var before = DateTime.UtcNow;
+
+        var stored = ParseStored(await StoredCreatedAt(null));
+
+        Assert.InRange(stored, before, DateTime.UtcNow);
+    }
+
+    [Theory]
+    [InlineData("2026-07-09T10:00:00Z", "2026-07-09T10:00:00.0000000Z")]
+    [InlineData("2026-07-09T10:00:00.123Z", "2026-07-09T10:00:00.1230000Z")]
+    [InlineData("2026-07-09T13:00:00+03:00", "2026-07-09T10:00:00.0000000Z")]
+    [InlineData("2026-07-09T10:00:00", "2026-07-09T10:00:00.0000000Z")]
+    [InlineData("07/09/2026 10:00:00", "2026-07-09T10:00:00.0000000Z")]
+    public async Task PastCreatedAt_KeepsTheComposeTime_AsUtcRoundTripText(string createdAt, string expected)
+    {
+        Assert.Equal(expected, await StoredCreatedAt(createdAt));
+    }
+
+    [Fact]
+    public async Task UnreadableCreatedAt_IsRefused()
+    {
+        OrderWith();
+        var op = MessageOp();
+        op.Data!["createdAt"] = "yesterday";
+
+        var result = await Send(op, "buyer-1", "buyer");
+
+        Assert.Equal("error", result.Status);
+        Assert.Contains("createdAt must be a valid ISO-8601 timestamp.", result.Message);
+        await AssertNothingStored();
+    }
+
     // --- ESC-48: order and delivery threads, only while the order's contact is open ---
 
     [Theory]
