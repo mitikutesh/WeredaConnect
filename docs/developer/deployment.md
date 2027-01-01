@@ -74,10 +74,10 @@ If you prefer to create the role manually, see [AWS docs on GitHub OIDC](https:/
 ### Automatic Deploys (on push to `main`)
 
 > **Lite release (WC-281).** Since 2026-12-27 the dev environment is the Lite release, built from the
-> `release/lite` branch. On that branch the server, web app and admin workflows below also start on a
-> push to `release/lite`, and a push to `main` skips their deploy job while `DEV_AUTO_DEPLOY_PAUSED` is
-> `true`. The website deploys from `main` only. The runbook, with how to give dev back to the full app,
-> is `.ai/deployment.md`, "Lite release on dev (release/lite)".
+> `release/lite` branch. On that branch the server, web app, admin and website workflows also start on
+> a push to `release/lite`, and a push to `main` skips their deploy job while `DEV_AUTO_DEPLOY_PAUSED`
+> is `true` (for the website once its pause switch is on main). The runbook, with how to give dev back
+> to the full app, is `.ai/deployment.md`, "Lite release on dev (release/lite)".
 
 | Workflow | Trigger Paths | What It Deploys |
 |----------|---------------|-----------------|
