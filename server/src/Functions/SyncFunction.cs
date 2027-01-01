@@ -2710,6 +2710,31 @@ public partial class SyncFunction
         }
 
         var intentId = operation.Data.GetValueOrDefault("intentId")?.ToString() ?? "";
+
+        // WC-281 (match-events.md invariant 3): the intent must be the caller's own. The
+        // payload's buyerId was checked above, but the intentId was written as sent, so a
+        // buyer could append rows under another buyer's intent. The intents key is
+        // (buyerId, intentId): a read under the caller's id finds only their own.
+        if (_intentRepo == null)
+        {
+            return new SyncOperationResult
+            {
+                OperationId = operation.OperationId,
+                Status = "error",
+                Message = "MATCH_EVENT_UNAVAILABLE: Match-event logging is not enabled on this environment."
+            };
+        }
+
+        if (await _intentRepo.GetByIdAsync(intentId, authenticatedUserId!) == null)
+        {
+            return new SyncOperationResult
+            {
+                OperationId = operation.OperationId,
+                Status = "error",
+                Message = "MATCH_EVENT_UNAUTHORIZED: intentId must be one of your own intents."
+            };
+        }
+
         await _matchEventRepo.CreateAsync(
             operation.EntityId, intentId, authenticatedUserId!, operation.Data);
 
