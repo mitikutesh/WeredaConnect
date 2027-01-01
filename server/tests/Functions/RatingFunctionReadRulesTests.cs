@@ -82,13 +82,15 @@ public class RatingFunctionReadRulesTests
     public async Task List_ARateeWithoutAUsableUsersRow_ReadsAsBefore_TheStoredRatingsAndTheWalk(string ratee)
     {
         // An id with no users row (unknown, or a legacy account whose row sits under another id)
-        // and a deleted account keep the 1.1.0 read: no role filter, the walked summary, no reputation.
+        // and a deleted account keep the 1.1.0 read: no farmer or trucker filter, the walked
+        // summary, no reputation. WC-281: for someone else's id, less the buyer-ratee rows.
         _repo.AddUser("farmer-deleted").DeletionState = "completed";
 
         var body = await Ok(List("buyer-1", "buyer", ratee), publicTags: true);
 
-        await _ratings.Received(1).QueryByRateeAsync(ratee, 20, null, null);
-        await _ratings.Received(1).GetSummaryAsync(ratee, null);
+        await _ratings.Received(1).QueryByRateeAsync(ratee, 20, null, RatingRepository.ExceptBuyerRole);
+        await _ratings.Received(1).GetSummaryAsync(ratee, RatingRepository.ExceptBuyerRole);
+        await _ratings.DidNotReceive().GetSummaryAsync(ratee, null);
         body.GetProperty("ratings").GetArrayLength().Should().Be(1);
         body.GetProperty("summary").GetProperty("count").GetInt32().Should().Be(2);
         body.GetProperty("summary").TryGetProperty("rateeRole", out _).Should().BeFalse();
@@ -286,6 +288,51 @@ public class RatingFunctionReadRulesTests
         await _ratings.DidNotReceive().QueryByRateeAsync(
             "buyer-2", Arg.Any<int>(), Arg.Any<Dictionary<string, AttributeValue>?>(), Arg.Any<string?>());
         await _ratings.DidNotReceive().GetSummaryAsync("buyer-2", Arg.Any<string?>());
+    }
+
+    [Theory]
+    [InlineData(true)] // a legacy buyer whose users row sits under another id
+    [InlineData(false)] // no users or reputation table wired
+    public async Task List_AnotherBuyersReceivedRatings_WithNoUsersRow_AreLeftOutOfTheListAndTheSummary(bool withReputation)
+    {
+        // The repository substitute ignores the filter on purpose: the handler must drop the rows too.
+        var received = Rating("order-8:buyer-legacy", "buyer-legacy", "buyer");
+        received["raterId"] = "farmer-1";
+        _ratings.QueryByRateeAsync("buyer-legacy", Arg.Any<int>(), Arg.Any<Dictionary<string, AttributeValue>?>(), Arg.Any<string?>())
+            .Returns((new List<Dictionary<string, object>> { received }, (Dictionary<string, AttributeValue>?)null));
+        _ratings.GetSummaryAsync("buyer-legacy", null).Returns((5.0, 1));
+        _ratings.GetSummaryAsync("buyer-legacy", RatingRepository.ExceptBuyerRole).Returns((0.0, 0));
+        var function = withReputation ? Function() : new RatingFunction(_ratings);
+
+        var response = await function.FunctionHandler(List("buyer-1", "buyer", "buyer-legacy"), _ctx);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        response.Body.Should().NotContain("order-8").And.NotContain("farmer-1");
+        var body = JsonDocument.Parse(response.Body).RootElement;
+        body.GetProperty("ratings").GetArrayLength().Should().Be(0);
+        body.GetProperty("summary").GetProperty("count").GetInt32().Should().Be(0);
+        await _ratings.DidNotReceive().QueryByRateeAsync(
+            "buyer-legacy", Arg.Any<int>(), Arg.Any<Dictionary<string, AttributeValue>?>(), null);
+        await _ratings.DidNotReceive().GetSummaryAsync("buyer-legacy", null);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task List_ABuyerWithNoUsersRow_StillReadsTheirOwnReceivedRatings(bool withReputation)
+    {
+        var received = Rating("order-8:buyer-legacy", "buyer-legacy", "buyer");
+        _ratings.QueryByRateeAsync("buyer-legacy", Arg.Any<int>(), Arg.Any<Dictionary<string, AttributeValue>?>(), null)
+            .Returns((new List<Dictionary<string, object>> { received }, (Dictionary<string, AttributeValue>?)null));
+        _ratings.GetSummaryAsync("buyer-legacy", null).Returns((5.0, 1));
+        var function = withReputation ? Function() : new RatingFunction(_ratings);
+
+        var response = await function.FunctionHandler(List("buyer-legacy", "buyer", "buyer-legacy"), _ctx);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        var body = JsonDocument.Parse(response.Body).RootElement;
+        body.GetProperty("ratings").GetArrayLength().Should().Be(1);
+        body.GetProperty("summary").GetProperty("count").GetInt32().Should().Be(1);
     }
 
     [Theory]
