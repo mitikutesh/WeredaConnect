@@ -46,7 +46,9 @@ String? _cropLabel(AppLocalizations l10n, ConversationContextInfo? info) {
   if (key == null || key.isEmpty) return null;
   final name = CropType.fromKey(key).displayName(l10n);
   final qty = info?.quantityKg;
-  return qty != null && qty > 0 ? '$name • ${_formatKg(qty)} kg' : name;
+  return qty != null && qty > 0
+      ? '$name • ${l10n.quantityKg(_formatKg(qty))}'
+      : name;
 }
 
 /// Icon for the thread's context (crop-specific glyph when resolved).

@@ -4,6 +4,7 @@ import 'package:wereda_connect/core/models/crop_listing.dart';
 import 'package:wereda_connect/core/models/delivery.dart';
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/trip.dart';
+import 'package:wereda_connect/core/models/trip_capacity.dart';
 import 'package:wereda_connect/features/messaging/domain/conversation_context_resolver.dart';
 
 /// Native resolver: reads the linked crop/trip from the local Isar store, and
@@ -30,7 +31,8 @@ class IsarConversationContextResolver extends ConversationContextResolver {
         return ConversationContextInfo(
           contextType: contextType,
           cropTypeKey: crop.cropType,
-          quantityKg: crop.quantity,
+          // A listing's quantity is in quintals; the label reads kg.
+          quantityKg: crop.quantity * kgPerQuintal,
         );
       case 'trip':
         final trip =
@@ -68,7 +70,8 @@ class IsarConversationContextResolver extends ConversationContextResolver {
         return ConversationContextInfo(
           contextType: contextType,
           cropTypeKey: crop.cropType,
-          quantityKg: crop.quantity,
+          // A listing's quantity is in quintals; the label reads kg.
+          quantityKg: crop.quantity * kgPerQuintal,
         );
       default:
         return null;
