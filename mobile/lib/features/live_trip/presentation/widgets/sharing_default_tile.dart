@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/features/live_trip/domain/check_in_engine.dart';
 import 'package:wereda_connect/features/live_trip/domain/sharing_state.dart';
 import 'package:wereda_connect/features/live_trip/presentation/check_in_engine_of.dart';
@@ -18,7 +19,8 @@ String sharingDefaultLabel(AppLocalizations l10n, SharingDefault value) =>
 /// Settings > Trip location (LT-09): what a trip's first pickup scan does
 /// while the trucker has not answered for that trip (ask with the consent
 /// sheet, share, or scans only). Only for a signed-in trucker: the engine
-/// has a user only then, so a farmer or a buyer never sees the row.
+/// has a user only then, so a farmer or a buyer never sees the row. A Lite
+/// build (WC-281) never shows it.
 class SharingDefaultTile extends StatefulWidget {
   const SharingDefaultTile({super.key, this.engine});
 
@@ -48,6 +50,9 @@ class _SharingDefaultTileState extends State<SharingDefaultTile> {
 
   @override
   Widget build(BuildContext context) {
+    // WC-281: Lite has no pickup scan, delivery or live trip
+    // (lite-mode.md section 2), so it has no such setting.
+    if (Environment.lite) return const SizedBox.shrink();
     final engine = _engine;
     if (engine == null || engine.userId == null) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context)!;

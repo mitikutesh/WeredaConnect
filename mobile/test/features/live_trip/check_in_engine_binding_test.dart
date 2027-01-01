@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:wereda_connect/core/auth/models/auth_tokens.dart';
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/delivery.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
@@ -109,6 +110,24 @@ void main() {
     await waitFor(() async => (await states.load('trucker-1')).trips.isEmpty);
 
     expect((await states.load('trucker-1')).trips, isEmpty);
+  });
+
+  // WC-281: Lite has no live trip, so the engine gets no session there.
+  test('Lite: a trucker gets no session and shares nothing', () async {
+    await binding.detach();
+    Environment.debugLiteOverride = true;
+    addTearDown(() => Environment.debugLiteOverride = null);
+    when(() => authBloc.state)
+        .thenReturn(_signedIn('trucker-1', UserRole.trucker));
+    binding = CheckInEngineBinding(engine: engine, authBloc: authBloc)
+      ..attach();
+
+    expect(
+      await startAs(_signedIn('trucker-1', UserRole.trucker)),
+      CheckInResult.notSharing,
+    );
+    expect(engine.userId, isNull);
+    expect(location.running, isFalse);
   });
 
   test('the lifecycle sets visibility', () async {
