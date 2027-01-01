@@ -298,7 +298,7 @@
         "The places saved in your profile and listings, and any free text you entered",
         "Your crop listings, trips and buying intents",
         "The photos on your crop listings (they stop being shown at once, the files are removed within one year)",
-        "The comments you wrote on ratings",
+        "The comments on ratings about you, and the comments you wrote on ratings as a buyer",
         "Your in-app messages",
         "Your device and notification tokens",
         "Your identity verification (Fayda) link, if you registered with an earlier test version of the app"
@@ -319,7 +319,7 @@
     },
     "blocked": {
       "title": "Open requests are cancelled",
-      "text": "WeredaConnect holds no money, so a request never blocks deletion. When you delete your account, your requests that are still open are cancelled. One exception: if you used an earlier test version of the app that handled payments, an order from that time with a payment in progress has to be finished or cancelled first. The app shows you what is blocking."
+      "text": "WeredaConnect holds no money, so a request never blocks deletion. When you delete your account, your requests that are still open are cancelled. One exception: if you used an earlier test version of the app that handled payments, an order from that time with a payment in progress has to be finished or cancelled first. The app shows you what is blocking. If the app does not let you finish or cancel it, write to us at the address below."
     },
     "questions": {
       "title": "Questions",
@@ -360,7 +360,7 @@
       "title": "Who we share it with",
       "text": "We do not sell your data. We share it only where it is needed to provide the service:",
       "items": [
-        "Other users: buyers see crop listings and trips, with your name and what you listed. Your phone number is not shown on listings. A buyer sees the phone number of a farmer or a trucker only after asking for it in the app on that listing. On a request, the buyer and the farmer see each other's number only after the farmer has accepted it. No number is shown when one of you has blocked the other.",
+        "Other users: buyers see crop listings and trips, with your name and what you listed. Your phone number is not shown on listings. A buyer sees the phone number of a farmer or a trucker only after asking for it in the app on that listing. On a request, the buyer and the farmer see each other's number only after the farmer has accepted it. Your number is never shown to someone you have blocked.",
         "Amazon Web Services, which hosts the platform and stores the data.",
         "Google: Firebase delivers notifications, and the web app loads some fonts and program files from Google, which then receives your IP address.",
         "Anthropic, an AI provider, in our test environment only: it reviews activity records of accounts with a high fraud risk, without names, phone numbers or messages. The result is advice for our staff and decides nothing by itself.",

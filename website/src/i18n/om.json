@@ -298,7 +298,7 @@
         "Bakkeewwan piroofaayilii fi tarree kee keessatti kuufaman fi barruu bilisaa ati galchite kamiyyuu",
         "Tarreeffama midhaanii kee, imala kee fi fedhii bittaa kee",
         "Suuraawwan tarree midhaanii kee (battalumatti mul'achuu ni dhaabu, faayiloonni waggaa tokko keessatti ni haaqamu)",
-        "Yaada sadarkaa irratti barreessite",
+        "Yaada sadarkaa waa'ee kee kenname irratti jiru, fi yaada akka bitaatti sadarkaa irratti barreessite",
         "Ergaawwan appii keessaa kee",
         "Tookinoota meeshaa fi beeksisaa kee",
         "Gosa yaalii duraaniin yoo galmooftee turte, hidhata mirkaneessa Fayda (eenyummaa biyyaalessaa) kee"
@@ -319,7 +319,7 @@
     },
     "blocked": {
       "title": "Gaaffiiwwan banaan ni haqamu",
-      "text": "WeredaConnect maallaqa waan hin qabanneef, gaaffiin haquu hin dhorku. Yeroo herrega kee haaqxu gaaffiiwwan kee kan ammallee banaa ta'an ni haqamu. Haalli addaa tokko jira: gosa yaalii duraanii kan kaffaltii keessummeessu yoo fayyadamtee turte, ajajni yeroo sanaa kaffaltiin isaa adeemsa irra jiru dura xumuramuu yookiin haqamuu qaba. Appiin maaltu akka gufuu ta'e si agarsiisa."
+      "text": "WeredaConnect maallaqa waan hin qabanneef, gaaffiin haquu hin dhorku. Yeroo herrega kee haaqxu gaaffiiwwan kee kan ammallee banaa ta'an ni haqamu. Haalli addaa tokko jira: gosa yaalii duraanii kan kaffaltii keessummeessu yoo fayyadamtee turte, ajajni yeroo sanaa kaffaltiin isaa adeemsa irra jiru dura xumuramuu yookiin haqamuu qaba. Appiin maaltu akka gufuu ta'e si agarsiisa. Appiin xumuruus ta'e haquu yoo siif hin hayyamne, teessoo armaan gadii irratti nuuf barreessi."
     },
     "questions": {
       "title": "Gaaffiiwwan",
@@ -360,7 +360,7 @@
       "title": "Eenyu waliin qooddanna",
       "text": "Daataa kee hin gurgurru. Tajaajila kennuuf bakka barbaachisu qofatti qooddanna:",
       "items": [
-        "Fayyadamtoota biroo: bitootni tarree midhaanii fi imala, maqaa kee fi waan ati galmeessite waliin ni argu. Lakkoofsi bilbilaa kee tarree irratti hin mul'atu. Bitaan lakkoofsa bilbilaa qonnaan bulaa yookiin konkolaachisaa kan argu appii keessatti tarree sana irratti erga gaafatee booda qofa. Gaaffii irratti bitaa fi qonnaan bulaan lakkoofsa walii kan argan qonnaan bulaan gaafficha erga fudhatee booda qofa. Isin keessaa tokko isa kaan yoo uggure lakkoofsi hin mul'atu.",
+        "Fayyadamtoota biroo: bitootni tarree midhaanii fi imala, maqaa kee fi waan ati galmeessite waliin ni argu. Lakkoofsi bilbilaa kee tarree irratti hin mul'atu. Bitaan lakkoofsa bilbilaa qonnaan bulaa yookiin konkolaachisaa kan argu appii keessatti tarree sana irratti erga gaafatee booda qofa. Gaaffii irratti bitaa fi qonnaan bulaan lakkoofsa walii kan argan qonnaan bulaan gaafficha erga fudhatee booda qofa. Lakkoofsi kee nama ati uggurteef gonkumaa hin mul'atu.",
         "Amazon Web Services, kan platformii keessummeessu fi daataa kuusu.",
         "Google: Firebase beeksisa geessa, appiin weebii immoo bocquu fi faayiloota sagantaa tokko tokko Google irraa fe'a, kanaaf Google teessoo IP kee ni argata.",
         "Anthropic, dhiyeessaa AI, naannoo yaalii keenyaa keessatti qofa: galmee sochii herregoota balaa gowwoomsaa ol'aanaa qabanii maqaa, lakkoofsa bilbilaa yookiin ergaa malee ni ilaala. Bu'aan isaa hojjettoota keenyaaf gorsa, ofii isaatiin homaa hin murteessu.",
