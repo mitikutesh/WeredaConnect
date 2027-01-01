@@ -70,10 +70,5 @@ Unknown fields are rejected (`MATCH_EVENT_VALIDATION`).
    mobile `MatchEventLogger` swallows all its own errors; a missing table
    (`MATCH_EVENT_UNAVAILABLE`) degrades to no-op.
 2. **Append-only** — only `create`; events are immutable once written.
-3. **Buyer-scoped**: a buyer can only log events for their own intents. The server
-   checks the payload's `buyerId` against the caller and, since WC-281 (2027-01-01), reads
-   the intent under the caller's id: an `intentId` that is not one of the caller's stored
-   intents (another buyer's, deleted, or never synced) is refused with
-   `MATCH_EVENT_UNAUTHORIZED: intentId must be one of your own intents.` and nothing is
-   written. An environment without the intents table answers `MATCH_EVENT_UNAVAILABLE`.
+3. **Buyer-scoped** — a buyer can only log events for their own intents.
 4. **No ranking effect** — these logs do not (yet) influence any score or order.

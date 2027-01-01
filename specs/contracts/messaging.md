@@ -4,7 +4,7 @@
 Application step (see `.ai/push-notifications-setup.md`) for push delivery.
 
 ## Version
-1.7.0
+1.6.1
 
 Offline-first, asynchronous chat between the two legitimate parties of a
 marketplace context. There is **no real-time transport**: messages are created
@@ -30,7 +30,7 @@ no-op (`attribute_not_exists(messageId)`).
 | `senderId` | string | MUST equal the authenticated user |
 | `recipientId` | string | the counterpart |
 | `body` | string | ≤ 1000 chars |
-| `createdAt` | ISO-8601 UTC | client compose time; immutable, stable across retries. Since 1.7.0 the server stores it as UTC round-trip text (`yyyy-MM-ddTHH:mm:ss.fffffffZ`, an offset or zone-less value converted) and never later than its own clock: a value ahead of the server, or absent, is stored as the server's time |
+| `createdAt` | ISO-8601 UTC | client compose time; immutable, stable across retries |
 
 ### Server-injected fields (client MUST NOT send; stripped if present)
 
@@ -115,7 +115,6 @@ answer is unchanged.
 
 - `GET /messages?conversationId=X`: a thread, newest-first, `nextToken` paginated. Results filtered to the caller's own messages. A thread the caller may not read under the read rule (1.3.0) answers an empty page with no `nextToken`, as a non-participant gets.
 - `GET /messages?since=T`: sync-down pull, all messages to/from the caller with `createdAt > T` (oldest-first), merged inbound ∪ outbound.
-  - Since 1.7.0 the pull is bounded: the server reads the newest 500 messages of each direction and returns the newest 500 of the merged set, oldest-first, with no `nextToken`. Both apps move their `since` cursor to the newest message they hold, so only history older than the newest 500 is left out of one pull (a fresh install or a first web load of a very long history). A thread's older messages stay readable through `?conversationId=`.
   - `T` must be one of: empty (no lower bound, the bootstrap full pull), a `yyyy-MM-dd` date, or a UTC `yyyy-MM-ddTHH:mm:ss[.fraction]Z` timestamp (seconds required, 1 to 7 fraction digits, uppercase `T` and `Z`). Nothing may come before or after it (no whitespace, no trailing newline), and it must be a real instant (`2026-02-30` is rejected).
   - The compare is a strict string `>` on the stored UTC `createdAt`, so the server passes `T` through unchanged. Offsets such as `+03:00` and zone-less date-times are rejected rather than silently shifting the window.
   - Any other value (epoch numbers, `10/01/2026`, `yesterday`, ...) gets `400 MESSAGE_VALIDATION`, and no query runs.
@@ -238,7 +237,6 @@ decides).
 - A conversation's title and its inbox row show the counterpart's name, or a localized noun ("User", `unnamedUser`) when there is none (1.5.0, FUP-130). The counterpart's id is never shown as a name, and an id held where a name belongs (older order rows) counts as no name. The client does not keep such an id as the local `recipientName` either.
 
 ## Changelog
-- **1.7.0** (2027-01-01): Server only (WC-281, Lite audit). `createdAt` on a `message` create is stored as UTC round-trip text and clamped to the server's clock when it is in the future (no skew allowance) or absent: one message dated 2099 used to move the recipient's `since` cursor past every later message, and an offset form broke the text order. `GET /messages?since=` returns at most the newest 500 messages (it had no bound and a long history failed every pull). No `nextToken` on the pull, no client change.
 - **1.6.1** (2026-11-30): Fraud signal on a refused read (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): `GET /messages/{id}` of a message the caller neither sent nor received records `ROLE_FORBIDDEN` on the caller, the message as the entity. No app reads a message by id. The answer is unchanged. The read rule's refusal (1.3.0, a trucker who was a party) and the send refusal on `/sync` record none.
 - **1.6.0** (2026-11-19): Server only (persona simulation BUG-14): a stored order or delivery message with a phone number before the order is delivered records the weight 0 review flag `CHAT_CONTACT_BEFORE_DELIVERY` on the sender (once per order and sender, no message text). Nothing is refused; wire unchanged.
 - **1.5.0** (2026-11-11): Clients only (FUP-130): the conversation title and the inbox row fall back to a localized noun instead of the counterpart's id; the arrival banner hides an id in a sender name. No server or wire change: `senderName` and `recipientName` were already the profile name or empty.

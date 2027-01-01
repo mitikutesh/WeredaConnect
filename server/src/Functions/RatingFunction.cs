@@ -120,8 +120,10 @@ public class RatingFunction
         {
             rateeRole = null;
         }
-        else if (rateeRole is not ("farmer" or "trucker"))
+        else if (rateeRole is not ("farmer" or "trucker")
+                 && !(rateeRole == "buyer" && rateeId == authenticatedUserId))
         {
+            // WC-281: `buyer` only for the caller's own ratings (Lite: a farmer rates the buyer).
             return LambdaResponse.Error(400, "RATING_VALIDATION", "rateeRole must be farmer or trucker.");
         }
 
@@ -152,6 +154,20 @@ public class RatingFunction
             if (_reputation != null)
             {
                 ratee = await _reputation.ReadAsync(rateeId, withEvents: false);
+
+                // WC-281 (Lite: a farmer rates the buyer): the ratings a buyer received are
+                // read by that buyer only. Another buyer gets the empty answer of the read
+                // rules ("a buyer ratee answers a buyer with an empty list"), not the rows
+                // with the farmers, orders and comments of someone else.
+                if (ratee != null && IsBuyer(ratee.User.Role) && rateeId != authenticatedUserId)
+                {
+                    return LambdaResponse.Ok(new GetRatingsResponse
+                    {
+                        Ratings = new List<RatingDto>(),
+                        Summary = new RatingSummaryDto { Average = 0.0, Count = 0 }
+                    }, AppJsonContext.Default.GetRatingsResponse);
+                }
+
                 if (ratee == null || !IsParty(ratee.User.Role) || !string.IsNullOrEmpty(ratee.User.DeletionState))
                 {
                     // No users row under this id (an unknown id, or a legacy account whose row sits
@@ -241,7 +257,7 @@ public class RatingFunction
         try
         {
             // rating-api.md 1.2.0 "Read rules": a buyer reads a rating of a farmer or trucker, a
-            // farmer or trucker only one they received. Anyone else is refused before the read.
+            // farmer or trucker only one they received or gave. Anyone else is refused before the read.
             var callerRole = AuthHelper.GetClaim(request, "custom:role");
             if (!IsBuyer(callerRole) && !IsParty(callerRole))
             {
@@ -249,15 +265,22 @@ public class RatingFunction
             }
 
             var rating = await _ratingRepo.GetByIdAsync(ratingId);
+
+            // WC-281: the two sides of a rating always read it. In Lite a farmer rates the
+            // buyer, so the rater can be a farmer (the app's "already rated" check reads the
+            // rating it wrote) and the ratee a buyer; both were refused before.
+            var isOwn = rating != null
+                && (GetString(rating, "rateeId") == authenticatedUserId
+                    || GetString(rating, "raterId") == authenticatedUserId);
             if (IsParty(callerRole))
             {
                 // The same answer for a rating of someone else and for no rating at all.
-                if (rating == null || GetString(rating, "rateeId") != authenticatedUserId)
+                if (!isOwn)
                 {
                     return Forbidden();
                 }
             }
-            else if (rating != null && !IsParty(GetString(rating, "rateeRole")))
+            else if (rating != null && !isOwn && !IsParty(GetString(rating, "rateeRole")))
             {
                 return Forbidden();
             }

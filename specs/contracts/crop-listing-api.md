@@ -349,7 +349,7 @@ The read endpoints return one flat object per listing (server `CropDto`). It dif
 | `version` | number | Yes | Optimistic concurrency version |
 | `description` | string | No | Free text (rule 6) |
 | `location` | string | No | Legacy: a free-text place some older listings carry; `/sync` does not accept it |
-| `locationName` | string | No | The place the farmer entered for this listing; clients show it before `woreda`. At most 100 characters on `/sync` create and update (WC-281), refused with `CROP_VALIDATION: locationName must not exceed 100 characters.`; the same rule bounds `listingId` (100) and `audioNoteRef` (500) |
+| `locationName` | string | No | The place the farmer entered for this listing; clients show it before `woreda` |
 | `deletedAt` | string (ISO 8601) | No | Soft-delete stamp, written by a `delete` and by an `update` to `status: deleted` (1.10.0); a deleted listing is never listed and `GET /crops/{id}` answers 404 for it. A row with `status: deleted` and no stamp is treated the same |
 | `ownerTier` | string | No | 1.11.0 (ESC-29, `reputation-api.md` section 7): the farmer's public reputation tier, `good` or `low`, copied onto the listing by the server. Returned only while `reputationPublicTags` is on; never taken from a client |
 | `ownerEffectiveRating` | number | No | The farmer's rating after the reputation deduction, 1.0 to 5.0 with one decimal; absent with no ratings |
