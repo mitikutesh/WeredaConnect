@@ -1586,7 +1586,8 @@ public sealed class LiteJourneyDynamoDbTests : IClassFixture<LiteJourneyTables>,
         cropSenders.Should().HaveCount(36);
         cropSenders.Take(35).Should().OnlyContain(id => id == _farmer.Id);
 
-        // The buyer's phone says 2031: their message sorts after every reply of the trucker.
+        // The buyer's phone says 2031: the server stores its own clock (lite-mode.md, server hardening), so the
+        // message sorts where it was sent, before every reply of the trucker, and the replies still pass.
         Succeeded(await SayAtAsync(_buyer, _trucker, "trip", trip, "2031-06-01T08:00:00.000Z"));
         for (var i = 0; i < 35; i++)
         {
@@ -1594,8 +1595,9 @@ public sealed class LiteJourneyDynamoDbTests : IClassFixture<LiteJourneyTables>,
         }
 
         var tripSenders = await SendersOldestFirstAsync(ConversationId("trip", trip, _buyer, _trucker));
-        tripSenders.Take(35).Should().OnlyContain(id => id == _trucker.Id);
-        tripSenders.Last().Should().Be(_buyer.Id);
+        tripSenders.Should().HaveCount(36);
+        tripSenders.First().Should().Be(_buyer.Id);
+        tripSenders.Skip(1).Should().OnlyContain(id => id == _trucker.Id);
 
         // The marker is in no thread, inbox or sent list.
         (await ThreadAsync(_buyer, ConversationId("crop", teff, _buyer, _farmer))).Should().OnlyContain(m => Text(m, "body") != null);
