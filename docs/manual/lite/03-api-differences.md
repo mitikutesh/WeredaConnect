@@ -44,7 +44,7 @@ Request, signed in as a buyer:
 | 403 | `CONTACT_BLOCKED` | The owner has blocked the caller |
 | 429 | `CONTACT_RATE_LIMITED` | More than 30 different listings today (UTC). Asking again for a listing already revealed today costs nothing. |
 | 503 | `CONTACT_UNAVAILABLE` | A table could not be read or the audit row could not be written. No number is returned. Retry later. |
-| 404 | `NOT_FOUND` | The deployment is not Lite |
+| 404 | none | The deployment is not Lite. The route is not in the API gateway there, so the answer is the gateway's plain `{"message":"Not Found"}` with no error code |
 
 Every reveal that returns a number first writes a transaction-audit row `contact_revealed` with the buyer, the listing type and id and the owner. The row never holds the phone number.
 

@@ -127,7 +127,8 @@ Dev is the Lite release (`specs/contracts/lite-mode.md`, runbook in `.ai/deploym
 - **New sign-ups need no SMS.** Dev runs with `DEV_OTP_BYPASS=true` and `SMS_ENABLED=false`
   (`infra/lib/stacks/api-stack.ts`), so no SMS is sent and the code is always `123456`
   (`server/src/Services/OtpService.cs`). Register with any unused `+2519...` number, a name and a
-  password of 12 characters or more, then type `123456` on the code screen. There is no Fayda step.
+  password of 12 characters or more with a small letter, a capital letter, a number and a symbol,
+  then type `123456` on the code screen. There is no Fayda step.
 - **The three test users above still sign in** with the same password. Orders they made in the full
   app are shown read-only as "Older order".
 - **Lite scenarios to test:** a buyer shows a farmer's or trucker's number (30 listings a day), opens a

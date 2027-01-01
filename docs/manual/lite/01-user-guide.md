@@ -96,7 +96,7 @@ Each card under **My Crops** shows how much of the listing buyers have asked for
 
 When you have agreed a sale, edit the listing's quantity or close the listing yourself. The app does not do it for you.
 
-You can delete a listing at any time. Open requests on it are ended.
+You can delete a listing while requests on it are open. Deleting the listing does not end them: a request stays open until you decline or cancel it, the buyer cancels it, or it ends by itself after 7 or 14 days. The one thing that stops a delete is an older order from the full app that is still in progress on the listing. The listing can be deleted only after that order is completed or cancelled.
 
 ### Answer a request
 

@@ -1054,6 +1054,9 @@ Step 2, take `release/lite` out of the dev role trust (a pull request into `main
 - In `infra/lib/stacks/github-actions-stack.ts` make `deployRefs` `["main"]` for every environment.
 - Update the two tests in `infra/test/unit/stack.test.ts` that expect
   `refs/heads/release/lite` in the dev trust, then run `cd infra && CI=true npm test`.
+- When that `main` is later merged back into `release/lite`, the two dev trust tests in
+  `infra/test/unit/lite-mode.test.ts` ("the dev (Lite) role trusts main and release/lite" and "a dev
+  that is not Lite trusts the same two branches") fail there. Change them in that merge.
 - Merge it while `DEV_AUTO_DEPLOY_PAUSED` is still `true`, so the merge deploys nothing by itself.
   Step 3 applies it.
 
