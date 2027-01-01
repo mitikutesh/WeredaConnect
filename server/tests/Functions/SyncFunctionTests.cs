@@ -1024,11 +1024,14 @@ public partial class SyncFunctionTests
             Arg.Any<string>(), Arg.Any<Dictionary<string, object>>(), Arg.Any<int>());
     }
 
+    // WC-281: the "future" value is built from the clock. A fixed date such as 2027-01-01
+    // stops being in the future on that day and the test then fails for no code reason.
     [Theory]
-    [InlineData("2027-01-01T00:00:00Z")]
-    [InlineData("2099-06-30T12:00:00.000")]
-    public async Task CropUpdate_FutureCreatedAt_ReturnsValidationErrorAndDoesNotWrite(string createdAt)
+    [InlineData("yyyy-MM-ddTHH:mm:ssZ")]
+    [InlineData("yyyy-MM-ddTHH:mm:ss.fff")]
+    public async Task CropUpdate_FutureCreatedAt_ReturnsValidationErrorAndDoesNotWrite(string format)
     {
+        var createdAt = DateTime.UtcNow.AddDays(30).ToString(format, System.Globalization.CultureInfo.InvariantCulture);
         StubOwnedCrop();
         var op = MakeCropUpdateOp(new Dictionary<string, object>
         {
@@ -1117,7 +1120,8 @@ public partial class SyncFunctionTests
     public async Task CropCreate_FutureCreatedAt_ReturnsValidationError()
     {
         var op = MakeCropCreateOp();
-        op.Data!["createdAt"] = "2027-01-01T00:00:00Z";
+        op.Data!["createdAt"] = DateTime.UtcNow.AddDays(30).ToString(
+            "yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
         var request = MakeAuthenticatedRequest(MakeSyncRequest(op), "farmer-001", "farmer");
         var response = await _function.FunctionHandler(request, _context);
 
