@@ -244,13 +244,13 @@ GET /trips/trip-101
 | `truckerPhone` | string | Yes | E.164 format | Trucker's number, server-stamped at create; returned only to the owning trucker and admins (1.4.0) |
 | `fromWoreda` | string | Yes | 1-100 chars | Origin district (Ethiopian woreda) |
 | `toWoreda` | string | Yes | 1-100 chars | Destination district (Ethiopian woreda) |
-| `vehiclePlate` | string | No | Free text, no phone number (1.5.0) | Plate of the truck |
-| `vehicleDescription` | string | No | Free text, no phone number (1.5.0) | Make, model, size of the truck |
+| `vehiclePlate` | string | No | Free text, at most 30 chars (WC-281), no phone number (1.5.0) | Plate of the truck |
+| `vehicleDescription` | string | No | Free text, at most 500 chars (WC-281), no phone number (1.5.0) | Make, model, size of the truck |
 | `departureDate` | string (ISO 8601) | Yes | — | Scheduled departure date and time (UTC) |
 | `capacity` | number | Yes | 0.1-1000 | Available capacity in quintals (100kg) |
 | `pricePerQuintal` | number | Yes | 0.01-10000 | Transport price per quintal in ETB |
 | `status` | enum | Yes | See Status Types | Trip lifecycle status |
-| `matchedListings` | string[] | Yes | — | Crop listing IDs matched to this trip |
+| `matchedListings` | string[] | Yes | At most 4,000 chars as JSON text (WC-281) | Crop listing IDs matched to this trip |
 | `bookedQuintals` | number | No | 0 to `capacity` | Quintals reserved by funded and accepted orders (2.0.0). Server-written; a client value is dropped |
 | `remainingQuintals` | number | No | 0 to `capacity` | `capacity - bookedQuintals` (2.0.0). Server-written. Null on a row from before 2.0.0, which clients read as `capacity` |
 | `ownerTier` | string | No | `good` or `low` | 2.6.0 (ESC-29, `reputation-api.md` section 7): the trucker's public reputation tier, copied onto the trip by the server. Returned only while `reputationPublicTags` is on; a client value is dropped |
@@ -326,6 +326,8 @@ Invalid transitions return `422 Unprocessable Entity`:
    - Minimum: 0.01 ETB
    - Maximum: 10,000 ETB
    - Precision: 2 decimal places
+   - WC-281, for `capacity` and `pricePerQuintal`, on create and on update: the value must be a finite number (a JSON number, or a string holding one). `NaN`, `Infinity` and any other text are refused with `TRIP_VALIDATION: <field> must be a number.` (`<field> is required and must be a number.` on create) and nothing is written. Before, `"NaN"` was stored and failed `GET /trips` for every reader, and an update stored any text. A row stored before this rule reads as `0` and never fails the read.
+   - WC-281, text lengths on create and on update: `vehiclePlate` over 30 characters, `vehicleDescription` over 500 or `matchedListings` over 4,000 (as JSON text) is refused with `TRIP_VALIDATION: <field> must not exceed <n> characters.`
 5. **Trucker ID**:
    - Must match authenticated user's ID (cannot create trips for other users)
 6. **Trucker Name**:
