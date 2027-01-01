@@ -48,6 +48,18 @@ public interface IRateLimitService
     Task RecordFailedOtpAttemptAsync(string phoneNumber);
 
     /// <summary>
+    /// Check if a password reset code attempt is allowed (max 3 per window), counted apart
+    /// from the registration OTP so one cannot block the other (WC-281).
+    /// Returns failure with AUTH_012 (400) if limit exceeded.
+    /// </summary>
+    Task<AuthResult<bool>> CheckResetAttemptAllowedAsync(string phoneNumber);
+
+    /// <summary>
+    /// Record a failed password reset code attempt.
+    /// </summary>
+    Task RecordFailedResetAttemptAsync(string phoneNumber);
+
+    /// <summary>
     /// Reset OTP attempt counter on successful verification.
     /// </summary>
     Task ResetOtpAttemptsAsync(string phoneNumber);

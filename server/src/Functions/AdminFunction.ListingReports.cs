@@ -135,12 +135,43 @@ public partial class AdminFunction
                 $"note must be at most {ListingReportRules.MaxReviewNoteLength} characters.");
         }
 
+        // WC-281 (lite-mode.md 1.1.3 section 5): the takedown exists only in Lite and only as part of
+        // an "actioned" decision.
+        var takeDown = body.TakeDown == true;
+        if (takeDown && (!Lite || body.Decision != ListingReportRules.StatusActioned))
+        {
+            return LambdaResponse.Error(400, "ADMIN_005", "takeDown is not available for this decision.", "takeDown");
+        }
+
         var adminUserId = AuthHelper.GetUserId(request) ?? "admin";
         var now = Clock().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        var listingReports = await reports.ListByListingAsync(listingId);
+
+        // The listing goes first: when it cannot be taken down nothing is decided, and the admin tries again.
+        bool? takenDown = null;
+        if (takeDown)
+        {
+            var reported = listingReports.FirstOrDefault(
+                r => r.ListingType is ListingReportRules.ListingCrop or ListingReportRules.ListingTrip);
+            if (reported == null)
+            {
+                return LambdaResponse.Error(400, "ADMIN_005",
+                    "Only a reported crop listing or trip can be taken down.", "takeDown");
+            }
+
+            var (refusal, done) = await TakeReportedListingDownAsync(
+                reported.ListingType, listingId, reported.OwnerId, adminUserId, note, request);
+            if (refusal != null)
+            {
+                return refusal;
+            }
+
+            takenDown = done;
+        }
 
         // Every open report of the listing; a report decided by another admin meanwhile is left as it is.
         var reviewed = 0;
-        foreach (var row in (await reports.ListByListingAsync(listingId))
+        foreach (var row in listingReports
                      .Where(r => r.Status == ListingReportRules.StatusOpen))
         {
             if (await reports.TryReviewAsync(row.ListingId, row.ReporterId, body.Decision, adminUserId, now, note))
@@ -160,7 +191,10 @@ public partial class AdminFunction
 
         AuditLogger.LogAudit("ADMIN", "LISTING_REPORT_REVIEW",
             userId: adminUserId, correlationId: AuditLogger.GetCorrelationId(request),
-            entityType: "listingReport", entityId: listingId, detail: $"{body.Decision};reports={reviewed}",
+            entityType: "listingReport", entityId: listingId,
+            detail: takenDown == null
+                ? $"{body.Decision};reports={reviewed}"
+                : $"{body.Decision};reports={reviewed};takenDown={(takenDown.Value ? "true" : "false")}",
             outcome: "success");
 
         return LambdaResponse.Ok(new ReviewListingReportsResponse
@@ -168,8 +202,144 @@ public partial class AdminFunction
             ListingId = listingId,
             Decision = body.Decision,
             Reviewed = reviewed,
-            ReviewedAt = now
+            ReviewedAt = now,
+            TakenDown = takenDown
         }, AppJsonContext.Default.ReviewListingReportsResponse);
+    }
+
+    /// <summary>The transaction-audit action of an admin listing takedown (WC-281).</summary>
+    internal const string ListingTakenDownAction = "listing_taken_down";
+
+    /// <summary>The <c>cancelReason</c> of a trip an admin took down (WC-281).</summary>
+    internal const string AdminTakedownCancelReason = "admin_takedown";
+
+    /// <summary>
+    /// WC-281 (lite-mode.md 1.1.3 section 5): takes a reported listing off the market the way its
+    /// owner would, so every read that already hides a deleted crop or a cancelled trip (browse,
+    /// detail, match, reveal, first message, request create) hides it with no rule of its own. A crop
+    /// is soft-deleted (<c>status: deleted</c>, <c>deletedAt</c>); an <c>open</c> trip is cancelled
+    /// (<c>cancelReason: admin_takedown</c>). Refused, with nothing written, for a crop that an order
+    /// of the full app still depends on and for a trip that is booked or on the road. The audit row
+    /// lands before the write, so no listing is ever taken down without one. Returns a refusal, or
+    /// whether this call took the listing down (false: it was already gone or not active).
+    /// </summary>
+    private async Task<(APIGatewayProxyResponse? Refusal, bool TakenDown)> TakeReportedListingDownAsync(
+        string listingType, string listingId, string ownerId, string adminUserId, string? note,
+        APIGatewayProxyRequest request)
+    {
+        var isCrop = listingType == ListingReportRules.ListingCrop;
+        var table = isCrop ? _cropsTable : _tripsTable;
+        var audit = TxAuditRepo();
+        if (string.IsNullOrEmpty(table) || audit == null || (isCrop && string.IsNullOrEmpty(_ordersTable)))
+        {
+            return (LambdaResponse.Error(503, "ADMIN_004", "Listing takedown is not configured."), false);
+        }
+
+        var idAttribute = isCrop ? "cropId" : "tripId";
+        var read = await _dynamoDb.QueryAsync(new QueryRequest
+        {
+            TableName = table,
+            KeyConditionExpression = "#id = :id",
+            ExpressionAttributeNames = new Dictionary<string, string> { ["#id"] = idAttribute },
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue> { [":id"] = new() { S = listingId } },
+            ConsistentRead = true,
+            Limit = 1
+        });
+        var item = read.Items is { Count: > 0 } items ? items[0] : null;
+        if (item == null || !item.TryGetValue("createdAt", out var createdAt) || item.ContainsKey("deletedAt"))
+        {
+            return (null, false);
+        }
+
+        var status = item.TryGetValue("status", out var stored) ? stored.S ?? "" : "";
+        if (isCrop)
+        {
+            if (string.Equals(status, "deleted", StringComparison.OrdinalIgnoreCase))
+            {
+                return (null, false);
+            }
+
+            // An order of the full app that may hold money keeps its listing, as it does for the farmer.
+            var orders = await new OrderRepository(_dynamoDb, _ordersTable).QueryByListingAsync(listingId);
+            if (orders.Any(o => SyncFunction.ListingHoldingOrderStatuses.Contains(o.TryGetValue("status", out var s) ? s?.ToString() ?? "" : "")
+                                && LiteRequests.IsLegacyMoneyOrder(o)))
+            {
+                return (LambdaResponse.Error(409, "ADMIN_023",
+                    "This listing has an order of the full app in progress and cannot be taken down."), false);
+            }
+        }
+        else if (status is "matched" or "in_transit")
+        {
+            return (LambdaResponse.Error(409, "ADMIN_023",
+                "This trip is booked or on the road and cannot be taken down."), false);
+        }
+        else if (status != "open")
+        {
+            return (null, false);
+        }
+
+        await TransactionAuditWriter.EmitRequiredAsync(
+            audit, $"listing-report-{listingId}", listingType, listingId, ListingTakenDownAction,
+            AuditContext.From(request, adminUserId, "admin"),
+            metadata: note == null
+                ? $"ownerId={ownerId};status={status}"
+                : $"ownerId={ownerId};status={status};note={note}");
+
+        var nowIso = Clock().ToString("o", CultureInfo.InvariantCulture);
+        var names = new Dictionary<string, string>
+        {
+            ["#status"] = "status",
+            ["#updated"] = "updatedAt",
+            ["#v"] = "version",
+            ["#deleted"] = "deletedAt"
+        };
+        var values = new Dictionary<string, AttributeValue>
+        {
+            [":now"] = new() { S = nowIso },
+            [":one"] = new() { N = "1" }
+        };
+        string update;
+        string condition;
+        if (isCrop)
+        {
+            // The farmer's own delete (CropRepository.DeleteAsync), without the version check.
+            update = "SET #deleted = :now, #status = :to, #updated = :now ADD #v :one";
+            condition = "attribute_not_exists(#deleted) AND (attribute_not_exists(#status) OR #status <> :to)";
+            values[":to"] = new AttributeValue { S = "deleted" };
+        }
+        else
+        {
+            update = "SET #status = :to, #cancelReason = :reason, #updated = :now ADD #v :one";
+            condition = "#status = :open AND attribute_not_exists(#deleted)";
+            names["#cancelReason"] = "cancelReason";
+            values[":to"] = new AttributeValue { S = "cancelled" };
+            values[":open"] = new AttributeValue { S = "open" };
+            values[":reason"] = new AttributeValue { S = AdminTakedownCancelReason };
+        }
+
+        try
+        {
+            await _dynamoDb.UpdateItemAsync(new UpdateItemRequest
+            {
+                TableName = table,
+                Key = new Dictionary<string, AttributeValue>
+                {
+                    [idAttribute] = new() { S = listingId },
+                    ["createdAt"] = createdAt
+                },
+                UpdateExpression = update,
+                ConditionExpression = condition,
+                ExpressionAttributeNames = names,
+                ExpressionAttributeValues = values
+            });
+            return (null, true);
+        }
+        catch (ConditionalCheckFailedException)
+        {
+            // The owner deleted it, or the trip moved on, since the read: it is off the market or no
+            // longer a plain open trip, and nothing was written here.
+            return (null, false);
+        }
     }
 
     /// <summary>

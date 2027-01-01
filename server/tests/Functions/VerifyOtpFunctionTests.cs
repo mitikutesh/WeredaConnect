@@ -38,6 +38,7 @@ public class VerifyOtpFunctionTests
             .Returns(AuthResult<bool>.Success(true));
 
         _mockRateLimit.CheckOtpAttemptAllowedAsync(Arg.Any<string>()).Returns(AuthResult<bool>.Success(true));
+        _mockRateLimit.CheckLoginAllowedAsync(Arg.Any<string>()).Returns(AuthResult<bool>.Success(true));
         _mockRateLimit.CheckOtpSendAllowedAsync(Arg.Any<string>()).Returns(AuthResult<bool>.Success(true));
         _mockOtp.VerifyAsync(Phone, "482913").Returns(AuthResult<string>.Success("user-1"));
         _mockOtp.VerifyAsync(Phone, Arg.Is<string>(c => c != "482913"))
@@ -280,6 +281,94 @@ public class VerifyOtpFunctionTests
         Assert.Contains("AUTH_025", response.Body);
         Assert.DoesNotContain("access-token", response.Body);
         await _mockAuth.DidNotReceive().AdminConfirmSignUpAsync(Arg.Any<string>());
+    }
+
+    // ----- WC-281: the login lockout covers this route's password check -----
+
+    [Fact]
+    public async Task Verify_LockedAccount_IsRefusedBeforeThePasswordReachesCognito()
+    {
+        _mockRateLimit.CheckLoginAllowedAsync(Phone)
+            .Returns(AuthResult<bool>.Failure(403, "AUTH_015",
+                "Account locked due to too many failed attempts.", retryAfterSeconds: 520));
+
+        var response = await _function.FunctionHandler(
+            MakeRequest(new { phoneNumber = Phone, otpCode = "482913", password = "secure123" }), _context);
+
+        Assert.Equal(403, response.StatusCode);
+        Assert.Contains("AUTH_015", response.Body);
+        Assert.Contains("520", response.Body);
+        Assert.DoesNotContain("access-token", response.Body);
+        await _mockAuth.DidNotReceive().LoginAsync(Arg.Any<string>(), Arg.Any<string>());
+        await _mockOtp.DidNotReceive().VerifyAsync(Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Verify_WrongPassword_CountsAsAFailedLogin()
+    {
+        _mockAuth.LoginAsync(Phone, "wrong")
+            .Returns(AuthResult<CognitoAuthTokens>.Failure(401, "AUTH_014", "Invalid credentials."));
+        _mockRateLimit.RecordFailedLoginAsync(Phone).Returns(1);
+
+        var response = await _function.FunctionHandler(
+            MakeRequest(new { phoneNumber = Phone, otpCode = "482913", password = "wrong" }), _context);
+
+        Assert.Equal(401, response.StatusCode);
+        Assert.Contains("AUTH_014", response.Body);
+        await _mockRateLimit.Received(1).RecordFailedLoginAsync(Phone);
+    }
+
+    [Fact]
+    public async Task Verify_ThirdWrongPassword_LocksTheAccount()
+    {
+        _mockAuth.LoginAsync(Phone, "wrong")
+            .Returns(AuthResult<CognitoAuthTokens>.Failure(401, "AUTH_014", "Invalid credentials."));
+        _mockRateLimit.RecordFailedLoginAsync(Phone).Returns(RateLimitService.MaxLoginFailures);
+
+        var response = await _function.FunctionHandler(
+            MakeRequest(new { phoneNumber = Phone, otpCode = "482913", password = "wrong" }), _context);
+
+        Assert.Equal(403, response.StatusCode);
+        Assert.Contains("AUTH_015", response.Body);
+        await _mockOtp.DidNotReceive().VerifyAsync(Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Verify_CorrectPasswordOfAnUnconfirmedUser_IsNotAFailedLogin()
+    {
+        _mockAuth.LoginAsync(Phone, "secure123").Returns(
+            AuthResult<CognitoAuthTokens>.Failure(403, "AUTH_016", "Phone number not verified."));
+
+        await _function.FunctionHandler(
+            MakeRequest(new { phoneNumber = Phone, otpCode = "000000", password = "secure123" }), _context);
+
+        await _mockRateLimit.DidNotReceive().RecordFailedLoginAsync(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Verify_Success_ClearsTheFailedLoginCount()
+    {
+        var response = await _function.FunctionHandler(
+            MakeRequest(new { phoneNumber = Phone, otpCode = "482913", password = "secure123" }), _context);
+
+        Assert.Equal(200, response.StatusCode);
+        await _mockRateLimit.Received(1).ResetLoginAttemptsAsync(Phone);
+    }
+
+    [Theory]
+    [InlineData(AccountDeletionPolicy.CognitoPending)]
+    [InlineData(AccountDeletionPolicy.Completed)]
+    public async Task Verify_DeletedAccount_AnswersLikeAWrongPasswordWithoutTokens(string deletionState)
+    {
+        _mockRepo.GetUserByPhoneAsync(Phone)
+            .Returns(PendingUser(verified: true) with { DeletionState = deletionState });
+
+        var response = await _function.FunctionHandler(
+            MakeRequest(new { phoneNumber = Phone, otpCode = "482913", password = "secure123" }), _context);
+
+        Assert.Equal(401, response.StatusCode);
+        Assert.Contains("AUTH_014", response.Body);
+        Assert.DoesNotContain("access-token", response.Body);
     }
 
     // ===== resend-otp =====

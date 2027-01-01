@@ -1465,6 +1465,11 @@ public partial class SyncFunction
             }
         }
 
+        // WC-281: the other texts a crop carries, returned by every buyer's browse.
+        AddMaxLengthError(data, "locationName", MaxListingNameLength, errors);
+        AddMaxLengthError(data, "listingId", MaxListingNameLength, errors);
+        AddMaxLengthError(data, "audioNoteRef", MaxListingTextLength, errors);
+
         // Validate woreda
         if (data.TryGetValue("woreda", out var wObj))
         {
@@ -2267,6 +2272,9 @@ public partial class SyncFunction
         operation.Data["senderName"] = sender.DisplayName ?? sender.FullName ?? "";
         operation.Data["recipientName"] = recipient.DisplayName ?? recipient.FullName ?? "";
 
+        operation.Data["createdAt"] = NormalizeMessageCreatedAt(
+            operation.Data.GetValueOrDefault("createdAt"), DateTime.UtcNow);
+
         var createResult = await _messageRepo.CreateAsync(operation.EntityId, operation.Data);
         if (createResult.IsSuccess)
         {
@@ -2428,12 +2436,33 @@ public partial class SyncFunction
         }
 
         if (data.TryGetValue("createdAt", out var caObj) && caObj != null
-            && !DateTime.TryParse(caObj.ToString(), out _))
+            && !TryParseMessageCreatedAtUtc(caObj.ToString(), out _))
         {
             errors.Add("createdAt must be a valid ISO-8601 timestamp.");
         }
 
         return errors;
+    }
+
+    private static bool TryParseMessageCreatedAtUtc(string? text, out DateTime utc)
+        => DateTime.TryParse(text, CultureInfo.InvariantCulture,
+            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out utc);
+
+    /// <summary>
+    /// WC-281: the createdAt a message is stored under. The client's compose time is kept (an
+    /// offline message sorts by when it was written) but never later than the server's clock,
+    /// and always as UTC round-trip text. createdAt is the sort key both apps use as their
+    /// `since` pull cursor, compared as text: one message dated 2099 moved the recipient's
+    /// cursor past every later message, and an offset or local form broke the text order.
+    /// Unlike a crop's createdAt there is no skew allowance: any time ahead of the server
+    /// hides the messages that arrive before it. Absent or unreadable: the server's clock.
+    /// </summary>
+    internal static string NormalizeMessageCreatedAt(object? raw, DateTime nowUtc)
+    {
+        var createdAtUtc = TryParseMessageCreatedAtUtc(raw?.ToString(), out var parsed) && parsed <= nowUtc
+            ? parsed
+            : nowUtc;
+        return DateTime.SpecifyKind(createdAtUtc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture);
     }
 
     /// <summary>
@@ -2681,6 +2710,31 @@ public partial class SyncFunction
         }
 
         var intentId = operation.Data.GetValueOrDefault("intentId")?.ToString() ?? "";
+
+        // WC-281 (match-events.md invariant 3): the intent must be the caller's own. The
+        // payload's buyerId was checked above, but the intentId was written as sent, so a
+        // buyer could append rows under another buyer's intent. The intents key is
+        // (buyerId, intentId): a read under the caller's id finds only their own.
+        if (_intentRepo == null)
+        {
+            return new SyncOperationResult
+            {
+                OperationId = operation.OperationId,
+                Status = "error",
+                Message = "MATCH_EVENT_UNAVAILABLE: Match-event logging is not enabled on this environment."
+            };
+        }
+
+        if (await _intentRepo.GetByIdAsync(intentId, authenticatedUserId!) == null)
+        {
+            return new SyncOperationResult
+            {
+                OperationId = operation.OperationId,
+                Status = "error",
+                Message = "MATCH_EVENT_UNAUTHORIZED: intentId must be one of your own intents."
+            };
+        }
+
         await _matchEventRepo.CreateAsync(
             operation.EntityId, intentId, authenticatedUserId!, operation.Data);
 
@@ -4241,13 +4295,15 @@ public partial class SyncFunction
         // capacity: required on create, 0.1-1000
         if (isCreate || data.ContainsKey("capacity"))
         {
+            // WC-281: a finite number, on create and on update. "NaN" used to parse, pass both
+            // range tests and be stored, which then failed GET /trips for every buyer; on an
+            // update any text ("abc") fell through and was written.
             if (!data.TryGetValue("capacity", out var capObj)
-                || !double.TryParse(capObj?.ToString(), out var capacity))
+                || !TryReadFiniteNumber(capObj, out var capacity))
             {
-                if (isCreate)
-                {
-                    errors.Add("capacity is required and must be a number.");
-                }
+                errors.Add(isCreate
+                    ? "capacity is required and must be a number."
+                    : "capacity must be a number.");
             }
             else if (capacity < 0.1 || capacity > 1000)
             {
@@ -4259,12 +4315,11 @@ public partial class SyncFunction
         if (isCreate || data.ContainsKey("pricePerQuintal"))
         {
             if (!data.TryGetValue("pricePerQuintal", out var priceObj)
-                || !double.TryParse(priceObj?.ToString(), out var price))
+                || !TryReadFiniteNumber(priceObj, out var price))
             {
-                if (isCreate)
-                {
-                    errors.Add("pricePerQuintal is required and must be a number.");
-                }
+                errors.Add(isCreate
+                    ? "pricePerQuintal is required and must be a number."
+                    : "pricePerQuintal must be a number.");
             }
             else if (price < 0.01 || price > 10000)
             {
@@ -4435,8 +4490,47 @@ public partial class SyncFunction
             errors.Add("truckerId is required.");
         }
 
+        // WC-281: every buyer's browse returns these, so they are bounded like the woredas.
+        AddMaxLengthError(data, "vehiclePlate", MaxVehiclePlateLength, errors);
+        AddMaxLengthError(data, "vehicleDescription", MaxListingTextLength, errors);
+        AddMaxLengthError(data, "matchedListings", MaxMatchedListingsLength, errors);
+
         return errors;
     }
+
+    /// <summary>WC-281: longest free text of a listing (crop description, vehicleDescription).</summary>
+    private const int MaxListingTextLength = 500;
+
+    /// <summary>WC-281: longest place name or client reference on a listing (as woreda).</summary>
+    private const int MaxListingNameLength = 100;
+
+    /// <summary>WC-281: longest vehicle plate.</summary>
+    private const int MaxVehiclePlateLength = 30;
+
+    /// <summary>WC-281: longest matchedListings payload, as JSON text (about 100 ids).</summary>
+    private const int MaxMatchedListingsLength = 4000;
+
+    /// <summary>
+    /// WC-281: add an error when an optional text field is longer than <paramref name="max"/>.
+    /// An absent, null or shorter value passes.
+    /// </summary>
+    private static void AddMaxLengthError(
+        Dictionary<string, object> data, string field, int max, List<string> errors)
+    {
+        if (data.TryGetValue(field, out var raw) && (raw?.ToString()?.Length ?? 0) > max)
+        {
+            errors.Add($"{field} must not exceed {max} characters.");
+        }
+    }
+
+    /// <summary>
+    /// WC-281: read a JSON number, or a string holding one, as a finite double in the
+    /// invariant culture. NaN and the infinities are refused: they pass every range
+    /// comparison and cannot be serialized on the way out.
+    /// </summary>
+    private static bool TryReadFiniteNumber(object? raw, out double value)
+        => double.TryParse(raw?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+            && double.IsFinite(value);
 
     /// <summary>
     /// Validate delivery fields for create/update operations.

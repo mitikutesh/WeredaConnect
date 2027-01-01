@@ -1,7 +1,7 @@
 # Listing Report Contract (report a listing, admin queue)
 
 ## Version
-1.0.0
+1.1.0
 
 ## Parties
 - **Mobile / Web** (client): the buyer's "Report this listing" button and sheet on the crop listing and trip detail screens. Mobile queues the report in the sync queue; web sends it straight to `/sync`. Mobile and web are a platform pair and ship together.
@@ -137,9 +137,9 @@ Errors: `400 ADMIN_005` (unknown `status`, bad `nextToken`), `503 ADMIN_004` (no
 
 ### POST /admin/listing-reports/{listingId}/review
 
-Body: `{"decision": "dismissed" | "actioned", "note": "optional, at most 500 characters"}`.
+Body: `{"decision": "dismissed" | "actioned", "note": "optional, at most 500 characters"}`. In Lite the body also takes `"takeDown": true` (below).
 
-Decides every `open` report of the listing (conditional on `status = open`, so a report another admin decided meanwhile is left as it is). `actioned` means the admin acted, for example suspended the owner on the user page; this route records the decision only and changes neither the listing nor the owner.
+Decides every `open` report of the listing (conditional on `status = open`, so a report another admin decided meanwhile is left as it is). `actioned` means the admin acted, for example suspended the owner on the user page; this route records the decision only and changes neither the listing nor the owner, except for the Lite takedown below.
 
 ```json
 { "listingId": "crop-1", "decision": "actioned", "reviewed": 2, "reviewedAt": "2026-11-07T12:00:00.000Z" }
@@ -147,7 +147,9 @@ Decides every `open` report of the listing (conditional on `status = open`, so a
 
 `reviewed` is 0 when nothing was open. When it is above 0, one transaction-audit row: `transactionId = listing-report-{listingId}`, `entityType = listing_report`, `action = listing_report_dismissed | listing_report_actioned`, from `open` to the decision, metadata `reports={n}` and the note. An `ADMIN LISTING_REPORT_REVIEW` audit log line in every case.
 
-Errors: `400 ADMIN_009` (unknown decision), `400 ADMIN_005` (bad JSON, bad listing id, note too long), `503 ADMIN_004` (no reports table).
+**Takedown (1.1.0, Lite only).** With `PAYMENTS_ENABLED=false`, `"takeDown": true` with `"decision": "actioned"` also takes the reported crop listing or trip off the market before the reports are decided, and the answer gains `takenDown` (`true` when this call took it down, `false` when it was already gone or no longer active). The rules, the audit row and the refusals are in `lite-mode.md` section 5 ("Listing takedown").
+
+Errors: `400 ADMIN_009` (unknown decision), `400 ADMIN_005` (bad JSON, bad listing id, note too long; `takeDown` outside Lite, with `dismissed`, or for an id with no crop or trip report), `409 ADMIN_023` (`takeDown` on a crop that an order of the full app depends on, or on a trip that is `matched` or `in_transit`; nothing written), `503 ADMIN_004` (no reports table; with `takeDown`, no crops, trips, orders or transaction-audit table).
 
 ---
 
@@ -157,7 +159,7 @@ Errors: `400 ADMIN_009` (unknown decision), `400 ADMIN_005` (bad JSON, bad listi
 2. At most one report per buyer and listing.
 3. No client route returns a report or a reporter id; the owner is never notified.
 4. A report holds no free text from the buyer.
-5. A review changes only reports that are still `open`.
+5. A review changes only reports that are still `open`. Only a Lite review with `takeDown` changes a listing.
 
 ---
 
@@ -165,4 +167,5 @@ Errors: `400 ADMIN_009` (unknown decision), `400 ADMIN_005` (bad JSON, bad listi
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.1.0 | 2027-01-01 | WC-281 (`lite-mode.md` 1.1.3 section 5): in Lite the review takes `takeDown: true` with `actioned` and answers `takenDown`; `409 ADMIN_023` for a listing that cannot be taken down; `400 ADMIN_005` for `takeDown` outside Lite, with `dismissed` or without a crop or trip report |
 | 1.0.0 | 2026-11-07 | First version (FUP-67): the `listing_report` sync entity (buyers only, reason codes, one per buyer and listing, 10 a day, every refusal `SYNC_VALIDATION`), the `listing-reports` table (180-day TTL, `StatusCreatedAtIndex`), `GET /admin/listing-reports` and `POST /admin/listing-reports/{listingId}/review`, the mobile and web report sheet, the admin Listing Reports page |

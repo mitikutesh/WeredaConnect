@@ -124,6 +124,8 @@ const TRANSACTION_AUDIT_ACTIONS = [
   "user_change_role",
   // FUP-317: the user's own profile edit (entity user, SyncFunction)
   "profile_edited",
+  // WC-281: an admin took a reported listing down in Lite (entity crop or trip)
+  "listing_taken_down",
   // ESC-29 and ESC-32: the party's appeal and the admin reputation actions (entity user)
   "reputation_appealed",
   "reputation_excused",

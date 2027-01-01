@@ -117,6 +117,9 @@ export function UserDetailPage() {
   const { data, isLoading } = useUserDetail(id || "");
   const userAction = useUserAction();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // WC-281 (Lite): the action whose copy onto the user's listings failed, offered again in the warning.
+  const [listingsLeftAction, setListingsLeftAction] = useState<string | null>(null);
+  const [listingsHidden, setListingsHidden] = useState(false);
   const lite = isLite();
 
   const resp = data as Record<string, unknown> | undefined;
@@ -133,12 +136,23 @@ export function UserDetailPage() {
     return <div className="text-slate">{t("common.loading")}</div>;
   }
 
-  function handleAction(action: string) {
+  // hideAgain: a suspend sent for a user who is already suspended, to write their listings again.
+  function handleAction(action: string, hideAgain = false) {
     if (!id) return;
     setErrorMsg(null);
+    setListingsLeftAction(null);
+    setListingsHidden(false);
     userAction.mutate(
       { id, action: { action } },
       {
+        onSuccess: (res: unknown) => {
+          // The server flags a suspend or unsuspend that stands while the listings did not follow.
+          if ((res as { listingsLeft?: boolean } | null | undefined)?.listingsLeft === true) {
+            setListingsLeftAction(action);
+          } else if (hideAgain) {
+            setListingsHidden(true);
+          }
+        },
         onError: (err: unknown) => {
           const code = (err as { code?: string }).code;
           const key = code ? `errors.${code}` : "errors.actionFailed";
@@ -155,6 +169,26 @@ export function UserDetailPage() {
       {errorMsg && (
         <div className="mb-4 rounded-[10px] border border-danger/30 bg-danger-tint px-4 py-2 text-sm text-danger">
           {errorMsg}
+        </div>
+      )}
+      {listingsLeftAction && (
+        <div
+          role="alert"
+          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-orange/60 bg-orange-tint px-4 py-2 text-sm text-orange-ink"
+        >
+          <span>{t("users.listingsLeft")}</span>
+          <button
+            type="button"
+            onClick={() => handleAction(listingsLeftAction, listingsLeftAction === "suspend")}
+            className="rounded-[10px] border border-orange/60 px-3 py-1 text-sm"
+          >
+            {t("users.listingsRetry")}
+          </button>
+        </div>
+      )}
+      {listingsHidden && (
+        <div role="status" className="mb-4 rounded-[10px] border border-field px-4 py-2 text-sm">
+          {t("users.listingsHidden")}
         </div>
       )}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -197,6 +231,17 @@ export function UserDetailPage() {
             >
               {user.suspended ? t("users.activate") : t("users.suspend")}
             </button>
+            {/* WC-281: in Lite a suspension hides the user's listings. A user suspended before that, or whose
+                listings could not be written, is suspended again here: the account stays suspended. */}
+            {lite && Boolean(user.suspended) && (
+              <button
+                type="button"
+                onClick={() => handleAction("suspend", true)}
+                className="rounded-[10px] border border-field px-3 py-1.5 text-sm hover:bg-paper"
+              >
+                {t("users.hideListingsAgain")}
+              </button>
+            )}
             {/* Verify sets faydaVerified. Lite has no Fayda (lite-mode.md), so the button is left out. */}
             {!lite && (
               <button

@@ -323,10 +323,24 @@ export function useFraudAction() {
 }
 
 // Users
-export function useUsers(params?: string) {
-  return useQuery({
-    queryKey: ["admin", "users", params],
-    queryFn: () => api.get(`/admin/users${params ? `?${params}` : ""}`),
+/* The users list, a page at a time (WC-281). The server fills each page across its Scan reads and
+ * answers a nextToken while users remain, so a search reaches every user instead of the first 20
+ * rows. A page can be short, or empty with a nextToken, when the server ran out of reads: the
+ * page then offers to load more. */
+export function useUsers(search?: string) {
+  return useInfiniteQuery({
+    queryKey: ["admin", "users", "list", search ?? ""],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => {
+      const params = [
+        search ? `search=${encodeURIComponent(search)}` : "",
+        pageParam ? `nextToken=${encodeURIComponent(pageParam)}` : "",
+      ].filter(Boolean);
+      return api.get<{ users?: unknown[]; nextToken?: string | null; total?: number }>(
+        `/admin/users${params.length ? `?${params.join("&")}` : ""}`,
+      );
+    },
+    getNextPageParam: (lastPage) => lastPage.nextToken ?? null,
   });
 }
 
@@ -658,17 +672,22 @@ export function useReviewListingReports() {
       listingId,
       decision,
       note,
+      takeDown,
     }: {
       listingId: string;
       decision: "dismissed" | "actioned";
       note?: string;
+      /** Lite only (lite-mode.md 1.1.3 section 5), with "actioned": also take the listing off the market. */
+      takeDown?: boolean;
     }) =>
-      api.post<{ listingId: string; decision: string; reviewed: number; reviewedAt: string }>(
+      api.post<{ listingId: string; decision: string; reviewed: number; reviewedAt: string; takenDown?: boolean }>(
         `/admin/listing-reports/${encodeURIComponent(listingId)}/review`,
-        note ? { decision, note } : { decision },
+        { decision, ...(note ? { note } : {}), ...(takeDown ? { takeDown: true } : {}) },
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin", "listing-reports"] });
+      // A takedown writes an audit row.
+      queryClient.invalidateQueries({ queryKey: ["admin", "audit"] });
     },
   });
 }

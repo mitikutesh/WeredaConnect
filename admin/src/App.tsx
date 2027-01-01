@@ -59,8 +59,8 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
 export function AppRoutes() {
   const { isAuthenticated } = useAuth();
   // Lite (lite-mode.md): the money, dispute, delivery and appeal pages are not routed, because Lite
-  // has no money, disputes or deliveries to show (some of their server routes remain, with nothing
-  // behind them). The manual goes too: it is the full-app manual (escrow, payouts). Their paths fall
+  // has no money, disputes or deliveries to show (the server answers its money routes 404 in Lite,
+  // lite-mode.md section 8). The manual goes too: it is the full-app manual (escrow, payouts). Their paths fall
   // through to the dashboard like any unknown path.
   const full = !isLite();
 

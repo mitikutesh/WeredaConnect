@@ -398,6 +398,31 @@ public class AdminFraudActionTests
     // ──────────────────────────────────────────────
 
     [Fact]
+    public async Task Reject_InLite_WhenTheListingsCouldNotBeHidden_SaysSoInItsAnswer()
+    {
+        // WC-281: the suspension stands, and the answer carries the flag the Fraud Review page warns on.
+        var copies = Substitute.For<IReputationCopyWriter>();
+        copies.RefreshOwnerRowsAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerReputationFields>())
+            .ThrowsAsync(new AmazonDynamoDBException("throttled"));
+        var lite = new AdminFunction(_ddb, UsersTable, FraudTable, _cognito, EscrowsTable, TxAuditTable)
+        {
+            PaymentsEnabled = false,
+            ReputationPenaltiesEnabled = false,
+            LiteListingCopies = copies
+        };
+
+        var response = await lite.FunctionHandler(
+            Post($"/admin/fraud-signals/{FraudDetectionService.BuildSignalId(UserId, SignalKey())}/action", new { action = "reject" }),
+            _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        var body = Json(response);
+        body.GetProperty("suspended").GetBoolean().Should().BeTrue();
+        body.GetProperty("listingsLeft").GetBoolean().Should().BeTrue();
+        body.GetProperty("message").GetString().Should().Contain("listings could not be hidden");
+    }
+
+    [Fact]
     public async Task Reject_SuspendsTheUserAsFraudConfirmed_EndsSessions_ListsOpenEscrows_HoldsNothing()
     {
         _escrowPages["FarmerStatusIndex"] = new(new[]
@@ -414,6 +439,7 @@ public class AdminFraudActionTests
         body.GetProperty("suspended").GetBoolean().Should().BeTrue();
         body.GetProperty("suspendReason").GetString().Should().Be("fraud_confirmed");
         body.GetProperty("sessionsEnded").GetBoolean().Should().BeTrue();
+        body.TryGetProperty("listingsLeft", out _).Should().BeFalse();
         body.GetProperty("openEscrowsComplete").GetBoolean().Should().BeTrue();
         var escrows = body.GetProperty("openEscrows").EnumerateArray()
             .Select(e => (e.GetProperty("escrowId").GetString(), e.GetProperty("status").GetString(),

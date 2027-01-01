@@ -347,6 +347,48 @@ public class AccountDeletionServiceTests
     }
 
     [Fact]
+    public async Task Farmer_IsDeleted_CommentTheyWroteAboutTheBuyerIsGone_StarsKept_RerunIsNoOp()
+    {
+        _repo.AddUser(Live(FarmerId, "farmer"));
+        AddOrder("order-1", "settled");
+        AddOrder("order-other", "settled", farmerId: "farmer-2");
+        _repo.Ratings[$"order-1:{BuyerId}"] = new Dictionary<string, object>
+        {
+            ["ratingId"] = $"order-1:{BuyerId}",
+            ["rateeId"] = BuyerId,
+            ["rateeRole"] = "buyer",
+            ["raterId"] = FarmerId,
+            ["stars"] = "2",
+            ["comment"] = "paid late, call 0911"
+        };
+        _repo.Ratings[$"order-other:{BuyerId}"] = new Dictionary<string, object>
+        {
+            ["ratingId"] = $"order-other:{BuyerId}",
+            ["rateeId"] = BuyerId,
+            ["rateeRole"] = "buyer",
+            ["raterId"] = "farmer-2",
+            ["stars"] = "5",
+            ["comment"] = "another farmer's words"
+        };
+
+        var outcome = await Delete(FarmerId);
+
+        outcome.Result.Should().Be(AccountDeletionResult.Completed);
+        _repo.Ratings[$"order-1:{BuyerId}"].Should().NotContainKey("comment");
+        _repo.Ratings[$"order-1:{BuyerId}"]["stars"].Should().Be("2");
+        _repo.Ratings[$"order-other:{BuyerId}"]["comment"].Should().Be("another farmer's words");
+        _repo.Count(nameof(_repo.RemoveRatingCommentAsync)).Should().Be(1);
+
+        // The steps run again (reapply): the scrubbed rating is read, found clean and not written.
+        (await _service.ReapplyAsync(FarmerId, DeletionBudget.Unlimited, _context)).Should().BeTrue();
+
+        _repo.Ratings[$"order-1:{BuyerId}"].Should().NotContainKey("comment");
+        _repo.Ratings[$"order-1:{BuyerId}"]["stars"].Should().Be("2");
+        _repo.Ratings[$"order-other:{BuyerId}"]["comment"].Should().Be("another farmer's words");
+        _repo.Count(nameof(_repo.RemoveRatingCommentAsync)).Should().Be(1);
+    }
+
+    [Fact]
     public async Task Buyer_IsDeleted_UnpaidOrdersCancelled_IntentsAndAuthoredCommentsGone()
     {
         _repo.AddUser(Live(BuyerId, "buyer"));

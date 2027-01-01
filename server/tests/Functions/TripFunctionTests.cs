@@ -146,6 +146,51 @@ public class TripFunctionTests
         Assert.Contains("Debre Birhan", response.Body);
     }
 
+    // WC-281: a row stored before the write rule may hold "NaN"; it must not fail the page.
+    [Theory]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    [InlineData("-Infinity")]
+    public async Task HandleGetTrips_ARowWithANonFiniteNumber_StillAnswers200(string poison)
+    {
+        var poisoned = CreateTripItem("trip-poisoned");
+        poisoned["capacity"] = poison;
+        poisoned["pricePerQuintal"] = poison;
+        var trips = new List<Dictionary<string, object>> { poisoned, CreateTripItem("trip-good") };
+
+        _mockTripRepo.QueryTripsAsync(
+            Arg.Any<string?>(),
+            Arg.Any<string?>(),
+            Arg.Any<string?>(),
+            Arg.Any<int>(),
+            Arg.Any<Dictionary<string, AttributeValue>?>())
+            .Returns((trips, null));
+
+        var response = await _function.FunctionHandler(MakeGetRequest(), _context);
+
+        Assert.Equal(200, response.StatusCode);
+        Assert.Contains("trip-good", response.Body);
+        using var doc = JsonDocument.Parse(response.Body);
+        var row = doc.RootElement.GetProperty("trips").EnumerateArray()
+            .Single(t => t.GetProperty("tripId").GetString() == "trip-poisoned");
+        Assert.Equal(0, row.GetProperty("capacity").GetDouble());
+        Assert.Equal(0, row.GetProperty("pricePerQuintal").GetDouble());
+    }
+
+    [Fact]
+    public async Task HandleGetTripById_ARowWithANonFiniteNumber_StillAnswers200()
+    {
+        var poisoned = CreateTripItem("trip-poisoned");
+        poisoned["capacity"] = "NaN";
+        poisoned["pricePerQuintal"] = "NaN";
+        _mockTripRepo.GetByIdAsync("trip-poisoned").Returns(poisoned);
+
+        var response = await _function.FunctionHandler(
+            MakeGetRequest(pathParams: new Dictionary<string, string> { { "id", "trip-poisoned" } }), _context);
+
+        Assert.Equal(200, response.StatusCode);
+    }
+
     [Fact]
     public async Task HandleGetTrips_WithFromWoredaFilter_PassesToRepository()
     {

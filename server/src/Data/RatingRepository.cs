@@ -30,6 +30,13 @@ public sealed class RatingRepository : IRatingRepository
 
     private const string RateeIndex = "RateeIdCreatedAtIndex";
 
+    /// <summary>
+    /// WC-281: passed as <c>rateeRole</c> to <see cref="QueryByRateeAsync"/> and
+    /// <see cref="GetSummaryAsync"/>, it leaves out the ratings received as a buyer (Lite: a
+    /// farmer rates the buyer) and keeps every other row. Never taken from a request.
+    /// </summary>
+    public const string ExceptBuyerRole = "!buyer";
+
     /// <summary>Safety cap on pages walked by <see cref="GetSummaryAsync"/>.</summary>
     private const int MaxQueryPages = 50;
 
@@ -419,6 +426,15 @@ public sealed class RatingRepository : IRatingRepository
     {
         if (string.IsNullOrEmpty(rateeRole))
         {
+            return;
+        }
+
+        if (rateeRole == ExceptBuyerRole)
+        {
+            // A row with no rateeRole (stored before 1.2.0) is a farmer's or a trucker's: kept.
+            request.FilterExpression = "attribute_not_exists(#rateeRole) OR #rateeRole <> :rateeRole";
+            request.ExpressionAttributeNames["#rateeRole"] = "rateeRole";
+            request.ExpressionAttributeValues[":rateeRole"] = new AttributeValue { S = "buyer" };
             return;
         }
 

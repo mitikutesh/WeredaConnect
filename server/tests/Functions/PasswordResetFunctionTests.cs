@@ -29,7 +29,7 @@ public class PasswordResetFunctionTests
             .Returns(AuthResult<bool>.Success(true));
 
         // Default: rate limit allows OTP attempts
-        _mockRateLimit.CheckOtpAttemptAllowedAsync(Arg.Any<string>())
+        _mockRateLimit.CheckResetAttemptAllowedAsync(Arg.Any<string>())
             .Returns(AuthResult<bool>.Success(true));
     }
 
@@ -167,7 +167,7 @@ public class PasswordResetFunctionTests
     [Fact]
     public async Task ForgotPassword_RateLimited_Returns429WithoutCallingCognito()
     {
-        _mockRateLimit.CheckOtpAttemptAllowedAsync(Arg.Any<string>())
+        _mockRateLimit.CheckResetAttemptAllowedAsync(Arg.Any<string>())
             .Returns(AuthResult<bool>.Failure(429, "AUTH_006", "Too many attempts.", retryAfterSeconds: 600));
 
         var request = MakeRequest("/auth/forgot-password", new
@@ -200,7 +200,7 @@ public class PasswordResetFunctionTests
         Assert.Equal(200, response.StatusCode);
         Assert.DoesNotContain("AUTH_013", response.Body);
         Assert.DoesNotContain("not found", response.Body);
-        await _mockRateLimit.Received(1).RecordFailedOtpAttemptAsync("+251900000000");
+        await _mockRateLimit.Received(1).RecordFailedResetAttemptAsync("+251900000000");
     }
 
     [Fact]
@@ -216,7 +216,7 @@ public class PasswordResetFunctionTests
 
         await _function.FunctionHandler(request, _context);
 
-        await _mockRateLimit.Received(1).RecordFailedOtpAttemptAsync("+251912345678");
+        await _mockRateLimit.Received(1).RecordFailedResetAttemptAsync("+251912345678");
     }
 
     // ─── ResetPassword: success ──────────────────────────────────────────────
@@ -328,7 +328,7 @@ public class PasswordResetFunctionTests
 
         Assert.Equal(400, response.StatusCode);
         Assert.Contains("AUTH_022", response.Body);
-        await _mockRateLimit.Received(1).RecordFailedOtpAttemptAsync("+251912345678");
+        await _mockRateLimit.Received(1).RecordFailedResetAttemptAsync("+251912345678");
     }
 
     [Fact]
@@ -346,7 +346,7 @@ public class PasswordResetFunctionTests
 
         await _function.FunctionHandler(request, _context);
 
-        await _mockRateLimit.Received(1).RecordFailedOtpAttemptAsync("+251912345678");
+        await _mockRateLimit.Received(1).RecordFailedResetAttemptAsync("+251912345678");
     }
 
     [Fact]
@@ -369,7 +369,7 @@ public class PasswordResetFunctionTests
         Assert.Equal(400, response.StatusCode);
         Assert.Contains("AUTH_022", response.Body);
         Assert.DoesNotContain("AUTH_013", response.Body);
-        await _mockRateLimit.Received(1).RecordFailedOtpAttemptAsync("+251900000000");
+        await _mockRateLimit.Received(1).RecordFailedResetAttemptAsync("+251900000000");
     }
 
     [Fact]
@@ -387,7 +387,7 @@ public class PasswordResetFunctionTests
 
         await _function.FunctionHandler(request, _context);
 
-        await _mockRateLimit.DidNotReceive().RecordFailedOtpAttemptAsync(Arg.Any<string>());
+        await _mockRateLimit.DidNotReceive().RecordFailedResetAttemptAsync(Arg.Any<string>());
     }
 
     [Fact]
@@ -405,7 +405,7 @@ public class PasswordResetFunctionTests
 
         await _function.FunctionHandler(request, _context);
 
-        await _mockRateLimit.DidNotReceive().RecordFailedOtpAttemptAsync(Arg.Any<string>());
+        await _mockRateLimit.DidNotReceive().RecordFailedResetAttemptAsync(Arg.Any<string>());
     }
 
     // ─── ResetPassword: rate limiting ────────────────────────────────────────
@@ -413,7 +413,7 @@ public class PasswordResetFunctionTests
     [Fact]
     public async Task ResetPassword_RateLimited_Returns429WithoutCallingCognito()
     {
-        _mockRateLimit.CheckOtpAttemptAllowedAsync(Arg.Any<string>())
+        _mockRateLimit.CheckResetAttemptAllowedAsync(Arg.Any<string>())
             .Returns(AuthResult<bool>.Failure(429, "AUTH_006", "Too many attempts.", retryAfterSeconds: 600));
 
         var request = MakeRequest("/auth/reset-password", new

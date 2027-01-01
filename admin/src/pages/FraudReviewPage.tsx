@@ -97,6 +97,8 @@ interface FraudActionResult {
   userId?: string;
   suspended?: boolean;
   sessionsEnded?: boolean;
+  /** Lite (WC-281): the suspension stands, but the user's listings could not be hidden. */
+  listingsLeft?: boolean;
   openEscrows?: OpenEscrow[];
   openEscrowsComplete?: boolean;
   whitelistUntil?: string;
@@ -446,6 +448,7 @@ function SignalsByUser({ status, t, locale }: { status: "pending" | "reviewed"; 
         <div className="space-y-2">
           <p>{fill(t("fraud.result_reject"), { userId: r.userId ?? "" })}</p>
           {r.sessionsEnded === false && <p className="text-orange-ink">{t("fraud.result_sessionsNotEnded")}</p>}
+          {r.listingsLeft === true && <p className="text-orange-ink">{t("fraud.result_listingsLeft")}</p>}
         </div>
       );
     }

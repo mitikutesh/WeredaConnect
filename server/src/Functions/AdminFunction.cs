@@ -76,6 +76,14 @@ public partial class AdminFunction
     /// <summary>The server clock of the delivery trail (its open window); tests set it.</summary>
     internal Func<DateTime> Clock { get; init; } = () => DateTime.UtcNow;
 
+    /// <summary>WC-281: <c>PAYMENTS_ENABLED</c>. Off is Lite mode (lite-mode.md); tests set it.</summary>
+    internal bool PaymentsEnabled { get; init; } = LiteFlags.PaymentsEnabled;
+
+    /// <summary>WC-281: <c>FAYDA_REQUIRED</c>. Off, no user action marks an account Fayda verified.</summary>
+    internal bool FaydaRequired { get; init; } = LiteFlags.FaydaRequired;
+
+    private bool Lite => !PaymentsEnabled;
+
     /// <summary>
     /// ESC-20: the escrow ledger table (<c>ESCROW_LEDGER_TABLE</c>): the manual payout queue lists and records its
     /// rows, and the unapplied payment record refuses a duplicate payment the ledger refunds. Empty: no ledger.
@@ -207,6 +215,12 @@ public partial class AdminFunction
 
         var segments = GetPathSegments(request);
 
+        // WC-281 (lite-mode.md 1.1.3 section 8): the money routes of the full app do not exist in Lite.
+        if (!PaymentsEnabled && IsMoneyRoute(request.HttpMethod, segments))
+        {
+            return LambdaResponse.Error(404, "ADMIN_002", "Admin endpoint not found.");
+        }
+
         try
         {
             return (request.HttpMethod, segments) switch
@@ -260,6 +274,22 @@ public partial class AdminFunction
             return LambdaResponse.Error(500, "ADMIN_500", "Internal server error.");
         }
     }
+
+    /// <summary>
+    /// WC-281 (lite-mode.md 1.1.3 section 8): the routes that move or record money, or move an order or a
+    /// delivery of the full app. Lite answers them 404 <c>ADMIN_002</c>, as the API does for the ones its
+    /// stack leaves out: escrows, disputes, payouts, payments, the revenue analytics, and every admin
+    /// action on an order (commission change, pickup and no-show re-open, drop-off extension) or on a
+    /// delivery (cancel). The read-only monitors (transactions, the order queue, the delivery trail) stay.
+    /// </summary>
+    internal static bool IsMoneyRoute(string? method, string[] segments) => (method, segments) switch
+    {
+        (_, ["admin", "escrows" or "disputes" or "payouts" or "payments", ..]) => true,
+        (_, ["admin", "analytics", "revenue"]) => true,
+        ("POST", ["admin", "orders", _, _]) => true,
+        ("POST", ["admin", "deliveries", _, _]) => true,
+        _ => false
+    };
 
     // ──────────────────────────────────────────────
     // Dashboard
@@ -1861,6 +1891,7 @@ public partial class AdminFunction
         // Nothing is held here: the next settlement sweep that would pay or refund one of the user's
         // escrows holds it as fraud_confirmed (section 18.1).
         string? cognitoNote = null;
+        var listingsLeft = false;
         if (body.Action == "reject")
         {
             var suspension = await ApplyUserActionAsync(
@@ -1871,6 +1902,8 @@ public partial class AdminFunction
             }
 
             cognitoNote = suspension.CognitoNote;
+            // WC-281: the Lite copy onto the listings failed; the answer says so (the user page hides them).
+            listingsLeft = suspension.ListingsLeft;
         }
 
         // status becomes "reviewed" (the admin UI keys on that value); the
@@ -1958,6 +1991,7 @@ public partial class AdminFunction
                         ? "Fraud signal rejected. The user is suspended (fraud_confirmed) and signed out."
                         : $"Fraud signal rejected. The user is suspended (fraud_confirmed), but {cognitoNote}")
                     + (stamped ? "" : " The signal had expired and was removed before its review could be recorded on it.")
+                    + (listingsLeft ? " The user's listings could not be hidden; suspend the user again from the user page." : "")
             },
             WhitelistUntil = whitelistUntil
         };
@@ -1973,6 +2007,7 @@ public partial class AdminFunction
             Suspended = true,
             SuspendReason = FraudConfirmedReason,
             SessionsEnded = cognitoNote == null,
+            ListingsLeft = listingsLeft ? true : null,
             OpenEscrows = openEscrows,
             OpenEscrowsComplete = complete
         }, AppJsonContext.Default.FraudActionResponse);
@@ -2268,6 +2303,73 @@ public partial class AdminFunction
     // Users
     // ──────────────────────────────────────────────
 
+    /// <summary>
+    /// WC-281: the <c>search</c> of the users list, matched in code on each row read. A name
+    /// (<c>displayName</c>, <c>fullName</c>) or a phone number holds the text, whatever its case. A
+    /// search made of digits also matches the phone by its digits alone, without a leading 0, so
+    /// <c>0900100003</c> finds <c>+251900100003</c>. A whole user id matches its row.
+    /// </summary>
+    internal readonly struct UserSearchNeedle
+    {
+        private readonly string? _text;
+        private readonly string? _digits;
+
+        private UserSearchNeedle(string? text, string? digits)
+        {
+            _text = text;
+            _digits = digits;
+        }
+
+        public static UserSearchNeedle From(string? search)
+        {
+            var text = search?.Trim();
+            if (string.IsNullOrEmpty(text))
+            {
+                return new UserSearchNeedle(null, null);
+            }
+
+            string? digits = null;
+            if (text.All(c => char.IsAsciiDigit(c) || c is '+' or ' ' or '-' or '(' or ')'))
+            {
+                digits = new string(text.Where(char.IsAsciiDigit).ToArray()).TrimStart('0');
+                if (digits.Length < 3)
+                {
+                    digits = null;
+                }
+            }
+
+            return new UserSearchNeedle(text, digits);
+        }
+
+        public bool Matches(Dictionary<string, AttributeValue> item)
+        {
+            if (_text == null)
+            {
+                return true;
+            }
+
+            var phone = Text(item, "phoneNumber");
+            return Holds(phone, _text)
+                   || Holds(Text(item, "displayName"), _text)
+                   || Holds(Text(item, "fullName"), _text)
+                   || string.Equals(Text(item, "userId"), _text, StringComparison.OrdinalIgnoreCase)
+                   || (_digits != null && phone != null
+                       && new string(phone.Where(char.IsAsciiDigit).ToArray()).Contains(_digits, StringComparison.Ordinal));
+        }
+
+        private static string? Text(Dictionary<string, AttributeValue> item, string key)
+            => item.TryGetValue(key, out var value) ? value.S : null;
+
+        private static bool Holds(string? value, string text)
+            => value != null && value.Contains(text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Rows one Scan of the users list may evaluate.</summary>
+    internal const int UserListReadSize = 200;
+
+    /// <summary>Most Scans one users list request makes to fill its page.</summary>
+    internal const int UserListMaxReads = 10;
+
     private async Task<APIGatewayProxyResponse> HandleListUsersAsync(
         APIGatewayProxyRequest request,
         ILambdaContext context)
@@ -2284,51 +2386,83 @@ public partial class AdminFunction
             startKey = PaginationTokenHelper.DecodeNextToken(nextToken);
         }
 
-        var scanRequest = new ScanRequest
+        if (!string.IsNullOrEmpty(nextToken) && startKey == null)
         {
-            TableName = _usersTable,
-            Limit = limit
-        };
-
-        if (startKey != null)
-        {
-            scanRequest.ExclusiveStartKey = startKey;
+            return LambdaResponse.Error(400, "ADMIN_005", "Invalid nextToken.");
         }
 
-        var filterParts = new List<string>();
-        var attrNames = new Dictionary<string, string>();
-        var attrValues = new Dictionary<string, AttributeValue>();
-
+        // The role goes to DynamoDB; the search is matched here, on each row read, so it can ignore
+        // case and the way a phone number was typed.
+        string? filter = null;
+        Dictionary<string, string>? attrNames = null;
+        Dictionary<string, AttributeValue>? attrValues = null;
         if (!string.IsNullOrEmpty(role))
         {
-            filterParts.Add("#role = :role");
-            attrNames["#role"] = "role";
-            attrValues[":role"] = new AttributeValue { S = role };
+            filter = "#role = :role";
+            attrNames = new Dictionary<string, string> { ["#role"] = "role" };
+            attrValues = new Dictionary<string, AttributeValue> { [":role"] = new AttributeValue { S = role } };
         }
 
-        if (!string.IsNullOrEmpty(search))
+        var needle = UserSearchNeedle.From(search);
+
+        // WC-281: DynamoDB counts a Scan's Limit before its filter, so one read of `limit` rows showed
+        // only the matches among the first `limit` users. Read on until the page is full or the table
+        // ends, at most UserListMaxReads reads a request; a request that runs out of reads answers what
+        // it found with a nextToken, so the caller goes on from there (the page may be short or empty).
+        var users = new List<UserDto>(limit);
+        Dictionary<string, AttributeValue>? nextKey = null;
+        for (var reads = 0; reads < UserListMaxReads; reads++)
         {
-            filterParts.Add("(contains(#phone, :search) OR contains(#displayName, :search))");
-            attrNames["#phone"] = "phoneNumber";
-            attrNames["#displayName"] = "displayName";
-            attrValues[":search"] = new AttributeValue { S = search };
+            var scanRequest = new ScanRequest { TableName = _usersTable, Limit = UserListReadSize };
+            if (startKey != null)
+            {
+                scanRequest.ExclusiveStartKey = startKey;
+            }
+
+            if (filter != null)
+            {
+                scanRequest.FilterExpression = filter;
+                scanRequest.ExpressionAttributeNames = attrNames;
+                scanRequest.ExpressionAttributeValues = attrValues;
+            }
+
+            var scanResponse = await _dynamoDb.ScanAsync(scanRequest);
+            var lastKey = scanResponse.LastEvaluatedKey is { Count: > 0 } key ? key : null;
+            var items = scanResponse.Items ?? new List<Dictionary<string, AttributeValue>>();
+            nextKey = lastKey;
+
+            for (var i = 0; i < items.Count; i++)
+            {
+                if (!needle.Matches(items[i]))
+                {
+                    continue;
+                }
+
+                users.Add(UserRepository.FromItem(items[i]));
+                if (users.Count < limit)
+                {
+                    continue;
+                }
+
+                // The page is full. Rows of this read that were not looked at yet come next time: the
+                // next page starts after the last row taken (the users table's key is userId alone).
+                if (i < items.Count - 1 && items[i].TryGetValue("userId", out var lastTaken))
+                {
+                    nextKey = new Dictionary<string, AttributeValue> { ["userId"] = lastTaken };
+                }
+
+                break;
+            }
+
+            if (users.Count >= limit || lastKey == null)
+            {
+                break;
+            }
+
+            startKey = lastKey;
         }
 
-        if (filterParts.Count > 0)
-        {
-            scanRequest.FilterExpression = string.Join(" AND ", filterParts);
-            scanRequest.ExpressionAttributeNames = attrNames;
-            scanRequest.ExpressionAttributeValues = attrValues;
-        }
-
-        var scanResponse = await _dynamoDb.ScanAsync(scanRequest);
-        var users = scanResponse.Items.Select(UserRepository.FromItem).ToList();
-
-        string? newNextToken = null;
-        if (scanResponse.LastEvaluatedKey.Count > 0)
-        {
-            newNextToken = PaginationTokenHelper.EncodeNextToken(scanResponse.LastEvaluatedKey);
-        }
+        var newNextToken = nextKey == null ? null : PaginationTokenHelper.EncodeNextToken(nextKey);
 
         var response = new AdminUserListResponse
         {
@@ -2463,6 +2597,11 @@ public partial class AdminFunction
                 + (outcome.ReasonKept
                     ? $" The suspend reason stays {FraudConfirmedReason} (a Fraud Review reject); unsuspend first to replace it."
                     : "")
+                // WC-281: the Lite copy onto the listings failed; the same action again writes it.
+                + (outcome.ListingsLeft
+                    ? " The user's listings could not be updated; repeat the action to hide or show them."
+                    : ""),
+            ListingsLeft = outcome.ListingsLeft ? true : null
         };
 
         return LambdaResponse.Ok(response, AppJsonContext.Default.UserActionResponse);
@@ -2477,9 +2616,11 @@ public partial class AdminFunction
 
     /// <summary>What <see cref="ApplyUserActionAsync"/> did: an error to answer with, or the update time, the
     /// note for the admin when Cognito could not be updated, and whether a suspend kept the stored
-    /// <c>fraud_confirmed</c> reason instead of the one given (FUP-103).</summary>
+    /// <c>fraud_confirmed</c> reason instead of the one given (FUP-103), and whether the Lite copy of the
+    /// suspension onto the user's listings failed (WC-281).</summary>
     private readonly record struct UserActionOutcome(
-        APIGatewayProxyResponse? Error, string UpdatedAt, string? CognitoNote, bool ReasonKept = false);
+        APIGatewayProxyResponse? Error, string UpdatedAt, string? CognitoNote, bool ReasonKept = false,
+        bool ListingsLeft = false);
 
     /// <summary>
     /// The one implementation of the admin user actions: the profile row, Cognito, the audit rows. The user
@@ -2526,6 +2667,14 @@ public partial class AdminFunction
                 attrNames["#suspendReason"] = "suspendReason";
                 break;
             case "verify":
+                // WC-281 (lite-mode.md section 1): without Fayda the platform verifies no identity, and
+                // the Fayda attributes of a user row stay empty.
+                if (!FaydaRequired)
+                {
+                    return new UserActionOutcome(
+                        LambdaResponse.Error(400, "ADMIN_009", "Unknown action: verify"), now, null);
+                }
+
                 updateParts.Add("#faydaVerified = :verified");
                 attrNames["#faydaVerified"] = "faydaVerified";
                 attrValues[":verified"] = new AttributeValue { BOOL = true };
@@ -2626,11 +2775,14 @@ public partial class AdminFunction
         // FUP-163: the copies follow in this request, after the sessions were ended (best effort).
         await RefreshReputationAfterSuspensionAsync(userId, body.Action, context);
 
+        // WC-281: in Lite the listings leave (or rejoin) the buyers' browse with the suspension.
+        var listingsFollowed = await CopySuspensionToListingsInLiteAsync(userId, body.Action, context);
+
         AuditLogger.LogAudit("ADMIN", "USER_ACTION",
             userId: actingAdminId, correlationId: AuditLogger.GetCorrelationId(request),
             entityType: "user", entityId: userId, detail: body.Action, outcome: "success");
 
-        return new UserActionOutcome(null, now, cognitoNote, reasonKept);
+        return new UserActionOutcome(null, now, cognitoNote, reasonKept, ListingsLeft: !listingsFollowed);
     }
 
     /// <summary>
