@@ -61,10 +61,17 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
         recipientName: event.recipientName,
         body: event.body,
       );
-      await _reload(emit);
     } on Object catch (e) {
-      emit(ConversationError(message: e.toString(), code: mapErrorToCode(e)));
+      emit(
+        ConversationError(
+          message: e.toString(),
+          code: mapErrorToCode(e),
+          unsentBody: event.body,
+        ),
+      );
+      return;
     }
+    await _reload(emit);
   }
 
   Future<void> _reload(Emitter<ConversationState> emit) async {

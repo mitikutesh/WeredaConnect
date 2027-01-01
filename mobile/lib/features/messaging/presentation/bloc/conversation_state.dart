@@ -32,11 +32,18 @@ class ConversationError extends ConversationState {
   final String message;
   final AppErrorCode code;
 
+  /// WC-281: the text of the message that could not be sent, when this
+  /// error is a failed send (web sends at once and keeps no queue, so
+  /// without network the send fails here). The screen puts it back in the
+  /// input so nothing typed is lost. Null for a failed load.
+  final String? unsentBody;
+
   const ConversationError({
     required this.message,
     this.code = AppErrorCode.unknown,
+    this.unsentBody,
   });
 
   @override
-  List<Object?> get props => [message, code];
+  List<Object?> get props => [message, code, unsentBody];
 }

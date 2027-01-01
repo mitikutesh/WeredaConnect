@@ -137,6 +137,12 @@ class _ConversationViewState extends State<_ConversationView>
   void _refreshNow() {
     if (!mounted) return;
     context.read<InboxBloc>().add(const InboxPollRequested());
+    // A thread that failed to load (opened without network on web) is read
+    // again: the poll alone only reloads it when a new message arrives.
+    final thread = context.read<ConversationBloc>();
+    if (thread.state is ConversationError) {
+      thread.add(const ThreadRefreshRequested());
+    }
   }
 
   void _startRefreshing() {
@@ -486,6 +492,15 @@ class _ConversationViewState extends State<_ConversationView>
               Expanded(
                 child: BlocConsumer<ConversationBloc, ConversationState>(
                   listener: (context, state) {
+                    // WC-281: a message that could not be sent (web without
+                    // network) goes back into the input, unless the user
+                    // already typed something else.
+                    if (state is ConversationError) {
+                      final unsent = state.unsentBody;
+                      if (unsent != null && _controller.text.isEmpty) {
+                        _controller.text = unsent;
+                      }
+                    }
                     // WC-281: a refused Lite message (web sends at once, so
                     // the refusal lands here) is said in a snackbar; the
                     // thread stays on screen.

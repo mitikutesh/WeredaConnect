@@ -254,6 +254,97 @@ void main() {
       });
     }
 
+    // WC-281: web sends at once and keeps no queue. Without network the
+    // send fails, and what was typed must not be lost.
+    testWidgets('Lite: a send without network keeps the typed text',
+        (tester) async {
+      refuseWith('unused');
+      when(
+        () => repository.sendMessage(
+          contextType: any(named: 'contextType'),
+          contextId: any(named: 'contextId'),
+          senderId: any(named: 'senderId'),
+          senderName: any(named: 'senderName'),
+          recipientId: any(named: 'recipientId'),
+          recipientName: any(named: 'recipientName'),
+          body: any(named: 'body'),
+        ),
+      ).thenAnswer((_) async => throw const NetworkException());
+      await show(tester, 'crop', 'crop-1');
+
+      await send(tester);
+
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text(en.noInternetConnection),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Hello',
+      );
+      expect(find.text('Still available'), findsOneWidget);
+    });
+
+    testWidgets('a refused message keeps the typed text as well',
+        (tester) async {
+      refuseWith('MESSAGE_RATE_LIMITED: daily limit');
+      await show(tester, 'crop', 'crop-1');
+
+      await send(tester);
+
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Hello',
+      );
+    });
+
+    testWidgets('a sent message clears the input', (tester) async {
+      refuseWith('unused');
+      when(
+        () => repository.sendMessage(
+          contextType: any(named: 'contextType'),
+          contextId: any(named: 'contextId'),
+          senderId: any(named: 'senderId'),
+          senderName: any(named: 'senderName'),
+          recipientId: any(named: 'recipientId'),
+          recipientName: any(named: 'recipientName'),
+          body: any(named: 'body'),
+        ),
+      ).thenAnswer((_) async => message('m-2', 'Hello'));
+      await show(tester, 'crop', 'crop-1');
+
+      await send(tester);
+
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+    });
+
+    testWidgets(
+        'Lite: a thread opened without network loads at the next refresh',
+        (tester) async {
+      when(() => repository.loadThread(any())).thenAnswer(
+        (_) async => throw const NetworkException(),
+      );
+      await show(tester, 'crop', 'crop-1');
+      expect(find.text(en.noInternetConnection), findsOneWidget);
+
+      // The network is back. No new message arrives, so the inbox poll
+      // alone would never reload this thread.
+      when(() => repository.loadThread(any())).thenAnswer(
+        (_) async => [message('m-1', 'Still available')],
+      );
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Still available'), findsOneWidget);
+      expect(find.text(en.noInternetConnection), findsNothing);
+    });
+
     testWidgets('Lite: each known refusal has its own text', (tester) async {
       String text(String refusal) => localizeErrorCode(
             mapErrorToCode(SyncRejectedException(refusal)),
