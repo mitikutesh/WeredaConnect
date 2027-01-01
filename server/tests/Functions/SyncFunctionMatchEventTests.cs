@@ -23,6 +23,7 @@ public class SyncFunctionMatchEventTests
     private readonly ICropRepository _crop = Substitute.For<ICropRepository>();
     private readonly IAmazonDynamoDB _ddb = Substitute.For<IAmazonDynamoDB>();
     private readonly IMatchEventRepository _events = Substitute.For<IMatchEventRepository>();
+    private readonly IIntentRepository _intents = Substitute.For<IIntentRepository>();
     private readonly SyncFunction _fn;
     private readonly TestLambdaContext _ctx = new();
 
@@ -32,7 +33,11 @@ public class SyncFunctionMatchEventTests
         _events.CreateAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
                 Arg.Any<Dictionary<string, object>>())
             .Returns(AuthResult<bool>.Success(true));
-        _fn = new SyncFunction(_meta, _crop, _ddb, "trips", "deliveries", matchEventRepo: _events);
+        // The default buyer owns intent-1.
+        _intents.GetByIdAsync("intent-1", "buyer-1")
+            .Returns(new Dictionary<string, object> { { "intentId", "intent-1" }, { "buyerId", "buyer-1" } });
+        _fn = new SyncFunction(_meta, _crop, _ddb, "trips", "deliveries",
+            matchEventRepo: _events, intentRepo: _intents);
     }
 
     private static APIGatewayProxyRequest Req(SyncOperationRequest op, string userId, string? role)
@@ -128,6 +133,42 @@ public class SyncFunctionMatchEventTests
         var response = await _fn.FunctionHandler(Req(op, "buyer-1", "buyer"), _ctx);
 
         Assert.Contains("MATCH_EVENT_UNAUTHORIZED", response.Body);
+    }
+
+    // WC-281 (match-events.md invariant 3): the intent must be the caller's own.
+    [Fact]
+    public async Task EventUnderAnotherBuyersIntent_IsRejectedAndNotWritten()
+    {
+        // intent-2 belongs to buyer-2: a read under buyer-1's id finds nothing.
+        _intents.GetByIdAsync("intent-2", "buyer-2")
+            .Returns(new Dictionary<string, object> { { "intentId", "intent-2" }, { "buyerId", "buyer-2" } });
+        var op = EventOp(data: new Dictionary<string, object>
+        {
+            { "eventId", "ev-1" },
+            { "intentId", "intent-2" },
+            { "buyerId", "buyer-1" },
+            { "eventType", "opened" },
+            { "listingId", "crop-1" },
+        });
+
+        var response = await _fn.FunctionHandler(Req(op, "buyer-1", "buyer"), _ctx);
+
+        Assert.Contains("MATCH_EVENT_UNAUTHORIZED: intentId must be one of your own intents.", response.Body);
+        await _intents.Received(1).GetByIdAsync("intent-2", "buyer-1");
+        await _events.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
+    }
+
+    [Fact]
+    public async Task WithoutAnIntentsTable_EventsAreUnavailableAndNotWritten()
+    {
+        var fn = new SyncFunction(_meta, _crop, _ddb, "trips", "deliveries", matchEventRepo: _events);
+
+        var response = await fn.FunctionHandler(Req(EventOp(), "buyer-1", "buyer"), _ctx);
+
+        Assert.Contains("MATCH_EVENT_UNAVAILABLE", response.Body);
+        await _events.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
     }
 
     [Fact]

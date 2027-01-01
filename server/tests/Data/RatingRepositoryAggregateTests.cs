@@ -170,6 +170,28 @@ public class RatingRepositoryAggregateTests
         average.Should().Be(2.5);
     }
 
+    [Fact]
+    public async Task ExceptBuyerRole_FiltersOutBuyerRateeRows_AndKeepsRowsWithNoRole()
+    {
+        // WC-281: the list and the walk of someone else's id leave out the ratings received as a buyer.
+        var sent = new List<QueryRequest>();
+        _dynamoDb.QueryAsync(Arg.Do<QueryRequest>(sent.Add), Arg.Any<CancellationToken>()).Returns(new QueryResponse
+        {
+            Items = new List<Dictionary<string, AttributeValue>>(),
+            LastEvaluatedKey = new Dictionary<string, AttributeValue>()
+        });
+        var repo = new RatingRepository(_dynamoDb, "ratings", "users", "reputation-events");
+
+        await repo.QueryByRateeAsync("someone", 20, null, RatingRepository.ExceptBuyerRole);
+        await repo.GetSummaryAsync("someone", RatingRepository.ExceptBuyerRole);
+
+        sent.Should().HaveCount(2);
+        sent.Should().OnlyContain(r =>
+            r.FilterExpression == "attribute_not_exists(#rateeRole) OR #rateeRole <> :rateeRole"
+            && r.ExpressionAttributeNames["#rateeRole"] == "rateeRole"
+            && r.ExpressionAttributeValues[":rateeRole"].S == "buyer");
+    }
+
     private static TransactionCanceledException UsersRowConflict() => new("x")
     {
         CancellationReasons = new List<CancellationReason> { new() { Code = "None" }, new() { Code = "TransactionConflict" }, new() { Code = "None" } }

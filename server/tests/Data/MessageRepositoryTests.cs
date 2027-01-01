@@ -68,8 +68,50 @@ public class MessageRepositoryTests
         {
             Assert.Equal("RecipientIdCreatedAtIndex", r.IndexName);
             Assert.Equal("#k = :val AND #ca > :since", r.KeyConditionExpression);
-            Assert.True(r.ScanIndexForward); // oldest first so the cursor advances monotonically
+            Assert.False(r.ScanIndexForward); // newest first, so the WC-281 cap keeps the newest
         });
+    }
+
+    // WC-281: the pull had no upper bound. It now reads newest first, stops at the cap and
+    // hands the rows back oldest first.
+    [Fact]
+    public async Task QueryByRecipientSinceAsync_StopsAtTheCap_AndReturnsOldestFirst()
+    {
+        var requests = new List<QueryRequest>();
+        var next = 100_000;
+        _mockDynamoDb.QueryAsync(Arg.Do<QueryRequest>(requests.Add), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                // An endless history, newest first: every page is full and has a next key.
+                var size = call.Arg<QueryRequest>().Limit ?? 100;
+                var items = Enumerable.Range(0, size)
+                    .Select(_ => MessageItem($"msg-{next}", $"2026-07-01T00:00:00.{next--:D7}Z"))
+                    .ToList();
+                return Page(items, lastEvaluatedKey: items[^1]);
+            });
+
+        var result = await _repository.QueryByRecipientSinceAsync("user-1", "");
+
+        Assert.Equal(MessageRepository.MaxPullItems, result.Count);
+        Assert.Equal(MessageRepository.MaxPullItems / 100, requests.Count);
+        Assert.Equal("msg-100000", result[^1]["messageId"]);
+        Assert.True(string.CompareOrdinal(
+            (string)result[0]["createdAt"], (string)result[^1]["createdAt"]) < 0);
+    }
+
+    [Fact]
+    public async Task QueryByRecipientSinceAsync_UnderTheCap_ReturnsOldestFirst()
+    {
+        _mockDynamoDb.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Page(new List<Dictionary<string, AttributeValue>>
+            {
+                MessageItem("msg-new", "2026-07-01T00:00:02Z"),
+                MessageItem("msg-old", "2026-07-01T00:00:01Z")
+            }));
+
+        var result = await _repository.QueryByRecipientSinceAsync("user-1", "2026-06-30T00:00:00Z");
+
+        Assert.Equal(new[] { "msg-old", "msg-new" }, result.Select(r => (string)r["messageId"]));
     }
 
     // Regression: DynamoDB rejects a request whose ExpressionAttributeNames

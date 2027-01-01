@@ -255,6 +255,16 @@ public partial class MessageFunction
             .OrderBy(m => m.CreatedAt, StringComparer.Ordinal)
             .ToList();
 
+        // WC-281: the pull is bounded. Each direction read its newest MaxPullItems; the merged
+        // answer keeps the newest MaxPullItems, still oldest first. No nextToken: neither app
+        // pages a pull (both move their `since` cursor to the newest message they hold), so
+        // what is cut is the old end, which a cursor never needs.
+        if (messages.Count > MessageRepository.MaxPullItems)
+        {
+            messages = messages.GetRange(
+                messages.Count - MessageRepository.MaxPullItems, MessageRepository.MaxPullItems);
+        }
+
         var response = new GetMessagesResponse { Messages = messages, NextToken = null };
         return LambdaResponse.Ok(response, AppJsonContext.Default.GetMessagesResponse);
     }

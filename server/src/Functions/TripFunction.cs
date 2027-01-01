@@ -443,7 +443,7 @@ public class TripFunction
             return 0.0;
         }
 
-        return value switch
+        var number = value switch
         {
             double d => d,
             float f => f,
@@ -451,6 +451,10 @@ public class TripFunction
             string s => double.TryParse(s, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var result) ? result : 0.0,
             _ => 0.0
         };
+
+        // WC-281: a row stored before the write rule may hold "NaN" or "Infinity". They cannot
+        // be serialized, so one such trip failed the whole page. Read them as 0.
+        return double.IsFinite(number) ? number : 0.0;
     }
 
     /// <summary>

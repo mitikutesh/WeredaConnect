@@ -82,13 +82,15 @@ public class RatingFunctionReadRulesTests
     public async Task List_ARateeWithoutAUsableUsersRow_ReadsAsBefore_TheStoredRatingsAndTheWalk(string ratee)
     {
         // An id with no users row (unknown, or a legacy account whose row sits under another id)
-        // and a deleted account keep the 1.1.0 read: no role filter, the walked summary, no reputation.
+        // and a deleted account keep the 1.1.0 read: no farmer or trucker filter, the walked
+        // summary, no reputation. WC-281: for someone else's id, less the buyer-ratee rows.
         _repo.AddUser("farmer-deleted").DeletionState = "completed";
 
         var body = await Ok(List("buyer-1", "buyer", ratee), publicTags: true);
 
-        await _ratings.Received(1).QueryByRateeAsync(ratee, 20, null, null);
-        await _ratings.Received(1).GetSummaryAsync(ratee, null);
+        await _ratings.Received(1).QueryByRateeAsync(ratee, 20, null, RatingRepository.ExceptBuyerRole);
+        await _ratings.Received(1).GetSummaryAsync(ratee, RatingRepository.ExceptBuyerRole);
+        await _ratings.DidNotReceive().GetSummaryAsync(ratee, null);
         body.GetProperty("ratings").GetArrayLength().Should().Be(1);
         body.GetProperty("summary").GetProperty("count").GetInt32().Should().Be(2);
         body.GetProperty("summary").TryGetProperty("rateeRole", out _).Should().BeFalse();
@@ -231,6 +233,142 @@ public class RatingFunctionReadRulesTests
         var response = await Function().FunctionHandler(request, _ctx);
 
         response.StatusCode.Should().Be(status, response.Body);
+    }
+
+    // ===== WC-281: Lite, a farmer rates the buyer =====
+
+    private void AFarmerRatedBuyer2()
+    {
+        var row = Rating("order-7:buyer-2", "buyer-2", "buyer");
+        row["raterId"] = "farmer-1";
+        _ratings.GetByIdAsync("order-7:buyer-2").Returns(row);
+        _ratings.QueryByRateeAsync("buyer-2", Arg.Any<int>(), Arg.Any<Dictionary<string, AttributeValue>?>(), Arg.Any<string?>())
+            .Returns((new List<Dictionary<string, object>> { row }, (Dictionary<string, AttributeValue>?)null));
+        _ratings.GetSummaryAsync("buyer-2", Arg.Any<string?>()).Returns((5.0, 1));
+    }
+
+    [Theory]
+    [InlineData("farmer-1", "farmer", 200)] // the rater: the app's "already rated" check
+    [InlineData("buyer-2", "buyer", 200)] // the ratee
+    [InlineData("buyer-1", "buyer", 403)] // another buyer
+    [InlineData("farmer-2", "farmer", 403)] // another farmer
+    [InlineData("trucker-1", "trucker", 403)]
+    public async Task ById_ARatingOfABuyer_IsReadByItsRaterAndItsRateeOnly(string caller, string role, int status)
+    {
+        AFarmerRatedBuyer2();
+        var request = Request(caller, role);
+        request.PathParameters = new Dictionary<string, string> { { "id", "order-7:buyer-2" } };
+
+        var response = await Function().FunctionHandler(request, _ctx);
+
+        response.StatusCode.Should().Be(status, response.Body);
+    }
+
+    [Fact]
+    public async Task ById_ABuyerReadsTheRatingTheyGave_AsBefore()
+    {
+        // Rating() rows are written by buyer-1.
+        var request = Request("buyer-1", "buyer");
+        request.PathParameters = new Dictionary<string, string> { { "id", "order-1:farmer-1" } };
+
+        var response = await Function().FunctionHandler(request, _ctx);
+
+        response.StatusCode.Should().Be(200, response.Body);
+    }
+
+    [Fact]
+    public async Task List_AnotherBuyersReceivedRatings_ReadEmpty_AndAreNotQueried()
+    {
+        AFarmerRatedBuyer2();
+
+        var body = await Ok(List("buyer-1", "buyer", "buyer-2"));
+
+        body.GetProperty("ratings").GetArrayLength().Should().Be(0);
+        body.GetProperty("summary").GetProperty("count").GetInt32().Should().Be(0);
+        await _ratings.DidNotReceive().QueryByRateeAsync(
+            "buyer-2", Arg.Any<int>(), Arg.Any<Dictionary<string, AttributeValue>?>(), Arg.Any<string?>());
+        await _ratings.DidNotReceive().GetSummaryAsync("buyer-2", Arg.Any<string?>());
+    }
+
+    [Theory]
+    [InlineData(true)] // a legacy buyer whose users row sits under another id
+    [InlineData(false)] // no users or reputation table wired
+    public async Task List_AnotherBuyersReceivedRatings_WithNoUsersRow_AreLeftOutOfTheListAndTheSummary(bool withReputation)
+    {
+        // The repository substitute ignores the filter on purpose: the handler must drop the rows too.
+        var received = Rating("order-8:buyer-legacy", "buyer-legacy", "buyer");
+        received["raterId"] = "farmer-1";
+        _ratings.QueryByRateeAsync("buyer-legacy", Arg.Any<int>(), Arg.Any<Dictionary<string, AttributeValue>?>(), Arg.Any<string?>())
+            .Returns((new List<Dictionary<string, object>> { received }, (Dictionary<string, AttributeValue>?)null));
+        _ratings.GetSummaryAsync("buyer-legacy", null).Returns((5.0, 1));
+        _ratings.GetSummaryAsync("buyer-legacy", RatingRepository.ExceptBuyerRole).Returns((0.0, 0));
+        var function = withReputation ? Function() : new RatingFunction(_ratings);
+
+        var response = await function.FunctionHandler(List("buyer-1", "buyer", "buyer-legacy"), _ctx);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        response.Body.Should().NotContain("order-8").And.NotContain("farmer-1");
+        var body = JsonDocument.Parse(response.Body).RootElement;
+        body.GetProperty("ratings").GetArrayLength().Should().Be(0);
+        body.GetProperty("summary").GetProperty("count").GetInt32().Should().Be(0);
+        await _ratings.DidNotReceive().QueryByRateeAsync(
+            "buyer-legacy", Arg.Any<int>(), Arg.Any<Dictionary<string, AttributeValue>?>(), null);
+        await _ratings.DidNotReceive().GetSummaryAsync("buyer-legacy", null);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task List_ABuyerWithNoUsersRow_StillReadsTheirOwnReceivedRatings(bool withReputation)
+    {
+        var received = Rating("order-8:buyer-legacy", "buyer-legacy", "buyer");
+        _ratings.QueryByRateeAsync("buyer-legacy", Arg.Any<int>(), Arg.Any<Dictionary<string, AttributeValue>?>(), null)
+            .Returns((new List<Dictionary<string, object>> { received }, (Dictionary<string, AttributeValue>?)null));
+        _ratings.GetSummaryAsync("buyer-legacy", null).Returns((5.0, 1));
+        var function = withReputation ? Function() : new RatingFunction(_ratings);
+
+        var response = await function.FunctionHandler(List("buyer-legacy", "buyer", "buyer-legacy"), _ctx);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        var body = JsonDocument.Parse(response.Body).RootElement;
+        body.GetProperty("ratings").GetArrayLength().Should().Be(1);
+        body.GetProperty("summary").GetProperty("count").GetInt32().Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("buyer")]
+    public async Task List_ABuyerReadsTheirOwnReceivedRatings(string? rateeRole)
+    {
+        AFarmerRatedBuyer2();
+
+        var body = await Ok(List("buyer-2", "buyer", "buyer-2", rateeRole));
+
+        body.GetProperty("ratings").GetArrayLength().Should().Be(1);
+        body.GetProperty("ratings")[0].GetProperty("raterId").GetString().Should().Be("farmer-1");
+        body.GetProperty("summary").GetProperty("count").GetInt32().Should().Be(1);
+        body.TryGetProperty("reputation", out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("farmer-1", "farmer")]
+    [InlineData("trucker-1", "trucker")]
+    public async Task List_AFarmerOrTrucker_StillCannotListABuyersRatings(string caller, string role)
+    {
+        AFarmerRatedBuyer2();
+
+        var response = await Function().FunctionHandler(List(caller, role, "buyer-2"), _ctx);
+
+        response.StatusCode.Should().Be(403, response.Body);
+    }
+
+    [Fact]
+    public async Task List_TheBuyerRole_ForSomeoneElse_IsStillABadRole()
+    {
+        var response = await Function().FunctionHandler(List("buyer-1", "buyer", "buyer-2", "buyer"), _ctx);
+
+        response.StatusCode.Should().Be(400);
+        response.Body.Should().Contain("RATING_VALIDATION");
     }
 
     // ===== helpers =====

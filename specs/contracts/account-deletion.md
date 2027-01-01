@@ -1,7 +1,7 @@
 # Account Deletion Contract
 
 ## Version
-1.8.1
+1.8.2
 
 ## Parties
 - **Mobile / Web** (client, ACC-03): Profile > "Delete account" flow, step-up re-auth, local wipe. Mobile and web are a platform pair and ship together.
@@ -198,8 +198,8 @@ No table scan except the one in Completion Sweep.
 | Deliveries as a party | deliveries `FarmerIdCreatedAtIndex`, `TruckerIdCreatedAtIndex`, `ParticipantIndex` (buyer). Fallback for deliveries created without `participantId`: for each of the buyer's orders, query `ListingIndex` by the order's `listingId` and keep rows whose `buyerId` is the user or whose `orderId` is that order. The same set feeds the blocker check and the anonymization |
 | Checkout slots | escrow-idempotency GetItem `order-checkout:{orderId}`, consistent read |
 | Payment review | escrow-audit Query PK `escrow-order-{orderId}`, only for orders with a slot; the order's own consistent read supplies `telebirrPaymentOrderId` and `telebirrMerchOrderId` |
-| Ratings authored (buyer) | ratings GetItem `{orderId}:{farmerId}` and, when the order has a trucker, `{orderId}:{truckerId}`, per buyer order (there is no rater index) |
-| Ratings received (farmer, trucker) | ratings `RateeIdCreatedAtIndex` |
+| Ratings authored (buyer, farmer) | ratings GetItem by the deterministic id, per order of the user (there is no rater index): `{orderId}:{farmerId}` and, when the order has a trucker, `{orderId}:{truckerId}` for each buyer order; `{orderId}:{buyerId}` for each farmer order (Lite, where a farmer rates the buyer). Truckers author no ratings |
+| Ratings received (farmer, trucker, and buyer in Lite) | ratings `RateeIdCreatedAtIndex` |
 | Notification inbox rows (1.4.0) | notifications Query PK `userId`: the user's own rows, then the rows of each other party named on the orders, escrows and deliveries found above, matched to those rows in memory (the table has no index by party) |
 | Reputation events (1.6.0) | reputation-events Query PK `userId` (keys only) |
 
@@ -284,7 +284,7 @@ Every DynamoDB table in `infra/lib/stacks/database-stack.ts` and `infra/lib/cons
 | `escrow-audit` | Retain untouched | Append-only. Holds ids, `ipAddress`, notes and, for payer mismatches, the last 4 phone digits (`payerSuffix`). Never rewritten. Read by the `payment_review` blocker |
 | `transaction-audit` | Retain untouched, append only | Never rewritten. Deletion appends `account_deletion_started` and `account_deleted` (checked writes), `account_deletion_aborted` on a step 9 abort, and one `order_cancelled` per step 8 order. Since 1.7.2 the table also holds the user's `profile_edited` rows (FUP-317, `user-entity.md` 2.3.0) under `profile-{userId}`, with the old and new `displayName`, `woreda` and `companyName`: kept like every audit row, so a deleted account's old names stay there; the admin user detail does not show them once `deletionState` is set, and the admin audit log never shows them. Whether the deletion should remove that partition is open (TASK FUP-419) |
 | `payments` | Retain untouched | Legacy money table from the first escrow design. The admin function holds a read grant and loads the table name, but no code path reads or writes it today |
-| `ratings` | Anonymize | Remove `comment`; keep `stars` (they back the counterparty's reputation), ids, `rateeRole`, timestamps. Authored ratings (buyer) via GetItem per buyer order; received ratings (farmer, trucker) via `RateeIdCreatedAtIndex`. This is a system erasure and the one exception to `rating-api.md` invariant 4 |
+| `ratings` | Anonymize | Remove `comment`; keep `stars` (they back the counterparty's reputation), ids, `rateeRole`, timestamps. Authored ratings via GetItem per order: a buyer's ratings of the farmer and the trucker, a farmer's rating of the buyer (Lite); received ratings (any role) via `RateeIdCreatedAtIndex`. This is a system erasure and the one exception to `rating-api.md` invariant 4 |
 | `messages` | Delete | Hard delete every message where `senderId` or `recipientId` is the user (`SenderIdCreatedAtIndex`, `RecipientIdCreatedAtIndex`). The message stream consumer ignores REMOVE. The counterparty's device may keep its local copy (create-only entity, no tombstone is synced) |
 | `intents` | Delete | Hard delete every row with PK `buyerId = userId`. Read the `intentId`s first for the next row |
 | `match-events` | Delete | For each of the user's intents, hard delete the rows with PK `intentId`. Any row missed expires through the 90 day `ttl` |
@@ -447,6 +447,7 @@ Not built yet (follow-ups):
 
 | Version | Date | Change |
 |---------|------|--------|
+| 1.8.2 | 2027-01-02 | Ratings a farmer wrote about a buyer (Lite, id `{orderId}:{buyerId}`) lose their `comment` when the farmer deletes their account, like the ratings a buyer wrote; found by GetItem per farmer order, no new index. Stars stay. No wire change (WC-281) |
 | 1.8.1 | 2026-11-27 | Client (ACC-03 follow-ups): the "Finish deleting" prompt for a `410 ACCOUNT_004` with `in_progress` from other endpoints (FUP-104), and blocker rows that open their order or delivery (FUP-106), on mobile and web. No wire change |
 | 1.8.0 | 2026-11-27 | The `409 ACCOUNT_002` escrow blockers carry the status an old app reads (FUP-108, `escrow-protocol.md` 2.32.0): to an app with no `X-App-Build` or a build below 2, `held` reads `escrowed` and `dispute_resolved` reads `disputed`. The other blockers, the stored rows and what blocks are unchanged |
 | 1.7.4 | 2026-11-26 | The `deliveries` row lists the server-only handoff evidence stamps of `delivery-verification-api.md` 2.19.0 (FUP-440, GCR-01, GCR-02: GPS status, the fix's time and accuracy, QR or code, the app, the drop-off's phone time) as evidence kept, like `gpsPickup` and `gpsDropoff`. None is personal data on its own; the deletion steps do not touch them. No behaviour change |
@@ -467,5 +468,5 @@ Not built yet (follow-ups):
 
 ---
 
-**Last Updated**: 2026-11-27
-**Version**: 1.8.1
+**Last Updated**: 2027-01-02
+**Version**: 1.8.2

@@ -85,11 +85,12 @@ public class RatingFunctionTests
     [Fact]
     public async Task GetRatings_ReturnsRatingsAndSummary()
     {
+        // WC-281: someone else's id with no users row is read without the buyer-ratee rows.
         _mockRatingRepo.QueryByRateeAsync("farmer-001", Arg.Any<int>(),
-                Arg.Any<Dictionary<string, AttributeValue>?>())
+                Arg.Any<Dictionary<string, AttributeValue>?>(), RatingRepository.ExceptBuyerRole)
             .Returns((new List<Dictionary<string, object>> { CreateRatingItem() },
                 (Dictionary<string, AttributeValue>?)null));
-        _mockRatingRepo.GetSummaryAsync("farmer-001").Returns((4.5, 12));
+        _mockRatingRepo.GetSummaryAsync("farmer-001", RatingRepository.ExceptBuyerRole).Returns((4.5, 12));
 
         var request = MakeGetRequest(
             queryParams: new Dictionary<string, string> { { "rateeId", "farmer-001" } });
