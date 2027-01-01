@@ -190,7 +190,10 @@ void main() {
             false,
           );
         }
-        expect(canCancelOrder(paid(OrderStatus.created), 'buyer-1', now), false);
+        expect(
+          canCancelOrder(paid(OrderStatus.created), 'buyer-1', now),
+          false,
+        );
       });
 
       test('has no contact', () {
