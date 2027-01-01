@@ -145,7 +145,7 @@ void main() {
       const liteTypes = {
         ...requestTypes,
         'request_reminder',
-        'rating_reminder'
+        'rating_reminder',
       };
       for (final type in notificationTypes) {
         final sets = [
