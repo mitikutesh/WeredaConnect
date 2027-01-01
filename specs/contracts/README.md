@@ -64,7 +64,7 @@ Each contract file follows this structure:
 | Order Lifecycle (status levels & escrow semantics) | `order-lifecycle.md` | 2.35.0 | Mobile, Backend, Admin |
 | Escrow Protocol (Telebirr escrow, payouts, disputes, money alarms) | `escrow-protocol.md` | 2.41.0 | Mobile, Web, Backend, Admin, Infrastructure, Telebirr Gateway |
 | Delivery Verification API | `delivery-verification-api.md` | 2.31.0 | Mobile, Web, Backend, Infrastructure, Admin |
-| Account Deletion | `account-deletion.md` | 1.8.1 | Mobile, Backend, Infrastructure, Admin |
+| Account Deletion | `account-deletion.md` | 1.8.2 | Mobile, Backend, Infrastructure, Admin |
 | Crop Listing API | `crop-listing-api.md` | 1.20.0 | Mobile, Web, Backend, Infrastructure |
 | Trip Listing API | `trip-listing-api.md` | 2.13.0 | Mobile, Backend |
 | Buyer Match API | `match-api.md` | 1.7.0 | Mobile, Backend |
