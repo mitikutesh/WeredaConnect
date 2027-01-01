@@ -39,13 +39,22 @@ class WebMessageRepository extends BaseMessageRepository {
     if (_cacheOwnerId == userId) return;
     _cache.clear();
     _hydrated = false;
+    _lastDeepPullAt = null;
     _cacheOwnerId = userId;
   }
+
+  /// The clock, replaceable in tests.
+  final DateTime Function() _now;
+
+  /// WC-281: when the last wide pull (or the hydration) succeeded.
+  DateTime? _lastDeepPullAt;
 
   final _changesController = StreamController<void>.broadcast();
   final _inboundController = StreamController<List<Message>>.broadcast();
 
-  WebMessageRepository({required ApiClient api}) : _api = api;
+  WebMessageRepository({required ApiClient api, DateTime Function()? now})
+      : _api = api,
+        _now = now ?? DateTime.now;
 
   /// Remove the read markers of every conversation [userId] is part of
   /// (account deleted). Other accounts' markers in this browser stay.
@@ -171,6 +180,7 @@ class WebMessageRepository extends BaseMessageRepository {
     if (!_hydrated) {
       await _fetchInto(since: '');
       _hydrated = true;
+      _lastDeepPullAt = _now().toUtc();
     }
     // Belt-and-braces participant filter on top of the owner check: only
     // conversations the current user is actually part of.
@@ -225,18 +235,29 @@ class WebMessageRepository extends BaseMessageRepository {
   Future<int> pullMessages(String currentUserId) async {
     _ensureCacheOwner(currentUserId);
     final firstHydration = !_hydrated;
-    // Stateless cursor: everything newer than the newest cached message
-    // (server compares createdAt strictly greater; empty = no lower bound).
-    DateTime? newest;
-    for (final m in _cache.values) {
-      if (newest == null || m.createdAt.isAfter(newest)) newest = m.createdAt;
-    }
-    final since =
-        firstHydration ? '' : (newest?.toUtc().toIso8601String() ?? '');
+    // WC-281: the same cursor as the phone. Measured from the newest
+    // message another user sent to me (never my own, never one dated in the
+    // future), reaching back behind it so a message written earlier that
+    // arrives later is still fetched; the cache drops repeats by id. Empty
+    // = no lower bound.
+    final now = _now().toUtc();
+    final deep = firstHydration ||
+        BaseMessageRepository.isDeepPullDue(_lastDeepPullAt, now);
+    final since = firstHydration
+        ? ''
+        : BaseMessageRepository.pullSince(
+            BaseMessageRepository.newestInboundAt(
+              _cache.values,
+              currentUserId,
+              now,
+            ),
+            deep: deep,
+          );
 
     try {
       final fresh = await _fetchInto(since: since);
       _hydrated = true;
+      if (deep) _lastDeepPullAt = now;
       // Only messages addressed to me are "arrivals" — but the returned
       // count covers every newly-stored message (an outbound message sent
       // from another device is new to this cache too).

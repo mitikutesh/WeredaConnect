@@ -110,12 +110,139 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(arrivals.length, 1);
       expect(arrivals.single.single.messageId, 'in-2');
+      // WC-281: measured from the newest inbound message, reaching back
+      // 15 minutes behind it.
       verify(
         () => api.get<Map<String, dynamic>>(
           '/messages',
-          queryParameters: {'since': '2026-07-09T10:00:00.000Z'},
+          queryParameters: {'since': '2026-07-09T09:45:00.000Z'},
         ),
       ).called(1);
+    });
+
+    // WC-281: createdAt is the sender's compose time, so the cursor must
+    // not trust the newest cached row.
+    group('pull cursor', () {
+      late DateTime now;
+      late List<String> sinces;
+      late List<Map<String, dynamic>> served;
+
+      setUp(() {
+        now = DateTime.utc(2026, 12, 20, 12);
+        sinces = [];
+        served = [];
+        repository = WebMessageRepository(api: api, now: () => now);
+        when(
+          () => api.get<Map<String, dynamic>>(
+            '/messages',
+            queryParameters: any(named: 'queryParameters'),
+          ),
+        ).thenAnswer((inv) async {
+          final query =
+              inv.namedArguments[#queryParameters] as Map<String, dynamic>;
+          final since = query['since'] as String;
+          sinces.add(since);
+          // The server's rule: createdAt strictly greater than since.
+          return {
+            'messages': [
+              for (final m in served)
+                if (since.isEmpty ||
+                    (m['createdAt'] as String).compareTo(since) > 0)
+                  m,
+            ],
+          };
+        });
+        when(
+          () => api.post<Map<String, dynamic>>(
+            '/sync',
+            data: any<dynamic>(named: 'data'),
+          ),
+        ).thenAnswer((inv) async {
+          final data = inv.namedArguments[#data] as Map<String, dynamic>;
+          final op = (data['operations'] as List).single as Map;
+          return {
+            'results': [
+              {'operationId': op['operationId'], 'status': 'success'},
+            ],
+          };
+        });
+      });
+
+      Future<List<String>> inboxBodies() async =>
+          (await repository.loadConversations('buyer-1'))
+              .map((c) => c.lastMessageBody)
+              .toList();
+
+      test(
+          'a reply written before my newest message, arriving after it, '
+          'reaches the inbox', () async {
+        served = [wireMessage('in-1', DateTime.utc(2026, 12, 20, 9))];
+        await repository.pullMessages('buyer-1');
+
+        // My own message is the newest row in the cache.
+        await repository.sendMessage(
+          contextType: 'crop',
+          contextId: 'crop-1',
+          senderId: 'buyer-1',
+          recipientId: 'farmer-1',
+          body: 'mine',
+        );
+        served.add(
+          wireMessage(
+            'in-late',
+            DateTime.utc(2026, 12, 20, 11, 58),
+            body: 'late reply',
+          ),
+        );
+        now = DateTime.utc(2026, 12, 20, 12, 1);
+        final arrivals = <List<Message>>[];
+        final subscription = repository.watchInbound().listen(arrivals.add);
+        addTearDown(subscription.cancel);
+
+        expect(await repository.pullMessages('buyer-1'), 1);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(sinces.last, '2026-12-20T08:45:00.000Z');
+        expect(arrivals.single.single.messageId, 'in-late');
+      });
+
+      test('a message dated in the future does not freeze the inbox', () async {
+        served = [
+          wireMessage('in-1', DateTime.utc(2026, 12, 20, 9)),
+          wireMessage('in-2030', DateTime.utc(2030)),
+        ];
+        await repository.pullMessages('buyer-1');
+
+        served.add(wireMessage('in-2', DateTime.utc(2026, 12, 20, 12, 0, 30)));
+        now = DateTime.utc(2026, 12, 20, 12, 1);
+
+        expect(await repository.pullMessages('buyer-1'), 1);
+        expect(sinces.last, '2026-12-20T08:45:00.000Z');
+      });
+
+      test('rows fetched again by the overlap are not new', () async {
+        served = [wireMessage('in-1', DateTime.utc(2026, 12, 20, 11, 55))];
+        await repository.pullMessages('buyer-1');
+        now = DateTime.utc(2026, 12, 20, 12, 1);
+
+        expect(await repository.pullMessages('buyer-1'), 0);
+        expect(await inboxBodies(), ['hello']);
+      });
+
+      test('a wide pull runs again 15 minutes after the hydration', () async {
+        served = [wireMessage('in-1', DateTime.utc(2026, 12, 20, 11))];
+        await repository.loadConversations('buyer-1');
+        now = now.add(const Duration(minutes: 1));
+        await repository.pullMessages('buyer-1');
+        now = now.add(const Duration(minutes: 15));
+        await repository.pullMessages('buyer-1');
+
+        expect(sinces, [
+          '',
+          '2026-12-20T10:45:00.000Z',
+          '2026-12-13T11:00:00.000Z',
+        ]);
+      });
     });
 
     test('pullMessages swallows network failures (offline poll)', () async {

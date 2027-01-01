@@ -52,6 +52,55 @@ abstract class BaseMessageRepository {
     return '$contextType:$contextId:${ids[0]}:${ids[1]}';
   }
 
+  /// WC-281: how far every pull reaches back behind its cursor. A message's
+  /// `createdAt` is the sender's compose time, so one written before the
+  /// newest message held here can reach the server after it (a reply sent
+  /// offline, a sender's clock that runs behind). The rows fetched twice are
+  /// dropped by id.
+  static const Duration pullOverlap = Duration(minutes: 15);
+
+  /// WC-281: the reach of the wide pull, for a message that waited longer in
+  /// its sender's queue. Run on the first pull of a session and then every
+  /// [deepPullEvery], to keep the 60 s poll small.
+  static const Duration deepPullOverlap = Duration(days: 7);
+  static const Duration deepPullEvery = Duration(minutes: 15);
+
+  /// WC-281: the time the pull cursor is measured from: the newest message
+  /// another user sent to [currentUserId] that is not dated after [now].
+  /// The user's own messages do not count (a message just sent here is
+  /// newer than a reply still on its way), and neither does a message dated
+  /// in the future (one such message would hide every later one).
+  static DateTime? newestInboundAt(
+    Iterable<Message> messages,
+    String currentUserId,
+    DateTime now,
+  ) {
+    DateTime? newest;
+    for (final m in messages) {
+      if (m.recipientId != currentUserId) continue;
+      if (m.createdAt.isAfter(now)) continue;
+      if (newest == null || m.createdAt.isAfter(newest)) newest = m.createdAt;
+    }
+    return newest;
+  }
+
+  /// WC-281: the `since` of a pull: [newestInbound] less the overlap, or
+  /// empty (no lower bound) when nothing usable is held. The server's
+  /// contract is unchanged: it returns `createdAt > since`.
+  static String pullSince(DateTime? newestInbound, {required bool deep}) =>
+      newestInbound == null
+          ? ''
+          : newestInbound
+              .toUtc()
+              .subtract(deep ? deepPullOverlap : pullOverlap)
+              .toIso8601String();
+
+  /// Whether the next pull is a wide one: none ran yet for this user, or
+  /// the last ran [deepPullEvery] ago (or the clock moved back).
+  static bool isDeepPullDue(DateTime? lastDeepPullAt, DateTime now) =>
+      lastDeepPullAt == null ||
+      now.difference(lastDeepPullAt).abs() >= deepPullEvery;
+
   /// Send a message. Writes locally first (offline-first) then enqueues a
   /// `message` sync op. Names are stored locally for display but NOT sent:
   /// the server denormalizes them authoritatively. No phone number is stored
