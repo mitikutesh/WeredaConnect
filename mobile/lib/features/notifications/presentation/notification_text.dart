@@ -98,6 +98,54 @@ const Set<String> actionRequiredNotificationTypes = {
   'pickup_reopened',
 };
 
+/// WC-281 (lite-mode.md section 6): the types only the full app writes,
+/// about money, transport, a delivery or a dispute. A Lite server never
+/// writes one, but an inbox can hold them from before Lite (the table is
+/// shared and a phone keeps its entries). In a Lite build such an entry
+/// reads as an older order, with none of the full app's words.
+const Set<String> liteLegacyNotificationTypes = {
+  'payment_confirmed',
+  'transport_request',
+  'transport_failed',
+  'transport_failed_keep_crops',
+  'request_on_hold',
+  'order_expired_unpaid',
+  'order_commission_changed',
+  'payment_failed',
+  'pickup_overdue',
+  'pickup_missed',
+  'delivery_scheduled',
+  'buyer_collecting',
+  'picked_up',
+  'handoff_recorded',
+  'in_transit',
+  'truck_nearby',
+  'delivered',
+  'delivered_payout_pending',
+  'refund_sent',
+  'payout_sent',
+  'payout_blocked',
+  'payout_processing',
+  'dispute_opened',
+  'dispute_received',
+  'dispute_resolved',
+  'under_review',
+  'pickup_reminder',
+  'trucker_arrived',
+  'buyer_arrived',
+  'crops_ready',
+  'delivery_arrived',
+  'delivery_confirm_reminder',
+  'pickup_reopened',
+  'pickup_reopened_info',
+  'delivery_cancelled',
+};
+
+/// Whether this is a Lite build looking at an entry of the full app
+/// ([liteLegacyNotificationTypes]).
+bool isLiteLegacyNotification(String type) =>
+    Environment.lite && liteLegacyNotificationTypes.contains(type);
+
 /// The inbox title and body of [notification] in the app's language. Names
 /// come from the entry's params; a missing name reads as the role.
 ({String title, String body}) notificationText(
@@ -110,19 +158,24 @@ const Set<String> actionRequiredNotificationTypes = {
     return value.isEmpty ? role : value;
   }
 
-  // FUP-286 and FUP-338: a judged pickup or drop-off says what was found.
-  final judged = _judgedText(l10n, notification.type, p['reason']);
-  if (judged != null) return judged;
-
   final buyer = name('buyerName', l10n.buyer);
   final farmer = name('farmerName', l10n.farmer);
   final trucker = name('truckerName', l10n.trucker);
   // WC-281 (lite-mode.md section 6): a Lite entry speaks of a request,
-  // never of payment, a refund or a payout.
+  // never of payment, a refund or a payout. An entry of the full app, kept
+  // from before Lite, reads as an older order (a judged one too).
   if (Environment.lite) {
+    if (liteLegacyNotificationTypes.contains(notification.type)) {
+      return (title: l10n.liteOlderOrder, body: l10n.liteOlderOrderNote);
+    }
     final lite = _liteText(l10n, notification.type, buyer, farmer);
     if (lite != null) return lite;
   }
+
+  // FUP-286 and FUP-338: a judged pickup or drop-off says what was found.
+  final judged = _judgedText(l10n, notification.type, p['reason']);
+  if (judged != null) return judged;
+
   return switch (notification.type) {
     'payment_confirmed' => (
         title: l10n.notifPaymentConfirmedTitle,
@@ -479,11 +532,15 @@ ClockLabel? notificationDetailLine(
   if (quantity != null && quantity.isNotEmpty) {
     parts.add(l10n.quantityKg(quantity));
   }
-  final amount = double.tryParse(p['amountEtb'] ?? '');
+  // WC-281: an entry of the full app shows no amount and no due time in
+  // Lite (no money moves there and nothing can be done with it).
+  final legacy = isLiteLegacyNotification(notification.type);
+  final amount = legacy ? null : double.tryParse(p['amountEtb'] ?? '');
   if (amount != null) parts.add(l10n.etbCurrency(_amountFormat.format(amount)));
   final facts = parts.join(' · ');
   final deadline = DateTime.tryParse(p['deadlineAt'] ?? '');
   if (deadline != null &&
+      !legacy &&
       actionRequiredNotificationTypes.contains(notification.type)) {
     final due = clock.deadline(
       deadline,
