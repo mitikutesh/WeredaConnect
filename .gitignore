@@ -62,6 +62,18 @@ infra/*.d.ts
 .env.*
 *.local
 
+# Signing keys, private keys and local settings (WC-281 audit). None of these belong in git:
+# the Android release keystore and its key.properties (mobile/android/app/build.gradle reads
+# RELEASE_STORE_FILE), any PEM or key file, and per-environment .NET settings files.
+*.jks
+*.keystore
+key.properties
+*.pem
+*.key
+*.p12
+*.pfx
+appsettings.*.json
+
 # Coverage
 coverage/
 *.lcov
