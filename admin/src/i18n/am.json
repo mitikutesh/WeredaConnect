@@ -601,7 +601,11 @@
     "actionedNotice": "{count} ሪፖርት(ቶች) እርምጃ እንደተወሰደባቸው ምልክት ተደርጓል።",
     "alreadyDecided": "እነዚህ ሪፖርቶች አስቀድመው ተወስነዋል። ገጹን እንደገና ይጫኑ።",
     "loadFailed": "ሪፖርቶቹ ሊጫኑ አልቻሉም። ገጹን እንደገና ይጫኑ።",
-    "loadMore": "ተጨማሪ ጫን"
+    "loadMore": "ተጨማሪ ጫን",
+    "takeDown": "ዝርዝሩን አውርድ",
+    "takeDownConfirm": "ይህ ዝርዝር ይውረድ? ገዢዎች ከአሁን በኋላ አያዩትም፣ ሪፖርቶቹም እርምጃ እንደተወሰደባቸው ምልክት ይደረጋሉ። ባለቤቱ መልሶ ሊያወጣው አይችልም፤ አዲስ ዝርዝር መለጠፍ ይችላል።",
+    "takenDownNotice": "ዝርዝሩ ወርዷል። {count} ሪፖርት(ቶች) እርምጃ እንደተወሰደባቸው ምልክት ተደርጓል።",
+    "takeDownAlreadyGone": "ዝርዝሩ አስቀድሞ ከገበያ ወጥቷል። {count} ሪፖርት(ቶች) እርምጃ እንደተወሰደባቸው ምልክት ተደርጓል።"
   },
   "unapplied": {
     "title": "ያልተተገበሩ ክፍያዎች",
@@ -764,7 +768,10 @@
     "profileHistoryLoadOlder": "የቆዩ ለውጦችን ጫን",
     "profileHistoryOlderFailed": "የቆዩ ለውጦች ሊጫኑ አልቻሉም።",
     "profileHistoryNoDetail": "ዝርዝሩ አይገኝም።",
-    "profileHistoryNone": "(የለም)"
+    "profileHistoryNone": "(የለም)",
+    "loadMore": "ተጨማሪ ጫን",
+    "searchMore": "እስካሁን ከተነበቡት ተጠቃሚዎች መካከል የሚዛመድ የለም። ፍለጋውን ለመቀጠል ተጨማሪ ይጫኑ።",
+    "loadFailed": "ተጠቃሚዎቹ ሊጫኑ አልቻሉም። ገጹን እንደገና ይጫኑ።"
   },
   "revenue": {
     "title": "የገቢ ትንተና",
@@ -993,6 +1000,7 @@
     "action_user_verify": "ተጠቃሚው ተረጋግጧል (አስተዳዳሪ)",
     "action_user_change_role": "የተጠቃሚው ሚና ተቀይሯል (አስተዳዳሪ)",
     "action_profile_edited": "መገለጫ ተቀይሯል",
+    "action_listing_taken_down": "ዝርዝሩ ወርዷል (አስተዳዳሪ)",
     "action_delivery_updated": "ማድረስ ተዘምኗል",
     "action_delivery_cancelled": "ማድረስ ተሰርዟል",
     "action_admin_dispute_resolved": "ክርክር ተፈትቷል (አስተዳዳሪ)",
@@ -1170,7 +1178,8 @@
     "COMMISSION_CHANGE_INVALID": "ቅጹን ያረጋግጡ፦ መጠኑ ከ0 እስከ 20 በመቶ ቢበዛ በ2 የአስርዮሽ ቁጥሮች፣ ምክንያቱም ከ10 እስከ 500 ቁምፊዎች መሆን አለበት።",
     "COMMISSION_CHANGE_NOT_ALLOWED": "ይህ ትዕዛዝ አሁን ሌላ ኮሚሽን ሊያገኝ አይችልም፦ ከአሁን በኋላ ያልተከፈለ አይደለም፣ ክፍያ በመንገድ ላይ ነው፣ ወይም ይህን መጠን አስቀድሞ አለው። ትዕዛዙን አሁን ባለበት ሁኔታ ለማየት ገጹን እንደገና ይጫኑ።",
     "COMMISSION_CHANGE_CHANGED": "ገጹ ከተጫነ በኋላ ትዕዛዙ ተቀይሯል፣ ስለዚህ ምንም አልተለወጠም። እንደገና ከመሞከርዎ በፊት ገጹን እንደገና ጭነው ያረጋግጡ።",
-    "ADMIN_022": "በመመሪያው ውስጥ እንደዚህ ያለ ምዕራፍ የለም።"
+    "ADMIN_022": "በመመሪያው ውስጥ እንደዚህ ያለ ምዕራፍ የለም።",
+    "ADMIN_023": "ይህ ዝርዝር ሊወርድ አይችልም፦ የሙሉ መተግበሪያው ትዕዛዝ አሁንም በእሱ ላይ ይመሰረታል፣ ወይም ጉዞው ተይዟል ወይም በመንገድ ላይ ነው።"
   },
   "language": {
     "english": "English",

@@ -601,7 +601,11 @@
     "actionedNotice": "Gabaasni {count} tarkaanfiin fudhatameera jedhamee mallatteeffameera.",
     "alreadyDecided": "Gabaasonni kun duraan murtaa'aniiru. Fuula irra deebi'ii fe'i.",
     "loadFailed": "Gabaasonni fe'amuu hin dandeenye. Fuula irra deebi'ii fe'i.",
-    "loadMore": "Dabalataan fe'i"
+    "loadMore": "Dabalataan fe'i",
+    "takeDown": "Tarree buusi",
+    "takeDownConfirm": "Tarreen kun haa bu'u? Bittoonni kana booda hin argan, gabaasonni isaas tarkaanfiin fudhatameera jedhamanii mallatteeffamu. Abbaan tarree deebisee baasuu hin danda'u; tarree haaraa maxxansuu ni danda'a.",
+    "takenDownNotice": "Tarreen bu'eera. Gabaasni {count} tarkaanfiin fudhatameera jedhamee mallatteeffameera.",
+    "takeDownAlreadyGone": "Tarreen duraan gabaa keessaa ba'eera. Gabaasni {count} tarkaanfiin fudhatameera jedhamee mallatteeffameera."
   },
   "unapplied": {
     "title": "Kaffaltiiwwan Hin Hojjetamne",
@@ -764,7 +768,10 @@
     "profileHistoryLoadOlder": "Jijjiirama durii fe'i",
     "profileHistoryOlderFailed": "Jijjiiramni durii fe'amuu hin dandeenye.",
     "profileHistoryNoDetail": "Bal'inni hin argamu.",
-    "profileHistoryNone": "(hin jiru)"
+    "profileHistoryNone": "(hin jiru)",
+    "loadMore": "Dabalataan fe'i",
+    "searchMore": "Fayyadamtoota hanga ammaatti dubbifaman keessaa kan walsimu hin jiru. Barbaacha itti fufuuf dabalataan fe'i.",
+    "loadFailed": "Fayyadamtoonni fe'amuu hin dandeenye. Fuula irra deebi'ii fe'i."
   },
   "revenue": {
     "title": "Xiinxala Galii",
@@ -993,6 +1000,7 @@
     "action_user_verify": "Fayyadamaan mirkanaa'e (bulchaa)",
     "action_user_change_role": "Gaheen fayyadamaa jijjiirame (bulchaa)",
     "action_profile_edited": "Piroofaayiliin jijjiirame",
+    "action_listing_taken_down": "Tarreen bu'e (bulchaa)",
     "action_delivery_updated": "Geejjibni haaromfame",
     "action_delivery_cancelled": "Geejjibni haqame",
     "action_admin_dispute_resolved": "Waldhabdeen furame (bulchaa)",
@@ -1170,7 +1178,8 @@
     "COMMISSION_CHANGE_INVALID": "Unka mirkaneessi: dhibbantaan 0 hanga 20 desimaalaa 2 hin caalle, sababni immoo qubee 10 hanga 500 ta'uu qaba.",
     "COMMISSION_CHANGE_NOT_ALLOWED": "Ajajni kun amma komishinii biraa argachuu hin danda'u: kana booda kan hin kaffalamne miti, kaffaltiin karaa irra jira, ykn dhibbantaa kana duraan qaba. Ajaja akka amma jirutti ilaaluuf fuula irra deebi'ii fe'i.",
     "COMMISSION_CHANGE_CHANGED": "Erga fuulli fe'amee ajajni jijjiirameera, kanaaf wanti jijjiirame hin jiru. Osoo irra deebitee hin yaaliin dura fuula irra deebi'ii fe'ii mirkaneessi.",
-    "ADMIN_022": "Boqonnaan akkanaa qajeelfama keessa hin jiru."
+    "ADMIN_022": "Boqonnaan akkanaa qajeelfama keessa hin jiru.",
+    "ADMIN_023": "Tarreen kun bu'uu hin danda'u: ajajni appii guutuu ammallee isa irratti hundaa'a, ykn imalli qabameera ykn karaa irra jira."
   },
   "language": {
     "english": "English",

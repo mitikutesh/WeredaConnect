@@ -601,7 +601,11 @@
     "actionedNotice": "{count} report(s) marked actioned.",
     "alreadyDecided": "These reports were already decided. Reload the page.",
     "loadFailed": "The reports could not be loaded. Reload the page.",
-    "loadMore": "Load more"
+    "loadMore": "Load more",
+    "takeDown": "Take listing down",
+    "takeDownConfirm": "Take this listing down? Buyers will no longer see it, and its reports will be marked actioned. The owner cannot put it back; they can post a new listing.",
+    "takenDownNotice": "The listing was taken down. {count} report(s) marked actioned.",
+    "takeDownAlreadyGone": "The listing was already off the market. {count} report(s) marked actioned."
   },
   "unapplied": {
     "title": "Unapplied Payments",
@@ -764,7 +768,10 @@
     "profileHistoryLoadOlder": "Load older edits",
     "profileHistoryOlderFailed": "Older edits could not be loaded.",
     "profileHistoryNoDetail": "Details not available.",
-    "profileHistoryNone": "(none)"
+    "profileHistoryNone": "(none)",
+    "loadMore": "Load more",
+    "searchMore": "No match among the users read so far. Load more to keep searching.",
+    "loadFailed": "The users could not be loaded. Reload the page."
   },
   "revenue": {
     "title": "Revenue Analytics",
@@ -993,6 +1000,7 @@
     "action_user_verify": "User verified (admin)",
     "action_user_change_role": "User role changed (admin)",
     "action_profile_edited": "Profile edited",
+    "action_listing_taken_down": "Listing taken down (admin)",
     "action_delivery_updated": "Delivery updated",
     "action_delivery_cancelled": "Delivery cancelled",
     "action_admin_dispute_resolved": "Dispute resolved (admin)",
@@ -1170,7 +1178,8 @@
     "COMMISSION_CHANGE_INVALID": "Check the form: the rate must be 0 to 20 percent with at most 2 decimals, and the reason 10 to 500 characters.",
     "COMMISSION_CHANGE_NOT_ALLOWED": "This order cannot get another commission now: it is no longer unpaid, a payment is on its way, or it has this rate already. Reload to see the order as it is now.",
     "COMMISSION_CHANGE_CHANGED": "The order changed since the page was loaded, so nothing was changed. Reload and check before you try again.",
-    "ADMIN_022": "There is no such chapter in the manual."
+    "ADMIN_022": "There is no such chapter in the manual.",
+    "ADMIN_023": "This listing cannot be taken down: an order of the full app still depends on it, or the trip is booked or on the road."
   },
   "language": {
     "english": "English",
