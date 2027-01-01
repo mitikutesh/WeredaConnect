@@ -66,9 +66,10 @@ public class TripFunction
 
     /// <summary>
     /// ESC-29 (reputation-api.md 8.3), <c>reputationPenalties</c>: a buyer's read leaves out rows
-    /// whose owner is restricted. Off by default.
+    /// whose owner is restricted. Off by default. WC-281 (lite-mode.md 1.1.3 section 7): always on in
+    /// Lite, where an admin suspension stamps the owner's listings as restricted.
     /// </summary>
-    internal bool HideRestrictedOwners { get; init; } = ReputationFlags.PenaltiesEnabled;
+    internal bool HideRestrictedOwners { get; init; } = ReputationFlags.PenaltiesEnabled || LiteFlags.IsLite;
 
     /// <summary>ESC-29 (reputation-api.md section 7), <c>reputationPublicTags</c>: the owner fields are returned. Off by default.</summary>
     internal bool ReputationPublicTags { get; init; } = ReputationFlags.PublicTagsEnabled;

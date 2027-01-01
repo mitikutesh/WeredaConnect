@@ -72,6 +72,12 @@ public sealed record ReviewListingReportsRequest
 {
     public string? Decision { get; init; }
     public string? Note { get; init; }
+
+    /// <summary>
+    /// WC-281 (lite-mode.md 1.1.3 section 5), Lite only and only with <c>actioned</c>: also take the
+    /// reported crop listing or trip off the market.
+    /// </summary>
+    public bool? TakeDown { get; init; }
 }
 
 /// <summary>POST /admin/listing-reports/{listingId}/review response.</summary>
@@ -84,4 +90,10 @@ public sealed record ReviewListingReportsResponse
     public required int Reviewed { get; init; }
 
     public required string ReviewedAt { get; init; }
+
+    /// <summary>
+    /// WC-281: present only when <c>takeDown</c> was asked for. True when this call took the listing
+    /// down, false when it was already gone or no longer active.
+    /// </summary>
+    public bool? TakenDown { get; init; }
 }

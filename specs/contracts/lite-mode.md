@@ -1,7 +1,7 @@
 # Lite Mode Contract (no Fayda, no escrow, meet-and-talk marketplace)
 
 ## Version
-1.1.2
+1.1.3
 
 ## Parties
 - **Mobile / Web** (client): built with the compile-time define `LITE=true`. Mobile and web are a platform pair and ship together.
@@ -58,7 +58,7 @@ accepted → settled | cancelled
 
 | Transition | Who | Notes |
 |---|---|---|
-| create (`created`) | Buyer | No `tripId`: refused with `ORDER_TRIP_NOT_ALLOWED`. Commission is 0, `orderTotal` = quantity x price. Other create rules unchanged (buyer role, named profile, listing exists and is active, risk tier not CRITICAL, counterparty not restricted). Refused with `ORDER_BLOCKED` when the farmer has blocked the buyer, and with `ORDER_RATE_LIMITED` past 20 requests per buyer per UTC day (1.1.0). |
+| create (`created`) | Buyer | No `tripId`: refused with `ORDER_TRIP_NOT_ALLOWED`. Commission is 0, `orderTotal` = quantity x price. Other create rules unchanged (buyer role, named profile, listing exists and is active, risk tier not CRITICAL, counterparty not restricted). A request to a suspended farmer is refused whatever `reputationPenalties` says (1.1.3, section 7). Refused with `ORDER_BLOCKED` when the farmer has blocked the buyer, and with `ORDER_RATE_LIMITED` past 20 requests per buyer per UTC day (1.1.0). |
 | `created → accepted` | Farmer | Reserves no stock. The farmer edits the listing quantity or closes the listing. |
 | `created → rejected` | Farmer | `rejectionReason` as today. |
 | `created → cancelled` | Buyer | `cancelReason: buyer_withdrew` when none is sent, `cancelledBy: buyer`. |
@@ -124,6 +124,13 @@ POST /contact/reveal            (authenticated, buyer role)
 
 - **Message cap**: at most 200 messages per sender per UTC day, and a buyer may open at most 20 new crop or trip conversations per UTC day. More are refused with `MESSAGE_RATE_LIMITED` (permanent for that operation; the client removes its local copy and says why, as for `MESSAGE_CONTACT_LOCKED`).
 - **Block user**: sync entity `user_block`, `entityId` = the blocked user's id, actions `create` and `delete`. Stored on the blocker's user row (`blockedUserIds`, at most 200). `GET /user/profile` returns the caller's own list. A message to a user who blocked the sender is refused with `MESSAGE_BLOCKED` (same client handling); a reveal on their listing answers `CONTACT_BLOCKED`. The blocked user is not told who blocked them beyond that refusal.
+- **Listing takedown** (1.1.3, admin): `POST /admin/listing-reports/{listingId}/review` also takes `"takeDown": true`, only with `"decision": "actioned"` and only for a listing that has a report (`crop` or `trip`, never `user`). The server takes the listing off the market the way its owner would, then decides the open reports as before:
+  - a crop is soft-deleted (`status: deleted`, `deletedAt`); an `open` trip is cancelled (`status: cancelled`, `cancelReason: admin_takedown`). Every read that hides a deleted crop or a cancelled trip hides it: browse, detail, match, reveal, a buyer's first message, a new request. The owner cannot put it back; they can post a new listing.
+  - The answer gains `takenDown`: `true` when this call took it down, `false` when the listing was already gone or no longer active (the reports are still decided).
+  - One transaction-audit row per takedown, written before the listing: `transactionId = listing-report-{listingId}`, `entityType = crop | trip`, `action = listing_taken_down`, metadata `ownerId`, the status it had, and the note. Without the audit table nothing is taken down (`503 ADMIN_004`).
+  - `409 ADMIN_023`, nothing written and no report decided: a crop that an order of the full app still depends on (section 2, 1.1.1), or a trip that is `matched` or `in_transit`.
+  - `400 ADMIN_005`: `takeDown` with `dismissed`, for a user report, for a listing nobody reported, or with `PAYMENTS_ENABLED=true` (the full app has no takedown).
+  - The owner is not notified, and their account is not touched; suspending stays on the user page.
 - **Report user**: the `listing_report` entity (`listing-report-api.md`) also takes `listingType: "user"`, `listingId` = the reported user's id, same reason codes, same daily limit, same admin queue. Any role may send it, but only about a user who has sent them a message or a request. Buyers keep reporting listings as today.
 
 ## 6. Notifications
@@ -141,6 +148,19 @@ Holds that stay (1.1.2). The two holds a request respects also cover the other w
 - A buyer whose risk tier is CRITICAL cannot reveal a phone (`403 FRAUD_ACCOUNT_HELD`, no quota spent, no audit row) and cannot open a new crop or trip conversation (the message is refused with `FRAUD_ACCOUNT_HELD`, nothing stored, no cap counted). Conversations that already exist and request threads go on.
 - The phone of an owner who is restricted (`reputationPenalties` on, as for a request) is not revealed: the reveal answers `404 CONTACT_NOT_FOUND`, the same as for a missing listing, so the answer never says why. A suspended owner already answered this way.
 
+A suspended owner (1.1.3). An admin suspension is the sanction Lite has, so it works whatever `reputationPenalties` says:
+
+- The suspended user's active crops (`available`, `reserved`) and trips (`open`, `matched`) leave the buyers' browse (`GET /crops`, `GET /trips`) and the matches (`GET /match`) in the same admin request, and come back with an unsuspend. The admin Lambda stamps the stored owner tier on those rows (`ownerTier: restricted`, then `good`), at most 200 rows a role; in Lite the three reads always leave out a row stamped `restricted`. The stamp is never sent to a client. A copy that fails leaves the suspension in place, is logged (`LITE_SUSPENSION_COPY_FAILED`) and is named in the admin answer; the same action again writes it. A user suspended before 1.1.3 is stamped by suspending them again.
+- A new request to a suspended farmer is refused with the text the full app uses for a restricted counterparty (`REPUTATION_RESTRICTED: counterparty: ...`), nothing written.
+- A buyer's first message on a suspended owner's crop or trip is refused with `SYNC_VALIDATION: This listing is no longer available.` (permanent, nothing stored, no cap counted). Conversations that already exist and request threads go on, as for a CRITICAL buyer.
+- The reveal already answers `404 CONTACT_NOT_FOUND`. `GET /crops/{id}` and `GET /trips/{id}` still answer for a buyer who holds the id.
+
+## 8. Admin (1.1.3)
+
+- The money routes answer `404 ADMIN_002` from the Lambda while `PAYMENTS_ENABLED=false`, whether or not the stack still routes them: `/admin/escrows*`, `/admin/disputes*`, `/admin/payouts*`, `/admin/payments*`, `/admin/analytics/revenue`, and every admin action on an order (`POST /admin/orders/{orderId}/{action}`: commission change, pickup re-open, no-show re-open, drop-off extension) or on a delivery (`POST /admin/deliveries/{id}/{action}`). So no commission is ever set on a request and no order or delivery of the full app is moved. The read-only monitors stay (`/admin/transactions`, `/admin/orders/queue`, the delivery trail, the audit log).
+- The user action `verify` is refused (`400 ADMIN_009`) while `FAYDA_REQUIRED=false`: no Lite write sets a Fayda attribute.
+- `GET /admin/users` fills its page: the server reads on until `limit` users matched or the table ended, at most 10 reads of 200 rows a request, and answers `nextToken` while users remain. A page may be short or empty with a `nextToken` (the reads ran out); the caller asks again. `search` ignores case, matches the name or the phone, matches a phone by its digits without a leading 0 (`0900100003` finds `+251900100003`), and matches a whole user id. A `nextToken` that cannot be read is `400 ADMIN_005`. The envelope (`users`, `nextToken`, `total` = users on this page) is unchanged, and this route behaves the same in the full app.
+
 ## Invariants
 
 1. With all flags at their defaults nothing in this file applies.
@@ -151,6 +171,7 @@ Holds that stay (1.1.2). The two holds a request respects also cover the other w
 
 ## Changelog
 
+- 1.1.3 (2027-01-01): after the release audit. A suspension takes the user's listings out of browse and match and refuses new requests and first messages to them; an admin can take a reported listing down (`takeDown`); the admin money routes and the `verify` action are refused in Lite; the admin users list fills its page and searches without case.
 - 1.1.2 (2026-12-27): after the adversarial review. The owner's reply rule no longer depends on phone clocks; commitments are off in Lite whatever `COMMITMENTS_ENABLED` says; a CRITICAL buyer cannot reveal or open a new conversation and a restricted owner's phone is not revealed; unpaid orders of the full app can be cancelled by their buyer and by account deletion; the expiry cron goes on after a failed row and reports `failed`.
 - 1.1.1 (2026-12-25): after the journey simulation. Orders of the full app are never moved by Lite.
 - 1.1.0 (2026-12-25): after the server review. Request phones only at `accepted` and `settled`, none when blocked; a blocked buyer cannot send a request; 20 requests per buyer per day; the reveal route is rate limited per minute; a buyer's first listing message needs an active listing; the reputation stream is silent; the message caps fail closed.

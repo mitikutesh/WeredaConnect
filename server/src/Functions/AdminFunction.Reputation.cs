@@ -869,4 +869,61 @@ public partial class AdminFunction
                 $"{ReputationService.CopyFailedToken} step=admin_{action}_refresh user={MoneyAlarmLog.LogId(userId)} [{ex.GetType().Name}]");
         }
     }
+
+    // ===== WC-281: the listings follow a suspension in Lite =====
+
+    private IReputationCopyWriter? _liteListingCopies;
+
+    /// <summary>
+    /// WC-281: the writer of the owner fields on crop and trip rows, used in Lite with
+    /// <c>reputationPenalties</c> off. Null without both table names. Tests set it.
+    /// </summary>
+    internal IReputationCopyWriter? LiteListingCopies
+    {
+        get => _liteListingCopies ??= string.IsNullOrEmpty(_cropsTable) || string.IsNullOrEmpty(_tripsTable)
+            ? null
+            : new ReputationCopyRepository(_dynamoDb, _cropsTable, _tripsTable);
+        init => _liteListingCopies = value;
+    }
+
+    /// <summary>The log token of a Lite suspension whose listings could not be stamped (the admin repeats the action).</summary>
+    internal const string LiteSuspensionCopyFailedToken = "LITE_SUSPENSION_COPY_FAILED";
+
+    /// <summary>
+    /// WC-281 (lite-mode.md 1.1.3 section 7): in Lite a suspension takes the user's listings out of
+    /// the buyers' browse and match in this request, and an unsuspend puts them back. With
+    /// <c>reputationPenalties</c> off nothing else writes the owner fields, so the stored tier is set
+    /// here: <c>restricted</c> on the active crops and trips of a suspended user (the browse already
+    /// leaves such rows out), <c>good</c> again after an unsuspend. Both roles are written, so a user
+    /// whose role was changed is covered. With the flag on, the reputation copy above does this.
+    /// Returns false when a copy failed: the suspension stands and the admin is told to repeat it
+    /// (a second suspend writes the same rows again).
+    /// </summary>
+    private async Task<bool> CopySuspensionToListingsInLiteAsync(string userId, string action, ILambdaContext context)
+    {
+        if (!Lite || ReputationPenaltiesEnabled || action is not ("suspend" or "unsuspend")
+            || LiteListingCopies is not { } copies)
+        {
+            return true;
+        }
+
+        var fields = new OwnerReputationFields
+        {
+            Tier = action == "suspend" ? ReputationTiers.Restricted : ReputationTiers.Good,
+            At = Clock()
+        };
+
+        try
+        {
+            await copies.RefreshOwnerRowsAsync(userId, "farmer", fields);
+            await copies.RefreshOwnerRowsAsync(userId, "trucker", fields);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            context.Logger.LogWarning(
+                $"{LiteSuspensionCopyFailedToken} step=admin_{action} user={MoneyAlarmLog.LogId(userId)} [{ex.GetType().Name}]");
+            return false;
+        }
+    }
 }
