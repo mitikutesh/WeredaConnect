@@ -14,15 +14,20 @@ interface Props {
 const { locale, full = false, flush = false } = Astro.props;
 
 /**
- * WC-280: the release workflow publishes the latest APK and its facts on the
- * website of each environment. The link is plain HTML and works without
- * JavaScript; the script below only adds the version, size and checksum when
- * version.json can be read.
+ * WC-280: a release publishes the latest APK and its facts (version.json) on
+ * the website of each environment. WC-281: nothing publishes an APK yet, so
+ * the download button, the facts line and the install steps stay hidden until
+ * the script below has read a valid version.json. The web app button is the
+ * call to action that always works, with or without JavaScript.
  */
 const apkPath = '/downloads/weredaconnect.apk';
 const versionPath = '/downloads/version.json';
-/** The production web app; the script points it at the environment's own. */
-const webAppUrl = 'https://app.weredaconnect.com/';
+/**
+ * The web app of this environment. The deploy workflow sets
+ * PUBLIC_WEB_APP_URL, so the link is right without JavaScript; a local build
+ * falls back to production and the script points it at the environment's own.
+ */
+const webAppUrl = import.meta.env.PUBLIC_WEB_APP_URL || 'https://app.weredaconnect.com/';
 const minAndroid = '8.0';
 ---
 
@@ -34,12 +39,18 @@ const minAndroid = '8.0';
     </h2>
     <p class="m-0 max-w-[560px] text-lg leading-[1.6] text-ink-muted">{t(locale, 'downloadCta.subtitle')}</p>
     <div class="mt-2 flex flex-wrap justify-center gap-3">
+      <a href={webAppUrl} class="btn bg-white text-ink hover:bg-sand" data-web-app-link>
+        <span>{t(locale, 'downloadCta.webApp')}</span>
+        <Icon name="arrowRight" size={20} />
+      </a>
       <a
         href={apkPath}
         download="WeredaConnect.apk"
         type="application/vnd.android.package-archive"
         class="btn gap-3 bg-white text-ink hover:bg-sand"
         data-apk-link
+        data-apk-only
+        hidden
       >
         <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 21h14"/></svg>
         <span>{t(locale, 'downloadCta.download')}</span>
@@ -52,6 +63,8 @@ const minAndroid = '8.0';
     <p
       class="m-0 text-sm text-ink-muted"
       data-apk-facts
+      data-apk-only
+      hidden
       data-version-path={versionPath}
       data-version-template={t(locale, 'downloadCta.versionSize')}
       data-android-template={t(locale, 'downloadCta.requirement')}
@@ -61,7 +74,7 @@ const minAndroid = '8.0';
       <span data-apk-android>{t(locale, 'downloadCta.requirement').replace('{version}', minAndroid)}</span>
     </p>
 
-    <div class="w-full max-w-[560px] text-left text-[15px] leading-[1.6] text-ink-muted">
+    <div class="w-full max-w-[560px] text-left text-[15px] leading-[1.6] text-ink-muted" data-apk-only hidden>
       <h3 class="mt-2 mb-3 text-base font-bold text-white">{t(locale, 'downloadCta.installTitle')}</h3>
       <ol class="m-0 flex list-decimal flex-col gap-2 pl-6">
         <li>{t(locale, 'downloadCta.step1')}</li>
@@ -87,9 +100,11 @@ const minAndroid = '8.0';
 <script>
   /**
    * WC-280: fills in the version, size, Android requirement and checksum from
-   * version.json. Any failure (offline, missing file, invalid JSON, a field
-   * of the wrong type) leaves those hidden; the download link never depends
-   * on it.
+   * version.json. WC-281: the APK download button, this line and the install
+   * steps are shown only when version.json names a version, because a release
+   * publishes the two files together. Any failure (offline, missing file,
+   * invalid JSON, no version) leaves them hidden, so the page never offers a
+   * download that is not there.
    */
   interface ApkVersion {
     versionName?: unknown;
@@ -127,6 +142,10 @@ const minAndroid = '8.0';
     if (!data || typeof data !== 'object') return;
 
     const version = typeof data.versionName === 'string' ? data.versionName.trim() : '';
+    if (!version) return;
+    section.querySelectorAll<HTMLElement>('[data-apk-only]').forEach((element) => {
+      element.hidden = false;
+    });
     const size = typeof data.sizeBytes === 'number' && Number.isFinite(data.sizeBytes) && data.sizeBytes > 0 ? data.sizeBytes : 0;
     if (version && size) {
       const line = facts.querySelector<HTMLElement>('[data-apk-version]');

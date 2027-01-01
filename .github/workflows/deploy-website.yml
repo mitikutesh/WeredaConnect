@@ -2,7 +2,7 @@ name: Deploy Website (Astro)
 
 on:
   push:
-    branches: [main]
+    branches: [main, release/lite]
     paths:
       - 'website/**'
       - '.github/workflows/deploy-website.yml'
@@ -27,6 +27,11 @@ jobs:
     name: Build & Deploy Website
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # WC-281: while the Lite release (branch release/lite) runs on dev, the repository variable
+    # DEV_AUTO_DEPLOY_PAUSED=true stops a push to main from deploying the full app's website over
+    # the Lite one. Only main is paused: release/lite deploys to dev on its own pushes. A manual run
+    # (workflow_dispatch) is never paused. Unset or any other value: as before.
+    if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' || vars.DEV_AUTO_DEPLOY_PAUSED != 'true' }}
     environment: ${{ github.event.inputs.environment || 'dev' }}
 
     permissions:
@@ -48,8 +53,12 @@ jobs:
         working-directory: website
         run: npm ci
 
+      # PUBLIC_WEB_APP_URL: the web app of the environment being deployed, so the site's
+      # "Use WeredaConnect in your browser" button is right without JavaScript (WC-281).
       - name: Build Astro site
         working-directory: website
+        env:
+          PUBLIC_WEB_APP_URL: ${{ (github.event.inputs.environment || 'dev') == 'prod' && 'https://app.weredaconnect.com/' || format('https://{0}-app.weredaconnect.com/', github.event.inputs.environment || 'dev') }}
         run: npm run build
 
       - name: Set AWS region
@@ -67,11 +76,14 @@ jobs:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ steps.region.outputs.region }}
 
+      # downloads/ (WC-280) is not part of the Astro build: a release puts the APK and its
+      # version.json there. Leave it out, or --delete would remove them on every website deploy.
       - name: Sync to S3
         run: |
           aws s3 sync website/dist/ s3://${{ secrets.WEBSITE_S3_BUCKET }}/ \
             --delete \
             --cache-control "public, max-age=31536000, immutable" \
+            --exclude "downloads/*" \
             --exclude "*.html" \
             --exclude "*.xml" \
             --exclude "*.json"
