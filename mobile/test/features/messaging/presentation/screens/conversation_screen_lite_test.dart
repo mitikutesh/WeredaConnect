@@ -285,6 +285,15 @@ void main() {
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
         'Hello',
       );
+      // The caret sits after the restored text, ready to go on typing.
+      expect(
+        tester
+            .widget<TextField>(find.byType(TextField))
+            .controller!
+            .selection
+            .baseOffset,
+        'Hello'.length,
+      );
       expect(find.text('Still available'), findsOneWidget);
     });
 

@@ -498,7 +498,12 @@ class _ConversationViewState extends State<_ConversationView>
                     if (state is ConversationError) {
                       final unsent = state.unsentBody;
                       if (unsent != null && _controller.text.isEmpty) {
-                        _controller.text = unsent;
+                        _controller.value = TextEditingValue(
+                          text: unsent,
+                          selection: TextSelection.collapsed(
+                            offset: unsent.length,
+                          ),
+                        );
                       }
                     }
                     // WC-281: a refused Lite message (web sends at once, so

@@ -1594,9 +1594,11 @@ class SyncExecutor {
   /// user was told why, so nothing is left to act on. A crop listing or trip
   /// for the codes its revert undoes, every delivery the handler gets (it is
   /// always put back, FUP-25), a message refused because its thread is
-  /// closed (removed), a refused arrival check-in (nothing local to put
-  /// back, FUP-285), a refused profile edit (FUP-315) and a refused rating
-  /// (removed, FUP-546). Orders never count.
+  /// closed or, in Lite, because the listing is not open to the sender or
+  /// the sender's account is held (removed, WC-281), a refused arrival
+  /// check-in (nothing local to put back, FUP-285), a refused block, a
+  /// refused report (WC-281), a refused profile edit (FUP-315) and a
+  /// refused rating (removed, FUP-546). Orders never count.
   static bool _leavesFailedCount(SyncOperation operation, String? message) =>
       switch (operation.entityType) {
         'delivery' => true,
