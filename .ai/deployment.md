@@ -38,7 +38,7 @@ Quick reference for deploying WeredaConnect and understanding all API endpoints.
 
 | Env | Website | Webapp | Admin | Auto-Deploy |
 |-----|---------|--------|-------|-------------|
-| **dev** | `dev.weredaconnect.com` | `dev-app.weredaconnect.com` | `dev-admin.weredaconnect.com` | Push to `main` |
+| **dev** | `dev.weredaconnect.com` | `dev-app.weredaconnect.com` | `dev-admin.weredaconnect.com` | Push to `release/lite` while dev is the Lite release (WC-281). A push to `main` deploys dev only when `DEV_AUTO_DEPLOY_PAUSED` is not `true`; the website always deploys from `main`. See "Lite release on dev (release/lite)". |
 | **staging** | `staging.weredaconnect.com` | `staging-app.weredaconnect.com` | `staging-admin.weredaconnect.com` | Manual |
 | **prod** | `www.weredaconnect.com` | `app.weredaconnect.com` | `admin.weredaconnect.com` | Manual |
 
@@ -825,6 +825,25 @@ Dev-only flags (blocked in prod by CDK guard):
 
 Auth: GitHub OIDC → AWS STS AssumeRoleWithWebIdentity (no stored credentials).
 
+### Pausing the dev auto-deploy (WC-281)
+
+`deploy-server.yml`, `deploy-webapp.yml` and `deploy-admin.yml` deploy to dev on every push to `main`.
+While another branch owns dev (the Lite release on `release/lite`), set the repository variable
+`DEV_AUTO_DEPLOY_PAUSED` to `true`: the deploy job of those three workflows is then skipped for a push
+to `main`. Only main is paused. On `release/lite` the same three workflows deploy to dev on a push to
+that branch, as they do on main for the full app.
+A manual run (workflow_dispatch) is never paused, so staging and prod deploys work as before, and so
+does a deliberate dev deploy.
+
+```bash
+gh variable set DEV_AUTO_DEPLOY_PAUSED --body true    # pause
+gh variable delete DEV_AUTO_DEPLOY_PAUSED             # resume
+```
+
+It must be a repository variable, not an environment one: a job's `if` is evaluated before its
+environment is loaded. After resuming, run the three workflows once by hand, because the pushes
+that were skipped are not replayed. `deploy-website.yml` is not paused (the website is not part of dev's app).
+
 ### CI deploy role trust (FUP-31)
 
 The deploy role `wereda-connect-<env>-github-deploy` (`infra/lib/stacks/github-actions-stack.ts`)
@@ -834,16 +853,21 @@ trusts one OIDC subject (with `aud` = `sts.amazonaws.com`):
 repo:mitikutesh/WeredaConnect:environment:<env>:ref:refs/heads/main
 ```
 
-Only a job that runs on `main` (push to main, or a dispatch from main) and sets `environment: <env>`
-can assume it. A dispatch from another branch, a job without `environment:`, or a job that names
+The dev role trusts a second one (WC-281), for the Lite release that CI deploys to dev from its own branch:
+
+```
+repo:mitikutesh/WeredaConnect:environment:dev:ref:refs/heads/release/lite
+```
+
+Only a job that runs on `main` (push to main, or a dispatch from main; for dev also `release/lite`)
+and sets `environment: <env>` can assume it. Staging and prod trust main only.
+A dispatch from another branch, a job without `environment:`, or a job that names
 another environment fails at "Configure AWS credentials" with
 `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
 
-One exception (WC-281): when the GithubActions stack is deployed from the `release/lite` branch, where
-dev is the Lite release, the dev role trusts a second subject as well,
-`repo:mitikutesh/WeredaConnect:environment:dev:ref:refs/heads/release/lite`, so a dispatch from that
-branch can deploy to dev. Staging and prod stay main only, and so does dev when the stack is deployed
-from main. See "Lite release on dev (release/lite)" below.
+`main` and `release/lite` carry the same two refs for dev (`deployRefs` in the stack, PR #575), so
+deploying the GithubActions stack from either branch leaves the dev trust as it is. Taking
+`release/lite` out is a code change, see "Going back to the full app on dev" below.
 
 The main-only rule is only as strong as write control on main. main has no branch protection on
 GitHub Free, so a job on any branch that holds `contents: write` and `actions: write` can push to main
@@ -990,15 +1014,104 @@ It adds `POST /contact/reveal`.
 
 > **WARNING: main and Lite cannot both own dev.** Any push to `main` that touches `server/**` or
 > `infra/**` (and `mobile/**`, `admin/**` for the web builds) redeploys the FULL app to dev: the escrow
-> and Fayda pieces come back, the Lite web builds are replaced, and the GithubActions stack resets the
-> role trust to main only, so the next dispatch from `release/lite` fails at "Configure AWS credentials".
-> Step 0 prevents this. If `DEV_AUTO_DEPLOY_PAUSED` is not `true`, or the pause switch is not on main
-> yet, do not start a Lite deploy. A hand-started run from `main` to dev is not paused and has the
-> same effect: after one, run step 1 and step 2 again.
+> and Fayda pieces come back and the Lite web builds are replaced. The role trust does not change:
+> main carries the `release/lite` trust too (PR #575), so the next commit on `release/lite` deploys Lite
+> over it again. Step 0 prevents the first half. If `DEV_AUTO_DEPLOY_PAUSED` is not `true`, or the pause
+> switch is not on main yet, do not start a Lite deploy. A hand-started run from `main` to dev is not
+> paused and has the same effect: after one, run step 2 again.
 
-Going back to the full app on dev: run the three deploy workflows from `main` by hand (dispatch,
-`deploy-server.yml` first; it also puts the role trust back to main only), then resume the auto-deploy
-with `gh variable delete DEV_AUTO_DEPLOY_PAUSED`. Pushes skipped while paused are not replayed.
+#### Going back to the full app on dev
+
+Do this only with the owner's approval: it replaces Lite on dev with the full app as `main` builds it.
+No step needs local AWS credentials. Every step is a pull request or a `gh` command. Do them in order.
+
+Why running main's workflows is not enough:
+
+- The dev deploy role trusts `main` and `release/lite`, and it still trusts both after a deploy from
+  main, because main's `infra/lib/stacks/github-actions-stack.ts` lists the same two refs
+  (`deployRefs`, PR #575). A deploy from main does not take the trust away.
+- On `release/lite` the three deploy workflows start on every push to that branch
+  (`branches: [main, release/lite]` under `on.push`), and `DEV_AUTO_DEPLOY_PAUSED` only stops a push
+  to `main`.
+
+So without steps 1 and 2 the next commit on `release/lite` puts Lite back over the full app, with no
+warning.
+
+Step 1, stop `release/lite` from deploying on a push (a pull request into `release/lite`):
+
+- In `.github/workflows/deploy-server.yml`, `deploy-webapp.yml` and `deploy-admin.yml`, change
+  `branches: [main, release/lite]` to `branches: [main]`.
+- `infra/test/unit/lite-mode.test.ts` ("the deploy workflows on the release/lite branch") expects the
+  two-branch list. Change that expectation in the same pull request, then run
+  `cd infra && CI=true npm test`.
+- Merging it starts no deploy: GitHub reads the triggers from the pushed commit, and that commit no
+  longer names the branch.
+
+After step 1 a push no longer deploys, but a run started by hand on `release/lite` still can.
+
+Step 2, take `release/lite` out of the dev role trust (a pull request into `main`):
+
+- In `infra/lib/stacks/github-actions-stack.ts` make `deployRefs` `["main"]` for every environment.
+- Update the two tests in `infra/test/unit/stack.test.ts` that expect
+  `refs/heads/release/lite` in the dev trust, then run `cd infra && CI=true npm test`.
+- Merge it while `DEV_AUTO_DEPLOY_PAUSED` is still `true`, so the merge deploys nothing by itself.
+  Step 3 applies it.
+
+After steps 2 and 3, a run from `release/lite` fails at "Configure AWS credentials". Skip step 2 only
+if Lite is coming back to dev within days; then step 1 is the only lock.
+
+Step 3, deploy the full app from `main` by hand, in this order. Wait for each run to finish before
+starting the next:
+
+```bash
+export GH_TOKEN=$(gh auth token --user mitikutesh)
+gh workflow run deploy-server.yml --ref main -f environment=dev
+gh workflow run deploy-webapp.yml --ref main -f environment=dev
+gh workflow run deploy-admin.yml  --ref main -f environment=dev
+gh run list --workflow deploy-server.yml --limit 1    # repeat for the other two
+```
+
+`deploy-server.yml` deploys the GithubActions stack first (this is what applies step 2), then the
+rest. The `escrow`, `escrow-cron`, `telebirr-webhook` and `auth-fayda-verify` Lambdas, their routes and
+schedules and the Fayda mock come back, the Fayda parameters get the full app's values again, and
+`POST /contact/reveal` is removed. Main's workflows do not set `LITE` or `VITE_LITE`, so the web app
+and the admin are the full ones.
+
+Step 4, check that dev is the full app. No sign-in is needed:
+
+```bash
+API=https://vhhm8gh9c1.execute-api.eu-north-1.amazonaws.com
+curl -s -o /dev/null -w '%{http_code}\n' "$API/escrow/history"          # expect 401 (Lite answers 404)
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$API/contact/reveal"  # expect 404 (Lite answers 401)
+```
+
+Then open `dev-app.weredaconnect.com` and `dev-admin.weredaconnect.com` with a hard reload (the old
+bundle is cached): registration shows the Fayda step, and the admin sidebar lists Escrows, Disputes and
+Manual again.
+
+Step 5, resume main's auto-deploy:
+
+```bash
+gh variable delete DEV_AUTO_DEPLOY_PAUSED
+```
+
+Pushes that were skipped while it was paused are not replayed. Step 3 already deployed the head of
+`main`, so nothing is missing.
+
+Step 6, deal with what Lite left on the dev tables. The deploy cleans nothing: Lite and the full app
+share every table.
+
+- Accounts registered in Lite have no Fayda link (the Fayda attributes are empty). The full app
+  treats them as unverified. How Lite users move to the full app is not decided (`TASK.md`, LITE-03).
+- Requests are order rows with no money, in `created`, `accepted`, `settled`, `rejected` or
+  `cancelled`. From now on the full app's order rules and screens apply to them. Nobody has tested
+  that, so read the open ones before testers use dev again, and cancel them if in doubt.
+- Smaller leftovers: `blockedUserIds` on user rows, user reports (`listingType: "user"`) in the
+  listing reports queue, `contact_revealed` rows in the transaction audit, and ratings of buyers
+  (`rateeRole: buyer`), which the full app never writes.
+- Update `STATE.md` (the Lite section) and the Lite rows in `TASK.md`.
+
+To bring Lite back later, undo steps 1 and 2 and follow this runbook from step 0.
 
 ---
 

@@ -6,7 +6,7 @@
 
 | Environment | Auto-Deploy | Approval | URLs |
 |-------------|-------------|----------|------|
-| **Dev** | On push to `main` | None | `dev-app.weredaconnect.com`, `dev-admin.weredaconnect.com`, `dev.weredaconnect.com` |
+| **Dev** | On push to `release/lite` while dev is the Lite release (WC-281); a push to `main` is paused by the repository variable `DEV_AUTO_DEPLOY_PAUSED` | None | `dev-app.weredaconnect.com`, `dev-admin.weredaconnect.com`, `dev.weredaconnect.com` |
 | **Staging** | Manual | Yes | `staging-app.weredaconnect.com` |
 | **Production** | Manual | Yes | `app.weredaconnect.com`, `admin.weredaconnect.com`, `weredaconnect.com` |
 
@@ -72,6 +72,12 @@ If you prefer to create the role manually, see [AWS docs on GitHub OIDC](https:/
 ## CI/CD Workflows
 
 ### Automatic Deploys (on push to `main`)
+
+> **Lite release (WC-281).** Since 2026-12-27 the dev environment is the Lite release, built from the
+> `release/lite` branch. On that branch the server, web app and admin workflows below also start on a
+> push to `release/lite`, and a push to `main` skips their deploy job while `DEV_AUTO_DEPLOY_PAUSED` is
+> `true`. The website deploys from `main` only. The runbook, with how to give dev back to the full app,
+> is `.ai/deployment.md`, "Lite release on dev (release/lite)".
 
 | Workflow | Trigger Paths | What It Deploys |
 |----------|---------------|-----------------|
