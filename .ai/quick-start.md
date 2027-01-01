@@ -73,6 +73,7 @@ specs/contracts/               # API contracts (source of truth for cross-module
 | **Add infra** (table, Lambda) | `.ai/tech_stack.md` | `infra/lib/` existing patterns | `infra/TESTING.md` |
 | **Deploy** | `.ai/deployment.md` | `docs/developer/deployment.md` | `.ai/deployment-checklist.md` |
 | **Resume work / new session** | `STATE.md` → `TASK.md` | This file | `CLAUDE.md` |
+| **Work on the Lite release** (`release/lite`, WC-281) | `specs/contracts/lite-mode.md` | `STATE.md` (Lite section), `TASK.md` (Lite release) | `docs/manual/lite/`, `.ai/deployment.md` (Lite release on dev) |
 
 ---
 
@@ -126,6 +127,7 @@ Follow these existing patterns when adding new code:
 | Ethiopian context & constraints | `docs/local_reality/README.md` |
 | Product definition (PRD) | `docs/project-background.md` |
 | API contracts | `specs/contracts/` |
+| Lite release (no Fayda, no escrow; branch `release/lite`) | `specs/contracts/lite-mode.md` |
 | Architecture decisions | `specs/decisions/` |
 | AOT compliance (server) | `server/AOT_COMPLIANCE.md` |
 | Product roadmap | `specs/features/ROADMAP.md` |

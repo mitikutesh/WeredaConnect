@@ -16,6 +16,7 @@
 | **Administrators** | [Administrator manual](./manual/admin/index.md): how the platform behaves, every rule with its numbers, the admin console, operations |
 | **Farmers, truckers, buyers** | [User manual](./manual/user/index.md): also shown in the app under Profile > Help |
 | **Developers** | [API reference](./manual/api/index.md): OpenAPI file, endpoint tables, sync operations |
+| **Lite release (`release/lite`, WC-281)** | [Lite manual](./manual/lite/index.md): user guide, admin guide and API differences for the release with no Fayda, no escrow and no payments |
 | **Building the manual** | [Manual README](./manual/README.md) |
 
 ## Developer Guides
