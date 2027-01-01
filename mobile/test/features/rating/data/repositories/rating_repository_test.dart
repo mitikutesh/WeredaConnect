@@ -7,6 +7,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:wereda_connect/core/database/schemas/rating.dart';
 import 'package:wereda_connect/core/database/schemas/sync_operation.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
+import 'package:wereda_connect/core/network/api_exception.dart';
 import 'package:wereda_connect/core/sync/sync_queue.dart';
 import 'package:wereda_connect/features/rating/data/repositories/rating_repository.dart';
 
@@ -188,6 +189,45 @@ void main() {
         final result =
             await repo.hasRated(orderId: 'order-x', rateeId: 'farmer-1');
         expect(result, isTrue);
+      });
+
+      // WC-281: the server refused a Lite farmer's read of the rating they
+      // gave a buyer (403). The rating made here still counts as rated.
+      test('a rating given on this device is rated though the read is refused',
+          () async {
+        final api = _MockApiClient();
+        final repo = RatingRepository(
+          isar: isar,
+          syncQueue: syncQueue,
+          apiClient: api,
+        );
+        when(() => api.get<Map<String, dynamic>>(any())).thenThrow(
+          const AuthException(
+            'You can only read your own ratings.',
+            403,
+            'RATING_FORBIDDEN',
+          ),
+        );
+
+        expect(
+          await repo.hasRated(orderId: 'order-l', rateeId: 'buyer-1'),
+          isFalse,
+        );
+        await repo.createRating(
+          orderId: 'order-l',
+          raterId: 'farmer-1',
+          rateeId: 'buyer-1',
+          rateeRole: 'buyer',
+          stars: 4,
+        );
+        clearInteractions(api);
+
+        expect(
+          await repo.hasRated(orderId: 'order-l', rateeId: 'buyer-1'),
+          isTrue,
+        );
+        // Known locally: no request at all.
+        verifyNever(() => api.get<Map<String, dynamic>>(any()));
       });
 
       test('falls back to local (false) when the server 404s / errors',

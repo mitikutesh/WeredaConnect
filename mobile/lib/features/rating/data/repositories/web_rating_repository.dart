@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:wereda_connect/core/errors/app_error.dart';
@@ -16,6 +17,39 @@ class WebRatingRepository extends BaseRatingRepository {
 
   static String ratingIdFor(String orderId, String rateeId) =>
       '$orderId:$rateeId';
+
+  /// WC-281: localStorage key prefix of the ratings this browser knows were
+  /// given: sent from here, or answered "already rated" by the server. A
+  /// rating id is one per order and ratee, and only one user may rate that
+  /// pair, so the key needs no user id.
+  static const _ratedKeyPrefix = 'rating_given_';
+
+  /// The same ids for this session, should the browser's storage fail.
+  final Set<String> _given = {};
+
+  /// Remember that [ratingId] exists on the server. [hasRated] then answers
+  /// from here: the read of a rating the user gave can be refused (a Lite
+  /// farmer reading the rating of a buyer got 403), and the button must not
+  /// offer a second rating.
+  Future<void> _rememberGiven(String ratingId) async {
+    _given.add(ratingId);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('$_ratedKeyPrefix$ratingId', true);
+    } on Object {
+      // The session set still holds it.
+    }
+  }
+
+  Future<bool> _knownGiven(String ratingId) async {
+    if (_given.contains(ratingId)) return true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool('$_ratedKeyPrefix$ratingId') ?? false;
+    } on Object {
+      return false;
+    }
+  }
 
   /// The server's refusal of an idempotency key it already holds for another
   /// payload (sync-protocol.md 1.38.0).
@@ -69,16 +103,19 @@ class WebRatingRepository extends BaseRatingRepository {
     } on SyncConflictException {
       // One rating per order and ratee: the server already has this one
       // (e.g. sent from the phone), so this create changed nothing.
+      await _rememberGiven(ratingId);
       throw const AlreadyRatedException();
     } on SyncRejectedException catch (e) {
       // The key is fixed per order and ratee, so a second rating with other
       // stars or comment reuses it and the server refuses the new payload
       // (sync-protocol.md 1.38.0, SIM-28): this ratee is already rated.
       if (e.message.startsWith(_idempotencyKeyReusedPrefix)) {
+        await _rememberGiven(ratingId);
         throw const AlreadyRatedException();
       }
       rethrow;
     }
+    await _rememberGiven(ratingId);
 
     return Rating()
       ..ratingId = ratingId
@@ -100,10 +137,12 @@ class WebRatingRepository extends BaseRatingRepository {
     required String orderId,
     required String rateeId,
   }) async {
+    final ratingId = ratingIdFor(orderId, rateeId);
+    // WC-281: a rating given from this browser is rated, whatever the read
+    // below answers.
+    if (await _knownGiven(ratingId)) return true;
     try {
-      final data = await _api.get<Map<String, dynamic>>(
-        '/ratings/${ratingIdFor(orderId, rateeId)}',
-      );
+      final data = await _api.get<Map<String, dynamic>>('/ratings/$ratingId');
       return data['rating'] != null;
     } on Object {
       // 404 / offline → treat as not rated (create is idempotent server-side).
