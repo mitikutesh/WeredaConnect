@@ -61,6 +61,7 @@ public class LiteAdminModerationTests
     [InlineData("POST", "/admin/orders/order-1/commission")]
     [InlineData("POST", "/admin/orders/order-1/reopen-pickup")]
     [InlineData("POST", "/admin/orders/order-1/reopen-no-show")]
+    [InlineData("POST", "/admin/orders/order-1/extend-dropoff")]
     [InlineData("POST", "/admin/deliveries/delivery-1/cancel")]
     [InlineData("GET", "/admin/escrows")]
     [InlineData("GET", "/admin/escrows/held")]
@@ -250,6 +251,7 @@ public class LiteAdminModerationTests
         await _copies.Received(1).RefreshOwnerRowsAsync("user-1", "farmer", Arg.Is<OwnerReputationFields>(f => f.Tier == tier));
         await _copies.Received(1).RefreshOwnerRowsAsync("user-1", "trucker", Arg.Is<OwnerReputationFields>(f => f.Tier == tier));
         response.Body.Should().NotContain("listings could not be updated");
+        response.Body.Should().NotContain("listingsLeft");
     }
 
     [Fact]
@@ -263,6 +265,8 @@ public class LiteAdminModerationTests
 
         response.StatusCode.Should().Be(200, response.Body);
         response.Body.Should().Contain("listings could not be updated");
+        // The flag the admin app warns on and offers the same action again for.
+        JsonDocument.Parse(response.Body).RootElement.GetProperty("listingsLeft").GetBoolean().Should().BeTrue();
         _context.Logger.As<TestLambdaLogger>().Buffer.ToString().Should().Contain(AdminFunction.LiteSuspensionCopyFailedToken);
     }
 

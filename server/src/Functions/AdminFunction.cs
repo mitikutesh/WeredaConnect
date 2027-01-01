@@ -1891,6 +1891,7 @@ public partial class AdminFunction
         // Nothing is held here: the next settlement sweep that would pay or refund one of the user's
         // escrows holds it as fraud_confirmed (section 18.1).
         string? cognitoNote = null;
+        var listingsLeft = false;
         if (body.Action == "reject")
         {
             var suspension = await ApplyUserActionAsync(
@@ -1901,6 +1902,8 @@ public partial class AdminFunction
             }
 
             cognitoNote = suspension.CognitoNote;
+            // WC-281: the Lite copy onto the listings failed; the answer says so (the user page hides them).
+            listingsLeft = suspension.ListingsLeft;
         }
 
         // status becomes "reviewed" (the admin UI keys on that value); the
@@ -1988,6 +1991,7 @@ public partial class AdminFunction
                         ? "Fraud signal rejected. The user is suspended (fraud_confirmed) and signed out."
                         : $"Fraud signal rejected. The user is suspended (fraud_confirmed), but {cognitoNote}")
                     + (stamped ? "" : " The signal had expired and was removed before its review could be recorded on it.")
+                    + (listingsLeft ? " The user's listings could not be hidden; suspend the user again from the user page." : "")
             },
             WhitelistUntil = whitelistUntil
         };
@@ -2003,6 +2007,7 @@ public partial class AdminFunction
             Suspended = true,
             SuspendReason = FraudConfirmedReason,
             SessionsEnded = cognitoNote == null,
+            ListingsLeft = listingsLeft ? true : null,
             OpenEscrows = openEscrows,
             OpenEscrowsComplete = complete
         }, AppJsonContext.Default.FraudActionResponse);
@@ -2595,7 +2600,8 @@ public partial class AdminFunction
                 // WC-281: the Lite copy onto the listings failed; the same action again writes it.
                 + (outcome.ListingsLeft
                     ? " The user's listings could not be updated; repeat the action to hide or show them."
-                    : "")
+                    : ""),
+            ListingsLeft = outcome.ListingsLeft ? true : null
         };
 
         return LambdaResponse.Ok(response, AppJsonContext.Default.UserActionResponse);
