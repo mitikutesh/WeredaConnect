@@ -422,6 +422,48 @@ void main() {
     }
   });
 
+  // lite-mode.md section 2 (1.1.1): a paid order of the full app that the
+  // farmer accepted (or that was settled) has a request status. Its payment
+  // mark makes it an older order: read-only, with the neutral note.
+  group('an older order in a request status, with a payment mark', () {
+    for (final status in [OrderStatus.accepted, OrderStatus.settled]) {
+      for (final (role, userId) in [
+        (UserRole.buyer, 'buyer-001'),
+        (UserRole.farmer, 'farmer-001'),
+      ]) {
+        testWidgets(
+            '${status.name}, ${role.name}: a neutral note, no action, no '
+            'contact, no Lite disclaimer', (tester) async {
+          await show(
+            tester,
+            _request(status)
+              ..paymentVerifiedAt = DateTime.utc(2026, 11, 3)
+              ..contactOpen = true,
+            role,
+            userId,
+          );
+
+          expect(find.text(en.liteOlderOrderNote), findsOneWidget);
+          expect(find.text(en.liteOlderOrder), findsOneWidget);
+          expect(find.text(en.liteRequestAcceptedNote), findsNothing);
+          expect(find.text(en.liteRequestCompletedNote), findsNothing);
+          for (final key in [
+            'lite_request_accept',
+            'lite_request_decline',
+            'lite_request_complete',
+            'lite_request_cancel',
+            'order_contact_farmer',
+            'order_contact_buyer',
+            'lite_disclaimer',
+          ]) {
+            expect(find.byKey(Key(key)), findsNothing, reason: key);
+          }
+          expect(find.textContaining('scrow'), findsNothing);
+        });
+      }
+    }
+  });
+
   testWidgets('someone else sees no request', (tester) async {
     await show(
       tester,

@@ -334,6 +334,8 @@ class _BrowseListingsScreenState extends State<BrowseListingsScreen> {
       final counted = currentListingCountedOrderStatuses();
       for (final order in orders) {
         if (!counted.contains(order.status)) continue;
+        // Lite: an order of the full app is no open request (1.1.1).
+        if (isLiteLegacyOrder(order)) continue;
         ordered[order.listingId] =
             (ordered[order.listingId] ?? 0) + order.quantity / 100;
       }

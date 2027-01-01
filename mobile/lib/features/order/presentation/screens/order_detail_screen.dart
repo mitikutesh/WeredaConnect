@@ -1593,6 +1593,7 @@ class _OrderHeader extends StatelessWidget {
                   order.status,
                   l10n,
                   farmerView: isFarmer,
+                  legacy: isLiteLegacyOrder(order),
                 ),
                 kind: orderStatusKind(order.status),
                 icon: orderStatusIcon(order.status),
@@ -2961,7 +2962,7 @@ class _LiteRequestBody extends StatelessWidget {
   bool get _isFarmer => userId == order.farmerId;
 
   /// An order made in the full app: shown, with nothing to do.
-  bool get _legacy => isLiteLegacyOrderStatus(order.status, lite: true);
+  bool get _legacy => isLiteLegacyOrder(order, lite: true);
 
   /// Where the request stands, in a sentence.
   String _note(AppLocalizations l10n) => switch (order.status) {
