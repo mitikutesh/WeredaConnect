@@ -38,12 +38,18 @@ class ConversationError extends ConversationState {
   /// input so nothing typed is lost. Null for a failed load.
   final String? unsentBody;
 
+  /// Counts the failed sends of this thread, so a second failure of the
+  /// same text is a new state: Bloc drops an emit equal to the current
+  /// state, and the screen would then never put the text back.
+  final int sendAttempt;
+
   const ConversationError({
     required this.message,
     this.code = AppErrorCode.unknown,
     this.unsentBody,
+    this.sendAttempt = 0,
   });
 
   @override
-  List<Object?> get props => [message, code, unsentBody];
+  List<Object?> get props => [message, code, unsentBody, sendAttempt];
 }

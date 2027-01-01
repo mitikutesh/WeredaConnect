@@ -18,6 +18,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
 
   StreamSubscription<void>? _changes;
   String? _conversationId;
+  int _failedSends = 0;
 
   ConversationBloc({required BaseMessageRepository repository})
       : _repository = repository,
@@ -67,6 +68,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
           message: e.toString(),
           code: mapErrorToCode(e),
           unsentBody: event.body,
+          sendAttempt: ++_failedSends,
         ),
       );
       return;

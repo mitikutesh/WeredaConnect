@@ -79,6 +79,22 @@ void main() {
     expect(error.code, AppErrorCode.network);
   });
 
+  test('the same text failing twice hands it back both times', () async {
+    sendAnswers(() async => throw const NetworkException());
+    bloc.add(const LoadThread('crop:crop-1:buyer-1:farmer-1'));
+    await waitForStates(states, 2);
+
+    bloc.add(send);
+    await waitForStates(states, 3);
+    bloc.add(send);
+    await waitForStates(states, 4);
+
+    final errors = states.whereType<ConversationError>().toList();
+    expect(errors, hasLength(2));
+    expect(errors.map((e) => e.unsentBody), everyElement(send.body));
+    expect(errors.map((e) => e.code), everyElement(AppErrorCode.network));
+  });
+
   test('a refused send keeps the typed text too', () async {
     sendAnswers(
       () async => throw const SyncRejectedException(
