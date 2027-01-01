@@ -2,7 +2,7 @@
 
 WeredaConnect Lite is a reduced release, built from the `release/lite` branch and live on the dev environment since 27 December 2026. It has no Fayda check, no escrow and no payments. Farmers list crops, truckers list trips, and buyers see all of both. A buyer calls, chats or sends a request. The deal and the money happen between the people, outside the app.
 
-The [user manual](../user/index.md), the [administrator manual](../admin/index.md) and the [API reference](../api/index.md) describe the full app. They are left as they are while Lite runs, because the full app comes back later. This folder says what is true in a Lite build.
+The [user manual](../user/index.md), the [administrator manual](../admin/index.md) and the [API reference](../api/index.md) describe the full app. They are left as they are while Lite runs, because the full app comes back later. One exception: the admin routes and pages the 2027-01-01 audit changed (listing takedown, the users list, the money routes' `404`, `verify`) carry a Lite note in the administrator manual and the API reference. This folder says what is true in a Lite build.
 
 | Guide | Reader | What it covers |
 |---|---|---|

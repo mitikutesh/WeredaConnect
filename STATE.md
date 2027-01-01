@@ -11,7 +11,7 @@
 
 This branch carries a reduced release. It overrides "Fund first" below for Lite only; `main` keeps the full product.
 
-- **Status (2027-01-01): live on the dev environment since 2026-12-27** (PR #573 the release, PR #576 the deploy on every commit). A commit on `release/lite` deploys the server, the web app and the admin to dev. Main's dev auto-deploy is paused: the repository variable `DEV_AUTO_DEPLOY_PAUSED` is `true` since 2026-12-27. The website still deploys from `main`. How to give dev back to the full app: `.ai/deployment.md`, "Going back to the full app on dev". Manual: `docs/manual/lite/`. Contract: `specs/contracts/lite-mode.md` 1.1.3.
+- **Status (2027-01-01): live on the dev environment since 2026-12-27** (PR #573 the release, PR #576 the deploy on every commit). A commit on `release/lite` deploys the server, the web app and the admin to dev. Main's dev auto-deploy is paused: the repository variable `DEV_AUTO_DEPLOY_PAUSED` is `true` since 2026-12-27. The website still deploys from `main`. How to give dev back to the full app: `.ai/deployment.md`, "Going back to the full app on dev". Manual: `docs/manual/lite/`. Contract: `specs/contracts/lite-mode.md` 1.1.4.
 - **Audit of 2027-01-01:** every feature was checked against the contract and the docs. The fixes are on the `lite/audit-*` branches; what stays open is in `TASK.md`, "Lite release (WC-281)", LITE-01 to LITE-21.
 
 - **What:** no Fayda, no escrow, no Telebirr, no commission. Farmers list crops, truckers list trips, buyers see all and keep intent matching. A buyer sends a request (an order with no money), then calls or chats. The platform holds nothing.

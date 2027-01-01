@@ -1,6 +1,6 @@
 # Lite API differences
 
-What this chapter covers: how the API of a Lite deployment differs from the [API reference](../api/index.md), which describes the full app. The OpenAPI file and the endpoint tables are not changed for Lite. The contract `specs/contracts/lite-mode.md` holds the full rules; this page is the short list.
+What this chapter covers: how the API of a Lite deployment differs from the [API reference](../api/index.md), which describes the full app. The OpenAPI file and the endpoint tables are not changed for Lite, with one exception: the admin routes the 2027-01-01 audit changed (listing takedown, the users list, the money routes' `404`, `verify`) carry a Lite note there. The contract `specs/contracts/lite-mode.md` holds the full rules; this page is the short list.
 
 A deployment is Lite when the server runs with `PAYMENTS_ENABLED=false` and `FAYDA_REQUIRED=false`. The client is built with `--dart-define=LITE=true` and the admin console with `VITE_LITE=true`.
 
@@ -13,7 +13,7 @@ These answer `404` on a Lite deployment. The [endpoint reference](../api/endpoin
 | `/auth/fayda-*`, `/user/fayda-*` | No Fayda. The `auth-fayda-verify` Lambda is not deployed. |
 | `/escrow/*` | No escrow. The `escrow` and `escrow-cron` Lambdas are not deployed. |
 | `/webhooks/telebirr` | No payments. The `telebirr-webhook` Lambda is not deployed. |
-| The admin money routes (escrows, disputes, payouts, payments, revenue analytics) | Nothing to show. The admin console hides their pages. |
+| The admin money routes: `/admin/escrows*`, `/admin/disputes*`, `/admin/payouts*`, `/admin/payments*`, `/admin/analytics/revenue`, `POST /admin/orders/{orderId}/{action}`, `POST /admin/deliveries/{id}/{action}` | Nothing to show and nothing to move. The admin Lambda answers `404 ADMIN_002` while `PAYMENTS_ENABLED=false`, whether or not the stack still routes them, and the admin console hides their pages. The read-only monitors stay (`/admin/transactions`, `/admin/orders/queue`, the delivery trail, the audit log). |
 
 ## The new route: `POST /contact/reveal`
 
@@ -61,6 +61,13 @@ The envelope is unchanged. See [Sync operations](../api/sync-operations.md) for 
 | `listing_report` | Also takes `listingType: "user"` with `listingId` set to the reported user's id, about a user who has sent the reporter a message or a request. The daily limit of 10 reports is shared with listing reports. |
 | `rating` | Allowed on a `settled` request only. The buyer rates the farmer and the farmer rates the buyer (`rateeRole` is `farmer` or `buyer`). |
 
+## Admin routes
+
+- `POST /admin/listing-reports/{listingId}/review` also takes `"takeDown": true`, only with `"decision": "actioned"` and only for a reported crop or trip. The crop is soft-deleted or the open trip is cancelled (`cancelReason: admin_takedown`), then the open reports are decided. The answer gains `takenDown`: `true` when this call took the listing down, `false` when it was already off the market. `409 ADMIN_023`, nothing written: a crop an order of the full app still depends on, or a trip that is `matched` or `in_transit`. `400 ADMIN_005`: `takeDown` with `dismissed`, for a user report, for a listing nobody reported, or outside Lite.
+- `POST /admin/users/{id}/action` with `suspend` also hides the user's active crops and trips from browse and match; `unsuspend` shows them again. The answer carries `listingsLeft: true` when the listings could not be updated (the suspension itself is stored); the same action again writes it. A Fraud Review reject answers the same flag.
+- `POST /admin/users/{id}/action` with `verify` is refused with `400 ADMIN_009` while `FAYDA_REQUIRED=false`.
+- `GET /admin/users` fills its page, answers `nextToken` while users remain, and its `search` ignores case and matches the name, the phone (with or without the leading 0) or a whole user id. This route behaves the same in the full app.
+
 ## Other differences
 
 - `POST /auth/register` needs no `faydaVerificationToken`. One that is sent is ignored. The answer is always `202` with `otpRequired`, followed by `POST /auth/verify-otp`. The per-IP cap is 30 registrations an hour, where the full app allows 10.
@@ -69,4 +76,4 @@ The envelope is unchanged. See [Sync operations](../api/sync-operations.md) for 
 - `GET /orders` and `GET /orders/{id}` carry the other party's phone number to the buyer and the farmer only while the request is `accepted` or `settled`, and never when either has blocked the other.
 - New `cancelReason` values written by the hourly order job: `request_expired` (a `created` request not answered for 7 days) and `request_closed_unconfirmed` (an `accepted` request not completed or cancelled for 14 days).
 
-Sources: specs/contracts/lite-mode.md, server/src/Functions/SyncFunction.Lite.cs (HandleContactRevealAsync, LiteDailyRevealLimit, LiteDailyMessageLimit, LiteDailyNewConversationLimit, LiteMaxBlockedUsers), server/src/Functions/RegisterFunction.cs (LiteIpMaxPerHour), server/src/Services/OtpService.cs (DevBypassCode), server/src/Helpers/ListingReportRules.cs (DailyLimit), infra/lib/stacks/api-stack.ts
+Sources: specs/contracts/lite-mode.md, server/src/Functions/SyncFunction.Lite.cs (HandleContactRevealAsync, LiteDailyRevealLimit, LiteDailyMessageLimit, LiteDailyNewConversationLimit, LiteMaxBlockedUsers), server/src/Functions/RegisterFunction.cs (LiteIpMaxPerHour), server/src/Services/OtpService.cs (DevBypassCode), server/src/Helpers/ListingReportRules.cs (DailyLimit), server/src/Functions/AdminFunction.cs (IsMoneyRoute), server/src/Functions/AdminFunction.ListingReports.cs, infra/lib/stacks/api-stack.ts

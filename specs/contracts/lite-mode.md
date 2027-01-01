@@ -36,7 +36,7 @@ Not deployed in Lite: `FaydaVerifyFunction`, `EscrowFunction`, `TelebirrWebhookF
 
 `auth-api.md`, `order-lifecycle.md`, `sync-protocol.md`, `messaging.md`, `crop-listing-api.md`, `trip-listing-api.md`, `notifications-api.md`, `account-deletion.md`, `delivery-verification-api.md`, `rating-api.md`, `listing-report-api.md`, `admin-manual-api.md`.
 
-Manuals and API reference (1.1.3). The chapters under `docs/manual/user` and `docs/manual/admin`, and the OpenAPI file and endpoint tables under `docs/manual/api`, describe the full app and are left as they are on `release/lite`, like the contract files. Lite is described in `docs/manual/lite/` (a user guide, an admin guide and the API differences). The server still answers `GET /admin/manual/{slug}` with the full-app manual; the Lite admin build leaves the Manual page out (`admin-manual-api.md` "Client rules" does not hold there), and the Lite app hides Profile > Help, because neither shows the Lite guides yet.
+Manuals and API reference (1.1.4). The chapters under `docs/manual/user` and `docs/manual/admin`, and the OpenAPI file and endpoint tables under `docs/manual/api`, describe the full app and are left as they are on `release/lite`, like the contract files. One exception: the admin routes and pages the 2027-01-01 audit changed (listing takedown, the users list, the money routes' `404`, `verify`) carry a Lite note in the admin manual and the OpenAPI file, and the users list row of the endpoint table is updated. Lite is described in `docs/manual/lite/` (a user guide, an admin guide and the API differences). The server still answers `GET /admin/manual/{slug}` with the full-app manual; the Lite admin build leaves the Manual page out (`admin-manual-api.md` "Client rules" does not hold there), and the Lite app hides Profile > Help, because neither shows the Lite guides yet.
 
 ---
 
@@ -44,8 +44,8 @@ Manuals and API reference (1.1.3). The chapters under `docs/manual/user` and `do
 
 - `POST /auth/register` no longer needs `faydaVerificationToken`. A token that is sent is ignored: it is not validated, not burned, and no Fayda field is written.
 - The phone is always proven by the SMS code: the answer is `202` with `otpRequired`, then `POST /auth/verify-otp` (and `/auth/resend-otp`), as today for a Fayda phone that does not match.
-- On the dev environment no SMS is sent and the code is fixed (1.1.3, text only): the Infrastructure sets `DEV_OTP_BYPASS=true` and `SMS_ENABLED=false` on dev, in Lite as in the full app, so the code `123456` is accepted there. The production bypass guard refuses `DEV_OTP_BYPASS` in prod. Whether dev stays a tester trial or opens to real users is an owner decision (`TASK.md`, LITE-01).
-- The per-IP registration cap is 30 an hour, where `auth-api.md` says 10 (1.1.3, text only; the code has used 30 since 1.0.0): mobile carriers put many phones behind one address and there is no Fayda check to slow a sign-up. The other registration limits of `auth-api.md` are unchanged.
+- On the dev environment no SMS is sent and the code is fixed (1.1.4, text only): the Infrastructure sets `DEV_OTP_BYPASS=true` and `SMS_ENABLED=false` on dev, in Lite as in the full app, so the code `123456` is accepted there. The production bypass guard refuses `DEV_OTP_BYPASS` in prod. Whether dev stays a tester trial or opens to real users is an owner decision (`TASK.md`, LITE-01).
+- The per-IP registration cap is 30 an hour, where `auth-api.md` says 10 (1.1.4, text only; the code has used 30 since 1.0.0): mobile carriers put many phones behind one address and there is no Fayda check to slow a sign-up. The other registration limits of `auth-api.md` are unchanged.
 - A non-empty name is required (`AUTH_021` is not returned; a missing name is a validation error on the name field). Crop, trip and request creation still refuse a profile without a name.
 - The trucker's driving licence is not asked for by the client. The server never received it.
 - The `/auth/fayda-*` and `/user/fayda-*` routes do not exist. No response tells the client to verify with Fayda: no `ORDER_KYC_REQUIRED`, no Fayda step-up (`AUTH_041`). The password step-up (`AUTH_040`) is unchanged.
@@ -112,7 +112,7 @@ POST /contact/reveal            (authenticated, buyer role)
 | A table could not be read, or the audit row could not be written (no number is returned; retry later) | 503 | `CONTACT_UNAVAILABLE` |
 | `PAYMENTS_ENABLED=true` | 404 | route answers as not found |
 
-The rows from `UNAUTHORIZED` to `AUTH_025` and the `503` were added to this table in 1.1.3 (text only; the route has answered this way since 1.1.0).
+The rows from `UNAUTHORIZED` to `AUTH_025` and the `503` were added to this table in 1.1.4 (text only; the route has answered this way since 1.1.0).
 
 - Asking again for a listing already revealed the same day costs no quota.
 - Every reveal that returns a number writes a transaction-audit row `contact_revealed` (buyer id, listing type and id, owner id, no phone). A reveal that cannot be audited returns no number.
@@ -191,13 +191,13 @@ These rules hold with or without the Lite flags. They are written here because t
 
 1. With all flags at their defaults nothing in this file applies, except section 9.
 2. No Lite response carries a Fayda or payment instruction, and no Lite route starts a payment.
-3. No crop or trip listing response, list or single, carries another user's phone number. A request (order) response, list or single, carries the other party's phone only as section 3 says: to the buyer and the farmer, while the request is `accepted` or `settled`, and never when either has blocked the other (wording corrected in 1.1.3).
+3. No crop or trip listing response, list or single, carries another user's phone number. A request (order) response, list or single, carries the other party's phone only as section 3 says: to the buyer and the farmer, while the request is `accepted` or `settled`, and never when either has blocked the other (wording corrected in 1.1.4).
 4. Only a buyer starts contact; role visibility is as in the full app.
 5. User, crop and trip rows keep the full app's shape.
 
 ## Changelog
 
-- 1.1.4 (2027-01-02): text only, after the release audit. No behaviour changed. The register field is named `faydaVerificationToken`; the Lite per-IP registration cap (30 an hour) and the fixed code on dev are stated; the reveal error table lists every code the route answers; invariant 3 says what it always meant (listings carry no phone, requests carry one only at `accepted` and `settled`); `admin-manual-api.md` joins the overrides and the manuals and OpenAPI file are declared full-app only, with Lite in `docs/manual/lite/`.
+- 1.1.4 (2027-01-02): text only, after the release audit. No behaviour changed. The register field is named `faydaVerificationToken`; the Lite per-IP registration cap (30 an hour) and the fixed code on dev are stated; the reveal error table lists every code the route answers; invariant 3 says what it always meant (listings carry no phone, requests carry one only at `accepted` and `settled`); `admin-manual-api.md` joins the overrides and the manuals and OpenAPI file are declared full-app only, with Lite in `docs/manual/lite/` (the admin routes and pages changed by 1.1.3 carry a Lite note).
 - 1.1.3 (2027-01-01): after the release audit. A suspension takes the user's listings out of browse and match and refuses new requests and first messages to them; an admin can take a reported listing down (`takeDown`); the admin money routes and the `verify` action are refused in Lite; the admin users list fills its page and searches without case.
 - Audit 2027-01-01, server security (version not bumped here, several audit branches touch this file): rating read rules for a buyer ratee (section 2); new section 9, server hardening: `verify-otp` under the login lockout, a separate reset code counter, finite trip numbers, listing text lengths, message `createdAt` clamp, bounded `GET /messages?since=`, `match_event` intent ownership.
 - 1.1.2 (2026-12-27): after the adversarial review. The owner's reply rule no longer depends on phone clocks; commitments are off in Lite whatever `COMMITMENTS_ENABLED` says; a CRITICAL buyer cannot reveal or open a new conversation and a restricted owner's phone is not revealed; unpaid orders of the full app can be cancelled by their buyer and by account deletion; the expiry cron goes on after a failed row and reports `failed`.

@@ -71,25 +71,29 @@ The Users list and the User Detail page work as in chapter 12, sections 12.1 to 
 - **No "Verify" button.** In the full app it sets the Fayda flag by hand. Lite has no Fayda.
 - **No "Transaction History" card.**
 - The reputation panel is still shown. Lite writes no reputation events, so it shows only what the full app stored before.
+- The search box on the Users list ignores case and matches the name, the phone (with or without the leading 0, so `0900100003` finds `+251900100003`) or a whole user id. The list has a "Load more" button while users remain. A search can show "No match among the users read so far. Load more to keep searching.": press "Load more" until the button is gone before you conclude the user does not exist.
 
 What you can do to an account:
 
 | Action | Button | What happens |
 |---|---|---|
 | Suspend | "Suspend" (red) | The account is disabled and signed out everywhere. Tokens already issued stop working within 15 minutes. |
-| Activate | "Activate" (green, shown while suspended) | The account can sign in again. |
+| Activate | "Activate" (green, shown while suspended) | The account can sign in again, and the listings hidden by the suspension come back. |
 
 What a suspension does in Lite:
 
 - The user cannot sign in, so they cannot list, message or send requests.
+- The user's active crops and trips leave the buyers' browse and the matches in the same request. They come back when you press "Activate". Nothing is deleted. A buyer who already holds the link to one of them can still open its page.
 - Buyers can no longer get the user's phone number: a reveal on a suspended owner's listing answers as if the listing did not exist.
-- It does not remove the user's listings, trips, requests or messages. Open requests stay open until someone cancels them or they expire (7 days unanswered, 14 days accepted and not completed).
+- A new request to a suspended farmer is refused, and so is a buyer's first message on one of the user's crops or trips ("This listing is no longer available.").
+- Chats that already exist and requests already sent go on. The suspension does not remove the user's requests or messages. Open requests stay open until someone cancels them or they expire (7 days unanswered, 14 days accepted and not completed).
+- If the answer says the listings could not be hidden ("The account was updated, but this user's listings could not be hidden or shown. Try again."), the account is suspended but the listings are still up. Press "Try again" in that warning, or "Hide listings again" on the page of the suspended user. Both send the suspension once more without ending it. Nothing retries on its own. The same warning after "Activate" means the listings are still hidden: press "Try again".
 
 Accounts registered in Lite have empty Fayda fields. That is expected.
 
 A user can delete their own account in the app. In Lite no request blocks the deletion: open requests are cancelled with the reason `account_deleted`. An older order of the full app on which money was taken still blocks it. The console has no button to delete an account.
 
-Sources: admin/src/pages/UserDetailPage.tsx, admin/src/pages/UsersPage.tsx, specs/contracts/lite-mode.md (sections 1, 2 and 7)
+Sources: admin/src/pages/UserDetailPage.tsx, admin/src/pages/UsersPage.tsx, admin/src/i18n/en.json (users.*), specs/contracts/lite-mode.md (sections 1, 2, 7 and 8)
 
 ---
 
@@ -115,8 +119,17 @@ A reporter can send at most 10 reports a day, listings and users together. The r
 On the Open tab you may write a note for the audit log, then press "Dismiss" or "Mark actioned". As in the full app:
 
 - Every open report of that listing, or about that user, gets the decision together.
-- The decision changes the reports only. It does not hide a listing and does not touch the user.
+- "Dismiss" and "Mark actioned" change the reports only. They do not hide a listing and do not touch the user.
 - To act on a person, open their user page first and suspend them, then mark the reports actioned.
+
+Lite adds a third button, "Take listing down". It is shown on an open group about a crop that is not deleted or a trip that is still open, never on a user report.
+
+- It asks first: "Take this listing down? Buyers will no longer see it, and its reports will be marked actioned. The owner cannot put it back; they can post a new listing."
+- After you confirm, the crop is deleted or the trip is cancelled, so it leaves browse, detail, match and reveal, and the open reports of that listing are marked actioned in the same step. Your note goes to the audit log (`listing_taken_down`).
+- The owner is not told and their account is not touched. Suspending stays on the user page.
+- `409 ADMIN_023`, nothing changed and no report decided: the crop is held by an order of the full app, or the trip is booked or on the road.
+- If the listing was already off the market, the reports are still marked actioned and the console says so.
+- You cannot undo a takedown, and neither can the owner.
 
 ### 5.3 Reviewing a user report, step by step
 
@@ -129,7 +142,7 @@ On the Open tab you may write a note for the audit log, then press "Dismiss" or 
 
 A user who is bothered by someone can also block them in the app. A block is the user's own tool: it is not shown in the console and needs no decision from you.
 
-Sources: admin/src/pages/ListingReportsPage.tsx, server/src/Functions/AdminFunction.ListingReports.cs, server/src/Functions/SyncFunction.Lite.cs (user reports), server/src/Helpers/ListingReportRules.cs (DailyLimit), mobile/lib/features/listing_report/presentation/report_listing_sheet.dart
+Sources: admin/src/pages/ListingReportsPage.tsx (canTakeDown), admin/src/i18n/en.json (listingReports.takeDown*), specs/contracts/lite-mode.md (section 5), server/src/Functions/AdminFunction.ListingReports.cs, server/src/Functions/SyncFunction.Lite.cs (user reports), server/src/Helpers/ListingReportRules.cs (DailyLimit), mobile/lib/features/listing_report/presentation/report_listing_sheet.dart
 
 ---
 
@@ -174,7 +187,7 @@ Two tabs: "To review" and "Reviewed". Signals are grouped by user with the risk 
 | Action | Effect |
 |---|---|
 | Approve | The signal is marked reviewed and no longer counts toward the user's score. |
-| Reject | Asks first. The user is suspended with the reason "Fraud confirmed in Fraud Review" and signed out. The signal keeps counting. |
+| Reject | Asks first. The user is suspended with the reason "Fraud confirmed in Fraud Review" and signed out, and their listings are hidden as in section 4. The signal keeps counting. If the result says "The user's listings could not be hidden. Open the user page and choose Hide listings again.", do that. |
 | Whitelist | Offered on soft signals only. The signal stops counting, and the user's soft signals do not count until the date shown (30 days by default). |
 
 ### 6.4 Clearing a hold, step by step
@@ -224,7 +237,7 @@ What you find there in Lite:
 |---|---|
 | Request (order) events | A request is created, accepted, declined, completed, cancelled or expired |
 | `contact_revealed` | A buyer was given a phone number. The row holds the buyer, the listing type and id, and the owner. It never holds the phone number. |
-| Admin actions | User suspend and activate; fraud approve, reject and whitelist; listing report decisions |
+| Admin actions | User suspend and activate; fraud approve, reject and whitelist; listing report decisions; listing takedowns (`listing_taken_down`) |
 | Account deletions and profile edits | As in the full app |
 
 Use the search box to find one user's or one listing's rows among the loaded ones. The limits of chapter 12, section 16 apply: the feed is built from a scan of about 2,000 rows, so on a busy table a recent row can be missing, and there are no date filters.
@@ -262,7 +275,8 @@ Sources: server/src/Functions/SyncFunction.Lite.cs (LiteDailyRevealLimit, LiteDa
 - Read the chat between two users.
 - See or undo a user's block list.
 - Cancel, complete or reopen a request.
-- Hide or delete a listing or a trip. Suspend the owner instead; buyers then cannot get the owner's number, but the listing stays visible.
+- Take down a listing or a trip that nobody reported. Suspend the owner instead: that hides all their active listings until you activate the account.
+- Restore a listing that was taken down. The owner posts a new one.
 - Delete a user account.
 - Give money back. The platform never held any.
 - Verify a person's identity.

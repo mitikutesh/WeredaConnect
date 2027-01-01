@@ -11,7 +11,7 @@ Source of the administrator manual, the user manual and the API reference. Every
 
 ## Lite release
 
-`admin/`, `user/` and `api/` describe the full app and are left as they are while the Lite release runs (`specs/contracts/lite-mode.md`, "Overrides"). What is true in a Lite build is in [`lite/`](./lite/index.md): the [user guide](./lite/01-user-guide.md), the [admin guide](./lite/02-admin-guide.md) and the [API differences](./lite/03-api-differences.md). A change to Lite behaviour updates the matching Lite guide in the same pull request. The Lite guides are not copied into the app or compiled into the admin API, so no build command is needed after editing them.
+`admin/`, `user/` and `api/` describe the full app and are left as they are while the Lite release runs (`specs/contracts/lite-mode.md`, "Overrides"). One exception: the admin routes and pages the 2027-01-01 audit changed (listing takedown, the users list, the money routes' `404`, `verify`) carry a Lite note in `admin/`, `api/parts/admin.yaml` and `api/openapi.yaml`; after editing those, run the build commands below. What is true in a Lite build is in [`lite/`](./lite/index.md): the [user guide](./lite/01-user-guide.md), the [admin guide](./lite/02-admin-guide.md) and the [API differences](./lite/03-api-differences.md). A change to Lite behaviour updates the matching Lite guide in the same pull request. The Lite guides are not copied into the app or compiled into the admin API, so no build command is needed after editing them.
 
 ## Commands
 
