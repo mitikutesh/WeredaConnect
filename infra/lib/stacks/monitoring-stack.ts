@@ -1133,6 +1133,42 @@ export class MonitoringStack extends cdk.Stack {
       return alarm;
     };
 
+    // WC-281 (lite-mode.md section 9): the daily SMS ceiling. SmsDailyCap logs one
+    // SMS_DAILY_CAP_REACHED line per SMS it did not send, from the four Lambdas that make an SMS
+    // leave. Plain-text token, so the runtime's line prefix does not matter. No defaultValue: the
+    // line is rare, and the alarm treats missing data as not breaching. The api-stack Lambda
+    // construct creates these log groups explicitly, so a filter on them is safe on a fresh deploy.
+    for (const [key, nameSuffix] of [
+      ['Register', 'auth-register'],
+      ['VerifyOtp', 'auth-verify-otp'],
+      ['Login', 'auth-login'],
+      ['PasswordReset', 'auth-password-reset'],
+    ]) {
+      new logs.MetricFilter(this, `SmsDailyCapReached${key}Filter`, {
+        logGroup:
+          nameSuffix === 'auth-login'
+            ? authLogGroup
+            : logs.LogGroup.fromLogGroupName(this, `SmsCap${key}LogGroup`, `/aws/lambda/${prefix}-${nameSuffix}`),
+        filterPattern: logs.FilterPattern.literal('"SMS_DAILY_CAP_REACHED"'),
+        metricNamespace,
+        metricName: 'SmsDailyCapReached',
+        metricValue: '1',
+      });
+    }
+    moneyLogAlarm(
+      'SmsDailyCapReached',
+      'sms-daily-cap-reached',
+      'SmsDailyCapReached',
+      'SMS Daily Cap Reached',
+      'The system-wide daily SMS ceiling was reached (SMS_DAILY_CAP_REACHED in the auth-register, ' +
+        'auth-verify-otp, auth-login or auth-password-reset log group; the line carries cap and the ' +
+        'day key). Until 00:00 UTC no SMS leaves: registration codes, resent codes and password ' +
+        'reset codes are silently not sent, and the apps show no error. Check whether the sends ' +
+        'are real sign-ups or abuse (OTP_RESENT and FORGOT_PASSWORD security log lines, the source ' +
+        'IPs). To let SMS through again today, raise SMS_DAILY_CAP in infra/lib/stacks/api-stack.ts ' +
+        'and redeploy. cap=0 in the line means SMS is turned off on purpose.',
+    );
+
     const escrowSettlementFailuresAlarm = moneyLogAlarm(
       'EscrowSettlementFailures',
       'escrow-settlement-failures',

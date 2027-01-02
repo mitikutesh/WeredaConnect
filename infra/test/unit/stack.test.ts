@@ -1388,6 +1388,25 @@ describe('ApiStack', () => {
       expect(rateLimitsWriters).toContain(fn.Properties.Role['Fn::GetAtt'][0]);
     }
 
+    // forgot-password reads the users table (and its PhoneIndex) to tell a real user's phone from
+    // a made-up one before it takes a unit. Read only.
+    const resetFn: any = Object.values(functions).find(
+      (resource: any) => resource.Properties.FunctionName === 'wereda-connect-dev-auth-password-reset',
+    );
+    expect(resetFn.Properties.Environment.Variables.USERS_TABLE).toBeDefined();
+    const resetStatements = Object.values(policies)
+      .filter((policy: any) =>
+        policy.Properties.Roles.some((role: any) => role.Ref === resetFn.Properties.Role['Fn::GetAtt'][0]),
+      )
+      .flatMap((policy: any) => policy.Properties.PolicyDocument.Statement)
+      .filter((statement: any) => JSON.stringify(statement.Resource).includes('UsersTable'));
+    expect(resetStatements.length).toBeGreaterThan(0);
+    const usersActions = resetStatements.flatMap((statement: any) => [statement.Action].flat());
+    expect(usersActions).toContain('dynamodb:Query');
+    expect(usersActions).not.toContain('dynamodb:PutItem');
+    expect(usersActions).not.toContain('dynamodb:UpdateItem');
+    expect(usersActions).not.toContain('dynamodb:DeleteItem');
+
     // No other Lambda sends SMS: the stream Lambdas publish to push endpoints only.
     const others = Object.values(functions).filter(
       (resource: any) =>
@@ -3171,6 +3190,32 @@ describe('MonitoringStack', () => {
       }),
     });
   }
+
+  test('WC-281: a refused SMS at the daily ceiling is counted on the four SMS Lambdas and alarms', () => {
+    const template = monitoringTemplate(false);
+    const line = 'ERROR SMS_DAILY_CAP_REACHED cap=500 key=SMS_DAY#2027-01-02: the daily SMS ceiling is reached.';
+    for (const name of ['auth-register', 'auth-verify-otp', 'auth-login', 'auth-password-reset']) {
+      const filter = metricFilter(template, `/aws/lambda/wereda-connect-dev-${name}`, 'SmsDailyCapReached');
+      expect(filter.Properties.MetricTransformations[0].MetricValue).toBe('1');
+      expect(cloudWatchTermsMatch(filter.Properties.FilterPattern, line)).toBe(true);
+      expect(
+        cloudWatchTermsMatch(filter.Properties.FilterPattern, 'ERROR SMS_DAILY_CAP_UNCHECKED key=SMS_DAY#2027-01-02'),
+      ).toBe(false);
+    }
+    const publishing = Object.values(template.findResources('AWS::Logs::MetricFilter')).filter(
+      (f: any) => f.Properties.MetricTransformations[0].MetricName === 'SmsDailyCapReached',
+    );
+    expect(publishing).toHaveLength(4);
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'wereda-connect-dev-sms-daily-cap-reached',
+      Metrics: [customMetric('SmsDailyCapReached', 900)],
+      Threshold: 0,
+      ComparisonOperator: 'GreaterThanThreshold',
+      DatapointsToAlarm: 1,
+      TreatMissingData: 'notBreaching',
+      AlarmActions: Match.anyValue(),
+    });
+  });
 
   test('ESC-13: settlement failures are counted on the escrow and escrow-cron log groups', () => {
     const template = monitoringTemplate(false);

@@ -489,6 +489,9 @@ export class ApiStack extends cdk.Stack {
       reservedConcurrentExecutions: 10,
     });
     props.rateLimitsTable.grantReadWriteData(passwordResetFn.function);
+    // WC-281: forgot-password looks the phone up (PhoneIndex) before it takes a unit of the daily
+    // SMS ceiling, so a made-up number costs none. Read only; USERS_TABLE is in cognitoEnv.
+    props.usersTable.grantReadData(passwordResetFn.function);
     this.grantCognito(passwordResetFn.function, [
       "cognito-idp:ForgotPassword",
       "cognito-idp:ConfirmForgotPassword",
