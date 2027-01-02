@@ -260,7 +260,7 @@ You cannot change these in the console. They are here so that you can answer a u
 | Requests a buyer can send | 20 per UTC day | "You have sent 20 requests today, the most allowed." |
 | Reports one user can send | 10 per day | The report is refused |
 | Ratings one user can give | 10 per UTC day (`RATINGS_DAILY_CAP`) | "You have reached today's limit of ratings. Your rating was not saved. Try again tomorrow." |
-| SMS the whole system sends | 500 per UTC day (`SMS_DAILY_CAP`; `0` sends none) | Nothing: the code does not arrive. See below |
+| SMS the server sends (codes, resets, new-device notice) | 500 per UTC day (`SMS_DAILY_CAP`; `0` sends none) | Nothing: the code does not arrive. See below |
 | Users one account can block | 200 | |
 | Registrations from one IP address | 30 per hour | |
 | A request the farmer does not answer | Cancelled after 7 days | "This request ended because the farmer did not answer in 7 days." |
@@ -268,11 +268,21 @@ You cannot change these in the console. They are here so that you can answer a u
 
 The two expiries are done by the hourly order job.
 
-The SMS limit is one counter for everybody: registration codes, resent codes, password reset codes and the new-device notice together. When it is reached no SMS leaves until 00:00 UTC (03:00 in Ethiopia). The app shows no error, because the answers are the same as when an SMS fails: the account is created and waits for its code, and "forgot password" says a code was sent if the number is registered. A user who reports that no code arrived can ask for it again the next day. The server logs one error line per SMS it did not send, with the text `SMS_DAILY_CAP_REACHED`; search the logs of the register, verify-otp, login and password-reset functions for it. Nothing raises an alarm on it yet. On dev the registration and resend codes are never sent (`SMS_ENABLED=false`), so only password reset codes count there.
+The SMS limit is one counter for everybody: registration codes, resent codes, password reset codes and the new-device notice together. A password reset counts only when the number belongs to a registered user, so requests for made-up numbers use none of it. It does not count the sign-in codes Cognito sends for two-step sign-in (the admin console, and users who turned it on in production): Cognito sends those itself.
+
+When the limit is reached no SMS leaves until 00:00 UTC (03:00 in Ethiopia). The app shows no error, because the answers are the same as when an SMS fails: the account is created and waits for its code, and "forgot password" says a code was sent if the number is registered. So for the rest of that day nobody can finish a registration or reset a password by SMS.
+
+Know the trade-off. The limit is shared, so anyone who causes real SMS to be sent (many registrations with new numbers, many resets for real numbers) can use it up for everybody. It is there to bound the SMS bill, and the price is that outage. What you do:
+
+1. Watch for the log text `SMS_DAILY_CAP_REACHED` in the logs of the register, verify-otp, login and password-reset functions. The server writes one error line per SMS it did not send. Where the Monitoring stack is deployed (staging and production of the full app) the alarm `sms-daily-cap-reached` fires on the first line. On dev and on the Lite stack that stack is not deployed, so search the logs.
+2. Decide whether the sends were real sign-ups or abuse (the `OTP_RESENT` and `FORGOT_PASSWORD` security log lines carry the source IP).
+3. To let SMS through again the same day, raise `SMS_DAILY_CAP` in `infra/lib/stacks/api-stack.ts` and redeploy. Otherwise tell users who report a missing code to ask for it again the next day.
+
+`SMS_DAILY_CAP_UNCHECKED` in the same logs means the counter or the user lookup could not be read, and the SMS was not sent for that reason. On dev the registration and resend codes are never sent (`SMS_ENABLED=false`), so only password reset codes count there.
 
 The ratings limit and the SMS limit are set per environment in the infrastructure code (`infra/lib/stacks/api-stack.ts`); changing one needs a deploy.
 
-Sources: server/src/Functions/SyncFunction.Lite.cs (LiteDailyRevealLimit, LiteDailyNewConversationLimit, LiteDailyMessageLimit, LiteMaxBlockedUsers), server/src/Functions/RegisterFunction.cs (LiteIpMaxPerHour), server/src/Helpers/ListingReportRules.cs (DailyLimit), server/src/Helpers/RatingRules.cs (DefaultDailyCap), server/src/Functions/SyncFunction.RatingCap.cs, server/src/RateLimiting/SmsDailyCap.cs, infra/lib/stacks/api-stack.ts (SMS_DAILY_CAP, RATINGS_DAILY_CAP), specs/contracts/lite-mode.md (sections 2 and 9)
+Sources: server/src/Functions/SyncFunction.Lite.cs (LiteDailyRevealLimit, LiteDailyNewConversationLimit, LiteDailyMessageLimit, LiteMaxBlockedUsers), server/src/Functions/RegisterFunction.cs (LiteIpMaxPerHour), server/src/Helpers/ListingReportRules.cs (DailyLimit), server/src/Helpers/RatingRules.cs (DefaultDailyCap), server/src/Functions/SyncFunction.RatingCap.cs, server/src/RateLimiting/SmsDailyCap.cs, server/src/Functions/PasswordResetFunction.cs, infra/lib/stacks/api-stack.ts (SMS_DAILY_CAP, RATINGS_DAILY_CAP), infra/lib/stacks/monitoring-stack.ts (SmsDailyCapReached), specs/contracts/lite-mode.md (sections 2 and 9)
 
 ---
 
