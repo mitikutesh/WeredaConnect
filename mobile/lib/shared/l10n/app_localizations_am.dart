@@ -6672,6 +6672,10 @@ class AppLocalizationsAm extends AppLocalizations {
       'ደረጃው አልተቀመጠም፤ ይህ ትዕዛዝ እንደደረሰ አልተመዘገበም።';
 
   @override
+  String get errorRatingRateLimited =>
+      'የዛሬውን የደረጃ አሰጣጥ ገደብ ደርሰዋል። ደረጃዎ አልተቀመጠም። ነገ እንደገና ይሞክሩ።';
+
+  @override
   String get liteRequests => 'ጥያቄዎች';
 
   @override

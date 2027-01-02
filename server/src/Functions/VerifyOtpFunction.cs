@@ -1,6 +1,5 @@
 using Amazon.CognitoIdentityProvider;
 using Amazon.DynamoDBv2;
-using Amazon.SimpleNotificationService;
 using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Helpers;
 using WeredaConnect.Server.Models;
@@ -52,8 +51,7 @@ public class VerifyOtpFunction
         _otpService = new OtpService(
             new AuthStateRepository(dynamoDb, rateLimitTable),
             System.Text.Encoding.UTF8.GetBytes(secret));
-        _smsSender = new SnsSmsSender(
-            new AmazonSimpleNotificationServiceClient(), SnsSmsSender.IsEnabledByEnvironment());
+        _smsSender = SnsSmsSender.FromEnvironment(new RateLimitRepository(dynamoDb, rateLimitTable));
     }
 
     public VerifyOtpFunction(

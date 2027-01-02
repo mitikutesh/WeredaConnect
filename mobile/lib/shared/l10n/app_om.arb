@@ -3634,6 +3634,7 @@
   "errorDeliveryPartyNameMissingKept": "Geejjibni ammaaf hin uumamne: namni ajaja kana irra jiru tokko ibsa isaa irratti maqaa hin qabu. Bilbila keessan irratti kuufameera. Erga maqaan Ibsa, Piroofaayilii gulaali keessatti dabalamee booda Irra Deebi'ii Yaali tuqaa.",
   "errorRatingInDispute": "Ajajni kun falmii keessa jira, kanaaf sadarkeessuun hin danda'amu. Sadarkeen keessan hin olkaa'amne.",
   "errorRatingNotDelivered": "Sadarkeen hin olkaa'amne: ajajni kun akka geejjibame hin galmoofne.",
+  "errorRatingRateLimited": "Daangaa sadarkeessuu kan har'aa irra geessaniittu. Sadarkeen keessan hin olkaa'amne. Bor irra deebi'aa yaalaa.",
   "liteRequests": "Gaaffiiwwan",
   "liteRequest": "Gaaffii",
   "liteRequestCompleted": "Xumurameera",

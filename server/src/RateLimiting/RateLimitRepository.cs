@@ -89,6 +89,76 @@ public sealed class RateLimitRepository : IRateLimitRepository
         return int.Parse(response.Attributes["count"].N);
     }
 
+    public async Task<bool> TryIncrementBelowAsync(string key, int limit, int ttlSeconds)
+    {
+        var ttl = DateTimeOffset.UtcNow.AddSeconds(ttlSeconds).ToUnixTimeSeconds();
+
+        var request = new UpdateItemRequest
+        {
+            TableName = _tableName,
+            Key = new Dictionary<string, AttributeValue>
+            {
+                { "pk", new AttributeValue { S = key } },
+                { "sk", new AttributeValue { S = key } }
+            },
+            UpdateExpression = "ADD #count :inc SET #ttl = if_not_exists(#ttl, :ttl)",
+            // The check and the add are one write: two Lambdas racing for the last unit
+            // cannot both pass, which a read followed by an increment would allow.
+            ConditionExpression = "attribute_not_exists(#count) OR #count < :limit",
+            ExpressionAttributeNames = new Dictionary<string, string>
+            {
+                { "#count", "count" },
+                { "#ttl", TtlAttribute }
+            },
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+            {
+                { ":inc", new AttributeValue { N = "1" } },
+                { ":limit", new AttributeValue { N = limit.ToString(System.Globalization.CultureInfo.InvariantCulture) } },
+                { ":ttl", new AttributeValue { N = ttl.ToString() } }
+            }
+        };
+
+        try
+        {
+            await _dynamoDb.UpdateItemAsync(request);
+            return true;
+        }
+        catch (ConditionalCheckFailedException)
+        {
+            return false;
+        }
+    }
+
+    public async Task DecrementAsync(string key)
+    {
+        var request = new UpdateItemRequest
+        {
+            TableName = _tableName,
+            Key = new Dictionary<string, AttributeValue>
+            {
+                { "pk", new AttributeValue { S = key } },
+                { "sk", new AttributeValue { S = key } }
+            },
+            UpdateExpression = "ADD #count :dec",
+            ConditionExpression = "attribute_exists(#count) AND #count > :zero",
+            ExpressionAttributeNames = new Dictionary<string, string> { { "#count", "count" } },
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+            {
+                { ":dec", new AttributeValue { N = "-1" } },
+                { ":zero", new AttributeValue { N = "0" } }
+            }
+        };
+
+        try
+        {
+            await _dynamoDb.UpdateItemAsync(request);
+        }
+        catch (ConditionalCheckFailedException)
+        {
+            // Nothing to give back.
+        }
+    }
+
     public async Task SetLockAsync(string key, string lockedUntil, int ttlSeconds)
     {
         var ttl = DateTimeOffset.UtcNow.AddSeconds(ttlSeconds).ToUnixTimeSeconds();

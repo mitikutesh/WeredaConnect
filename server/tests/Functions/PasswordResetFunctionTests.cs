@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Amazon.Lambda.APIGatewayEvents;
 using Amazon.Lambda.TestUtilities;
+using FluentAssertions;
 using NSubstitute;
+using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Functions;
 using WeredaConnect.Server.Models;
 using WeredaConnect.Server.RateLimiting;
@@ -456,5 +458,171 @@ public class PasswordResetFunctionTests
 
         Assert.Equal(429, response.StatusCode);
         await _mockAuth.DidNotReceive().ConfirmForgotPasswordAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    // ─── ForgotPassword: the daily SMS ceiling (WC-281) ─────────────────────
+    //
+    // The app client hides unknown users (preventUserExistenceErrors), so Cognito answers a
+    // success for a phone nobody registered and sends nothing. These tests mock that answer.
+
+    private const string KnownPhone = "+251912345678";
+    private const string UnknownPhone = "+251999000111";
+    private const string Reservation = "SMS_DAY#2027-01-02";
+
+    private (PasswordResetFunction Function, ISmsDailyCap Cap, IUserRepository Users) WithSmsCap(bool atCeiling = false)
+    {
+        var cap = Substitute.For<ISmsDailyCap>();
+        cap.TryReserveAsync().Returns(atCeiling ? null : Reservation);
+        var users = Substitute.For<IUserRepository>();
+        users.GetUserByPhoneAsync(KnownPhone).Returns(new UserDto
+        {
+            UserId = "user-1",
+            PhoneNumber = KnownPhone,
+            Role = "farmer",
+            Woreda = "Debre Birhan",
+            IsPhoneVerified = true,
+            CreatedAt = "2026-01-01T00:00:00Z",
+            UpdatedAt = "2026-01-01T00:00:00Z",
+            Version = 1,
+        });
+        _mockAuth.ForgotPasswordAsync(Arg.Any<string>()).Returns(AuthResult<string>.Success("SMS"));
+        return (new PasswordResetFunction(_mockAuth, _mockRateLimit, cap, users), cap, users);
+    }
+
+    private static APIGatewayProxyRequest Forgot(string phone = KnownPhone) => MakeRequest("/auth/forgot-password",
+        new ForgotPasswordRequest { PhoneNumber = phone });
+
+    [Fact]
+    public async Task ForgotPassword_ARegisteredPhone_TakesExactlyOneUnit_AndKeepsItWhenTheCodeIsSent()
+    {
+        var (function, cap, _) = WithSmsCap();
+
+        var response = await function.FunctionHandler(Forgot(), _context);
+
+        Assert.Equal(200, response.StatusCode);
+        await cap.Received(1).TryReserveAsync();
+        await cap.DidNotReceive().ReleaseAsync(Arg.Any<string>());
+        await _mockAuth.Received(1).ForgotPasswordAsync(KnownPhone);
+    }
+
+    [Fact]
+    public async Task ForgotPassword_AnUnknownPhone_TakesNoUnit_ThoughCognitoAnswersSuccess()
+    {
+        var (function, cap, _) = WithSmsCap();
+
+        var response = await function.FunctionHandler(Forgot(UnknownPhone), _context);
+
+        Assert.Equal(200, response.StatusCode);
+        cap.ReceivedCalls().Should().BeEmpty();
+        // Cognito is still asked, as before the ceiling: it sends nothing for this phone.
+        await _mockAuth.Received(1).ForgotPasswordAsync(UnknownPhone);
+    }
+
+    [Fact]
+    public async Task ForgotPassword_ManyUnknownPhones_LeaveTheCeilingUntouched()
+    {
+        var (function, cap, _) = WithSmsCap();
+
+        for (var i = 0; i < 25; i++)
+        {
+            await function.FunctionHandler(Forgot($"+2519110000{i:D2}"), _context);
+        }
+
+        cap.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ForgotPassword_ARegisteredAndAnUnknownPhone_GetTheSameAnswer()
+    {
+        var (function, _, _) = WithSmsCap();
+
+        var known = await function.FunctionHandler(Forgot(), _context);
+        var unknown = await function.FunctionHandler(Forgot(UnknownPhone), _context);
+
+        Assert.Equal(known.StatusCode, unknown.StatusCode);
+        Assert.Equal(known.Body, unknown.Body);
+    }
+
+    [Fact]
+    public async Task ForgotPassword_AtTheSmsCeiling_AsksCognitoForNothing_AndAnswersTheSameBody()
+    {
+        var (open, _, _) = WithSmsCap();
+        var (capped, cap, _) = WithSmsCap(atCeiling: true);
+        var sent = await open.FunctionHandler(Forgot(), _context);
+        _mockAuth.ClearReceivedCalls();
+
+        var atCeiling = await capped.FunctionHandler(Forgot(), _context);
+
+        Assert.Equal(200, atCeiling.StatusCode);
+        Assert.Equal(sent.Body, atCeiling.Body);
+        await _mockAuth.DidNotReceive().ForgotPasswordAsync(Arg.Any<string>());
+        await cap.DidNotReceive().ReleaseAsync(Arg.Any<string>());
+    }
+
+    [Theory]
+    [InlineData(429, "AUTH_006")]
+    [InlineData(503, "AUTH_008")]
+    public async Task ForgotPassword_WhenCognitoRefuses_GivesBackTheUnitItTook(int status, string code)
+    {
+        var (function, cap, _) = WithSmsCap();
+        _mockAuth.ForgotPasswordAsync(Arg.Any<string>())
+            .Returns(AuthResult<string>.Failure(status, code, "no code sent"));
+
+        var response = await function.FunctionHandler(Forgot(), _context);
+
+        Assert.Equal(status, response.StatusCode);
+        await cap.Received(1).ReleaseAsync(Reservation);
+    }
+
+    public static TheoryData<Exception> UnexpectedFailures => new()
+    {
+        new TaskCanceledException("timed out"),
+        new HttpRequestException("connection reset"),
+        new InvalidOperationException("anything else")
+    };
+
+    [Theory]
+    [MemberData(nameof(UnexpectedFailures))]
+    public async Task ForgotPassword_WhenTheCognitoCallThrows_GivesTheUnitBack_AndTheFailureSurfacesAsBefore(Exception failure)
+    {
+        var (function, cap, _) = WithSmsCap();
+        _mockAuth.ForgotPasswordAsync(Arg.Any<string>()).Returns<AuthResult<string>>(_ => throw failure);
+
+        var thrown = await Record.ExceptionAsync(() => function.FunctionHandler(Forgot(), _context));
+
+        Assert.Same(failure, thrown);
+        await cap.Received(1).ReleaseAsync(Reservation);
+    }
+
+    [Fact]
+    public async Task ForgotPassword_WhenThePhoneCannotBeLookedUp_SendsNothing_TakesNoUnit_AndAnswersTheSameBody()
+    {
+        var (function, cap, users) = WithSmsCap();
+        var sent = await function.FunctionHandler(Forgot(), _context);
+        _mockAuth.ClearReceivedCalls();
+        cap.ClearReceivedCalls();
+        users.GetUserByPhoneAsync(Arg.Any<string>()).Returns<UserDto?>(_ => throw new InvalidOperationException("dynamo down"));
+
+        var response = await function.FunctionHandler(Forgot(), _context);
+
+        Assert.Equal(200, response.StatusCode);
+        Assert.Equal(sent.Body, response.Body);
+        cap.ReceivedCalls().Should().BeEmpty();
+        await _mockAuth.DidNotReceive().ForgotPasswordAsync(Arg.Any<string>());
+        Assert.Contains("SMS_DAILY_CAP_UNCHECKED", ((TestLambdaLogger)_context.Logger).Buffer.ToString());
+    }
+
+    [Fact]
+    public async Task ForgotPassword_RefusedByAnEarlierLimit_LooksNothingUp_AndTakesNoUnit()
+    {
+        _mockRateLimit.CheckIpAllowedAsync(Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>())
+            .Returns(AuthResult<bool>.Failure(429, "AUTH_006", "Too many requests from this network."));
+        var (function, cap, users) = WithSmsCap();
+
+        var response = await function.FunctionHandler(Forgot(), _context);
+
+        Assert.Equal(429, response.StatusCode);
+        cap.ReceivedCalls().Should().BeEmpty();
+        users.ReceivedCalls().Should().BeEmpty();
     }
 }

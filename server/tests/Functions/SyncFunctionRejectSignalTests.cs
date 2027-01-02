@@ -540,7 +540,8 @@ public class SyncFunctionRejectSignalTests
         var service = new FraudDetectionService(_signalsDb, "crops", "fraud-signals", Substitute.For<IRateLimitRepository>());
         return new SyncFunction(_meta, _crops, _ddb, "trips", DeliveriesTable,
             fraudService: service, userRepo: _users, orderRepo: _orders, intentRepo: _intents,
-            ratingRepo: _ratings, qrSecretRepo: _qrSecrets, messageRepo: _messages);
+            ratingRepo: _ratings, qrSecretRepo: _qrSecrets, messageRepo: _messages)
+        { ReportRateLimits = Substitute.For<WeredaConnect.Server.RateLimiting.IRateLimitRepository>() };
     }
 
     private async Task<JsonElement> RefusedAsync(string caller, string? role, SyncOperationRequest op, string messageStart)

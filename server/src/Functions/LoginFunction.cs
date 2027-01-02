@@ -1,6 +1,5 @@
 using Amazon.CognitoIdentityProvider;
 using Amazon.DynamoDBv2;
-using Amazon.SimpleNotificationService;
 using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Helpers;
 using WeredaConnect.Server.Models;
@@ -48,8 +47,7 @@ public class LoginFunction
         _authService = new CognitoAuthService(cognito, clientId, userPoolId);
         _userRepository = new UserRepository(dynamoDb, tableName);
         _rateLimitService = new RateLimitService(new RateLimitRepository(dynamoDb, rateLimitTable));
-        _smsSender = new SnsSmsSender(
-            new AmazonSimpleNotificationServiceClient(), SnsSmsSender.IsEnabledByEnvironment());
+        _smsSender = SnsSmsSender.FromEnvironment(new RateLimitRepository(dynamoDb, rateLimitTable));
     }
 
     /// <summary>

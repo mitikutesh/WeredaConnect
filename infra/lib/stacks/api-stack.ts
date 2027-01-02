@@ -364,6 +364,12 @@ export class ApiStack extends cdk.Stack {
     const devAuthEnv: Record<string, string> =
       envConfig.name === "dev" ? { DEV_OTP_BYPASS: "true", SMS_ENABLED: "false" } : {};
 
+    // WC-281 (lite-mode.md section 9): the ceiling on the SMS the whole system sends in a UTC
+    // day, on every Lambda that makes an SMS leave (register, verify-otp, login through
+    // SnsSmsSender; password-reset through Cognito). Counted on the rate-limits table, which
+    // all four already read and write. Unset means 500 in the server; "0" means no SMS at all.
+    const smsCapEnv: Record<string, string> = { SMS_DAILY_CAP: "500" };
+
     const cognitoOnlyEnv: Record<string, string> = {
       COGNITO_USER_POOL_ID: this.userPool.userPoolId,
       COGNITO_CLIENT_ID: this.userPoolClient.userPoolClientId,
@@ -385,7 +391,7 @@ export class ApiStack extends cdk.Stack {
       description:
         "POST /auth/register — user registration with Fayda eKYC verification",
       handlerName: "RegisterFunction",
-      environment: { ...cognitoEnv, ...devAuthEnv },
+      environment: { ...cognitoEnv, ...devAuthEnv, ...smsCapEnv },
       reservedConcurrentExecutions: 20,
     });
     // Read: the unconfirmed-phone replacement path looks the pending profile up.
@@ -409,7 +415,7 @@ export class ApiStack extends cdk.Stack {
       description:
         "POST /auth/verify-otp, /auth/resend-otp: confirm phone ownership by SMS code",
       handlerName: "VerifyOtpFunction",
-      environment: { ...cognitoEnv, ...devAuthEnv },
+      environment: { ...cognitoEnv, ...devAuthEnv, ...smsCapEnv },
       reservedConcurrentExecutions: 20,
     });
     props.usersTable.grantReadWriteData(verifyOtpFn.function);
@@ -426,7 +432,7 @@ export class ApiStack extends cdk.Stack {
       functionName: `${prefix}-auth-login`,
       description: "POST /auth/login — authenticate with phone + password",
       handlerName: "LoginFunction",
-      environment: cognitoEnv,
+      environment: { ...cognitoEnv, ...smsCapEnv },
       reservedConcurrentExecutions: 20,
     });
     props.usersTable.grantReadData(loginFn.function);
@@ -479,10 +485,13 @@ export class ApiStack extends cdk.Stack {
       description:
         "POST /auth/forgot-password, /auth/reset-password — password reset flow",
       handlerName: "PasswordResetFunction",
-      environment: cognitoEnv,
+      environment: { ...cognitoEnv, ...smsCapEnv },
       reservedConcurrentExecutions: 10,
     });
     props.rateLimitsTable.grantReadWriteData(passwordResetFn.function);
+    // WC-281: forgot-password looks the phone up (PhoneIndex) before it takes a unit of the daily
+    // SMS ceiling, so a made-up number costs none. Read only; USERS_TABLE is in cognitoEnv.
+    props.usersTable.grantReadData(passwordResetFn.function);
     this.grantCognito(passwordResetFn.function, [
       "cognito-idp:ForgotPassword",
       "cognito-idp:ConfirmForgotPassword",
@@ -570,6 +579,9 @@ export class ApiStack extends cdk.Stack {
         INTENTS_TABLE: props.intentsTable.tableName,
         MATCH_EVENTS_TABLE: props.matchEventsTable.tableName,
         RATINGS_TABLE: props.ratingsTable.tableName,
+        // WC-281 (lite-mode.md section 9): ratings one account may give per UTC day, counted on
+        // the rate-limits table. Unset means 10 in the server; "0" accepts no rating.
+        RATINGS_DAILY_CAP: "10",
         MESSAGES_TABLE: props.messagesTable.tableName,
         TRANSACTION_AUDIT_TABLE: props.transactionAuditTable.tableName,
         DELIVERY_QR_SECRETS_TABLE: props.deliveryQrSecretsTable.tableName,

@@ -593,6 +593,14 @@ public partial class SyncFunction
         }
 
         var linkedReason = await RatingLinkedAccountsReasonAsync(authenticatedUserId!, rateeId, ratee, context);
+
+        // WC-281: the rater's daily cap, the last step before the write, so a rating refused above
+        // (or a linked-accounts read that fails) costs no quota.
+        if (await CheckRatingDailyCapAsync(operation, authenticatedUserId!, context) is { } overCap)
+        {
+            return overCap;
+        }
+
         var createResult = linkedReason == null
             ? await _ratingRepo.CreateAsync(operation.EntityId, operation.Data)
             : await _ratingRepo.CreateOutsideAggregateAsync(

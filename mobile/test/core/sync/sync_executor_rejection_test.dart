@@ -2912,6 +2912,13 @@ void main() {
         'RATING_FORBIDDEN: You can only rate your own orders.',
         AppErrorCode.changeNotSaved,
       ),
+      // WC-281 (lite-mode.md section 9): over the rater's daily cap. Not
+      // stored, so it is removed and the user rates again another day.
+      (
+        "RATING_RATE_LIMITED: You have reached today's limit of ratings. "
+            'Try again tomorrow.',
+        AppErrorCode.ratingRateLimited,
+      ),
     ]) {
       test(message, () async {
         await enqueue(

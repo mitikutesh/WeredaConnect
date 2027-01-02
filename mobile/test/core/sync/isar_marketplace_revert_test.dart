@@ -1094,6 +1094,8 @@ void main() {
       'RATING_FORBIDDEN: This order is in dispute and cannot be rated.',
       'RATING_FORBIDDEN: You can only rate a delivered order.',
       'RATING_FORBIDDEN: You can only rate your own orders.',
+      // WC-281 (lite-mode.md section 9): over the rater's daily cap.
+      "RATING_RATE_LIMITED: You have reached today's limit of ratings.",
     ]) {
       test('removes the refused rating only: $message', () async {
         final op = await savedRating();

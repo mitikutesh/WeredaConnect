@@ -1,7 +1,6 @@
 using System.Text;
 using Amazon.CognitoIdentityProvider;
 using Amazon.DynamoDBv2;
-using Amazon.SimpleNotificationService;
 using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Helpers;
 using WeredaConnect.Server.Models;
@@ -82,8 +81,7 @@ public class RegisterFunction
         var authState = new AuthStateRepository(dynamoDb, rateLimitTable);
         _authState = authState;
         _otpService = new OtpService(authState, Encoding.UTF8.GetBytes(faydaSigningSecret));
-        _smsSender = new SnsSmsSender(
-            new AmazonSimpleNotificationServiceClient(), SnsSmsSender.IsEnabledByEnvironment());
+        _smsSender = SnsSmsSender.FromEnvironment(new RateLimitRepository(dynamoDb, rateLimitTable));
     }
 
     /// <summary>

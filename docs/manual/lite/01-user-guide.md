@@ -251,6 +251,7 @@ Other things to know:
 - Truckers are not part of a request, so they give and receive no ratings in Lite.
 - You choose 1 to 5 stars and may add a comment. You rate the other person once for each request, and you cannot change a rating after you send it.
 - If the request is not completed, the app says **Rating not saved: this request is not marked as completed.**
+- You can give at most 10 ratings a day. Past that the app says **You have reached today's limit of ratings. Your rating was not saved. Try again tomorrow.** Rate the person again the next day.
 
 A rating in Lite says how the other person found the deal. Remember that the app checked no identity and saw no money, so read ratings with care.
 
@@ -302,6 +303,7 @@ A day is counted in UTC, so it starts at 3:00 in the morning, Ethiopian clock 9:
 | Messages you can send | 200 a day |
 | Requests a buyer can send | 20 a day |
 | Reports you can send | 10 a day |
+| Ratings you can give | 10 a day |
 | People you can block | 200 in all |
 | Time a farmer has to answer a request | 7 days |
 | Time to complete or cancel an accepted request | 14 days |

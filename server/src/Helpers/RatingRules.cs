@@ -17,6 +17,22 @@ public static class RatingRules
     /// </summary>
     public const string ReminderAtField = "ratingReminderAt";
 
+    /// <summary>WC-281: the environment variable holding the ratings one account may give per UTC day.</summary>
+    public const string DailyCapVariable = "RATINGS_DAILY_CAP";
+
+    /// <summary>The cap when <see cref="DailyCapVariable"/> is unset.</summary>
+    public const int DefaultDailyCap = 10;
+
+    /// <summary>
+    /// Unset, empty, not a whole number or below zero: <see cref="DefaultDailyCap"/>. <c>0</c>: no
+    /// rating is accepted.
+    /// </summary>
+    public static int ParseDailyCap(string? value)
+        => int.TryParse(value, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var cap) ? cap : DefaultDailyCap;
+
+    public static int DailyCapFromEnvironment() => ParseDailyCap(Environment.GetEnvironmentVariable(DailyCapVariable));
+
     /// <summary>
     /// The status of the order's escrow that decides a rating: the order's own (<c>escrow-order-{orderId}</c>,
     /// strongly consistent), else, when the order has none, the one the <c>DeliveryIndex</c> names for the
