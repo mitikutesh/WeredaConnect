@@ -231,6 +231,94 @@ void main() {
     });
   });
 
+  // WC-281 audit: the server pages GET /orders (20 rows by default) and
+  // filters by status after cutting the page, so one request showed only the
+  // newest 20 and a status tab could be empty while the request sat on a
+  // later page. The list follows nextToken.
+  group('WebOrderRepository list paging', () {
+    late List<Map<String, dynamic>> sent;
+
+    void answerPages(List<Map<String, dynamic>> pages) {
+      sent = [];
+      when(
+        () => api.get<Map<String, dynamic>>(
+          '/orders',
+          queryParameters: any<Map<String, dynamic>>(named: 'queryParameters'),
+        ),
+      ).thenAnswer((invocation) async {
+        sent.add(
+          invocation.namedArguments[#queryParameters] as Map<String, dynamic>,
+        );
+        return pages[sent.length - 1];
+      });
+    }
+
+    test('a status tab finds a request that sits on a later page', () async {
+      answerPages([
+        {'orders': <dynamic>[], 'nextToken': 't1'},
+        {'orders': <dynamic>[], 'nextToken': 't2'},
+        {
+          'orders': [orderDto(orderId: 'waiting')],
+        },
+      ]);
+
+      final created =
+          await repo.getOrdersByFarmer('farmer-1', statusFilter: 'created');
+
+      expect(created.map((o) => o.orderId), ['waiting']);
+      expect(sent.length, 3);
+      expect(sent.map((p) => p['nextToken']), [null, 't1', 't2']);
+      for (final params in sent) {
+        expect(params['farmerId'], 'farmer-1');
+        expect(params['status'], 'created');
+        expect(params['limit'], 50);
+      }
+    });
+
+    test('All lists every page, for the buyer and through getOrdersByUser',
+        () async {
+      final pages = [
+        {
+          'orders': [orderDto(orderId: 'a'), orderDto(orderId: 'b')],
+          'nextToken': 't1',
+        },
+        {
+          'orders': [orderDto(orderId: 'c', status: 'accepted')],
+          'nextToken': '',
+        },
+      ];
+      answerPages(pages);
+      final all = await repo.getOrdersByBuyer('buyer-1');
+      expect(all.map((o) => o.orderId), ['a', 'b', 'c']);
+      expect(sent.length, 2);
+      expect(sent.first['buyerId'], 'buyer-1');
+
+      answerPages(pages);
+      final forTrucker =
+          await repo.getOrdersByUser('trucker-1', role: 'trucker');
+      expect(forTrucker.length, 3);
+      expect(sent.first['truckerId'], 'trucker-1');
+    });
+
+    test('a server that never stops sending a token ends the read', () async {
+      sent = [];
+      when(
+        () => api.get<Map<String, dynamic>>(
+          '/orders',
+          queryParameters: any<Map<String, dynamic>>(named: 'queryParameters'),
+        ),
+      ).thenAnswer((invocation) async {
+        sent.add(
+          invocation.namedArguments[#queryParameters] as Map<String, dynamic>,
+        );
+        return {'orders': <dynamic>[], 'nextToken': 'again'};
+      });
+
+      expect(await repo.getOrdersByBuyer('buyer-1'), isEmpty);
+      expect(sent.length, 40);
+    });
+  });
+
   group('WebOrderRepository status filtering (defensive, client-side)', () {
     // Regression: a lagging server that ignores the `status` query param
     // returns the user's full order list for every tab, so "Pending" orders

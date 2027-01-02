@@ -156,6 +156,53 @@ void main() {
     test('the open set is the Lite one', () {
       expect(currentContactOpenOrderStatuses(), liteContactOpenOrderStatuses);
     });
+
+    // lite-mode.md section 2 (1.1.1): a paid order of the full app can sit
+    // in a status a request also has. The payment mark tells them apart.
+    group('an order of the full app with a payment mark', () {
+      Order paid(OrderStatus status) =>
+          _request(status)..paymentVerifiedAt = DateTime.utc(2026, 11, 3);
+
+      test('is an older order in every request status', () {
+        for (final status in liteOrderStatuses) {
+          expect(isLiteLegacyOrder(_request(status)), false, reason: '$status');
+          expect(isLiteLegacyOrder(paid(status)), true, reason: '$status');
+          expect(
+            isLiteLegacyOrder(_request(status)..cbeTransactionId = 'FT123'),
+            true,
+            reason: '$status',
+          );
+          expect(
+            isLiteLegacyOrder(_request(status)..cbeTransactionId = ' '),
+            false,
+            reason: '$status',
+          );
+        }
+        expect(isLiteLegacyOrder(_request(OrderStatus.funded)), true);
+      });
+
+      test('cannot be answered, completed or cancelled', () {
+        expect(canFarmerRespond(paid(OrderStatus.created), 'farmer-1'), false);
+        for (final userId in ['buyer-1', 'farmer-1']) {
+          expect(canCompleteOrder(paid(OrderStatus.accepted), userId), false);
+          expect(
+            canCancelOrder(paid(OrderStatus.accepted), userId, now),
+            false,
+          );
+        }
+        expect(
+          canCancelOrder(paid(OrderStatus.created), 'buyer-1', now),
+          false,
+        );
+      });
+
+      test('has no contact', () {
+        final order = paid(OrderStatus.accepted)..contactOpen = true;
+        expect(isOrderContactOpen(order), false);
+        expect(orderPartyPhone(order, 'farmer-1'), isNull);
+        expect(orderPartyPhone(order, 'buyer-1'), isNull);
+      });
+    });
   });
 
   group('the full app is unchanged', () {
@@ -173,6 +220,13 @@ void main() {
         canCompleteOrder(_request(OrderStatus.accepted), 'buyer-1'),
         false,
       );
+    });
+
+    test('a payment mark makes no older order', () {
+      final paid = _request(OrderStatus.accepted)
+        ..paymentVerifiedAt = DateTime.utc(2026, 11, 3);
+      expect(isLiteLegacyOrder(paid), false);
+      expect(isLiteLegacyOrder(_request(OrderStatus.funded)), false);
     });
 
     test('contact is closed on a created order', () {

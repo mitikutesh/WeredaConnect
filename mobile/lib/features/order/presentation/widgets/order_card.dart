@@ -110,6 +110,7 @@ class OrderCard extends StatelessWidget {
     // Lite: a request is answered at `created`.
     final showActions = isFarmerView &&
         order.status == (lite ? OrderStatus.created : OrderStatus.funded) &&
+        !isLiteLegacyOrder(order, lite: lite) &&
         farmerResponseOf(order) == CommitmentResponse.pending &&
         (onAccept != null || onReject != null);
 
@@ -203,6 +204,7 @@ class OrderCard extends StatelessWidget {
                   l10n,
                   lite: lite,
                   farmerView: isFarmerView,
+                  legacy: isLiteLegacyOrder(order, lite: lite),
                 ),
                 kind: orderStatusKind(order.status),
                 icon: orderStatusIcon(order.status),
@@ -289,14 +291,19 @@ IconData? orderStatusIcon(OrderStatus status) {
 ///
 /// Lite (WC-281): a new request waits for the farmer ([farmerView] picks the
 /// wording) and a `settled` one reads "Completed". [lite] defaults to
-/// [Environment.lite].
+/// [Environment.lite]. [legacy] marks an order of the full app
+/// ([isLiteLegacyOrder]), which reads "Older order".
 String orderStatusLabel(
   OrderStatus status,
   AppLocalizations l10n, {
   bool? lite,
   bool farmerView = false,
+  bool legacy = false,
 }) {
   if (lite ?? Environment.lite) {
+    // An order of the full app that carries a payment mark
+    // ([isLiteLegacyOrder]): no Lite wording, whatever its status.
+    if (legacy) return l10n.liteOlderOrder;
     if (status == OrderStatus.created) {
       return farmerView
           ? l10n.liteRequestWaitingForYourAnswer

@@ -7347,4 +7347,12 @@ class AppLocalizationsOm extends AppLocalizations {
   @override
   String get liteNotifGenericBody =>
       'Maal akka jijjiirame ilaaluuf gaaffii banaa.';
+
+  @override
+  String get liteSplashSubtitle =>
+      'Waltajjii tokko qonnaan bultoonni, konkolaachiftoonni fi bittoonni itti wal argatan.';
+
+  @override
+  String get liteOlderDeliveryNote =>
+      'Kun geejjibsiisa duraaniiti. Gosa appii kanaa keessatti hin argamu.';
 }

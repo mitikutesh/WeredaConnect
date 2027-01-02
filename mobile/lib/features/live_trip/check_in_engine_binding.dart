@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
@@ -25,7 +26,12 @@ class CheckInEngineBinding with WidgetsBindingObserver {
   StreamSubscription<AuthState>? _subscription;
 
   /// Start following the account and the lifecycle.
+  ///
+  /// WC-281: a Lite build has no live trip (lite-mode.md section 2), so the
+  /// engine gets no session there. A trip left active by the full app is
+  /// not resumed and no location is read or queued.
   void attach() {
+    if (Environment.lite) return;
     _apply(_authBloc.state);
     _subscription = _authBloc.stream.listen(_apply);
     WidgetsBinding.instance.addObserver(this);

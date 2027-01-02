@@ -122,6 +122,23 @@ Set<OrderStatus> currentListingCountedOrderStatuses() => Environment.lite
 bool isLiteLegacyOrderStatus(OrderStatus status, {bool? lite}) =>
     (lite ?? Environment.lite) && !liteOrderStatuses.contains(status);
 
+/// Whether this is a Lite build looking at an order of the full app
+/// (lite-mode.md section 2, 1.1.1): one in a full-app status
+/// ([isLiteLegacyOrderStatus]) or one that carries a payment mark. A paid
+/// order the farmer accepted is `accepted` like a Lite request, so the status
+/// alone does not tell. The server never moves such a row
+/// (`ORDER_STATUS_NOT_AVAILABLE`), so the client shows it read-only.
+///
+/// The client keeps two of the server's payment marks
+/// ([Order.paymentVerifiedAt], [Order.cbeTransactionId]); no Lite write sets
+/// either.
+bool isLiteLegacyOrder(Order order, {bool? lite}) {
+  if (!(lite ?? Environment.lite)) return false;
+  return !liteOrderStatuses.contains(order.status) ||
+      order.paymentVerifiedAt != null ||
+      (order.cbeTransactionId?.trim().isNotEmpty ?? false);
+}
+
 /// Lite (lite-mode.md 1.1.0): the statuses at which a request carries the
 /// two phone numbers. Not `created`: until the farmer accepts, the buyer
 /// reveals the number from the crop listing and the farmer has no Call.
@@ -157,7 +174,9 @@ const Set<OrderStatus> contactNotYetOpenOrderStatuses = {
 /// (`MESSAGE_BLOCKED`, `MESSAGE_CONTACT_LOCKED`) and says why.
 bool isOrderContactOpen(Order order) {
   if (Environment.lite) {
-    return liteContactOpenOrderStatuses.contains(order.status);
+    // An order of the full app is read-only in Lite (lite-mode.md 1.1.1).
+    return !isLiteLegacyOrder(order) &&
+        liteContactOpenOrderStatuses.contains(order.status);
   }
   if (!contactOpenOrderStatuses.contains(order.status)) return false;
   if ((order.status == OrderStatus.funded ||

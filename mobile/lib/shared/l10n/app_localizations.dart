@@ -12250,6 +12250,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open the request to see what changed.'**
   String get liteNotifGenericBody;
+
+  /// First-launch splash subtitle in Lite: the full app's line promises escrow, Lite holds no money. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'One platform where farmers, truckers, and buyers find each other.'**
+  String get liteSplashSubtitle;
+
+  /// Shown when a delete-account blocker names a delivery of the full app: Lite has no delivery screen. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'This is an older delivery. It is not available in this version of the app.'**
+  String get liteOlderDeliveryNote;
 }
 
 class _AppLocalizationsDelegate

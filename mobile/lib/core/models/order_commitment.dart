@@ -108,6 +108,7 @@ const String ordersFilterYourTurn = 'yourTurn';
 /// Whether [userId] is this order's farmer and may accept or decline it now.
 bool canFarmerRespond(Order order, String userId) =>
     order.status == farmerAnswerableOrderStatus() &&
+    !isLiteLegacyOrder(order) &&
     userId == order.farmerId &&
     farmerResponseOf(order) == CommitmentResponse.pending;
 
@@ -181,6 +182,8 @@ const Set<OrderStatus> buyerCancellableOrderStatuses = {
 bool canCancelOrder(Order order, String userId, DateTime nowUtc) {
   if (userId.isEmpty) return false;
   if (Environment.lite) {
+    // An order of the full app is read-only in Lite (lite-mode.md 1.1.1).
+    if (isLiteLegacyOrder(order)) return false;
     if (userId == order.buyerId) {
       return order.status == OrderStatus.created ||
           order.status == OrderStatus.accepted;
@@ -206,6 +209,8 @@ bool canCompleteOrder(Order order, String userId) =>
     Environment.lite &&
     userId.isNotEmpty &&
     order.status == OrderStatus.accepted &&
+    // An order of the full app is read-only in Lite (lite-mode.md 1.1.1).
+    !isLiteLegacyOrder(order) &&
     (userId == order.buyerId || userId == order.farmerId);
 
 /// Throws [OrderCancelNotAllowedException] unless [canCancelOrder].

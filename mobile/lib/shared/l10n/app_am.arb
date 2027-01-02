@@ -3772,5 +3772,7 @@
   "liteNotifRateReminderTitle": "ስምምነትዎን ደረጃ ይስጡ",
   "liteNotifRateReminderBody": "እንዴት እንደነበር ለሌሎች ያሳውቁ።",
   "liteNotifGenericTitle": "የጥያቄ መረጃ",
-  "liteNotifGenericBody": "ምን እንደተለወጠ ለማየት ጥያቄውን ይክፈቱ።"
+  "liteNotifGenericBody": "ምን እንደተለወጠ ለማየት ጥያቄውን ይክፈቱ።",
+  "liteSplashSubtitle": "ገበሬዎች፣ የመኪና ሹፌሮች እና ገዢዎች የሚገናኙበት አንድ መድረክ።",
+  "liteOlderDeliveryNote": "ይህ የቆየ ማድረስ ነው። በዚህ የመተግበሪያ ስሪት አይገኝም።"
 }

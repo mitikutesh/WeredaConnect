@@ -7273,4 +7273,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get liteNotifGenericBody => 'Open the request to see what changed.';
+
+  @override
+  String get liteSplashSubtitle =>
+      'One platform where farmers, truckers, and buyers find each other.';
+
+  @override
+  String get liteOlderDeliveryNote =>
+      'This is an older delivery. It is not available in this version of the app.';
 }

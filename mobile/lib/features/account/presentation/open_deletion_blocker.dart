@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/delivery.dart';
 import 'package:wereda_connect/core/sync/marketplace_sync.dart';
 import 'package:wereda_connect/core/utils/entity_id.dart';
@@ -22,7 +23,7 @@ const _orderEscrowPrefix = 'escrow-order-';
 /// order-funded escrows, or an id that is not a plain token. An order, a
 /// dispute (an order in `disputed`) and a payment waiting for a refund
 /// name their order; an order's escrow (`escrow-order-{orderId}`) opens
-/// that order; a delivery opens the delivery.
+/// that order; a delivery opens the delivery (in Lite, a note only).
 ({DeletionBlockerKind kind, String id})? deletionBlockerTarget(
   AccountDeletionBlocker blocker,
 ) {
@@ -55,6 +56,17 @@ Future<void> openDeletionBlocker(
   if (target == null) return;
   if (target.kind == DeletionBlockerKind.order) {
     await openOrder(context, target.id);
+    return;
+  }
+  // WC-281: Lite has no delivery, QR, payment or dispute screen
+  // (lite-mode.md section 2). A delivery of the full app still blocks the
+  // deletion (1.1.1); it is named, never opened.
+  if (Environment.lite) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(AppLocalizations.of(context)!.liteOlderDeliveryNote),
+      ),
+    );
     return;
   }
 

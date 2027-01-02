@@ -7090,4 +7090,10 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get liteNotifGenericBody => 'ምን እንደተለወጠ ለማየት ጥያቄውን ይክፈቱ።';
+
+  @override
+  String get liteSplashSubtitle => 'ገበሬዎች፣ የመኪና ሹፌሮች እና ገዢዎች የሚገናኙበት አንድ መድረክ።';
+
+  @override
+  String get liteOlderDeliveryNote => 'ይህ የቆየ ማድረስ ነው። በዚህ የመተግበሪያ ስሪት አይገኝም።';
 }

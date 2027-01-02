@@ -3757,5 +3757,7 @@
   "liteNotifRateReminderTitle": "Walii galtee keessan sadarkeessaa",
   "liteNotifRateReminderBody": "Akkam akka ture warra kaaniif himaa.",
   "liteNotifGenericTitle": "Haalli gaaffii jijjiirameera",
-  "liteNotifGenericBody": "Maal akka jijjiirame ilaaluuf gaaffii banaa."
+  "liteNotifGenericBody": "Maal akka jijjiirame ilaaluuf gaaffii banaa.",
+  "liteSplashSubtitle": "Waltajjii tokko qonnaan bultoonni, konkolaachiftoonni fi bittoonni itti wal argatan.",
+  "liteOlderDeliveryNote": "Kun geejjibsiisa duraaniiti. Gosa appii kanaa keessatti hin argamu."
 }

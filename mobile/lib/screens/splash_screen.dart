@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/providers/language_provider.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
@@ -81,9 +82,14 @@ class SplashScreen extends StatelessWidget {
                 const SizedBox(height: 16),
 
                 // ── Subtitle ───────────────────────────────────────────
+                // WC-281: Lite holds no payments, so it promises none.
                 Text(
-                  l10n?.splashSubtitle ??
-                      'One platform for farmers, truckers, and buyers, with secure escrow.',
+                  Environment.lite
+                      ? (l10n?.liteSplashSubtitle ??
+                          'One platform where farmers, truckers, and buyers '
+                              'find each other.')
+                      : (l10n?.splashSubtitle ??
+                          'One platform for farmers, truckers, and buyers, with secure escrow.'),
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w500,

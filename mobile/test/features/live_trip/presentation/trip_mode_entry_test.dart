@@ -6,6 +6,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/trip.dart';
 import 'package:wereda_connect/features/delivery_verification/presentation/bloc/delivery_bloc.dart';
 import 'package:wereda_connect/features/live_trip/domain/check_in_engine.dart';
@@ -212,6 +213,20 @@ void main() {
       expect(rig.engine.sharingDefault, SharingDefault.share);
       expect(find.byType(SharingDefaultDialog), findsNothing);
       expect(find.text(l10n.sharingDefaultShare), findsOneWidget);
+    });
+
+    // WC-281: Lite has no pickup scan or live trip, so no such setting.
+    testWidgets('Lite: a trucker has no such row', (tester) async {
+      Environment.debugLiteOverride = true;
+      addTearDown(() => Environment.debugLiteOverride = null);
+      final rig = await EngineRig.signedIn();
+      await pumpSettings(tester, rig.engine);
+
+      expect(
+        find.byKey(const Key('settings_trip_location_tile')),
+        findsNothing,
+      );
+      expect(find.byKey(const Key('settings_clock_tile')), findsOneWidget);
     });
 
     testWidgets('a farmer or a buyer has no such row', (tester) async {
