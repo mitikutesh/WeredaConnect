@@ -27,6 +27,11 @@ jobs:
     name: Build & Deploy Website
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # WC-281: while the Lite release (branch release/lite) runs on dev, the repository variable
+    # DEV_AUTO_DEPLOY_PAUSED=true stops a push to main from deploying the full site over the Lite one.
+    # Only main is paused: release/lite deploys the website to dev on its own pushes. A manual run
+    # (workflow_dispatch) is never paused. Unset or any other value: as before.
+    if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' || vars.DEV_AUTO_DEPLOY_PAUSED != 'true' }}
     environment: ${{ github.event.inputs.environment || 'dev' }}
 
     permissions:
