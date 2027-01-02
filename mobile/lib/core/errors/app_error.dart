@@ -330,6 +330,11 @@ enum AppErrorCode {
   /// FUP-546: a rating refused because the order is not delivered yet
   /// (`RATING_FORBIDDEN`); it was not saved, and the phone removed its copy.
   ratingNotDelivered,
+
+  /// WC-281: a rating refused because the account reached the ratings it
+  /// may give in a day (`RATING_RATE_LIMITED`); it was not saved, and the
+  /// phone removed its copy.
+  ratingRateLimited,
   unknown,
 }
 
@@ -423,6 +428,9 @@ AppErrorCode mapErrorToCode(Object error) {
     SyncRejectedException(:final message)
         when isRatingNotDeliveredMessage(message) =>
       AppErrorCode.ratingNotDelivered,
+    SyncRejectedException(:final message)
+        when isRatingRateLimitedMessage(message) =>
+      AppErrorCode.ratingRateLimited,
     SyncRejectedException(:final message)
         when isReputationRestrictedMessage(message) =>
       AppErrorCode.reputationRestricted,
@@ -665,6 +673,7 @@ String localizeErrorCode(
     AppErrorCode.ratingNotDelivered => Environment.lite
         ? l10n.liteErrorRatingNotCompleted
         : l10n.errorRatingNotDelivered,
+    AppErrorCode.ratingRateLimited => l10n.errorRatingRateLimited,
     AppErrorCode.validation ||
     AppErrorCode.notFound ||
     AppErrorCode.server ||
@@ -709,6 +718,9 @@ AppErrorCode syncRejectionErrorCode({
   if (isRatingInDisputeMessage(message)) return AppErrorCode.ratingInDispute;
   if (isRatingNotDeliveredMessage(message)) {
     return AppErrorCode.ratingNotDelivered;
+  }
+  if (isRatingRateLimitedMessage(message)) {
+    return AppErrorCode.ratingRateLimited;
   }
   // The real reason for any entity and action: the account is under review.
   if (isFraudAccountHeldMessage(message)) return AppErrorCode.accountHeld;

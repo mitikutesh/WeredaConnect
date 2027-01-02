@@ -6904,6 +6904,10 @@ class AppLocalizationsOm extends AppLocalizations {
       'Sadarkeen hin olkaa\'amne: ajajni kun akka geejjibame hin galmoofne.';
 
   @override
+  String get errorRatingRateLimited =>
+      'Daangaa sadarkeessuu kan har\'aa irra geessaniittu. Sadarkeen keessan hin olkaa\'amne. Bor irra deebi\'aa yaalaa.';
+
+  @override
   String get liteRequests => 'Gaaffiiwwan';
 
   @override

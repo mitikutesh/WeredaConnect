@@ -6835,6 +6835,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Rating not saved: this order is not marked delivered.';
 
   @override
+  String get errorRatingRateLimited =>
+      'You have reached today\'s limit of ratings. Your rating was not saved. Try again tomorrow.';
+
+  @override
   String get liteRequests => 'Requests';
 
   @override

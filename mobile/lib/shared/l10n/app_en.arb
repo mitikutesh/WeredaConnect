@@ -5946,6 +5946,8 @@
   "@errorRatingInDispute": {"description": "FUP-546: a rating refused because the order is in dispute (RATING_FORBIDDEN). The phone removed its copy. am and om machine drafted, native review owed (FUP-645)."},
   "errorRatingNotDelivered": "Rating not saved: this order is not marked delivered.",
   "@errorRatingNotDelivered": {"description": "FUP-546: a rating refused because the order is not marked delivered (RATING_FORBIDDEN; the server sends the same text for a disputed or cancelled order, so it says nothing about later). The phone removed its copy. am and om machine drafted, native review owed (FUP-645)."},
+  "errorRatingRateLimited": "You have reached today's limit of ratings. Your rating was not saved. Try again tomorrow.",
+  "@errorRatingRateLimited": {"description": "WC-281: a rating refused because the account reached the ratings it may give in a day (RATING_RATE_LIMITED, lite-mode.md section 9). The phone removed its copy. am and om machine drafted, native review owed."},
   "liteRequests": "Requests",
   "@liteRequests": {"description": "Title of the Orders tab and list: a request is an order with no money. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed."},
   "liteRequest": "Request",

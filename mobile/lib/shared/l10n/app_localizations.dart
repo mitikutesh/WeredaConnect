@@ -11507,6 +11507,12 @@ abstract class AppLocalizations {
   /// **'Rating not saved: this order is not marked delivered.'**
   String get errorRatingNotDelivered;
 
+  /// WC-281: a rating refused because the account reached the ratings it may give in a day (RATING_RATE_LIMITED, lite-mode.md section 9). The phone removed its copy. am and om machine drafted, native review owed.
+  ///
+  /// In en, this message translates to:
+  /// **'You have reached today\'s limit of ratings. Your rating was not saved. Try again tomorrow.'**
+  String get errorRatingRateLimited;
+
   /// Title of the Orders tab and list: a request is an order with no money. Lite build only (WC-281, specs/contracts/lite-mode.md). am and om machine drafted, native review owed.
   ///
   /// In en, this message translates to:

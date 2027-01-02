@@ -119,6 +119,12 @@ void main() {
           'disbursing or settled).',
       l10n.errorRatingNotDelivered,
     ),
+    // WC-281 (lite-mode.md section 9): the rater's daily cap.
+    (
+      "RATING_RATE_LIMITED: You have reached today's limit of ratings. "
+          'Try again tomorrow.',
+      l10n.errorRatingRateLimited,
+    ),
   ]) {
     testWidgets('a refusal says why: $message', (tester) async {
       createThrows(SyncRejectedException(message));

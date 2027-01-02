@@ -3649,6 +3649,7 @@
   "errorDeliveryPartyNameMissingKept": "ማድረሱ ገና አልተፈጠረም፤ በዚህ ትዕዛዝ ላይ ያለ አንድ ሰው በመገለጫው ላይ ስም የለውም። በስልክዎ ላይ ተቀምጧል። ስሙ በመገለጫ፣ መገለጫ አርትዕ ውስጥ ከታከለ በኋላ እንደገና ሞክር የሚለውን ይንኩ።",
   "errorRatingInDispute": "ይህ ትዕዛዝ በክርክር ላይ ነው፣ ስለዚህ ደረጃ ሊሰጠው አይችልም። ደረጃዎ አልተቀመጠም።",
   "errorRatingNotDelivered": "ደረጃው አልተቀመጠም፤ ይህ ትዕዛዝ እንደደረሰ አልተመዘገበም።",
+  "errorRatingRateLimited": "የዛሬውን የደረጃ አሰጣጥ ገደብ ደርሰዋል። ደረጃዎ አልተቀመጠም። ነገ እንደገና ይሞክሩ።",
   "liteRequests": "ጥያቄዎች",
   "liteRequest": "ጥያቄ",
   "liteRequestCompleted": "ተጠናቋል",

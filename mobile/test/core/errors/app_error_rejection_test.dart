@@ -1821,6 +1821,40 @@ void main() {
       }
     });
 
+    // WC-281 (lite-mode.md section 9): the rater's daily cap.
+    test('RATING_RATE_LIMITED is a refused rating with its own words', () {
+      const limited = "RATING_RATE_LIMITED: You have reached today's limit "
+          'of ratings. Try again tomorrow.';
+      expect(isRatingRefusalMessage(limited), isTrue);
+      expect(isRatingRateLimitedMessage(limited), isTrue);
+      expect(isRatingRateLimitedMessage(dispute), isFalse);
+      expect(isRatingRateLimitedMessage(null), isFalse);
+      expect(isRatingInDisputeMessage(limited), isFalse);
+      expect(isRatingNotDeliveredMessage(limited), isFalse);
+      expect(
+        mapErrorToCode(const SyncRejectedException(limited)),
+        AppErrorCode.ratingRateLimited,
+      );
+      expect(
+        syncRejectionErrorCode(
+          entityType: 'rating',
+          action: 'create',
+          message: limited,
+        ),
+        AppErrorCode.ratingRateLimited,
+      );
+      final texts = <String>{};
+      for (final locale in ['en', 'am', 'om']) {
+        final l10n = lookupAppLocalizations(Locale(locale));
+        final text = localizeErrorCode(AppErrorCode.ratingRateLimited, l10n);
+        expect(text, l10n.errorRatingRateLimited, reason: locale);
+        expect(text, isNot(l10n.errorOccurred), reason: locale);
+        expect(text, isNot(l10n.errorRatingInDispute), reason: locale);
+        texts.add(text);
+      }
+      expect(texts, hasLength(3), reason: 'each language has its own text');
+    });
+
     test('web and phone say why, in en, am and om', () {
       for (final (message, code) in [
         (dispute, AppErrorCode.ratingInDispute),

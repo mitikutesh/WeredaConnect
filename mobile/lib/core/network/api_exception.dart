@@ -818,8 +818,21 @@ const String ratingForbiddenCode = 'RATING_FORBIDDEN';
 /// until the order moves on, so the rating is never resent, and the phone's
 /// copy is removed. The text only picks the words
 /// ([isRatingInDisputeMessage], [isRatingNotDeliveredMessage]).
+///
+/// WC-281 (lite-mode.md section 9): a create over the rater's daily cap
+/// ([ratingRateLimitedCode]) is settled the same way. The rating was not
+/// stored, so the phone's copy goes and the user rates again another day.
 bool isRatingRefusalMessage(String? message) =>
-    message != null && message.startsWith(ratingForbiddenCode);
+    message != null &&
+    (message.startsWith(ratingForbiddenCode) ||
+        message.startsWith(ratingRateLimitedCode));
+
+/// WC-281 (lite-mode.md section 9): sync rejection prefix of a rating create
+/// over the ratings one account may give in a UTC day.
+const String ratingRateLimitedCode = 'RATING_RATE_LIMITED';
+
+bool isRatingRateLimitedMessage(String? message) =>
+    message != null && message.startsWith(ratingRateLimitedCode);
 
 /// Whether a rating was refused because the order's money is in dispute
 /// (`RATING_FORBIDDEN: This order is in dispute and cannot be rated.`,
