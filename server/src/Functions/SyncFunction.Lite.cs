@@ -784,6 +784,12 @@ public partial class SyncFunction
         => $"MSG_NEW_CONVERSATION#{senderId}#{LiteDay(nowUtc)}";
 
     /// <summary>
+    /// Section 7 (1.1.3): the refusal of a first listing message to a suspended owner. <c>SYNC_VALIDATION</c>
+    /// is permanent on every client, like the refusal of a message to a deleted account.
+    /// </summary>
+    internal const string LiteOwnerUnavailableMessage = "SYNC_VALIDATION: This listing is no longer available.";
+
+    /// <summary>
     /// Section 5, after the context and both user rows passed: the recipient's block list
     /// (<c>MESSAGE_BLOCKED</c>) and the two day caps (<c>MESSAGE_RATE_LIMITED</c>). Null when the
     /// message may be stored. A message this sender already stored answers <c>duplicate</c> before any
@@ -822,6 +828,13 @@ public partial class SyncFunction
             opensConversation = existing.Count == 0;
             if (opensConversation)
             {
+                // Section 7 (1.1.3): a suspended owner gets no new conversation, as they get no request
+                // and no reveal. The text never says why. Threads that exist go on.
+                if (recipient.Suspended)
+                {
+                    return MessageError(operation, "error", LiteOwnerUnavailableMessage);
+                }
+
                 // Section 7 (1.1.2): an account held for review starts no new contact, as it sends no request.
                 if (await CallerRiskTierAsync(senderId) == RiskTier.Critical)
                 {

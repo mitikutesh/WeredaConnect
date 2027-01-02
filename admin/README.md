@@ -11,7 +11,11 @@ VITE_API_BASE_URL=https://vhhm8gh9c1.execute-api.eu-north-1.amazonaws.com
 VITE_COGNITO_ADMIN_USER_POOL_ID=eu-north-1_hSYkEt6nd
 VITE_COGNITO_ADMIN_CLIENT_ID=4dntti20l1if7jfutdskjdkrmm
 VITE_COGNITO_REGION=eu-north-1
+VITE_LITE=true
 ```
+
+`VITE_LITE=true` is for the Lite release that runs on dev (WC-281). Leave it out
+against a full-app API.
 
 Without this, login fails with a generic "Service temporarily unavailable"
 before any credential check (Vite bakes these in at build time).
@@ -45,9 +49,10 @@ Create a local `.env` (never committed) with:
 | `VITE_COGNITO_ADMIN_USER_POOL_ID` | `AdminUserPoolId` CloudFormation output | The **admin** pool — NOT the main `UserPoolId` |
 | `VITE_COGNITO_ADMIN_CLIENT_ID` | `AdminClientId` CloudFormation output | App client on the admin pool |
 | `VITE_COGNITO_REGION` | Stack region | dev: `eu-north-1` |
+| `VITE_LITE` | `true` for a Lite build (WC-281), unset otherwise | dev is the Lite release since 2026-12-27, so use `VITE_LITE=true` against the dev API. Without it the console shows the money pages (Escrows, Disputes, Payouts, Transactions, Revenue, Analytics), whose routes the Lite API answers with 404. Read in `src/lib/lite.ts` |
 
 CI/CD (`.github/workflows/deploy-admin.yml`) supplies these from GitHub Actions
-secrets. **Before merging changes that use `VITE_COGNITO_ADMIN_USER_POOL_ID`,
+secrets (and sets `VITE_LITE=true` for dev on the `release/lite` branch). **Before merging changes that use `VITE_COGNITO_ADMIN_USER_POOL_ID`,
 create the `COGNITO_ADMIN_USER_POOL_ID` secret** (value = the `AdminUserPoolId`
 stack output) in each deployment environment. The older `COGNITO_USER_POOL_ID`
 secret holds the main user pool ID and is no longer used by this app.

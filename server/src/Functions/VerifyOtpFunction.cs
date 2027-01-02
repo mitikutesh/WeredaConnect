@@ -130,6 +130,19 @@ public class VerifyOtpFunction
             return LambdaResponse.Error(rlError.HttpStatus, rlError.Code, rlError.Message, rlError.Field);
         }
 
+        // WC-281: this route checks a password, so it is under the login lockout too. Without
+        // it a wrong password here was counted nowhere (a guessing oracle beside /auth/login)
+        // and a locked account could still be tested, and on a confirmed one given tokens.
+        var lockCheck = await _rateLimitService.CheckLoginAllowedAsync(phone);
+        if (!lockCheck.IsSuccess)
+        {
+            var rlError = lockCheck.Error!;
+            AuditLogger.LogSecurity("OTP_LOGIN_LOCKED", correlationId: correlationId,
+                outcome: "blocked", sourceIp: sourceIp);
+            return LambdaResponse.Error(rlError.HttpStatus, rlError.Code, rlError.Message,
+                retryAfterSeconds: rlError.RetryAfterSeconds);
+        }
+
         // 1. The password comes first, before the code is consumed. Cognito checks the
         //    password even for an unconfirmed user: a correct one answers "not
         //    confirmed" (AUTH_016), a wrong one "not authorized" (AUTH_014). Without
@@ -142,6 +155,19 @@ public class VerifyOtpFunction
             var error = passwordCheck.Error;
             AuditLogger.LogSecurity("OTP_PASSWORD_REJECTED", detail: error.Code, correlationId: correlationId,
                 outcome: "failure", sourceIp: sourceIp);
+
+            // Count a wrong password like /auth/login does (credential failures only).
+            if (error.Code == "AUTH_014")
+            {
+                var failCount = await _rateLimitService.RecordFailedLoginAsync(phone);
+                if (failCount >= RateLimitService.MaxLoginFailures)
+                {
+                    return LambdaResponse.Error(403, "AUTH_015",
+                        "Account locked due to too many failed attempts.",
+                        retryAfterSeconds: RateLimitService.LoginLockoutSeconds);
+                }
+            }
+
             return LambdaResponse.Error(error.HttpStatus, error.Code, error.Message, error.Field);
         }
 
@@ -165,8 +191,19 @@ public class VerifyOtpFunction
             return LambdaResponse.Error(404, "AUTH_013", "User profile not found. Please register again.");
         }
 
+        // ACC-02, as in login: a deleted account, or one whose Cognito user is still being
+        // deleted, answers like a wrong password and gets no tokens.
+        if (user.DeletionState is AccountDeletionPolicy.CognitoPending or AccountDeletionPolicy.Completed)
+        {
+            AuditLogger.LogSecurity("OTP_LOGIN_BLOCKED", userId: user.UserId, detail: "deleted",
+                correlationId: correlationId, outcome: "failure", sourceIp: sourceIp);
+            return LambdaResponse.Error(401, "AUTH_014", "Invalid phone number or password.");
+        }
+
         if (user.Suspended)
         {
+            AuditLogger.LogSecurity("OTP_LOGIN_BLOCKED", userId: user.UserId, detail: "suspended",
+                correlationId: correlationId, outcome: "failure", sourceIp: sourceIp);
             return LambdaResponse.Error(403, "AUTH_025",
                 "This account has been suspended. Please contact support.");
         }
@@ -220,6 +257,9 @@ public class VerifyOtpFunction
                 detail: error.Code, correlationId: correlationId, outcome: "failure", sourceIp: sourceIp);
             return LambdaResponse.Error(error.HttpStatus, error.Code, error.Message, error.Field);
         }
+
+        // The password and the code were both right: clear the failed-login count, as login does.
+        await _rateLimitService.ResetLoginAttemptsAsync(phone);
 
         var tokens = login.Value!;
         AuditLogger.LogSecurity("OTP_VERIFIED", userId: user.UserId, correlationId: correlationId,

@@ -113,9 +113,31 @@ public sealed class RateLimitService : IRateLimitService
         await _repository.IncrementAsync(key, RegistrationWindowSeconds);
     }
 
-    public async Task<AuthResult<bool>> CheckOtpAttemptAllowedAsync(string phoneNumber)
+    public Task<AuthResult<bool>> CheckOtpAttemptAllowedAsync(string phoneNumber)
+        => CheckCodeAttemptAllowedAsync($"OTP#{phoneNumber}",
+            "Maximum OTP verification attempts exceeded. Please request a new OTP.", "otpCode");
+
+    public async Task RecordFailedOtpAttemptAsync(string phoneNumber)
     {
         var key = $"OTP#{phoneNumber}";
+        await _repository.IncrementAsync(key, OtpWindowSeconds);
+    }
+
+    // WC-281: password reset counts its wrong codes under its own key. They used to share
+    // OTP#{phone} with verify-otp, so three wrong reset codes from anyone (no login needed)
+    // refused the owner's registration code for the window.
+    public Task<AuthResult<bool>> CheckResetAttemptAllowedAsync(string phoneNumber)
+        => CheckCodeAttemptAllowedAsync($"RESET#{phoneNumber}",
+            "Maximum verification attempts exceeded. Please request a new code.", "confirmationCode");
+
+    public async Task RecordFailedResetAttemptAsync(string phoneNumber)
+    {
+        var key = $"RESET#{phoneNumber}";
+        await _repository.IncrementAsync(key, OtpWindowSeconds);
+    }
+
+    private async Task<AuthResult<bool>> CheckCodeAttemptAllowedAsync(string key, string message, string field)
+    {
         var entry = await _repository.GetAsync(key);
 
         if (entry == null)
@@ -124,7 +146,7 @@ public sealed class RateLimitService : IRateLimitService
         }
 
         // Reset when the window has elapsed. DynamoDB TTL deletion is best-effort
-        // (can lag by up to 48h), so we cannot rely on the item disappearing —
+        // (can lag by up to 48h), so we cannot rely on the item disappearing:
         // enforce the window in code or the count accumulates across windows.
         if (IsWindowExpired(entry))
         {
@@ -134,17 +156,10 @@ public sealed class RateLimitService : IRateLimitService
 
         if (entry.Count >= MaxOtpAttempts)
         {
-            return AuthResult<bool>.Failure(400, "AUTH_012",
-                "Maximum OTP verification attempts exceeded. Please request a new OTP.", "otpCode");
+            return AuthResult<bool>.Failure(400, "AUTH_012", message, field);
         }
 
         return AuthResult<bool>.Success(true);
-    }
-
-    public async Task RecordFailedOtpAttemptAsync(string phoneNumber)
-    {
-        var key = $"OTP#{phoneNumber}";
-        await _repository.IncrementAsync(key, OtpWindowSeconds);
     }
 
     public async Task ResetOtpAttemptsAsync(string phoneNumber)

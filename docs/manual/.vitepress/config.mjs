@@ -41,12 +41,14 @@ export default defineConfig({
       { text: "Administrator", link: "/admin/" },
       { text: "User manual", link: "/user/" },
       { text: "API", link: "/api/" },
+      { text: "Lite", link: "/lite/" },
     ],
     sidebar: {
       "/admin/": [
         { text: "Administrator manual", items: [{ text: "Contents", link: "/admin/" }, ...chapters("admin")] },
       ],
       "/user/": [{ text: "User manual", items: [{ text: "Contents", link: "/user/" }, ...chapters("user")] }],
+      "/lite/": [{ text: "Lite manual", items: [{ text: "Contents", link: "/lite/" }, ...chapters("lite")] }],
       "/api/": [
         {
           text: "API reference",

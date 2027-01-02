@@ -120,8 +120,10 @@ public class RatingFunction
         {
             rateeRole = null;
         }
-        else if (rateeRole is not ("farmer" or "trucker"))
+        else if (rateeRole is not ("farmer" or "trucker")
+                 && !(rateeRole == "buyer" && rateeId == authenticatedUserId))
         {
+            // WC-281: `buyer` only for the caller's own ratings (Lite: a farmer rates the buyer).
             return LambdaResponse.Error(400, "RATING_VALIDATION", "rateeRole must be farmer or trucker.");
         }
 
@@ -152,6 +154,20 @@ public class RatingFunction
             if (_reputation != null)
             {
                 ratee = await _reputation.ReadAsync(rateeId, withEvents: false);
+
+                // WC-281 (Lite: a farmer rates the buyer): the ratings a buyer received are
+                // read by that buyer only. Another buyer gets the empty answer of the read
+                // rules ("a buyer ratee answers a buyer with an empty list"), not the rows
+                // with the farmers, orders and comments of someone else.
+                if (ratee != null && IsBuyer(ratee.User.Role) && rateeId != authenticatedUserId)
+                {
+                    return LambdaResponse.Ok(new GetRatingsResponse
+                    {
+                        Ratings = new List<RatingDto>(),
+                        Summary = new RatingSummaryDto { Average = 0.0, Count = 0 }
+                    }, AppJsonContext.Default.GetRatingsResponse);
+                }
+
                 if (ratee == null || !IsParty(ratee.User.Role) || !string.IsNullOrEmpty(ratee.User.DeletionState))
                 {
                     // No users row under this id (an unknown id, or a legacy account whose row sits
@@ -169,10 +185,23 @@ public class RatingFunction
             // With a role filter DynamoDB applies the limit before the filter, so one Query can
             // come back short or empty with more behind it (a ratee rated in two roles): fill the
             // page and look one row ahead, as the other lists do. Without a filter, the 1.1.0 read.
-            var queryResult = rateeRole == null
+            //
+            // WC-281: the "only that buyer reads a buyer's received ratings" rule is also held on
+            // the rows themselves, because the users row can be missing (no users table wired, or
+            // a legacy account whose row sits under another id). For someone else's id with no
+            // role decided, the read and the walk leave out every rating received as a buyer.
+            var queryRole = rateeRole;
+            Func<Dictionary<string, object>, bool>? keep = null;
+            if (rateeId != authenticatedUserId)
+            {
+                queryRole ??= RatingRepository.ExceptBuyerRole;
+                keep = row => !IsBuyer(GetString(row, "rateeRole"));
+            }
+
+            var queryResult = queryRole == null
                 ? await _ratingRepo.QueryByRateeAsync(rateeId, limit, exclusiveStartKey)
                 : await PageFill.ReadAsync(
-                    (count, key) => _ratingRepo.QueryByRateeAsync(rateeId, count, key, rateeRole), limit, exclusiveStartKey);
+                    (count, key) => _ratingRepo.QueryByRateeAsync(rateeId, count, key, queryRole), limit, exclusiveStartKey, keep);
             var ratings = queryResult.Items.Select(MapToRatingDto).ToList();
 
             // Summary source: the users row when the role asked for is the current one and the sum
@@ -187,7 +216,7 @@ public class RatingFunction
             }
             else
             {
-                (average, count) = await _ratingRepo.GetSummaryAsync(rateeId, rateeRole);
+                (average, count) = await _ratingRepo.GetSummaryAsync(rateeId, queryRole);
             }
 
             string? nextTokenResponse = null;
@@ -241,7 +270,7 @@ public class RatingFunction
         try
         {
             // rating-api.md 1.2.0 "Read rules": a buyer reads a rating of a farmer or trucker, a
-            // farmer or trucker only one they received. Anyone else is refused before the read.
+            // farmer or trucker only one they received or gave. Anyone else is refused before the read.
             var callerRole = AuthHelper.GetClaim(request, "custom:role");
             if (!IsBuyer(callerRole) && !IsParty(callerRole))
             {
@@ -249,15 +278,22 @@ public class RatingFunction
             }
 
             var rating = await _ratingRepo.GetByIdAsync(ratingId);
+
+            // WC-281: the two sides of a rating always read it. In Lite a farmer rates the
+            // buyer, so the rater can be a farmer (the app's "already rated" check reads the
+            // rating it wrote) and the ratee a buyer; both were refused before.
+            var isOwn = rating != null
+                && (GetString(rating, "rateeId") == authenticatedUserId
+                    || GetString(rating, "raterId") == authenticatedUserId);
             if (IsParty(callerRole))
             {
                 // The same answer for a rating of someone else and for no rating at all.
-                if (rating == null || GetString(rating, "rateeId") != authenticatedUserId)
+                if (!isOwn)
                 {
                     return Forbidden();
                 }
             }
-            else if (rating != null && !IsParty(GetString(rating, "rateeRole")))
+            else if (rating != null && !isOwn && !IsParty(GetString(rating, "rateeRole")))
             {
                 return Forbidden();
             }

@@ -7,14 +7,18 @@
 **Status:** R4 COMPLETE. **HS-1 (encryption foundation) COMPLETE** — AAD, prefix + fail-closed, key-integrity HMAC, legacy-flag CI guardrail all live in main. HS-2 (repository wiring) is the next sprint. May security review's 7-sprint roadmap continues — see `specs/features/isar-hardening/`.
 **Latest Commit:** 016652a - Merge pull request #22 from mitikutesh/hs1/s1-04-legacy-plaintext-guardrail
 
-### Lite release (owner decision 2026-12-25, branch `release/lite`, this branch only)
+### Lite release (WC-281, owner decision 2026-12-25, branch `release/lite`, this branch only)
 
 This branch carries a reduced release. It overrides "Fund first" below for Lite only; `main` keeps the full product.
+
+- **Status (2027-01-01): live on the dev environment since 2026-12-27** (PR #573 the release, PR #576 the deploy on every commit). A commit on `release/lite` deploys the server, the web app and the admin to dev. Main's dev auto-deploy is paused: the repository variable `DEV_AUTO_DEPLOY_PAUSED` is `true` since 2026-12-27. The website still deploys from `main`. How to give dev back to the full app: `.ai/deployment.md`, "Going back to the full app on dev". Manual: `docs/manual/lite/`. Contract: `specs/contracts/lite-mode.md` 1.1.4.
+- **Audit of 2027-01-01:** every feature was checked against the contract and the docs. The fixes are on the `lite/audit-*` branches; what stays open is in `TASK.md`, "Lite release (WC-281)", LITE-01 to LITE-21.
 
 - **What:** no Fayda, no escrow, no Telebirr, no commission. Farmers list crops, truckers list trips, buyers see all and keep intent matching. A buyer sends a request (an order with no money), then calls or chats. The platform holds nothing.
 - **How:** server flags (`PAYMENTS_ENABLED=false`, `FAYDA_REQUIRED=false`, `COMMITMENTS_ENABLED=false`), client define `LITE=true`, money and Fayda Lambdas not deployed. Code is switched off, not deleted. Contract: `specs/contracts/lite-mode.md`.
 - **Decisions:** keep the SMS code at registration; a buyer may call or chat from any listing through a rate-limited reveal call; only buyers start contact; deliveries, QR and live trip hidden; trips are contact-only (no booking, truckers not rated); accepting a request reserves no stock; trucker licence scan dropped; runs on the dev environment; same app id and signing key so the full app can later install over it; lite users move to the full app at release (method not decided).
-- **Open:** is Lite on dev a tester trial or open to real users (real users need SMS out of sandbox, the fixed OTP code off, a backup, and main's dev auto-deploy paused). A lawyer's view on the "no responsibility" wording (Proclamation 1205/2020, see `reports/`).
+- **Open owner decisions (rows in `TASK.md`):** tester trial or real users (LITE-01: dev sends no SMS and accepts the fixed code `123456`, so today it can only be a trial; real users need SMS out of the sandbox, the fixed code off and a backup); a global SMS cost cap (LITE-02); how Lite users move to the full app (LITE-03); ratings between accounts that only proved a phone (LITE-04); the AI fraud reviewer on Lite dev (LITE-18).
+- **Owed:** native review of the am and om texts (LITE-05); a lawyer's view on the "no responsibility" wording, Proclamation 1205/2020 (LITE-06; no report on it is in the repository); a real device with a real SMS and device notifications (LITE-07); a Lite Android build path (LITE-08); the Lite simulation in CI (LITE-09); BUG-L01, L02, L06 (LITE-10); the committed dev admin password (LITE-11); the shared farmer test user held by the fraud tier since the audit, to be cleared by an admin in Fraud Review (LITE-12); Dependabot alerts and secret scanning off (LITE-13).
 - **Branching:** work lands by `lite/<scope>-<desc>` PRs into `release/lite`; `main` is merged in weekly (`.ai/workflows.md`).
 
 ### Next up: Three-party escrow, commitments and reputation (design approved 2026-09-30, P0 in progress)

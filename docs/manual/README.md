@@ -7,6 +7,11 @@ Source of the administrator manual, the user manual and the API reference. Every
 | `admin/` | Platform administrators and operators | Admin console, Manual page (served by the admin API behind admin sign-in, never bundled into the public console JavaScript) |
 | `user/` | Farmers, truckers, buyers | Mobile app, Profile > Help (bundled in the app, works offline) |
 | `api/` | Developers, integrators, administrators | `openapi.yaml` (Swagger UI on the local site); endpoint tables also appear in the admin console |
+| `lite/` | Users, administrators and developers of the Lite release (`release/lite`, WC-281) | Repository and local site only. The Lite app hides Help and the Lite console hides Manual, so neither shows these guides yet |
+
+## Lite release
+
+`admin/`, `user/` and `api/` describe the full app and are left as they are while the Lite release runs (`specs/contracts/lite-mode.md`, "Overrides"). One exception: the admin routes and pages the 2027-01-01 audit changed (listing takedown, the users list, the money routes' `404`, `verify`) carry a Lite note in `admin/`, `api/parts/admin.yaml` and `api/openapi.yaml`; after editing those, run the build commands below. What is true in a Lite build is in [`lite/`](./lite/index.md): the [user guide](./lite/01-user-guide.md), the [admin guide](./lite/02-admin-guide.md) and the [API differences](./lite/03-api-differences.md). A change to Lite behaviour updates the matching Lite guide in the same pull request. The Lite guides are not copied into the app or compiled into the admin API, so no build command is needed after editing them.
 
 ## Commands
 

@@ -142,7 +142,7 @@ public class PasswordResetFunction
         if (!result.IsSuccess)
         {
             var error = result.Error!;
-            await _rateLimitService.RecordFailedOtpAttemptAsync(fpRequest.PhoneNumber);
+            await _rateLimitService.RecordFailedResetAttemptAsync(fpRequest.PhoneNumber);
             AuditLogger.LogSecurity("FORGOT_PASSWORD",
                 correlationId: correlationId, detail: error.Code,
                 outcome: "failure", sourceIp: sourceIp);
@@ -257,7 +257,7 @@ public class PasswordResetFunction
             // infrastructure errors do not burn the OTP budget.
             if (error.Code is CodeMismatchCode or CodeExpiredCode or UserNotFoundCode)
             {
-                await _rateLimitService.RecordFailedOtpAttemptAsync(rpRequest.PhoneNumber);
+                await _rateLimitService.RecordFailedResetAttemptAsync(rpRequest.PhoneNumber);
             }
             AuditLogger.LogSecurity("PASSWORD_RESET_FAILED",
                 correlationId: correlationId, detail: error.Code,
@@ -290,7 +290,7 @@ public class PasswordResetFunction
     private async Task<APIGatewayProxyResponse?> EnforceOtpRateLimitAsync(
         string phone, string auditAction, string correlationId, string? sourceIp)
     {
-        var check = await _rateLimitService.CheckOtpAttemptAllowedAsync(phone);
+        var check = await _rateLimitService.CheckResetAttemptAllowedAsync(phone);
         if (check.IsSuccess)
         {
             return null;

@@ -302,6 +302,12 @@ public sealed record FraudActionResponse
     public bool? SessionsEnded { get; init; }
 
     /// <summary>
+    /// reject in Lite (WC-281): true when the suspension could not be copied onto the user's listings, so
+    /// they are still in the buyers' browse until the admin hides them from the user page. Absent otherwise.
+    /// </summary>
+    public bool? ListingsLeft { get; init; }
+
+    /// <summary>
     /// reject: the user's escrows that are still open (<c>escrowed</c>, <c>disputed</c>,
     /// <c>dispute_resolved</c>, <c>held</c>), read-only. Nothing is held by the action; the next settlement
     /// sweep holds each one that comes due.
@@ -428,6 +434,12 @@ public sealed record UserActionResponse
     public required string Status { get; init; }
     public required string UpdatedAt { get; init; }
     public string? Message { get; init; }
+
+    /// <summary>
+    /// Lite (WC-281): true when a suspend or unsuspend stands but could not be copied onto the user's
+    /// listings, so the admin app warns and offers the same action again. Absent otherwise.
+    /// </summary>
+    public bool? ListingsLeft { get; init; }
 }
 
 // ──────────────────────────────────────────────

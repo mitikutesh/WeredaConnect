@@ -1024,11 +1024,14 @@ public partial class SyncFunctionTests
             Arg.Any<string>(), Arg.Any<Dictionary<string, object>>(), Arg.Any<int>());
     }
 
+    // WC-281: the "future" value is built from the clock. A fixed date such as 2027-01-01
+    // stops being in the future on that day and the test then fails for no code reason.
     [Theory]
-    [InlineData("2027-01-01T00:00:00Z")]
-    [InlineData("2099-06-30T12:00:00.000")]
-    public async Task CropUpdate_FutureCreatedAt_ReturnsValidationErrorAndDoesNotWrite(string createdAt)
+    [InlineData("yyyy-MM-ddTHH:mm:ssZ")]
+    [InlineData("yyyy-MM-ddTHH:mm:ss.fff")]
+    public async Task CropUpdate_FutureCreatedAt_ReturnsValidationErrorAndDoesNotWrite(string format)
     {
+        var createdAt = DateTime.UtcNow.AddDays(30).ToString(format, System.Globalization.CultureInfo.InvariantCulture);
         StubOwnedCrop();
         var op = MakeCropUpdateOp(new Dictionary<string, object>
         {
@@ -1117,7 +1120,8 @@ public partial class SyncFunctionTests
     public async Task CropCreate_FutureCreatedAt_ReturnsValidationError()
     {
         var op = MakeCropCreateOp();
-        op.Data!["createdAt"] = "2027-01-01T00:00:00Z";
+        op.Data!["createdAt"] = DateTime.UtcNow.AddDays(30).ToString(
+            "yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
         var request = MakeAuthenticatedRequest(MakeSyncRequest(op), "farmer-001", "farmer");
         var response = await _function.FunctionHandler(request, _context);
 
@@ -1759,6 +1763,128 @@ public partial class SyncFunctionTests
         Action = "update",
         Data = data
     };
+
+    // --- WC-281: trip numbers are finite numbers, listing texts are bounded ---
+
+    [Theory]
+    [InlineData("capacity", "NaN")]
+    [InlineData("capacity", "Infinity")]
+    [InlineData("capacity", "abc")]
+    [InlineData("pricePerQuintal", "NaN")]
+    [InlineData("pricePerQuintal", "-Infinity")]
+    [InlineData("pricePerQuintal", "free")]
+    public async Task TripCreate_NonFiniteOrNonNumericNumber_ReturnsValidationErrorAndDoesNotWrite(
+        string field, string value)
+    {
+        var op = MakeTripCreateOp(dataOverrides: new Dictionary<string, object> { { field, value } });
+        var response = await _function.FunctionHandler(
+            MakeAuthenticatedRequest(MakeSyncRequest(op), "trucker-001", "trucker"), _context);
+
+        Assert.Contains($"TRIP_VALIDATION: {field} is required and must be a number.", response.Body);
+        await _mockDynamoDb.DidNotReceive().PutItemAsync(Arg.Any<PutItemRequest>());
+    }
+
+    [Theory]
+    [InlineData("capacity", "NaN")]
+    [InlineData("capacity", "abc")]
+    [InlineData("pricePerQuintal", "NaN")]
+    [InlineData("pricePerQuintal", "free")]
+    public async Task TripUpdate_NonFiniteOrNonNumericNumber_ReturnsValidationErrorAndDoesNotWrite(
+        string field, string value)
+    {
+        SetupExistingTrip("trip-001", "trucker-001", "open", 1,
+            departureDate: DateTime.UtcNow.AddDays(3).ToString("o"));
+
+        var response = await _function.FunctionHandler(
+            MakeAuthenticatedRequest(MakeSyncRequest(MakeTripUpdateOp(new Dictionary<string, object>
+            {
+                { field, value }, { "version", 1 }
+            }))), _context);
+
+        Assert.Contains($"TRIP_VALIDATION: {field} must be a number.", response.Body);
+        await _mockDynamoDb.DidNotReceive().UpdateItemAsync(Arg.Any<UpdateItemRequest>());
+    }
+
+    [Theory]
+    [InlineData("vehiclePlate", 31)]
+    [InlineData("vehicleDescription", 501)]
+    [InlineData("matchedListings", 4001)]
+    public async Task TripCreate_OverLongVehicleText_ReturnsValidationErrorAndDoesNotWrite(string field, int length)
+    {
+        // Spaced letters, so the phone number screen has nothing to say.
+        var op = MakeTripCreateOp(dataOverrides: new Dictionary<string, object> { { field, new string('x', length) } });
+        var response = await _function.FunctionHandler(
+            MakeAuthenticatedRequest(MakeSyncRequest(op), "trucker-001", "trucker"), _context);
+
+        Assert.Contains($"TRIP_VALIDATION: {field} must not exceed {length - 1} characters.", response.Body);
+        await _mockDynamoDb.DidNotReceive().PutItemAsync(Arg.Any<PutItemRequest>());
+    }
+
+    [Theory]
+    [InlineData("vehiclePlate", 31)]
+    [InlineData("vehicleDescription", 501)]
+    [InlineData("matchedListings", 4001)]
+    public async Task TripUpdate_OverLongVehicleText_ReturnsValidationErrorAndDoesNotWrite(string field, int length)
+    {
+        SetupExistingTrip("trip-001", "trucker-001", "open", 1,
+            departureDate: DateTime.UtcNow.AddDays(3).ToString("o"));
+
+        var response = await _function.FunctionHandler(
+            MakeAuthenticatedRequest(MakeSyncRequest(MakeTripUpdateOp(new Dictionary<string, object>
+            {
+                { field, new string('x', length) }, { "version", 1 }
+            }))), _context);
+
+        Assert.Contains($"TRIP_VALIDATION: {field} must not exceed {length - 1} characters.", response.Body);
+        await _mockDynamoDb.DidNotReceive().UpdateItemAsync(Arg.Any<UpdateItemRequest>());
+    }
+
+    [Fact]
+    public async Task TripCreate_VehicleTextAtTheLimit_IsAccepted()
+    {
+        var op = MakeTripCreateOp(dataOverrides: new Dictionary<string, object>
+        {
+            { "vehiclePlate", new string('x', 30) }, { "vehicleDescription", new string('x', 500) }
+        });
+        var response = await _function.FunctionHandler(
+            MakeAuthenticatedRequest(MakeSyncRequest(op), "trucker-001", "trucker"), _context);
+
+        Assert.DoesNotContain("TRIP_VALIDATION", response.Body);
+    }
+
+    [Theory]
+    [InlineData("locationName", 101)]
+    [InlineData("listingId", 101)]
+    [InlineData("audioNoteRef", 501)]
+    public async Task CropCreate_OverLongText_ReturnsValidationErrorAndDoesNotWrite(string field, int length)
+    {
+        var op = MakeCropCreateOp();
+        op.Data![field] = new string('x', length);
+        var response = await _function.FunctionHandler(
+            MakeAuthenticatedRequest(MakeSyncRequest(op), "farmer-001", "farmer"), _context);
+
+        Assert.Contains($"CROP_VALIDATION: {field} must not exceed {length - 1} characters.", response.Body);
+        await _mockCropRepo.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
+    }
+
+    [Theory]
+    [InlineData("locationName", 101)]
+    [InlineData("listingId", 101)]
+    [InlineData("audioNoteRef", 501)]
+    public async Task CropUpdate_OverLongText_ReturnsValidationErrorAndDoesNotWrite(string field, int length)
+    {
+        StubOwnedCrop();
+        var op = MakeCropUpdateOp(new Dictionary<string, object>
+        {
+            { field, new string('x', length) }, { "version", 1 }
+        });
+        var response = await _function.FunctionHandler(
+            MakeAuthenticatedRequest(MakeSyncRequest(op), "farmer-001", "farmer"), _context);
+
+        Assert.Contains($"CROP_VALIDATION: {field} must not exceed {length - 1} characters.", response.Body);
+        await _mockCropRepo.DidNotReceive().UpdateAsync(
+            Arg.Any<string>(), Arg.Any<Dictionary<string, object>>(), Arg.Any<int>());
+    }
 
     [Fact]
     public async Task TripUpdate_PastDepartureDate_ReturnsValidationErrorAndDoesNotWrite()
