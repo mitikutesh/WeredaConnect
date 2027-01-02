@@ -827,11 +827,11 @@ Auth: GitHub OIDC → AWS STS AssumeRoleWithWebIdentity (no stored credentials).
 
 ### Pausing the dev auto-deploy (WC-281)
 
-`deploy-server.yml`, `deploy-webapp.yml` and `deploy-admin.yml` deploy to dev on every push to `main`.
-While another branch owns dev (the Lite release on `release/lite`), set the repository variable
-`DEV_AUTO_DEPLOY_PAUSED` to `true`: the deploy job of those three workflows is then skipped for a push
-to `main`. Only main is paused. On `release/lite` the same three workflows deploy to dev on a push to
-that branch, as they do on main for the full app.
+`deploy-server.yml`, `deploy-webapp.yml`, `deploy-admin.yml` and `deploy-website.yml` deploy to dev on
+every push to `main` that touches their paths. While another branch owns dev (the Lite release on
+`release/lite`), set the repository variable `DEV_AUTO_DEPLOY_PAUSED` to `true`: the deploy job of
+those four workflows is then skipped for a push to `main`. Only main is paused. On `release/lite` the
+same four workflows deploy to dev on a push to that branch, as they do on main for the full app.
 A manual run (workflow_dispatch) is never paused, so staging and prod deploys work as before, and so
 does a deliberate dev deploy.
 
@@ -841,8 +841,8 @@ gh variable delete DEV_AUTO_DEPLOY_PAUSED             # resume
 ```
 
 It must be a repository variable, not an environment one: a job's `if` is evaluated before its
-environment is loaded. After resuming, run the three workflows once by hand, because the pushes
-that were skipped are not replayed. `deploy-website.yml` is not paused (the website is not part of dev's app).
+environment is loaded. After resuming, run the four workflows once by hand, because the pushes
+that were skipped are not replayed.
 
 ### CI deploy role trust (FUP-31)
 
