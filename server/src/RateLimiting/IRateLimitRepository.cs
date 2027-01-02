@@ -20,6 +20,20 @@ public interface IRateLimitRepository
     Task<int> IncrementAsync(string key, int ttlSeconds);
 
     /// <summary>
+    /// Atomically add one to the counter only while it is below <paramref name="limit"/>
+    /// (one conditional update, so parallel callers can never take it past the limit).
+    /// Returns false, and changes nothing, when the counter already reached the limit.
+    /// The TTL is anchored to the first increment, as in <see cref="IncrementAsync"/>.
+    /// </summary>
+    Task<bool> TryIncrementBelowAsync(string key, int limit, int ttlSeconds);
+
+    /// <summary>
+    /// Give back one unit taken with <see cref="TryIncrementBelowAsync"/> (the counted action
+    /// did not happen). Never takes the counter below zero; a missing row is left alone.
+    /// </summary>
+    Task DecrementAsync(string key);
+
+    /// <summary>
     /// Set a lockout on a key with a specific unlock time.
     /// </summary>
     Task SetLockAsync(string key, string lockedUntil, int ttlSeconds);

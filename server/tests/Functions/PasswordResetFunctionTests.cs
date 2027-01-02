@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Amazon.Lambda.APIGatewayEvents;
 using Amazon.Lambda.TestUtilities;
+using FluentAssertions;
 using NSubstitute;
 using WeredaConnect.Server.Functions;
 using WeredaConnect.Server.Models;
@@ -456,5 +457,87 @@ public class PasswordResetFunctionTests
 
         Assert.Equal(429, response.StatusCode);
         await _mockAuth.DidNotReceive().ConfirmForgotPasswordAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    // ─── ForgotPassword: the daily SMS ceiling (WC-281) ─────────────────────
+
+    private (PasswordResetFunction Function, ISmsDailyCap Cap) WithSmsCap(bool reserved)
+    {
+        var cap = Substitute.For<ISmsDailyCap>();
+        cap.TryReserveAsync().Returns(reserved);
+        return (new PasswordResetFunction(_mockAuth, _mockRateLimit, cap), cap);
+    }
+
+    private static APIGatewayProxyRequest Forgot() => MakeRequest("/auth/forgot-password",
+        new ForgotPasswordRequest { PhoneNumber = "+251912345678" });
+
+    [Fact]
+    public async Task ForgotPassword_AtTheSmsCeiling_AsksCognitoForNothing_AndAnswersTheUniform200()
+    {
+        var (function, cap) = WithSmsCap(reserved: false);
+
+        var response = await function.FunctionHandler(Forgot(), _context);
+
+        Assert.Equal(200, response.StatusCode);
+        Assert.Contains("If this number is registered", response.Body);
+        await _mockAuth.DidNotReceive().ForgotPasswordAsync(Arg.Any<string>());
+        await cap.DidNotReceive().ReleaseAsync();
+    }
+
+    [Fact]
+    public async Task ForgotPassword_AtTheSmsCeiling_AnswersARegisteredAndAnUnknownPhoneAlike()
+    {
+        _mockAuth.ForgotPasswordAsync(Arg.Any<string>())
+            .Returns(AuthResult<string>.Failure(404, "AUTH_013", "User not found.", "phoneNumber"));
+        var (open, _) = WithSmsCap(reserved: true);
+        var (capped, _) = WithSmsCap(reserved: false);
+
+        var unknown = await open.FunctionHandler(Forgot(), _context);
+        var atCeiling = await capped.FunctionHandler(Forgot(), _context);
+
+        Assert.Equal(unknown.StatusCode, atCeiling.StatusCode);
+        Assert.Equal(unknown.Body, atCeiling.Body);
+    }
+
+    [Fact]
+    public async Task ForgotPassword_UnderTheSmsCeiling_TakesOneUnit_AndKeepsItWhenTheCodeIsSent()
+    {
+        _mockAuth.ForgotPasswordAsync(Arg.Any<string>()).Returns(AuthResult<string>.Success("SMS"));
+        var (function, cap) = WithSmsCap(reserved: true);
+
+        var response = await function.FunctionHandler(Forgot(), _context);
+
+        Assert.Equal(200, response.StatusCode);
+        await cap.Received(1).TryReserveAsync();
+        await cap.DidNotReceive().ReleaseAsync();
+        await _mockAuth.Received(1).ForgotPasswordAsync("+251912345678");
+    }
+
+    [Theory]
+    [InlineData(404, "AUTH_013")]
+    [InlineData(429, "AUTH_006")]
+    [InlineData(503, "AUTH_008")]
+    public async Task ForgotPassword_WhenCognitoSendsNoCode_GivesTheUnitBack(int status, string code)
+    {
+        _mockAuth.ForgotPasswordAsync(Arg.Any<string>())
+            .Returns(AuthResult<string>.Failure(status, code, "no code sent"));
+        var (function, cap) = WithSmsCap(reserved: true);
+
+        await function.FunctionHandler(Forgot(), _context);
+
+        await cap.Received(1).ReleaseAsync();
+    }
+
+    [Fact]
+    public async Task ForgotPassword_RefusedByAnEarlierLimit_TakesNoUnit()
+    {
+        _mockRateLimit.CheckIpAllowedAsync(Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>())
+            .Returns(AuthResult<bool>.Failure(429, "AUTH_006", "Too many requests from this network."));
+        var (function, cap) = WithSmsCap(reserved: true);
+
+        var response = await function.FunctionHandler(Forgot(), _context);
+
+        Assert.Equal(429, response.StatusCode);
+        cap.ReceivedCalls().Should().BeEmpty();
     }
 }

@@ -291,4 +291,54 @@ public class RateLimitRepositoryTests
         var mockDb = Substitute.For<IAmazonDynamoDB>();
         Assert.Throws<ArgumentNullException>(() => new RateLimitRepository(mockDb, null!));
     }
+
+    // --- TryIncrementBelowAsync / DecrementAsync (WC-281) ---
+
+    [Fact]
+    public async Task TryIncrementBelowAsync_UnderTheLimit_AddsOneInAConditionalUpdate()
+    {
+        UpdateItemRequest? sent = null;
+        _mockDynamoDb.UpdateItemAsync(Arg.Do<UpdateItemRequest>(r => sent = r), Arg.Any<CancellationToken>())
+            .Returns(new UpdateItemResponse());
+
+        var taken = await _repository.TryIncrementBelowAsync("SMS_DAY#2027-01-02", 500, 172800);
+
+        Assert.True(taken);
+        Assert.NotNull(sent);
+        Assert.Equal(TableName, sent!.TableName);
+        Assert.Equal("SMS_DAY#2027-01-02", sent.Key["pk"].S);
+        Assert.Equal("attribute_not_exists(#count) OR #count < :limit", sent.ConditionExpression);
+        Assert.Equal("500", sent.ExpressionAttributeValues[":limit"].N);
+        Assert.Equal("1", sent.ExpressionAttributeValues[":inc"].N);
+        Assert.Equal("count", sent.ExpressionAttributeNames["#count"]);
+        // The table expires rows on "expiresAt"; the attribute cannot be renamed.
+        Assert.Equal("expiresAt", sent.ExpressionAttributeNames["#ttl"]);
+        Assert.Contains("if_not_exists(#ttl, :ttl)", sent.UpdateExpression);
+    }
+
+    [Fact]
+    public async Task TryIncrementBelowAsync_AtTheLimit_ReturnsFalse()
+    {
+        _mockDynamoDb.UpdateItemAsync(Arg.Any<UpdateItemRequest>(), Arg.Any<CancellationToken>())
+            .Returns<UpdateItemResponse>(_ => throw new ConditionalCheckFailedException("at the limit"));
+
+        Assert.False(await _repository.TryIncrementBelowAsync("SMS_DAY#2027-01-02", 500, 172800));
+    }
+
+    [Fact]
+    public async Task DecrementAsync_TakesOneOff_AndNeverGoesBelowZero()
+    {
+        UpdateItemRequest? sent = null;
+        _mockDynamoDb.UpdateItemAsync(Arg.Do<UpdateItemRequest>(r => sent = r), Arg.Any<CancellationToken>())
+            .Returns(new UpdateItemResponse());
+
+        await _repository.DecrementAsync("SMS_DAY#2027-01-02");
+
+        Assert.Equal("-1", sent!.ExpressionAttributeValues[":dec"].N);
+        Assert.Equal("attribute_exists(#count) AND #count > :zero", sent.ConditionExpression);
+
+        _mockDynamoDb.UpdateItemAsync(Arg.Any<UpdateItemRequest>(), Arg.Any<CancellationToken>())
+            .Returns<UpdateItemResponse>(_ => throw new ConditionalCheckFailedException("nothing to give back"));
+        await _repository.DecrementAsync("SMS_DAY#2027-01-02");
+    }
 }
