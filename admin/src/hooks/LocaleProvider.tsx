@@ -1,4 +1,4 @@
-import { useState, useCallback, type ReactNode } from "react";
+import { useState, useCallback, useEffect, type ReactNode } from "react";
 import { t as translate, type Locale } from "@/lib/i18n";
 import { LocaleContext } from "./useLocale";
 
@@ -7,6 +7,11 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     const saved = localStorage.getItem("wc-admin-locale");
     return (saved as Locale) || "en";
   });
+
+  // Screen readers pick their pronunciation from the page language.
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   const setLocale = useCallback((newLocale: Locale) => {
     setLocaleState(newLocale);

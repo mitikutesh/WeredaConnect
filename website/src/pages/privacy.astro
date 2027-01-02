@@ -31,6 +31,11 @@ const email = t(locale, 'contact.info.email');
       </div>
 
       <div class="animate-on-scroll">
+        <h2 class="text-xl font-bold mb-3 text-ink">{t(locale, 'privacyPolicy.device.title')}</h2>
+        <p class="text-slate leading-relaxed">{t(locale, 'privacyPolicy.device.text')}</p>
+      </div>
+
+      <div class="animate-on-scroll">
         <h2 class="text-xl font-bold mb-3 text-ink">{t(locale, 'privacyPolicy.use.title')}</h2>
         <ul class="list-disc list-inside space-y-1 text-slate">
           {p.use.items.map((s) => (<li>{s}</li>))}
@@ -39,7 +44,20 @@ const email = t(locale, 'contact.info.email');
 
       <div class="animate-on-scroll">
         <h2 class="text-xl font-bold mb-3 text-ink">{t(locale, 'privacyPolicy.share.title')}</h2>
-        <p class="text-slate leading-relaxed">{t(locale, 'privacyPolicy.share.text')}</p>
+        <p class="text-slate leading-relaxed mb-3">{t(locale, 'privacyPolicy.share.text')}</p>
+        <ul class="list-disc list-inside space-y-1 text-slate">
+          {p.share.items.map((s) => (<li>{s}</li>))}
+        </ul>
+      </div>
+
+      <div class="animate-on-scroll">
+        <h2 class="text-xl font-bold mb-3 text-ink">{t(locale, 'privacyPolicy.storage.title')}</h2>
+        <p class="text-slate leading-relaxed">{t(locale, 'privacyPolicy.storage.text')}</p>
+      </div>
+
+      <div class="animate-on-scroll">
+        <h2 class="text-xl font-bold mb-3 text-ink">{t(locale, 'privacyPolicy.browser.title')}</h2>
+        <p class="text-slate leading-relaxed">{t(locale, 'privacyPolicy.browser.text')}</p>
       </div>
 
       <div class="animate-on-scroll">

@@ -3369,7 +3369,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appUpdateBannerStoreHint =>
-      'If the store does not open or does not show the app, get the latest WeredaConnect from where you got it.';
+      'Update downloads the latest WeredaConnect from the WeredaConnect website. Open the downloaded file to install it.';
 
   @override
   String get appUpdateReloadFailed =>

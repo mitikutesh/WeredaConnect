@@ -742,18 +742,18 @@ describe('WC-281: the deploy workflows on the release/lite branch', () => {
   const deployWorkflows = ['deploy-server.yml', 'deploy-webapp.yml', 'deploy-admin.yml', 'deploy-website.yml'];
 
   // The owner's decision (2026-12-27): a commit on release/lite is deployed to dev by CI, as a commit
-  // on main is. The website is not part of it: it deploys from main only.
+  // on main is. Since the 2027-01-01 audit the website is part of it: main's site sells escrow and
+  // Fayda, so it must not be deployed over the Lite one either.
   const pauseLine =
     "    if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' || vars.DEV_AUTO_DEPLOY_PAUSED != 'true' }}";
 
   test.each(deployWorkflows)('%s deploys on a push to its branches, and only the main pause is tied to a branch', (name) => {
     const text = workflow(name);
     const pushBranches = [...text.matchAll(/^  push:\n    branches: \[([^\]]*)\]/gm)].map((m) => m[1].trim());
-    const autoDeployed = name !== 'deploy-website.yml';
-    expect([name, pushBranches]).toEqual([name, [autoDeployed ? 'main, release/lite' : 'main']]);
+    expect([name, pushBranches]).toEqual([name, ['main, release/lite']]);
     expect(text).toMatch(/^  workflow_dispatch:/m);
     // The pause stops a push to main only (DEV_AUTO_DEPLOY_PAUSED), never one to release/lite.
-    expect(text.split('\n').filter((line) => line === pauseLine)).toHaveLength(autoDeployed ? 1 : 0);
+    expect(text.split('\n').filter((line) => line === pauseLine)).toHaveLength(1);
     // Apart from that line no step or job is tied to a branch, so both branches do the same work.
     const rest = text.split('\n').filter((line) => line !== pauseLine).join('\n');
     expect(rest).not.toMatch(/github\.ref(_name)? *[!=]=/);
@@ -816,5 +816,104 @@ describe('WC-281: the deploy workflows on the release/lite branch', () => {
       'LITE_REMOVED_PREFIXES = ("/admin/escrows", "/admin/disputes", "/admin/payouts", "/admin/payments")',
     );
     expect(script).toContain('LITE_REMOVED_PATHS = ("/admin/analytics/revenue",)');
+  });
+});
+
+describe('WC-281: the Lite marketing website (2027-01-01 audit)', () => {
+  const repo = path.join(__dirname, '..', '..', '..');
+  const read = (...parts: string[]) => fs.readFileSync(path.join(repo, ...parts), 'utf8');
+  const locales = ['en', 'am', 'om'];
+  const copy = (locale: string) => JSON.parse(read('website', 'src', 'i18n', `${locale}.json`)) as Record<string, any>;
+
+  const strings = (value: unknown, at = ''): [string, string][] => {
+    if (typeof value === 'string') return [[at, value]];
+    if (Array.isArray(value)) return value.flatMap((item, index) => strings(item, `${at}[${index}]`));
+    if (value && typeof value === 'object') {
+      return Object.entries(value).flatMap(([key, item]) => strings(item, at ? `${at}.${key}` : key));
+    }
+    return [];
+  };
+
+  test('the three languages hold the same keys', () => {
+    const keys = (locale: string) => strings(copy(locale)).map(([at]) => at).sort();
+    expect(keys('am')).toEqual(keys('en'));
+    expect(keys('om')).toEqual(keys('en'));
+  });
+
+  test.each(locales)('%s: no escrow or Telebirr promise, and nothing main removed as unsupported', (locale) => {
+    const text = copy(locale);
+    const banned = /escrow|telebirr|ቴሌብር|ኤስክሮ|ኢስክሮ|eskiroo|iskiroo|voice-to-text|formspree/i;
+    expect(strings(text).filter(([, value]) => banned.test(value))).toEqual([]);
+    // PR #581 on main: invented testimonials and unsourced figures.
+    expect(text.testimonials).toBeUndefined();
+    expect(text.stats).toBeUndefined();
+    expect(text.about.stat1.value).toBe('3');
+    // Fayda is named only where an account of the earlier full app may still hold a link.
+    const fayda = strings(text).filter(([, value]) => /fayda/i.test(value)).map(([at]) => at);
+    expect(fayda).toEqual(['deleteAccount.deleted.items[7]', 'privacyPolicy.collect.items[9]']);
+  });
+
+  test.each(locales)('%s: the privacy and delete-account pages carry the Lite disclosures', (locale) => {
+    const { privacyPolicy, deleteAccount } = copy(locale);
+    // Ten kinds of data (photos, ratings, phone number requests, device id and IP among them).
+    expect(privacyPolicy.collect.items).toHaveLength(10);
+    // Other users, AWS, Google, Anthropic, staff, authorities.
+    expect(privacyPolicy.share.items).toHaveLength(6);
+    expect(privacyPolicy.share.items.join(' ')).toMatch(/Amazon Web Services/);
+    expect(privacyPolicy.share.items.join(' ')).toMatch(/Firebase/);
+    expect(privacyPolicy.share.items.join(' ')).toMatch(/Anthropic/);
+    for (const section of ['storage', 'browser', 'device', 'rights', 'retention']) {
+      expect([section, typeof privacyPolicy[section].text]).toEqual([section, 'string']);
+    }
+    expect(deleteAccount.deleted.items).toHaveLength(8);
+  });
+
+  test('the privacy policy shares a request phone only after the farmer accepts (lite-mode.md section 3)', () => {
+    const { privacyPolicy, deleteAccount } = copy('en');
+    const others = privacyPolicy.share.items[0] as string;
+    expect(others).toContain('only after the farmer has accepted it');
+    expect(others).toContain('blocked');
+    expect(JSON.stringify(privacyPolicy)).not.toContain('once a buyer sends a request');
+    expect(privacyPolicy.storage.text).toContain('outside Ethiopia');
+    // lite-mode.md section 2 (1.1.1): an order the full app took money for still blocks deletion.
+    expect(deleteAccount.blocked.text).not.toContain('Nothing blocks deletion');
+    expect(deleteAccount.blocked.text).toContain('has to be finished or cancelled first');
+    // lite-mode.md 1.1.1: Lite refuses every status write on such an order, so the page points to support.
+    expect(deleteAccount.blocked.text).toContain('write to us');
+    // AccountDeletionService.ScrubRatingsAsync (account-deletion.md 1.8.2): the comment goes from every
+    // rating the person received or wrote, as a buyer or as a farmer. The stars stay.
+    expect(deleteAccount.deleted.items[4]).toBe(
+      'The comments on the ratings you gave and on the ratings you received',
+    );
+    expect(deleteAccount.kept.text).toContain('without their comments');
+  });
+
+  test('the site offers the APK only once version.json is there, and the web app always', () => {
+    const cta = read('website', 'src', 'components', 'DownloadCTA.astro');
+    const apkLink = cta.slice(cta.indexOf('href={apkPath}'), cta.indexOf('{t(locale, \'downloadCta.download\')}'));
+    expect(apkLink).toContain('data-apk-only');
+    expect(apkLink).toMatch(/\n\s+hidden\n/);
+    expect(cta).toContain("import.meta.env.PUBLIC_WEB_APP_URL || 'https://app.weredaconnect.com/'");
+    // The script shows the download only after it has read a version.
+    expect(cta.indexOf('if (!version) return;')).toBeGreaterThan(-1);
+    expect(cta.indexOf("querySelectorAll<HTMLElement>('[data-apk-only]')")).toBeGreaterThan(
+      cta.indexOf('if (!version) return;'),
+    );
+    const workflow = read('.github', 'workflows', 'deploy-website.yml');
+    expect(workflow).toContain(
+      "PUBLIC_WEB_APP_URL: ${{ (github.event.inputs.environment || 'dev') == 'prod' && 'https://app.weredaconnect.com/' || format('https://{0}-app.weredaconnect.com/', github.event.inputs.environment || 'dev') }}",
+    );
+    // A published APK must survive the next website deploy.
+    const sync = workflow.slice(workflow.indexOf('--delete'));
+    expect(sync.indexOf('--exclude "downloads/*"')).toBeGreaterThan(-1);
+    expect(sync.indexOf('--exclude "downloads/*"')).toBeLessThan(sync.indexOf('--cache-control "public, max-age=0'));
+  });
+
+  test('the contact page promises no answer or answer time (the mailbox is not set up yet)', () => {
+    for (const locale of locales) {
+      const { contact } = copy(locale);
+      expect(Object.keys(contact).sort()).toEqual(['eyebrow', 'heading', 'info', 'partnerships', 'subtitle', 'write']);
+    }
+    expect(JSON.stringify(copy('en').contact)).not.toMatch(/reply|get back to you|within/i);
   });
 });

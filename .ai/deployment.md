@@ -38,7 +38,7 @@ Quick reference for deploying WeredaConnect and understanding all API endpoints.
 
 | Env | Website | Webapp | Admin | Auto-Deploy |
 |-----|---------|--------|-------|-------------|
-| **dev** | `dev.weredaconnect.com` | `dev-app.weredaconnect.com` | `dev-admin.weredaconnect.com` | Push to `release/lite` while dev is the Lite release (WC-281). A push to `main` deploys dev only when `DEV_AUTO_DEPLOY_PAUSED` is not `true`; the website always deploys from `main`. See "Lite release on dev (release/lite)". |
+| **dev** | `dev.weredaconnect.com` | `dev-app.weredaconnect.com` | `dev-admin.weredaconnect.com` | Push to `release/lite` while dev is the Lite release (WC-281). A push to `main` deploys dev only when `DEV_AUTO_DEPLOY_PAUSED` is not `true` (the website is paused the same way once its pause switch is on main). See "Lite release on dev (release/lite)". |
 | **staging** | `staging.weredaconnect.com` | `staging-app.weredaconnect.com` | `staging-admin.weredaconnect.com` | Manual |
 | **prod** | `www.weredaconnect.com` | `app.weredaconnect.com` | `admin.weredaconnect.com` | Manual |
 
@@ -815,9 +815,9 @@ Dev-only flags (blocked in prod by CDK guard):
 
 | Workflow | Trigger | What |
 |----------|---------|------|
-| `deploy-webapp.yml` | Push to `main` (mobile/**) | Build Flutter web, sync to S3, invalidate CloudFront |
-| `deploy-admin.yml` | Push to `main` (admin/**) | Build Vite, sync to S3, invalidate CloudFront |
-| `deploy-website.yml` | Push to `main` (website/**) | Build Astro, sync to S3, invalidate CloudFront |
+| `deploy-webapp.yml` | Push to `main` or `release/lite` (mobile/**), to dev; by hand for staging and prod | Build Flutter web, sync to S3, invalidate CloudFront |
+| `deploy-admin.yml` | Push to `main` or `release/lite` (admin/**), to dev; by hand for staging and prod | Build Vite, sync to S3, invalidate CloudFront |
+| `deploy-website.yml` | Push to `main` or `release/lite` (website/**), dev only | Build Astro, sync to S3, invalidate CloudFront |
 | `mobile-tests.yml` | PRs | Flutter analyze + unit/widget tests |
 | `server-tests.yml` | PRs | .NET unit + integration tests (LocalStack), AOT validation |
 | `infra-tests.yml` | PRs | `npx cdk synth` validation |
@@ -827,10 +827,11 @@ Auth: GitHub OIDC → AWS STS AssumeRoleWithWebIdentity (no stored credentials).
 
 ### Pausing the dev auto-deploy (WC-281)
 
-`deploy-server.yml`, `deploy-webapp.yml` and `deploy-admin.yml` deploy to dev on every push to `main`.
+`deploy-server.yml`, `deploy-webapp.yml`, `deploy-admin.yml` and `deploy-website.yml` deploy to dev on
+every push to `main` that touches their paths.
 While another branch owns dev (the Lite release on `release/lite`), set the repository variable
-`DEV_AUTO_DEPLOY_PAUSED` to `true`: the deploy job of those three workflows is then skipped for a push
-to `main`. Only main is paused. On `release/lite` the same three workflows deploy to dev on a push to
+`DEV_AUTO_DEPLOY_PAUSED` to `true`: the deploy job of those four workflows is then skipped for a push
+to `main`. Only main is paused. On `release/lite` the same four workflows deploy to dev on a push to
 that branch, as they do on main for the full app.
 A manual run (workflow_dispatch) is never paused, so staging and prod deploys work as before, and so
 does a deliberate dev deploy.
@@ -841,8 +842,9 @@ gh variable delete DEV_AUTO_DEPLOY_PAUSED             # resume
 ```
 
 It must be a repository variable, not an environment one: a job's `if` is evaluated before its
-environment is loaded. After resuming, run the three workflows once by hand, because the pushes
-that were skipped are not replayed. `deploy-website.yml` is not paused (the website is not part of dev's app).
+environment is loaded. After resuming, run the four workflows once by hand, because the pushes
+that were skipped are not replayed. `deploy-website.yml` is paused the same way once its pause switch
+is on main; until then a push to main that touches `website/**` still deploys main's site.
 
 ### CI deploy role trust (FUP-31)
 
@@ -956,8 +958,10 @@ aws iam update-assume-role-policy --role-name wereda-connect-dev-github-deploy -
 The Lite release (`specs/contracts/lite-mode.md`) is the dev environment as the `release/lite` branch
 builds it: `paymentsEnabled: false` and `faydaEnabled: false` on the dev entry of
 `infra/lib/config/environments.ts`. It is not an environment of its own. CI deploys it: a commit on
-`release/lite` starts `deploy-server.yml`, `deploy-webapp.yml` and `deploy-admin.yml` for dev, by the same
-path rules as on main (owner's decision, 2026-12-27). `deploy-website.yml` runs from main only.
+`release/lite` starts `deploy-server.yml`, `deploy-webapp.yml`, `deploy-admin.yml` and
+`deploy-website.yml` for dev, by the same path rules as on main (owner's decision, 2026-12-27; the
+website since the 2027-01-01 audit, because main's marketing site sells Telebirr escrow and Fayda
+checks that the Lite app does not have).
 
 Prerequisites:
 - Owner approval for this deploy. It replaces the full app on dev.
@@ -966,8 +970,9 @@ Prerequisites:
 - Main's dev auto-deploy paused (step 0). It needs the pause switch on main (PR #574) merged first.
 
 Step 0, pause main's dev auto-deploy (owner's decision, 2026-12-27). A repository variable; while it is
-`true`, a push to `main` skips the deploy job of `deploy-server.yml`, `deploy-webapp.yml` and
-`deploy-admin.yml`. A hand-started run is never paused:
+`true`, a push to `main` skips the deploy job of `deploy-server.yml`, `deploy-webapp.yml`,
+`deploy-admin.yml` and `deploy-website.yml` (the website one only once its pause switch is on main,
+see step 2). A hand-started run is never paused:
 
 ```bash
 export GH_TOKEN=$(gh auth token --user mitikutesh)
@@ -985,7 +990,7 @@ cd infra && npx cdk deploy WeredaConnect-dev-GithubActions --exclusively -c envi
 After it the dev role trusts `main` and `release/lite`, each only with the `dev` GitHub environment.
 
 Step 2: nothing to do for a normal change, the commit on `release/lite` deploys itself. The first time,
-or to redeploy everything, start the three by hand on `release/lite`, environment `dev`, in this order.
+or to redeploy everything, start the four by hand on `release/lite`, environment `dev`, in this order.
 Wait for each to finish before the next:
 
 ```bash
@@ -993,7 +998,29 @@ export GH_TOKEN=$(gh auth token --user mitikutesh)
 gh workflow run deploy-server.yml --ref release/lite -f environment=dev
 gh workflow run deploy-webapp.yml --ref release/lite -f environment=dev
 gh workflow run deploy-admin.yml  --ref release/lite -f environment=dev
+gh workflow run deploy-website.yml --ref release/lite -f environment=dev
 ```
+
+The website step publishes the Lite marketing site (no escrow, Telebirr or verified-identity promise,
+the draft Terms page at `/terms/`, the Lite privacy and delete-account pages) to
+`https://dev.weredaconnect.com`. It only ever goes to dev: a push deploys to dev, and a dispatch with
+`environment=staging` or `prod` fails at "Configure AWS credentials" (the role trust above). Check it
+afterwards:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://dev.weredaconnect.com/terms/      # 200
+curl -s https://dev.weredaconnect.com/ | grep -ci 'escrow\|telebirr'                # 0
+```
+
+Until the pause switch of `deploy-website.yml` is on main as well, a push to main that touches
+`website/**` still deploys main's site over the Lite one. After such a push, run the website line
+above again.
+
+The site's main button opens the web app of the environment (`PUBLIC_WEB_APP_URL`, set by the
+workflow: `https://dev-app.weredaconnect.com/` for dev). The "Download for Android" button and the
+install steps stay hidden until `/downloads/version.json` exists on the website bucket, so they
+appear once a release publishes the APK and that file together (WC-280, not built yet). The website
+sync leaves `downloads/` alone.
 
 `deploy-server.yml` reads the Lite flags from the CDK config, skips the escrow-cron invoke and runs the
 admin API e2e with `--lite`. The web app is built with `--dart-define=LITE=true` and the admin with
@@ -1013,12 +1040,13 @@ What a Lite deploy removes from dev:
 It adds `POST /contact/reveal`.
 
 > **WARNING: main and Lite cannot both own dev.** Any push to `main` that touches `server/**` or
-> `infra/**` (and `mobile/**`, `admin/**` for the web builds) redeploys the FULL app to dev: the escrow
-> and Fayda pieces come back and the Lite web builds are replaced. The role trust does not change:
-> main carries the `release/lite` trust too (PR #575), so the next commit on `release/lite` deploys Lite
-> over it again. Step 0 prevents the first half. If `DEV_AUTO_DEPLOY_PAUSED` is not `true`, or the pause
-> switch is not on main yet, do not start a Lite deploy. A hand-started run from `main` to dev is not
-> paused and has the same effect: after one, run step 2 again.
+> `infra/**` (and `mobile/**`, `admin/**`, `website/**` for the web builds and the site) redeploys the
+> FULL app to dev: the escrow and Fayda pieces come back and the Lite web builds and website are
+> replaced. The role trust does not change: main carries the `release/lite` trust too (PR #575), so
+> the next commit on `release/lite` deploys Lite over it again. Step 0 prevents the first half. If
+> `DEV_AUTO_DEPLOY_PAUSED` is not `true`, or the pause switch is not on main yet, do not start a
+> Lite deploy. A hand-started run from `main` to dev is not paused and has the same effect: after
+> one, run step 2 again.
 
 #### Going back to the full app on dev
 
@@ -1030,16 +1058,17 @@ Why running main's workflows is not enough:
 - The dev deploy role trusts `main` and `release/lite`, and it still trusts both after a deploy from
   main, because main's `infra/lib/stacks/github-actions-stack.ts` lists the same two refs
   (`deployRefs`, PR #575). A deploy from main does not take the trust away.
-- On `release/lite` the three deploy workflows start on every push to that branch
-  (`branches: [main, release/lite]` under `on.push`), and `DEV_AUTO_DEPLOY_PAUSED` only stops a push
-  to `main`.
+- On `release/lite` the four deploy workflows (server, web app, admin, website) start on every push to
+  that branch (`branches: [main, release/lite]` under `on.push`), and `DEV_AUTO_DEPLOY_PAUSED` only
+  stops a push to `main`.
 
 So without steps 1 and 2 the next commit on `release/lite` puts Lite back over the full app, with no
 warning.
 
 Step 1, stop `release/lite` from deploying on a push (a pull request into `release/lite`):
 
-- In `.github/workflows/deploy-server.yml`, `deploy-webapp.yml` and `deploy-admin.yml`, change
+- In `.github/workflows/deploy-server.yml`, `deploy-webapp.yml`, `deploy-admin.yml` and
+  `deploy-website.yml`, change
   `branches: [main, release/lite]` to `branches: [main]`.
 - `infra/test/unit/lite-mode.test.ts` ("the deploy workflows on the release/lite branch") expects the
   two-branch list. Change that expectation in the same pull request, then run
@@ -1071,7 +1100,8 @@ export GH_TOKEN=$(gh auth token --user mitikutesh)
 gh workflow run deploy-server.yml --ref main -f environment=dev
 gh workflow run deploy-webapp.yml --ref main -f environment=dev
 gh workflow run deploy-admin.yml  --ref main -f environment=dev
-gh run list --workflow deploy-server.yml --limit 1    # repeat for the other two
+gh workflow run deploy-website.yml --ref main -f environment=dev
+gh run list --workflow deploy-server.yml --limit 1    # repeat for the other three
 ```
 
 `deploy-server.yml` deploys the GithubActions stack first (this is what applies step 2), then the
@@ -1086,6 +1116,7 @@ Step 4, check that dev is the full app. No sign-in is needed:
 API=https://vhhm8gh9c1.execute-api.eu-north-1.amazonaws.com
 curl -s -o /dev/null -w '%{http_code}\n' "$API/escrow/history"          # expect 401 (Lite answers 404)
 curl -s -o /dev/null -w '%{http_code}\n' -X POST "$API/contact/reveal"  # expect 404 (Lite answers 401)
+curl -s https://dev.weredaconnect.com/ | grep -ci 'escrow\|telebirr'    # expect above 0 (Lite answers 0)
 ```
 
 Then open `dev-app.weredaconnect.com` and `dev-admin.weredaconnect.com` with a hard reload (the old

@@ -3401,7 +3401,7 @@ class AppLocalizationsOm extends AppLocalizations {
 
   @override
   String get appUpdateBannerStoreHint =>
-      'Kuusaan yoo hin banamne ykn appii kana hin agarsiisne, WeredaConnect isa haaraa iddoo itti argattan irraa argadhaa.';
+      'Haaromsi WeredaConnect isa haaraa marsariitii WeredaConnect irraa buufata. Fayilii buufame banaatii fe\'aa.';
 
   @override
   String get appUpdateReloadFailed =>

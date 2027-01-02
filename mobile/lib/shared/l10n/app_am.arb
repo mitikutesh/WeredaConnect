@@ -2735,7 +2735,7 @@
   "appUpdateBannerMessage": "ትዕዛዝ ለማስገባት ወይም ለመቀየር እባክዎ መተግበሪያውን ያዘምኑ። ሌላው ሁሉ እንደተለመደው ይሰራል።",
   "appUpdateBannerUpdate": "ያዘምኑ",
   "appUpdateBannerReload": "ገጹን እንደገና ይጫኑ",
-  "appUpdateBannerStoreHint": "መደብሩ ካልተከፈተ ወይም መተግበሪያውን ካላሳየ፣ የቅርብ ጊዜውን WeredaConnect መተግበሪያውን ካገኙበት ቦታ ያግኙ።",
+  "appUpdateBannerStoreHint": "ያዘምኑ የቅርብ ጊዜውን WeredaConnect ከWeredaConnect ድረ-ገጽ ያወርዳል። ለመጫን የወረደውን ፋይል ይክፈቱ።",
   "appUpdateReloadFailed": "የቅርብ ጊዜውን ስሪት ማግኘት አልተቻለም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።",
   "errorContactInText": "እዚህ ስልክ ቁጥር አይፈቀድም። ቁጥሩን ያስወግዱ፤ ክፍያው በኢስክሮ ከተያዘ በኋላ መገናኘት ይቻላል።",
   "authProfileContactInText": "ስልክ ቁጥሩን ከስምዎ፣ ከወረዳዎ ወይም ከኩባንያዎ ስም ያስወግዱ። ክፍያው በኢስክሮ ከተያዘ በኋላ መገናኘት ይቻላል።",
