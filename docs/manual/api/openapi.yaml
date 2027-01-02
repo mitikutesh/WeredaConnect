@@ -136,8 +136,9 @@ paths:
         Buyer, farmer and trucker display names missing on a row are filled from the users table. `total` is the
         number of rows on this page, not in the table. Read only.
 
-        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
-        anything is read or written (`lite-mode.md` section 8).
+        In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy this route: API Gateway answers its own
+        `404` with the body `{"message":"Not Found"}` and no error code, and the admin Lambda is never called
+        (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -187,7 +188,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_002`: only in Lite (`PAYMENTS_ENABLED=false`), where the route does not exist."
+          description: 'Only in Lite (`PAYMENTS_ENABLED=false`), where the stack does not deploy the route: the `404` of API Gateway, body `{"message":"Not Found"}`, not the error envelope and no error code.'
           content:
             application/json:
               schema:
@@ -211,8 +212,9 @@ paths:
         `POST /escrow/refund` (not admin routes). The rows carry the admin-only hold fields (`holdReason`, `heldAt`,
         `heldBy`, `heldFromStatus`, `heldFor`). Read only.
 
-        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
-        anything is read or written (`lite-mode.md` section 8).
+        In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy this route: API Gateway answers its own
+        `404` with the body `{"message":"Not Found"}` and no error code, and the admin Lambda is never called
+        (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -255,7 +257,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_002`: only in Lite (`PAYMENTS_ENABLED=false`), where the route does not exist."
+          description: 'Only in Lite (`PAYMENTS_ENABLED=false`), where the stack does not deploy the route: the `404` of API Gateway, body `{"message":"Not Found"}`, not the error envelope and no error code.'
           content:
             application/json:
               schema:
@@ -284,8 +286,9 @@ paths:
         and returns `orderEscrowStatus` and `doubleEscrow` (true when that own escrow holds or paid the trade's
         money, so this escrow is a second payment). Read only.
 
-        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
-        anything is read or written (`lite-mode.md` section 8).
+        In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy this route: API Gateway answers its own
+        `404` with the body `{"message":"Not Found"}` and no error code, and the admin Lambda is never called
+        (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -314,7 +317,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_003`: escrow not found. In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist."
+          description: '`ADMIN_003`: escrow not found. In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy the route: the `404` of API Gateway, body `{"message":"Not Found"}`, not the error envelope and no error code.'
           content:
             application/json:
               schema:
@@ -336,8 +339,9 @@ paths:
         With the sentinel id `all` (compared without case): the 100 most recent escrow-audit rows across every
         escrow, newest first (a bounded scan). Read only.
 
-        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
-        anything is read or written (`lite-mode.md` section 8).
+        In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy this route: API Gateway answers its own
+        `404` with the body `{"message":"Not Found"}` and no error code, and the admin Lambda is never called
+        (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -366,7 +370,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_002`: only in Lite (`PAYMENTS_ENABLED=false`), where the route does not exist."
+          description: 'Only in Lite (`PAYMENTS_ENABLED=false`), where the stack does not deploy the route: the `404` of API Gateway, body `{"message":"Not Found"}`, not the error envelope and no error code.'
           content:
             application/json:
               schema:
@@ -394,8 +398,9 @@ paths:
         An escrow that settles on the 1.x path answers `settlementModel: legacy` with no rows: its money is on the
         escrow row and the audit trail. Payee display names are filled from the users table. Nothing is written.
 
-        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
-        anything is read or written (`lite-mode.md` section 8).
+        In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy this route: API Gateway answers its own
+        `404` with the body `{"message":"Not Found"}` and no error code, and the admin Lambda is never called
+        (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -446,7 +451,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_003`: escrow not found (or the id is not a safe escrow id). In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist."
+          description: '`ADMIN_003`: escrow not found (or the id is not a safe escrow id). In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy the route: the `404` of API Gateway, body `{"message":"Not Found"}`, not the error envelope and no error code.'
           content:
             application/json:
               schema:
@@ -560,8 +565,9 @@ paths:
         its nested `dispute` (reason, description, evidence refs, handoff evidence stamped when the dispute was
         raised). `total` is the number of rows on this page. Read only.
 
-        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
-        anything is read or written (`lite-mode.md` section 8).
+        In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy this route: API Gateway answers its own
+        `404` with the body `{"message":"Not Found"}` and no error code, and the admin Lambda is never called
+        (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -604,7 +610,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_002`: only in Lite (`PAYMENTS_ENABLED=false`), where the route does not exist."
+          description: 'Only in Lite (`PAYMENTS_ENABLED=false`), where the stack does not deploy the route: the `404` of API Gateway, body `{"message":"Not Found"}`, not the error envelope and no error code.'
           content:
             application/json:
               schema:
@@ -636,8 +642,9 @@ paths:
         must be written before any message is returned; if it cannot be written the answer is `503 ADMIN_020`
         and no message is shown. The trip trail is on `GET /admin/deliveries/{id}/trail`.
 
-        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
-        anything is read or written (`lite-mode.md` section 8).
+        In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy this route: API Gateway answers its own
+        `404` with the body `{"message":"Not Found"}` and no error code, and the admin Lambda is never called
+        (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -679,7 +686,7 @@ paths:
           description: |
             `ADMIN_003`: escrow not found. `ADMIN_019`: the escrow never had a dispute (so the messages of an order
             nobody disputed are never read here).
-            In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist.
+            In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy the route: the `404` of API Gateway, body `{"message":"Not Found"}`, not the error envelope and no error code.
           content:
             application/json:
               schema:
@@ -759,8 +766,9 @@ paths:
         (`disputeResolvedAt`), so a replay writes it when the first request lost it, with a split's reason as stored
         on the escrow (`verdictReason`), and never writes it twice.
 
-        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
-        anything is read or written (`lite-mode.md` section 8).
+        In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy this route: API Gateway answers its own
+        `404` with the body `{"message":"Not Found"}` and no error code, and the admin Lambda is never called
+        (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -831,7 +839,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_003`: escrow not found. In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist."
+          description: '`ADMIN_003`: escrow not found. In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy the route: the `404` of API Gateway, body `{"message":"Not Found"}`, not the error envelope and no error code.'
           content:
             application/json:
               schema:
@@ -1545,8 +1553,9 @@ paths:
         that are not completed. `period` is echoed back and does not filter anything. `currency` is always `ETB`.
         Read only.
 
-        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
-        anything is read or written (`lite-mode.md` section 8).
+        In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy this route: API Gateway answers its own
+        `404` with the body `{"message":"Not Found"}` and no error code, and the admin Lambda is never called
+        (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -1576,7 +1585,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_002`: only in Lite (`PAYMENTS_ENABLED=false`), where the route does not exist."
+          description: 'Only in Lite (`PAYMENTS_ENABLED=false`), where the stack does not deploy the route: the `404` of API Gateway, body `{"message":"Not Found"}`, not the error envelope and no error code.'
           content:
             application/json:
               schema:
@@ -1814,8 +1823,9 @@ paths:
         for, and any claim). A claim is shown while it lives and for 24 hours after it lapsed (`claimLive`
         false then). `claimedByMe` compares against the calling admin. Read only.
 
-        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
-        anything is read or written (`lite-mode.md` section 8).
+        In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy this route: API Gateway answers its own
+        `404` with the body `{"message":"Not Found"}` and no error code, and the admin Lambda is never called
+        (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -1858,7 +1868,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_002`: only in Lite (`PAYMENTS_ENABLED=false`), where the route does not exist."
+          description: 'Only in Lite (`PAYMENTS_ENABLED=false`), where the stack does not deploy the route: the `404` of API Gateway, body `{"message":"Not Found"}`, not the error envelope and no error code.'
           content:
             application/json:
               schema:
@@ -1907,8 +1917,9 @@ paths:
         A reference (`externalRef`) is 4 to 64 characters of letters, digits and `. _ : / -`, starting with a letter
         or digit.
 
-        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
-        anything is read or written (`lite-mode.md` section 8).
+        In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy this route: API Gateway answers its own
+        `404` with the body `{"message":"Not Found"}` and no error code, and the admin Lambda is never called
+        (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -2000,7 +2011,7 @@ paths:
           description: |
             `ADMIN_002`: unknown `{action}`. `ESCROW_035`: no such payout leg, or this escrow has no open (or, for
             `correct`, no) manual payout for that leg. `ESCROW_016`: escrow not found.
-            In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist.
+            In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy the route: the `404` of API Gateway, body `{"message":"Not Found"}`, not the error envelope and no error code.
           content:
             application/json:
               schema:
@@ -2048,8 +2059,9 @@ paths:
         `mayStillApply: true` means only unprocessed rows exist and the order still waits for a payment: do not
         refund yet. Read only.
 
-        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
-        anything is read or written (`lite-mode.md` section 8).
+        In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy this route: API Gateway answers its own
+        `404` with the body `{"message":"Not Found"}` and no error code, and the admin Lambda is never called
+        (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -2092,7 +2104,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_002`: only in Lite (`PAYMENTS_ENABLED=false`), where the route does not exist."
+          description: 'Only in Lite (`PAYMENTS_ENABLED=false`), where the stack does not deploy the route: the `404` of API Gateway, body `{"message":"Not Found"}`, not the error envelope and no error code.'
           content:
             application/json:
               schema:
@@ -2130,8 +2142,9 @@ paths:
         `amount`, `amountChecked`, `reason`) and an `ORDER_PAYMENT_REFUNDED_MANUAL` log line. `amountChecked` is
         false when the captured amount was not on record.
 
-        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
-        anything is read or written (`lite-mode.md` section 8).
+        In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy this route: API Gateway answers its own
+        `404` with the body `{"message":"Not Found"}` and no error code, and the admin Lambda is never called
+        (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -2182,7 +2195,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ESCROW_042`: no captured payment of this order (with this payment order id) waits for a manual refund. In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist."
+          description: '`ESCROW_042`: no captured payment of this order (with this payment order id) waits for a manual refund. In Lite (`PAYMENTS_ENABLED=false`) the stack does not deploy the route: the `404` of API Gateway, body `{"message":"Not Found"}`, not the error envelope and no error code.'
           content:
             application/json:
               schema:
@@ -2300,8 +2313,9 @@ paths:
         order's and every escrow's status as read. No order, money, trip, booking or stock is written. The same
         request again answers `alreadyCancelled: true` and writes nothing.
 
-        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
-        anything is read or written (`lite-mode.md` section 8).
+        In Lite (`PAYMENTS_ENABLED=false`) the stack still routes this path to the admin Lambda, which refuses
+        it: an admin gets `404 ADMIN_002` for every `{action}`, before anything is read or written
+        (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -2357,7 +2371,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_002`: `{action}` is not `cancel`. `ADMIN_018`: delivery not found or soft-deleted. In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist."
+          description: "`ADMIN_002`: `{action}` is not `cancel`. `ADMIN_018`: delivery not found or soft-deleted. In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002` for every `{action}`: the admin Lambda refuses the route."
           content:
             application/json:
               schema:
@@ -2445,8 +2459,9 @@ paths:
         deadline index moves), and the transaction-audit row `dropoff_deadline_extended` (metadata from, to, hours,
         reason). No money, delivery or notification moves.
 
-        In Lite (`PAYMENTS_ENABLED=false`) this route does not exist: an admin gets `404 ADMIN_002` before
-        anything is read or written (`lite-mode.md` section 8).
+        In Lite (`PAYMENTS_ENABLED=false`) the stack still routes this path to the admin Lambda, which refuses
+        it: an admin gets `404 ADMIN_002` for every `{action}`, before anything is read or written
+        (`lite-mode.md` section 8).
       security:
         - adminJwt: []
       x-roles:
@@ -2543,7 +2558,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: "`ADMIN_002`: unknown `{action}`. `ADMIN_012`: order not found. In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002`: the route does not exist."
+          description: "`ADMIN_002`: unknown `{action}`. `ADMIN_012`: order not found. In Lite (`PAYMENTS_ENABLED=false`), `ADMIN_002` for every `{action}`: the admin Lambda refuses the route."
           content:
             application/json:
               schema:

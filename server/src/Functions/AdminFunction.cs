@@ -277,10 +277,12 @@ public partial class AdminFunction
 
     /// <summary>
     /// WC-281 (lite-mode.md 1.1.3 section 8): the routes that move or record money, or move an order or a
-    /// delivery of the full app. Lite answers them 404 <c>ADMIN_002</c>, as the API does for the ones its
-    /// stack leaves out: escrows, disputes, payouts, payments, the revenue analytics, and every admin
-    /// action on an order (commission change, pickup and no-show re-open, drop-off extension) or on a
-    /// delivery (cancel). The read-only monitors (transactions, the order queue, the delivery trail) stay.
+    /// delivery of the full app. Lite answers them 404 <c>ADMIN_002</c>: escrows, disputes, payouts,
+    /// payments, the revenue analytics, and every admin action on an order (commission change, pickup and
+    /// no-show re-open, drop-off extension) or on a delivery (cancel). The Lite stack does not deploy the
+    /// escrow, dispute, payout, payment and revenue routes, so API Gateway answers its own 404 for those
+    /// and this is a second guard; the order and delivery actions are still routed and are refused here.
+    /// The read-only monitors (transactions, the order queue, the delivery trail) stay.
     /// </summary>
     internal static bool IsMoneyRoute(string? method, string[] segments) => (method, segments) switch
     {
@@ -2444,9 +2446,17 @@ public partial class AdminFunction
                     continue;
                 }
 
-                // The page is full. Rows of this read that were not looked at yet come next time: the
+                // The page is full. If a row of this read that was not looked at yet matches too, the
                 // next page starts after the last row taken (the users table's key is userId alone).
-                if (i < items.Count - 1 && items[i].TryGetValue("userId", out var lastTaken))
+                // If none does, the read's own key stands: the next page starts after this read, or
+                // there is no next page when this read was the table's last.
+                var moreInThisRead = false;
+                for (var rest = i + 1; rest < items.Count && !moreInThisRead; rest++)
+                {
+                    moreInThisRead = needle.Matches(items[rest]);
+                }
+
+                if (moreInThisRead && items[i].TryGetValue("userId", out var lastTaken))
                 {
                     nextKey = new Dictionary<string, AttributeValue> { ["userId"] = lastTaken };
                 }

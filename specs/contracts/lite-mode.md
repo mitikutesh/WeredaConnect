@@ -1,7 +1,7 @@
 # Lite Mode Contract (no Fayda, no escrow, meet-and-talk marketplace)
 
 ## Version
-1.1.4
+1.1.5
 
 ## Parties
 - **Mobile / Web** (client): built with the compile-time define `LITE=true`. Mobile and web are a platform pair and ship together.
@@ -171,7 +171,7 @@ A suspended owner (1.1.3). An admin suspension is the sanction Lite has, so it w
 
 ## 8. Admin (1.1.3)
 
-- The money routes answer `404 ADMIN_002` from the Lambda while `PAYMENTS_ENABLED=false`, whether or not the stack still routes them: `/admin/escrows*`, `/admin/disputes*`, `/admin/payouts*`, `/admin/payments*`, `/admin/analytics/revenue`, and every admin action on an order (`POST /admin/orders/{orderId}/{action}`: commission change, pickup re-open, no-show re-open, drop-off extension) or on a delivery (`POST /admin/deliveries/{id}/{action}`). So no commission is ever set on a request and no order or delivery of the full app is moved. The read-only monitors stay (`/admin/transactions`, `/admin/orders/queue`, the delivery trail, the audit log).
+- The money routes do not exist while `PAYMENTS_ENABLED=false`, in one of two ways (corrected in 1.1.5). The Lite stack does not deploy `/admin/escrows*`, `/admin/disputes*`, `/admin/payouts*`, `/admin/payments*` and `/admin/analytics/revenue` (any method): API Gateway answers its own `404` with the body `{"message":"Not Found"}`, no error code, and the admin Lambda is never called. The Lambda refuses the same routes with `404 ADMIN_002` as a second guard, which a caller sees only if a stack routes them. The stack still routes every admin action on an order (`POST /admin/orders/{orderId}/{action}`: commission change, pickup re-open, no-show re-open, drop-off extension) and on a delivery (`POST /admin/deliveries/{id}/{action}`), and the Lambda answers an admin `404 ADMIN_002` for them before anything is read or written. So no commission is ever set on a request and no order or delivery of the full app is moved. The read-only monitors stay (`/admin/transactions`, `/admin/orders/queue`, the delivery trail, the audit log).
 - The user action `verify` is refused (`400 ADMIN_009`) while `FAYDA_REQUIRED=false`: no Lite write sets a Fayda attribute.
 - `GET /admin/users` fills its page: the server reads on until `limit` users matched or the table ended, at most 10 reads of 200 rows a request, and answers `nextToken` while users remain. A page may be short or empty with a `nextToken` (the reads ran out); the caller asks again. `search` ignores case, matches the name or the phone, matches a phone by its digits without a leading 0 (`0900100003` finds `+251900100003`), and matches a whole user id. A `nextToken` that cannot be read is `400 ADMIN_005`. The envelope (`users`, `nextToken`, `total` = users on this page) is unchanged, and this route behaves the same in the full app.
 
@@ -197,6 +197,7 @@ These rules hold with or without the Lite flags. They are written here because t
 
 ## Changelog
 
+- 1.1.5 (2027-01-02): text only, after a re-check on dev. No behaviour changed. Section 8 says which admin money routes the Lite stack does not deploy (API Gateway's `404`, body `{"message":"Not Found"}`, no error code) and which still reach the Lambda (`404 ADMIN_002`: the order and delivery actions). It said every one answered `404 ADMIN_002`.
 - 1.1.4 (2027-01-02): text only, after the release audit. No behaviour changed. The register field is named `faydaVerificationToken`; the Lite per-IP registration cap (30 an hour) and the fixed code on dev are stated; the reveal error table lists every code the route answers; invariant 3 says what it always meant (listings carry no phone, requests carry one only at `accepted` and `settled`); `admin-manual-api.md` joins the overrides and the manuals and OpenAPI file are declared full-app only, with Lite in `docs/manual/lite/` (the admin routes and pages changed by 1.1.3 carry a Lite note).
 - 1.1.3 (2027-01-01): after the release audit. A suspension takes the user's listings out of browse and match and refuses new requests and first messages to them; an admin can take a reported listing down (`takeDown`); the admin money routes and the `verify` action are refused in Lite; the admin users list fills its page and searches without case.
 - Audit 2027-01-01, server security (version not bumped here, several audit branches touch this file): rating read rules for a buyer ratee (section 2); new section 9, server hardening: `verify-otp` under the login lockout, a separate reset code counter, finite trip numbers, listing text lengths, message `createdAt` clamp, bounded `GET /messages?since=`, `match_event` intent ownership.

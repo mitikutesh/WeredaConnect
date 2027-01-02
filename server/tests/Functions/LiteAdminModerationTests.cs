@@ -196,6 +196,83 @@ public class LiteAdminModerationTests
     }
 
     [Fact]
+    public async Task UsersList_AFullLastPage_WithNoMatchLeftAndTheTableEnded_HasNoNextToken()
+    {
+        // The page fills at the second match, the rest of the read does not match and the table ends
+        // here: a token would make the admin's "Load more" open an empty page.
+        ScanPages(Page(new[]
+        {
+            User("u-1", "Abebe One", "+251911000001"),
+            User("u-2", "Abebe Two", "+251911000002"),
+            User("u-3", "Meron Alemu", "+251911000003")
+        }, lastKey: null));
+
+        var response = await Build().FunctionHandler(
+            Request("GET", "/admin/users", query: new() { ["search"] = "abebe", ["limit"] = "2" }), _context);
+
+        response.StatusCode.Should().Be(200, response.Body);
+        var body = JsonDocument.Parse(response.Body).RootElement;
+        body.GetProperty("users").GetArrayLength().Should().Be(2);
+        body.TryGetProperty("nextToken", out _).Should().BeFalse();
+        await _ddb.Received(1).ScanAsync(Arg.Any<ScanRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UsersList_AFullPage_WithALaterMatchInTheSameRead_GivesAToken_AndTheNextPageHasThatMatch()
+    {
+        var rows = new[]
+        {
+            User("u-1", "Abebe One", "+251911000001"),
+            User("u-2", "Abebe Two", "+251911000002"),
+            User("u-3", "Meron Alemu", "+251911000003"),
+            User("u-4", "Abebe Four", "+251911000004")
+        };
+        // The table as DynamoDB would serve it: the rows after the start key, and no key at its end.
+        _ddb.ScanAsync(Arg.Any<ScanRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var start = call.Arg<ScanRequest>().ExclusiveStartKey is { Count: > 0 } key ? key["userId"].S : null;
+            var from = start == null ? 0 : Array.FindIndex(rows, row => row["userId"].S == start) + 1;
+            return Page(rows.Skip(from).ToArray(), lastKey: null);
+        });
+        var function = Build();
+
+        var first = JsonDocument.Parse((await function.FunctionHandler(
+            Request("GET", "/admin/users", query: new() { ["search"] = "abebe", ["limit"] = "2" }), _context)).Body).RootElement;
+
+        first.GetProperty("users").GetArrayLength().Should().Be(2);
+        var token = first.GetProperty("nextToken").GetString()!;
+        PaginationTokenHelper.DecodeNextToken(token)!["userId"].S.Should().Be("u-2");
+
+        var second = JsonDocument.Parse((await function.FunctionHandler(
+            Request("GET", "/admin/users", query: new() { ["search"] = "abebe", ["limit"] = "2", ["nextToken"] = token }), _context)).Body).RootElement;
+
+        second.GetProperty("users").GetArrayLength().Should().Be(1);
+        second.GetProperty("users")[0].GetProperty("userId").GetString().Should().Be("u-4");
+        second.TryGetProperty("nextToken", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task UsersList_AFullPage_WithNoMatchLeftInTheRead_AndMoreTable_GivesTheReadsKey()
+    {
+        ScanPages(Page(new[]
+        {
+            User("u-1", "Abebe One", "+251911000001"),
+            User("u-2", "Abebe Two", "+251911000002"),
+            User("u-3", "Meron Alemu", "+251911000003")
+        }, lastKey: "u-3"));
+
+        var response = await Build().FunctionHandler(
+            Request("GET", "/admin/users", query: new() { ["search"] = "abebe", ["limit"] = "2" }), _context);
+
+        var body = JsonDocument.Parse(response.Body).RootElement;
+        body.GetProperty("users").GetArrayLength().Should().Be(2);
+        // The row left in the read does not match, so the next page skips it: it starts after the read.
+        var next = PaginationTokenHelper.DecodeNextToken(body.GetProperty("nextToken").GetString()!);
+        next!["userId"].S.Should().Be("u-3");
+        await _ddb.Received(1).ScanAsync(Arg.Any<ScanRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task UsersList_FollowsANextToken_AndKeepsTheRoleFilter()
     {
         ScanPages(Page(new[] { User("u-9", "Selam", "+251911000009") }, lastKey: null));
