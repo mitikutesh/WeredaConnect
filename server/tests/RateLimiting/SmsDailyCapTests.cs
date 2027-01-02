@@ -63,8 +63,8 @@ public class SmsDailyCapTests
         var table = new CounterTable();
         var cap = Cap(table, 3);
 
-        (await cap.TryReserveAsync()).Should().BeTrue();
-        (await cap.TryReserveAsync()).Should().BeTrue();
+        (await cap.TryReserveAsync()).Should().NotBeNull();
+        (await cap.TryReserveAsync()).Should().NotBeNull();
 
         table.Counts["SMS_DAY#2027-01-02"].Should().Be(2);
         _log.Should().BeEmpty();
@@ -76,9 +76,9 @@ public class SmsDailyCapTests
         var table = new CounterTable();
         var cap = Cap(table, 2);
 
-        (await cap.TryReserveAsync()).Should().BeTrue();
-        (await cap.TryReserveAsync()).Should().BeTrue("the second of two is the ceiling itself");
-        (await cap.TryReserveAsync()).Should().BeFalse();
+        (await cap.TryReserveAsync()).Should().NotBeNull();
+        (await cap.TryReserveAsync()).Should().NotBeNull("the second of two is the ceiling itself");
+        (await cap.TryReserveAsync()).Should().BeNull();
 
         table.Counts["SMS_DAY#2027-01-02"].Should().Be(2, "a refused send moves nothing");
         _log.Should().ContainSingle()
@@ -92,11 +92,11 @@ public class SmsDailyCapTests
         var now = Day1;
         var cap = Cap(table, 1, () => now);
 
-        (await cap.TryReserveAsync()).Should().BeTrue();
-        (await cap.TryReserveAsync()).Should().BeFalse();
+        (await cap.TryReserveAsync()).Should().NotBeNull();
+        (await cap.TryReserveAsync()).Should().BeNull();
 
         now = Day1.AddSeconds(31); // 00:00:01 UTC of the next day
-        (await cap.TryReserveAsync()).Should().BeTrue();
+        (await cap.TryReserveAsync()).Should().NotBeNull();
 
         table.Counts.Should().Contain("SMS_DAY#2027-01-02", 1).And.Contain("SMS_DAY#2027-01-03", 1);
     }
@@ -109,7 +109,7 @@ public class SmsDailyCapTests
 
         var results = await Task.WhenAll(Enumerable.Range(0, 64).Select(_ => Task.Run(() => cap.TryReserveAsync())));
 
-        results.Count(sent => sent).Should().Be(10);
+        results.Count(reservation => reservation != null).Should().Be(10);
         table.Counts["SMS_DAY#2027-01-02"].Should().Be(10);
     }
 
@@ -119,7 +119,7 @@ public class SmsDailyCapTests
         var repo = Substitute.For<IRateLimitRepository>();
         repo.TryIncrementBelowAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>()).Returns(true);
 
-        (await Cap(repo, 500).TryReserveAsync()).Should().BeTrue();
+        (await Cap(repo, 500).TryReserveAsync()).Should().NotBeNull();
 
         await repo.Received(1).TryIncrementBelowAsync("SMS_DAY#2027-01-02", 500, SmsDailyCap.TtlSeconds);
         await repo.DidNotReceive().IncrementAsync(Arg.Any<string>(), Arg.Any<int>());
@@ -132,8 +132,8 @@ public class SmsDailyCapTests
         var repo = Substitute.For<IRateLimitRepository>();
         var cap = Cap(repo, 0);
 
-        (await cap.TryReserveAsync()).Should().BeFalse();
-        await cap.ReleaseAsync();
+        (await cap.TryReserveAsync()).Should().BeNull();
+        await cap.ReleaseAsync("SMS_DAY#2027-01-02");
 
         repo.ReceivedCalls().Should().BeEmpty();
         _log.Should().ContainSingle().Which.Should().Contain(SmsDailyCap.ReachedToken).And.Contain("cap=0");
@@ -146,7 +146,7 @@ public class SmsDailyCapTests
         repo.TryIncrementBelowAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>())
             .ThrowsAsync(new InvalidOperationException("dynamo down"));
 
-        (await Cap(repo, 500).TryReserveAsync()).Should().BeFalse();
+        (await Cap(repo, 500).TryReserveAsync()).Should().BeNull();
 
         _log.Should().ContainSingle().Which.Should().Contain(SmsDailyCap.UncheckedToken);
     }
@@ -156,15 +156,32 @@ public class SmsDailyCapTests
     {
         var table = new CounterTable();
         var cap = Cap(table, 1);
-        (await cap.TryReserveAsync()).Should().BeTrue();
+        var reservation = await cap.TryReserveAsync();
+        reservation.Should().Be("SMS_DAY#2027-01-02");
 
-        await cap.ReleaseAsync();
+        await cap.ReleaseAsync(reservation!);
 
-        (await cap.TryReserveAsync()).Should().BeTrue("the SMS that failed did not use the ceiling");
+        (await cap.TryReserveAsync()).Should().NotBeNull("the SMS that failed did not use the ceiling");
 
         var failing = Substitute.For<IRateLimitRepository>();
         failing.DecrementAsync(Arg.Any<string>()).ThrowsAsync(new InvalidOperationException("dynamo down"));
-        await Cap(failing, 5).Invoking(c => c.ReleaseAsync()).Should().NotThrowAsync();
+        await Cap(failing, 5).Invoking(c => c.ReleaseAsync("SMS_DAY#2027-01-02")).Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task ASendThatFailsAfterMidnight_GivesBackToTheDayItTookFrom()
+    {
+        var table = new CounterTable();
+        var now = Day1; // 23:59:30 UTC
+        var cap = Cap(table, 5, () => now);
+        var reservation = await cap.TryReserveAsync();
+
+        now = Day1.AddSeconds(45); // the send failed at 00:00:15 of the next day
+        (await cap.TryReserveAsync()).Should().Be("SMS_DAY#2027-01-03");
+        await cap.ReleaseAsync(reservation!);
+
+        table.Counts["SMS_DAY#2027-01-02"].Should().Be(0, "the unit goes back where it was taken");
+        table.Counts["SMS_DAY#2027-01-03"].Should().Be(1, "the new day's SMS stays counted");
     }
 
     [Theory]

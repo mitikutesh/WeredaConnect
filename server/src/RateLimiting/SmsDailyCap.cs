@@ -9,13 +9,18 @@ namespace WeredaConnect.Server.RateLimiting;
 public interface ISmsDailyCap
 {
     /// <summary>
-    /// Take one unit of today's ceiling. False when the ceiling is reached (or cannot be checked):
-    /// the caller sends nothing.
+    /// Take one unit of today's ceiling. Null when the ceiling is reached (or cannot be checked):
+    /// the caller sends nothing. Otherwise the reservation, which names the day the unit was
+    /// taken from; hand it to <see cref="ReleaseAsync"/> if the SMS does not leave.
     /// </summary>
-    Task<bool> TryReserveAsync();
+    Task<string?> TryReserveAsync();
 
-    /// <summary>Give the unit back: the SMS it was taken for did not leave.</summary>
-    Task ReleaseAsync();
+    /// <summary>
+    /// Give the unit back: the SMS it was taken for did not leave. Takes the reservation
+    /// <see cref="TryReserveAsync"/> returned, so a send that straddles 00:00 UTC gives back to the
+    /// day it took from and never to the new one.
+    /// </summary>
+    Task ReleaseAsync(string reservation);
 }
 
 /// <summary>
@@ -65,42 +70,42 @@ public sealed class SmsDailyCap : ISmsDailyCap
     internal static string Key(DateTime nowUtc)
         => $"SMS_DAY#{nowUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
 
-    public async Task<bool> TryReserveAsync()
+    public async Task<string?> TryReserveAsync()
     {
         var day = Key(_clock());
         if (_cap <= 0)
         {
             _log($"ERROR {ReachedToken} cap=0 key={day}: SMS sending is turned off ({EnvironmentVariable}=0). No SMS sent.");
-            return false;
+            return null;
         }
 
         try
         {
             if (await _repository.TryIncrementBelowAsync(day, _cap, TtlSeconds))
             {
-                return true;
+                return day;
             }
         }
         catch (Exception ex)
         {
             _log($"ERROR {UncheckedToken} key={day}: the SMS counter could not be moved [{ex.GetType().Name}]. No SMS sent.");
-            return false;
+            return null;
         }
 
         _log($"ERROR {ReachedToken} cap={_cap} key={day}: the daily SMS ceiling is reached. No SMS sent until the next UTC day.");
-        return false;
+        return null;
     }
 
-    public async Task ReleaseAsync()
+    public async Task ReleaseAsync(string reservation)
     {
-        if (_cap <= 0)
+        if (_cap <= 0 || string.IsNullOrEmpty(reservation))
         {
             return;
         }
 
         try
         {
-            await _repository.DecrementAsync(Key(_clock()));
+            await _repository.DecrementAsync(reservation);
         }
         catch (Exception ex)
         {

@@ -41,9 +41,14 @@ public sealed class SnsSmsSender : ISmsSender
             return false;
         }
 
-        if (_dailyCap != null && !await _dailyCap.TryReserveAsync())
+        string? reservation = null;
+        if (_dailyCap != null)
         {
-            return false;
+            reservation = await _dailyCap.TryReserveAsync();
+            if (reservation == null)
+            {
+                return false;
+            }
         }
 
         try
@@ -64,9 +69,10 @@ public sealed class SnsSmsSender : ISmsSender
         }
         catch (Exception)
         {
-            if (_dailyCap != null)
+            // Whatever went wrong (SNS refused, a timeout, the network), no SMS is known to have left.
+            if (_dailyCap != null && reservation != null)
             {
-                await _dailyCap.ReleaseAsync();
+                await _dailyCap.ReleaseAsync(reservation);
             }
 
             return false;

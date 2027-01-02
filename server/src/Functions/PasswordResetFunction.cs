@@ -1,5 +1,6 @@
 using Amazon.CognitoIdentityProvider;
 using Amazon.DynamoDBv2;
+using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Helpers;
 using WeredaConnect.Server.Models;
 using WeredaConnect.Server.RateLimiting;
@@ -28,6 +29,14 @@ public class PasswordResetFunction
     /// </summary>
     private readonly ISmsDailyCap? _smsDailyCap;
 
+    /// <summary>
+    /// WC-281: tells a phone of a real user from any other before a unit of the ceiling is taken.
+    /// The app client hides unknown users (<c>preventUserExistenceErrors</c>), so Cognito answers
+    /// success for a phone nobody registered and sends nothing: its answer cannot say whether an
+    /// SMS left.
+    /// </summary>
+    private readonly IUserRepository? _userRepository;
+
     // Cognito error codes that burn the OTP attempt counter. These MUST match the
     // codes CognitoAuthService.ConfirmForgotPasswordAsync actually returns
     // (AUTH_022 code mismatch, AUTH_023 expired) — AUTH_018/019 are login-side codes
@@ -51,11 +60,14 @@ public class PasswordResetFunction
                        ?? throw new InvalidOperationException("COGNITO_CLIENT_ID is not set.");
         var rateLimitTable = Environment.GetEnvironmentVariable("RATE_LIMITS_TABLE")
                              ?? throw new InvalidOperationException("RATE_LIMITS_TABLE is not set.");
+        var usersTable = Environment.GetEnvironmentVariable("USERS_TABLE")
+                         ?? throw new InvalidOperationException("USERS_TABLE is not set.");
 
         var cognito = new AmazonCognitoIdentityProviderClient();
         var dynamoDb = new AmazonDynamoDBClient();
 
         _authService = new CognitoAuthService(cognito, clientId);
+        _userRepository = new UserRepository(dynamoDb, usersTable);
         var rateLimits = new RateLimitRepository(dynamoDb, rateLimitTable);
         _rateLimitService = new RateLimitService(rateLimits);
         _smsDailyCap = SmsDailyCap.FromEnvironment(rateLimits);
@@ -65,9 +77,11 @@ public class PasswordResetFunction
     /// Constructor for testing.
     /// </summary>
     public PasswordResetFunction(
-        ICognitoAuthService authService, IRateLimitService rateLimitService, ISmsDailyCap? smsDailyCap = null)
+        ICognitoAuthService authService, IRateLimitService rateLimitService,
+        ISmsDailyCap? smsDailyCap = null, IUserRepository? userRepository = null)
     {
         _smsDailyCap = smsDailyCap;
+        _userRepository = userRepository;
         _authService = authService ?? throw new ArgumentNullException(nameof(authService));
         _rateLimitService = rateLimitService ?? throw new ArgumentNullException(nameof(rateLimitService));
     }
@@ -147,31 +161,58 @@ public class PasswordResetFunction
             return rateLimitResponse;
         }
 
-        // WC-281: the daily SMS ceiling, taken before Cognito is asked so parallel requests cannot
-        // pass it. At the ceiling Cognito is not called, no code is sent, and the answer is the
-        // uniform 200 every phone gets, registered or not: it tells nothing about the number.
-        if (_smsDailyCap != null && !await _smsDailyCap.TryReserveAsync())
+        // WC-281: the daily SMS ceiling. A unit is taken only for the phone of a real user, before
+        // Cognito is asked, so parallel requests cannot pass the ceiling. A phone nobody registered
+        // takes none: Cognito answers it a simulated success and sends nothing, so counting it
+        // would let anyone empty the ceiling with made-up numbers. Cognito is still called for it,
+        // as before the ceiling existed, so that path keeps its shape and its timing.
+        string? smsReservation = null;
+        if (_smsDailyCap != null)
         {
-            AuditLogger.LogSecurity("FORGOT_PASSWORD",
-                correlationId: correlationId, detail: "sms daily cap",
-                outcome: "not_sent", sourceIp: sourceIp);
-            return LambdaResponse.Ok(new ForgotPasswordResponse
+            bool registered;
+            try
             {
-                Message = "If this number is registered, a verification code has been sent.",
-                DeliveryMedium = "SMS"
-            }, AppJsonContext.Default.ForgotPasswordResponse);
+                registered = _userRepository != null
+                    ? await _userRepository.GetUserByPhoneAsync(fpRequest.PhoneNumber) != null
+                    : throw new InvalidOperationException("The users table is not configured.");
+            }
+            catch (Exception ex)
+            {
+                // Not knowing whether an SMS would leave, none may: no unit, no Cognito call.
+                context.Logger.LogError(
+                    $"{SmsDailyCap.UncheckedToken}: forgot-password could not look the phone up [{ex.GetType().Name}]. No SMS sent.");
+                return SmsNotSent("sms lookup failed", correlationId, sourceIp);
+            }
+
+            if (registered)
+            {
+                smsReservation = await _smsDailyCap.TryReserveAsync();
+                if (smsReservation == null)
+                {
+                    // At the ceiling Cognito is not called and no code is sent.
+                    return SmsNotSent("sms daily cap", correlationId, sourceIp);
+                }
+            }
         }
 
-        var result = await _authService.ForgotPasswordAsync(fpRequest.PhoneNumber);
+        AuthResult<string> result;
+        try
+        {
+            result = await _authService.ForgotPasswordAsync(fpRequest.PhoneNumber);
+        }
+        catch
+        {
+            // A timeout, the network, anything the service did not turn into a result: no code is
+            // known to have left, so the unit goes back before the failure surfaces as before.
+            await ReleaseSmsUnitAsync(smsReservation);
+            throw;
+        }
 
         if (!result.IsSuccess)
         {
             var error = result.Error!;
-            // No SMS left (unknown phone, Cognito refused): the unit goes back.
-            if (_smsDailyCap != null)
-            {
-                await _smsDailyCap.ReleaseAsync();
-            }
+            // Cognito refused: no SMS left, the unit goes back.
+            await ReleaseSmsUnitAsync(smsReservation);
 
             await _rateLimitService.RecordFailedResetAttemptAsync(fpRequest.PhoneNumber);
             AuditLogger.LogSecurity("FORGOT_PASSWORD",
@@ -205,6 +246,25 @@ public class PasswordResetFunction
         };
 
         return LambdaResponse.Ok(response, AppJsonContext.Default.ForgotPasswordResponse);
+    }
+
+    private Task ReleaseSmsUnitAsync(string? reservation)
+        => _smsDailyCap != null && reservation != null ? _smsDailyCap.ReleaseAsync(reservation) : Task.CompletedTask;
+
+    /// <summary>
+    /// The answer when no code is sent for the ceiling's sake: the uniform 200 every phone gets,
+    /// registered or not, so it tells nothing about the number or about the ceiling.
+    /// </summary>
+    private static APIGatewayProxyResponse SmsNotSent(string detail, string? correlationId, string? sourceIp)
+    {
+        AuditLogger.LogSecurity("FORGOT_PASSWORD",
+            correlationId: correlationId, detail: detail,
+            outcome: "not_sent", sourceIp: sourceIp);
+        return LambdaResponse.Ok(new ForgotPasswordResponse
+        {
+            Message = "If this number is registered, a verification code has been sent.",
+            DeliveryMedium = "SMS"
+        }, AppJsonContext.Default.ForgotPasswordResponse);
     }
 
     private async Task<APIGatewayProxyResponse> HandleResetPassword(
