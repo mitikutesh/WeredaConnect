@@ -465,6 +465,59 @@ public class LiteRequestTests : LiteSyncTestBase
         Escrows.ReceivedCalls().Should().BeEmpty();
     }
 
+    // WC-281 (section 9): the rater's daily cap, the same counter as the full app's.
+
+    [Fact]
+    public async Task TheTenthRatingOfTheDay_IsStored_TheEleventhIsRefused()
+    {
+        RequestIn("settled");
+        var key = $"RATING_DAY#{BuyerId}#2026-12-20";
+        Limits.IncrementAsync(key, Arg.Any<int>()).Returns(10, 11);
+
+        var tenth = await RunAsync(BuyerId, "buyer", RatingOp(BuyerId, FarmerId, "farmer"));
+        var eleventh = await RunAsync(BuyerId, "buyer", RatingOp(BuyerId, FarmerId, "farmer"));
+
+        StatusOf(tenth).Should().Be("success", tenth.ToString());
+        StatusOf(eleventh).Should().Be("error");
+        MessageOf(eleventh).Should().StartWith("RATING_RATE_LIMITED: ");
+        await Ratings.Received(1).CreateAsync($"{OrderId}:{FarmerId}", Arg.Any<Dictionary<string, object>>());
+    }
+
+    [Fact]
+    public async Task TheFarmerRatingTheBuyer_IsCountedUnderTheFarmer()
+    {
+        RequestIn("settled");
+        Limits.IncrementAsync($"RATING_DAY#{FarmerId}#2026-12-20", Arg.Any<int>()).Returns(11);
+
+        var result = await RunAsync(FarmerId, "farmer", RatingOp(FarmerId, BuyerId, "buyer"));
+
+        MessageOf(result).Should().StartWith("RATING_RATE_LIMITED: ");
+        await Ratings.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
+        await Limits.DidNotReceive().IncrementAsync($"RATING_DAY#{BuyerId}#2026-12-20", Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task ARatingRefusedBeforeTheCap_CostsNoQuota()
+    {
+        RequestIn("accepted");
+
+        var result = await RunAsync(BuyerId, "buyer", RatingOp(BuyerId, FarmerId, "farmer"));
+
+        MessageOf(result).Should().StartWith("RATING_FORBIDDEN");
+        await Limits.DidNotReceive().IncrementAsync(Arg.Is<string>(k => k.StartsWith("RATING_DAY#")), Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task ARatingAlreadyStored_CostsNoQuota()
+    {
+        RequestIn("settled");
+        Ratings.GetByIdAsync($"{OrderId}:{FarmerId}").Returns(new Dictionary<string, object> { { "ratingId", $"{OrderId}:{FarmerId}" } });
+
+        await RunAsync(BuyerId, "buyer", RatingOp(BuyerId, FarmerId, "farmer"));
+
+        await Limits.DidNotReceive().IncrementAsync(Arg.Is<string>(k => k.StartsWith("RATING_DAY#")), Arg.Any<int>());
+    }
+
     [Fact]
     public async Task AnOrderTheFullAppSettled_IsStillRated()
     {

@@ -50,6 +50,7 @@ public class SyncFunctionRatingHealTests
     private SyncFunction Fn(IUserRepository? users = null) =>
         new(_meta, _crop, _ddb, "trips", "deliveries", userRepo: users ?? _users, orderRepo: _orders, ratingRepo: _ratings)
         {
+            ReportRateLimits = Substitute.For<WeredaConnect.Server.RateLimiting.IRateLimitRepository>(),
             RatingHeal = _heal
         };
 
@@ -183,6 +184,7 @@ public class SyncFunctionRatingHealTests
         });
         var fn = new SyncFunction(_meta, _crop, _ddb, "trips", "deliveries", userRepo: _users, orderRepo: _orders, ratingRepo: _ratings)
         {
+            ReportRateLimits = Substitute.For<WeredaConnect.Server.RateLimiting.IRateLimitRepository>(),
             RatingHeal = _heal,
             Reputation = new ReputationService(events, ReputationPolicySettings.Defaults)
         };

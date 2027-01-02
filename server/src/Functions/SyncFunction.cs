@@ -2003,6 +2003,12 @@ public partial class SyncFunction
             };
         }
 
+        // WC-281: the rater's daily cap, last so a rating refused above costs no quota.
+        if (await CheckRatingDailyCapAsync(operation, authenticatedUserId!, context) is { } overCap)
+        {
+            return overCap;
+        }
+
         // BUG-3: a rating between linked accounts (one identity, or one install) is stored but never
         // enters the ratee's aggregate. The answer is the same either way.
         var linkedReason = await RatingLinkedAccountsReasonAsync(authenticatedUserId!, rateeId, ratee, context);

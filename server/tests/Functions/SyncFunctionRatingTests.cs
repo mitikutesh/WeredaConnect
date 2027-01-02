@@ -2,10 +2,13 @@ using System.Text.Json;
 using Amazon.DynamoDBv2;
 using Amazon.Lambda.APIGatewayEvents;
 using Amazon.Lambda.TestUtilities;
+using FluentAssertions;
+using System.Reflection;
 using NSubstitute;
 using WeredaConnect.Server.Data;
 using WeredaConnect.Server.Functions;
 using WeredaConnect.Server.Models;
+using WeredaConnect.Server.RateLimiting;
 using WeredaConnect.Server.Services;
 using WeredaConnect.Server.Tests.Services;
 using Xunit;
@@ -25,12 +28,16 @@ public class SyncFunctionRatingTests
     private readonly IAmazonDynamoDB _ddb = Substitute.For<IAmazonDynamoDB>();
     private readonly IOrderRepository _orders = Substitute.For<IOrderRepository>();
     private readonly IRatingRepository _ratings = Substitute.For<IRatingRepository>();
+
+    /// <summary>WC-281: the rater's day counter. Every rating is the first of its day unless a test says otherwise.</summary>
+    private readonly IRateLimitRepository _limits = Substitute.For<IRateLimitRepository>();
     private readonly SyncFunction _fn;
     private readonly TestLambdaContext _ctx = new();
 
     public SyncFunctionRatingTests()
     {
         _meta.IdempotencyKeyExistsAsync(Arg.Any<string>()).Returns(false);
+        _limits.IncrementAsync(Arg.Any<string>(), Arg.Any<int>()).Returns(1);
         _ratings.CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>())
             .Returns(AuthResult<Dictionary<string, object>>.Success(
                 new Dictionary<string, object>
@@ -39,7 +46,8 @@ public class SyncFunctionRatingTests
                     { "version", "1" },
                 }));
         _fn = new SyncFunction(_meta, _crop, _ddb, "trips", "deliveries",
-            orderRepo: _orders, ratingRepo: _ratings);
+            orderRepo: _orders, ratingRepo: _ratings)
+        { ReportRateLimits = _limits };
     }
 
     private void OrderReturns(string status = "delivered", string buyerId = "buyer-1",
@@ -244,7 +252,8 @@ public class SyncFunctionRatingTests
             Version = 1,
         });
         return new SyncFunction(_meta, _crop, _ddb, "trips", "deliveries",
-            userRepo: users, orderRepo: _orders, ratingRepo: _ratings);
+            userRepo: users, orderRepo: _orders, ratingRepo: _ratings)
+        { ReportRateLimits = _limits };
     }
 
     [Theory]
@@ -298,7 +307,8 @@ public class SyncFunctionRatingTests
             .Returns(AuthResult<Dictionary<string, object>>.Success(
                 new Dictionary<string, object> { { "ratingId", "order-1:farmer-1" }, { "version", "1" } }));
         return new SyncFunction(_meta, _crop, _ddb, "trips", "deliveries",
-            userRepo: users, orderRepo: _orders, ratingRepo: _ratings);
+            userRepo: users, orderRepo: _orders, ratingRepo: _ratings)
+        { ReportRateLimits = _limits };
     }
 
     [Fact]
@@ -395,7 +405,8 @@ public class SyncFunctionRatingTests
         users.GetUserByIdAsync("farmer-1").Returns(User("farmer-1", "farmer", "+251900000002", null, "device-shared"));
         users.GetUserByIdAsync("buyer-1").Returns<UserDto?>(_ => throw new InvalidOperationException("users down"));
         var fn = new SyncFunction(_meta, _crop, _ddb, "trips", "deliveries",
-            userRepo: users, orderRepo: _orders, ratingRepo: _ratings);
+            userRepo: users, orderRepo: _orders, ratingRepo: _ratings)
+        { ReportRateLimits = _limits };
 
         var response = await fn.FunctionHandler(Req(RatingOp(), "buyer-1", "buyer"), _ctx);
 
@@ -408,7 +419,8 @@ public class SyncFunctionRatingTests
 
     private SyncFunction WithOrderEscrow(IEscrowRepository escrows)
         => new(_meta, _crop, _ddb, "trips", "deliveries",
-            orderRepo: _orders, escrowRepo: escrows, ratingRepo: _ratings);
+            orderRepo: _orders, escrowRepo: escrows, ratingRepo: _ratings)
+        { ReportRateLimits = _limits };
 
     private static IEscrowRepository EscrowIn(string status)
     {
@@ -543,6 +555,7 @@ public class SyncFunctionRatingTests
             null, Substitute.For<IFraudDetectionService>());
         var fn = new SyncFunction(_meta, _crop, _ddb, "trips", "deliveries", orderRepo: _orders, ratingRepo: _ratings)
         {
+            ReportRateLimits = _limits,
             ConductStamps = service
         };
         return (fn, stamps);
@@ -590,4 +603,157 @@ public class SyncFunctionRatingTests
         Assert.Contains("success", response.Body);
         Assert.All(stamps.Rows.Values, row => Assert.Null(row.ReevaluatedAt));
     }
+
+    // ----- WC-281: the rater's daily cap (rating-api.md 1.8.0) -----
+
+    private static readonly DateTime CapNow = new(2027, 1, 2, 23, 59, 0, DateTimeKind.Utc);
+
+    private SyncFunction WithCap(int cap = 10, DateTime? now = null, IFraudDetectionService? fraud = null)
+        => new(_meta, _crop, _ddb, "trips", "deliveries", fraudService: fraud, orderRepo: _orders, ratingRepo: _ratings)
+        {
+            ReportRateLimits = _limits,
+            RatingsDailyCap = cap,
+            ReportClock = () => now ?? CapNow
+        };
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(9)]
+    [InlineData(10)]
+    public async Task DailyCap_UpToTheCap_TheRatingIsStored(int givenToday)
+    {
+        OrderReturns();
+        _limits.IncrementAsync("RATING_DAY#buyer-1#2027-01-02", Arg.Any<int>()).Returns(givenToday);
+
+        var response = await WithCap().FunctionHandler(Req(RatingOp(), "buyer-1", "buyer"), _ctx);
+
+        Assert.Contains("\"success\"", response.Body);
+        await _ratings.Received(1).CreateAsync("order-1:farmer-1", Arg.Any<Dictionary<string, object>>());
+    }
+
+    [Fact]
+    public async Task DailyCap_OverTheCap_IsRefusedWithItsCode_AndNothingIsWritten()
+    {
+        OrderReturns();
+        _limits.IncrementAsync("RATING_DAY#buyer-1#2027-01-02", Arg.Any<int>()).Returns(11);
+        var fraud = Substitute.For<IFraudDetectionService>();
+
+        var response = await WithCap(fraud: fraud).FunctionHandler(Req(RatingOp(), "buyer-1", "buyer"), _ctx);
+
+        Assert.Equal(200, response.StatusCode);
+        Assert.Contains("\"error\"", response.Body);
+        Assert.Contains("RATING_RATE_LIMITED: ", response.Body);
+        await _ratings.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
+        await _ratings.DidNotReceive().CreateOutsideAggregateAsync(
+            Arg.Any<string>(), Arg.Any<Dictionary<string, object>>(), Arg.Any<string>());
+        // As the other daily caps: a refusal over the cap writes no fraud signal.
+        Assert.DoesNotContain(fraud.ReceivedCalls(), c => c.GetMethodInfo().Name
+            is nameof(IFraudDetectionService.RecordFraudSignalAsync) or nameof(IFraudDetectionService.RecordAttributedSignalAsync));
+    }
+
+    [Fact]
+    public async Task DailyCap_CountsByRaterAndUtcDay_AndANewDayStartsAgain()
+    {
+        OrderReturns();
+        _limits.IncrementAsync("RATING_DAY#buyer-1#2027-01-02", Arg.Any<int>()).Returns(11);
+        _limits.IncrementAsync("RATING_DAY#buyer-1#2027-01-03", Arg.Any<int>()).Returns(1);
+
+        var lastMinute = await WithCap().FunctionHandler(Req(RatingOp(), "buyer-1", "buyer"), _ctx);
+        var nextDay = await WithCap(now: CapNow.AddMinutes(1)).FunctionHandler(Req(RatingOp(), "buyer-1", "buyer"), _ctx);
+
+        Assert.Contains("RATING_RATE_LIMITED", lastMinute.Body);
+        Assert.Contains("\"success\"", nextDay.Body);
+        await _limits.Received(1).IncrementAsync("RATING_DAY#buyer-1#2027-01-03", 2 * 24 * 60 * 60);
+    }
+
+    [Fact]
+    public async Task DailyCap_ARatingAlreadyStored_CostsNoQuota_AndAnswersConflictAsBefore()
+    {
+        OrderReturns();
+        _ratings.GetByIdAsync("order-1:farmer-1").Returns(new Dictionary<string, object> { { "ratingId", "order-1:farmer-1" } });
+        _ratings.CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>())
+            .Returns(AuthResult<Dictionary<string, object>>.Failure(409, "RATING_EXISTS", "Rating already exists."));
+        _limits.IncrementAsync(Arg.Any<string>(), Arg.Any<int>()).Returns(11);
+
+        var response = await WithCap().FunctionHandler(Req(RatingOp(), "buyer-1", "buyer"), _ctx);
+
+        Assert.Contains("\"conflict\"", response.Body);
+        await _limits.DidNotReceive().IncrementAsync(Arg.Any<string>(), Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task DailyCap_ARatingRefusedForItsOrder_CostsNoQuota()
+    {
+        OrderReturns(status: "in_transit");
+
+        var response = await WithCap().FunctionHandler(Req(RatingOp(), "buyer-1", "buyer"), _ctx);
+
+        Assert.Contains("RATING_FORBIDDEN", response.Body);
+        _limits.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DailyCap_Zero_AcceptsNoRating()
+    {
+        OrderReturns();
+
+        var response = await WithCap(cap: 0).FunctionHandler(Req(RatingOp(), "buyer-1", "buyer"), _ctx);
+
+        Assert.Contains("RATING_RATE_LIMITED", response.Body);
+        await _ratings.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
+    }
+
+    [Fact]
+    public async Task DailyCap_ParallelRatings_NeverStoreMoreThanTheCap()
+    {
+        OrderReturns();
+        var counter = 0;
+        _limits.IncrementAsync(Arg.Any<string>(), Arg.Any<int>()).Returns(_ => Interlocked.Increment(ref counter));
+        var fn = WithCap(cap: 3);
+
+        // One context each: the test logger is not made for parallel writers.
+        var responses = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => Task.Run(
+            () => fn.FunctionHandler(Req(RatingOp(), "buyer-1", "buyer"), new TestLambdaContext()))));
+
+        Assert.Equal(3, responses.Count(r => r.Body.Contains("\"success\"")));
+        Assert.Equal(9, responses.Count(r => r.Body.Contains("RATING_RATE_LIMITED")));
+        await _ratings.Received(3).CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
+    }
+
+    [Fact]
+    public async Task DailyCap_ACounterThatCannotBeMoved_WritesNothing_AndTheClientMayRetry()
+    {
+        OrderReturns();
+        _limits.IncrementAsync(Arg.Any<string>(), Arg.Any<int>())
+            .Returns<int>(_ => throw new InvalidOperationException("dynamo down"));
+
+        var response = await WithCap().FunctionHandler(Req(RatingOp(), "buyer-1", "buyer"), _ctx);
+
+        Assert.Contains("\"error\"", response.Body);
+        Assert.Contains("Ratings cannot be saved right now", response.Body);
+        Assert.DoesNotContain("RATING_", response.Body);
+        await _ratings.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
+    }
+
+    [Fact]
+    public async Task DailyCap_WithoutTheRateLimitsTable_WritesNothing()
+    {
+        OrderReturns();
+        var fn = new SyncFunction(_meta, _crop, _ddb, "trips", "deliveries", orderRepo: _orders, ratingRepo: _ratings);
+
+        var response = await fn.FunctionHandler(Req(RatingOp(), "buyer-1", "buyer"), _ctx);
+
+        Assert.Contains("Ratings cannot be saved right now", response.Body);
+        await _ratings.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>());
+    }
+
+    [Theory]
+    [InlineData(null, 10)]
+    [InlineData("", 10)]
+    [InlineData("ten", 10)]
+    [InlineData("-3", 10)]
+    [InlineData("0", 0)]
+    [InlineData("25", 25)]
+    public void DailyCap_TheEnvironmentValue_UnsetOrUnreadableIsTheDefault(string? value, int expected)
+        => Assert.Equal(expected, WeredaConnect.Server.Helpers.RatingRules.ParseDailyCap(value));
 }

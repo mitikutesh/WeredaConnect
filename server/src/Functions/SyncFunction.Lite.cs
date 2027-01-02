@@ -592,6 +592,12 @@ public partial class SyncFunction
             return LiteError(operation, "SYNC_VALIDATION: The rated user has deleted their account.");
         }
 
+        // WC-281: the rater's daily cap, last so a rating refused above costs no quota.
+        if (await CheckRatingDailyCapAsync(operation, authenticatedUserId!, context) is { } overCap)
+        {
+            return overCap;
+        }
+
         var linkedReason = await RatingLinkedAccountsReasonAsync(authenticatedUserId!, rateeId, ratee, context);
         var createResult = linkedReason == null
             ? await _ratingRepo.CreateAsync(operation.EntityId, operation.Data)
