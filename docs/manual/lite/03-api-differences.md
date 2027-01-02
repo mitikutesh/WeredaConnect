@@ -13,7 +13,8 @@ These answer `404` on a Lite deployment. The [endpoint reference](../api/endpoin
 | `/auth/fayda-*`, `/user/fayda-*` | No Fayda. The `auth-fayda-verify` Lambda is not deployed. |
 | `/escrow/*` | No escrow. The `escrow` and `escrow-cron` Lambdas are not deployed. |
 | `/webhooks/telebirr` | No payments. The `telebirr-webhook` Lambda is not deployed. |
-| The admin money routes: `/admin/escrows*`, `/admin/disputes*`, `/admin/payouts*`, `/admin/payments*`, `/admin/analytics/revenue`, `POST /admin/orders/{orderId}/{action}`, `POST /admin/deliveries/{id}/{action}` | Nothing to show and nothing to move. The admin Lambda answers `404 ADMIN_002` while `PAYMENTS_ENABLED=false`, whether or not the stack still routes them, and the admin console hides their pages. The read-only monitors stay (`/admin/transactions`, `/admin/orders/queue`, the delivery trail, the audit log). |
+| The admin money routes the stack leaves out: `/admin/escrows*`, `/admin/disputes*`, `/admin/payouts*`, `/admin/payments*`, `/admin/analytics/revenue` | Nothing to show and nothing to move. These are not deployed, so API Gateway answers its own `404` with the body `{"message":"Not Found"}` and no error code. The admin console hides their pages. |
+| The admin actions on an order or a delivery: `POST /admin/orders/{orderId}/{action}`, `POST /admin/deliveries/{id}/{action}` | No order or delivery of the full app is moved and no commission is set. The stack still routes them, and the admin Lambda answers an admin `404 ADMIN_002` while `PAYMENTS_ENABLED=false`. The read-only monitors stay (`/admin/transactions`, `/admin/orders/queue`, the delivery trail, the audit log). |
 
 ## The new route: `POST /contact/reveal`
 
