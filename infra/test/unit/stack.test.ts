@@ -1365,6 +1365,47 @@ describe('ApiStack', () => {
     });
   });
 
+  test('WC-281: every Lambda that makes an SMS leave carries the daily SMS ceiling and may move its counter', () => {
+    const functions = template.findResources('AWS::Lambda::Function');
+    const policies = template.findResources('AWS::IAM::Policy');
+    const rateLimitsWriters = Object.values(policies)
+      .filter((policy: any) =>
+        policy.Properties.PolicyDocument.Statement.some(
+          (statement: any) =>
+            [statement.Action].flat().includes('dynamodb:UpdateItem') &&
+            JSON.stringify(statement.Resource).includes('RateLimits'),
+        ),
+      )
+      .flatMap((policy: any) => policy.Properties.Roles.map((role: any) => role.Ref));
+
+    for (const name of ['auth-register', 'auth-verify-otp', 'auth-login', 'auth-password-reset']) {
+      const fn: any = Object.values(functions).find(
+        (resource: any) => resource.Properties.FunctionName === `wereda-connect-dev-${name}`,
+      );
+      expect(fn).toBeDefined();
+      expect(fn.Properties.Environment.Variables.SMS_DAILY_CAP).toBe('500');
+      expect(fn.Properties.Environment.Variables.RATE_LIMITS_TABLE).toBeDefined();
+      expect(rateLimitsWriters).toContain(fn.Properties.Role['Fn::GetAtt'][0]);
+    }
+
+    // No other Lambda sends SMS: the stream Lambdas publish to push endpoints only.
+    const others = Object.values(functions).filter(
+      (resource: any) =>
+        resource.Properties.Environment?.Variables?.SMS_DAILY_CAP !== undefined &&
+        !/auth-(register|verify-otp|login|password-reset)$/.test(resource.Properties.FunctionName),
+    );
+    expect(others).toEqual([]);
+  });
+
+  test('WC-281: the sync Lambda carries the daily ratings cap next to the rate-limits table', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'wereda-connect-dev-sync',
+      Environment: {
+        Variables: Match.objectLike({ RATINGS_DAILY_CAP: '10', RATE_LIMITS_TABLE: Match.anyValue() }),
+      },
+    });
+  });
+
   test('creates JWT authorizers for mobile and admin routes', () => {
     template.resourceCountIs('AWS::ApiGatewayV2::Authorizer', 2);
     template.hasResourceProperties('AWS::ApiGatewayV2::Authorizer', {
