@@ -652,7 +652,7 @@ class WeredaConnectApp extends StatelessWidget {
             final role = watchSignedInRole(context);
             return MaterialApp(
               navigatorKey: navigatorKey,
-              title: 'WeredaConnect',
+              title: Environment.appTitle,
               locale: languageProvider.locale,
               localizationsDelegates: const [
                 AppLocalizations.delegate,

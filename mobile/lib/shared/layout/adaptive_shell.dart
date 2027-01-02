@@ -4,6 +4,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_bloc.dart';
 import 'package:wereda_connect/features/auth/bloc/auth_state.dart';
@@ -553,7 +554,9 @@ class _SidebarHeader extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 alignment: AlignmentDirectional.centerStart,
                 child: Text(
-                  AppLocalizations.of(context)!.appName,
+                  Environment.lite
+                      ? AppLocalizations.of(context)!.appNameLite
+                      : AppLocalizations.of(context)!.appName,
                   style: const TextStyle(
                     color: AppTheme.ink,
                     fontSize: 18,

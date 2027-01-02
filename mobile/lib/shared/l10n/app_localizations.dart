@@ -106,6 +106,12 @@ abstract class AppLocalizations {
   /// **'WeredaConnect'**
   String get appName;
 
+  /// The application name in a Lite build (no Fayda, no escrow). Lite is part of the brand name
+  ///
+  /// In en, this message translates to:
+  /// **'WeredaConnect Lite'**
+  String get appNameLite;
+
   /// The application title shown in app bar
   ///
   /// In en, this message translates to:

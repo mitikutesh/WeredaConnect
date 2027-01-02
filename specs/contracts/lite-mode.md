@@ -1,7 +1,7 @@
 # Lite Mode Contract (no Fayda, no escrow, meet-and-talk marketplace)
 
 ## Version
-1.1.6
+1.1.7
 
 ## Parties
 - **Mobile / Web** (client): built with the compile-time define `LITE=true`. Mobile and web are a platform pair and ship together.
@@ -200,9 +200,25 @@ These rules hold with or without the Lite flags. They are written here because t
   - The cap is the last check before the write: a rating refused for any other reason costs no quota, and neither does a resend of a rating already stored (it answers `conflict` as before).
   - It fails closed: when the counter cannot be moved, or the rate-limits table is not configured, nothing is written and the operation answers an unprefixed, retryable `error` ("Ratings cannot be saved right now. Please try again later.").
 
+## 10. Edition identity (1.1.7)
+
+Lite is an edition (a product), not a version. A build is identified by three separate things: the edition, the version and the commit. No new flag: every module derives the edition from the flag it already has.
+
+| Module | Edition comes from | Lite says |
+|---|---|---|
+| Server | `PAYMENTS_ENABLED=false` (`LiteFlags.EditionFor`) | `GET /health` carries `"edition": "lite"` |
+| Mobile / Web | `LITE=true` (`Environment.edition`, `AppEdition`) | the name "WeredaConnect Lite" and the version label |
+| Admin | `VITE_LITE=true` (`productName`, `buildLabel`) | the name "WeredaConnect Lite Admin" and the build label |
+
+- Edition ids are `lite` and `full`, the same two words in every module. The public name of the full app is not decided yet ("WeredaConnect", later perhaps "WeredaConnect Pro"); only its display string changes then, the id `full` stays.
+- `GET /health` answers `status`, `timestamp` and `edition`, in both editions (`full` with the flags at their defaults). It names no version and no commit: the route is public. A client that reads `/health` ignores the field; it is there for a person or a monitor to tell which product a stack runs.
+- Name: a Lite build calls itself "WeredaConnect Lite" wherever it names itself (splash, sign-in, sidebar, Settings and About, the browser tab, the PWA manifest). The key is `appNameLite` in the three languages (Amharic "ወረዳ ኮነክት ላይት"). The full app keeps `appName`. The app id stays `et.wereda.connect` in both editions: a Lite user moves to the full app by an update (owner decision 2026-12-25), so the Android version code must keep rising across both.
+- Version label (About dialog): `Lite <version> (<commit>)`, for example `Lite 0.1.0+3 (9a12635)`. `<version>` is the `version:` of `mobile/pubspec.yaml`, passed as `--dart-define=APP_VERSION`; `<commit>` is the short commit, `--dart-define=BUILD_SHA`. A part that is not passed is left out; the full app carries no edition word. The admin sidebar shows `Lite <commit>` (`VITE_BUILD_SHA`).
+- Releases are git tags, one series per edition: `lite-v<version>` on `release/lite`, `v<version>` on `main`. The edition is never written into the version number (`1.0.0-lite` would read as a pre-release of 1.0.0).
+
 ## Invariants
 
-1. With all flags at their defaults nothing in this file applies, except section 9.
+1. With all flags at their defaults nothing in this file applies, except section 9 and the `edition` field of `GET /health` (section 10), which then says `full`.
 2. No Lite response carries a Fayda or payment instruction, and no Lite route starts a payment.
 3. No crop or trip listing response, list or single, carries another user's phone number. A request (order) response, list or single, carries the other party's phone only as section 3 says: to the buyer and the farmer, while the request is `accepted` or `settled`, and never when either has blocked the other (wording corrected in 1.1.4).
 4. Only a buyer starts contact; role visibility is as in the full app.
@@ -210,6 +226,7 @@ These rules hold with or without the Lite flags. They are written here because t
 
 ## Changelog
 
+- 1.1.7 (2027-01-02): edition identity, new section 10. `GET /health` carries `edition` (`lite` or `full`); a Lite build names itself "WeredaConnect Lite" (`appNameLite`, the PWA manifest, the admin title) and shows `Lite <version> (<commit>)` in About; releases are tagged `lite-v<version>`. No flag added, no other behaviour changed.
 - 1.1.6 (2027-01-02): two caps the owner approved after the release audit, both in section 9 and both in force with or without the Lite flags. A ceiling on the SMS the server's own flows send per UTC day (`SMS_DAILY_CAP`, default 500, `0` = none; at the ceiling nothing is sent and the answers do not change; `forgot-password` counts real users' phones only; Cognito's MFA SMS is not counted). A cap on the ratings one account gives per UTC day (`RATINGS_DAILY_CAP`, default 10; over it `RATING_RATE_LIMITED`, nothing written).
 - 1.1.5 (2027-01-02): text only, after a re-check on dev. No behaviour changed. Section 8 says which admin money routes the Lite stack does not deploy (API Gateway's `404`, body `{"message":"Not Found"}`, no error code) and which still reach the Lambda (`404 ADMIN_002`: the order and delivery actions). It said every one answered `404 ADMIN_002`.
 - 1.1.4 (2027-01-02): text only, after the release audit. No behaviour changed. The register field is named `faydaVerificationToken`; the Lite per-IP registration cap (30 an hour) and the fixed code on dev are stated; the reveal error table lists every code the route answers; invariant 3 says what it always meant (listings carry no phone, requests carry one only at `accepted` and `settled`); `admin-manual-api.md` joins the overrides and the manuals and OpenAPI file are declared full-app only, with Lite in `docs/manual/lite/` (the admin routes and pages changed by 1.1.3 carry a Lite note).

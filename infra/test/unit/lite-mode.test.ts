@@ -808,6 +808,23 @@ describe('WC-281: the deploy workflows on the release/lite branch', () => {
     ]);
   });
 
+  // Edition identity (lite-mode.md section 10): a dev build names itself Lite and carries its
+  // version and commit, in the same steps that make it a Lite build.
+  test('the dev web and admin builds carry the Lite name, the version and the commit', () => {
+    const webapp = workflow('deploy-webapp.yml');
+    expect(webapp).toContain('--dart-define=APP_VERSION="$APP_VERSION"');
+    expect(webapp).toContain('--dart-define=BUILD_SHA="${GITHUB_SHA::7}"');
+    // The manifest and the page are renamed only for the environment that is Lite, before the build.
+    const rename = webapp.indexOf('- name: Name the Lite build');
+    const build = webapp.indexOf('- name: Build Flutter web');
+    expect(rename).toBeGreaterThan(-1);
+    expect(rename).toBeLessThan(build);
+    expect(webapp.slice(rename, build)).toContain("if: ${{ (github.event.inputs.environment || 'dev') == 'dev' }}");
+    expect(workflow('deploy-admin.yml')).toContain('VITE_BUILD_SHA: ${{ github.sha }}');
+    const deployScript = fs.readFileSync(path.join(repo, 'scripts', 'deploy.sh'), 'utf8');
+    expect(deployScript).toContain('--dart-define=APP_VERSION=$APP_VERSION --dart-define=BUILD_SHA=$BUILD_SHA');
+  });
+
   test('the admin e2e leaves the money routes out for a Lite stack', () => {
     expect(workflow('deploy-server.yml')).toContain("${{ steps.lite.outputs.payments != 'true' && '--lite' || '' }}");
     const script = fs.readFileSync(path.join(repo, 'scripts', 'e2e_admin.py'), 'utf8');

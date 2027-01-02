@@ -49,5 +49,30 @@ public class HealthCheckFunctionTests
         Assert.False(response.Headers.ContainsKey("X-WeredaConnect-Version"));
     }
 
-}
+    [Theory]
+    [InlineData(true, "lite")]
+    [InlineData(false, "full")]
+    public void FunctionHandler_SaysWhichEditionAnswers(bool lite, string expected)
+    {
+        var function = new HealthCheckFunction { Lite = lite };
 
+        var response = function.FunctionHandler(new APIGatewayProxyRequest(), new TestLambdaContext());
+
+        using var body = JsonDocument.Parse(response.Body);
+        Assert.Equal(expected, body.RootElement.GetProperty("edition").GetString());
+        // The edition and nothing more: a public route names no version and no commit.
+        Assert.Equal(
+            new[] { "edition", "status", "timestamp" },
+            body.RootElement.EnumerateObject().Select(p => p.Name).Order().ToArray());
+    }
+
+    [Fact]
+    public void FunctionHandler_IsTheFullAppWhenNoFlagIsSet()
+    {
+        var response = new HealthCheckFunction().FunctionHandler(new APIGatewayProxyRequest(), new TestLambdaContext());
+
+        using var body = JsonDocument.Parse(response.Body);
+        Assert.Equal("full", body.RootElement.GetProperty("edition").GetString());
+    }
+
+}

@@ -57,6 +57,20 @@ jobs:
         working-directory: mobile
         run: flutter pub get
 
+      # Edition identity (lite-mode.md section 10): a Lite build is installed and bookmarked as
+      # "WeredaConnect Lite". The app names itself at run time (Environment.appTitle); the PWA
+      # manifest and the page title are static files, so they are renamed here, before the build.
+      - name: Name the Lite build
+        if: ${{ (github.event.inputs.environment || 'dev') == 'dev' }}
+        working-directory: mobile/web
+        run: |
+          sed -i 's/"WeredaConnect"/"WeredaConnect Lite"/' manifest.json
+          sed -i 's|content="WeredaConnect"|content="WeredaConnect Lite"|; s|<title>WeredaConnect</title>|<title>WeredaConnect Lite</title>|; s|<h1 class="wc-name">WeredaConnect</h1>|<h1 class="wc-name">WeredaConnect Lite</h1>|' index.html
+          grep -q '"name": "WeredaConnect Lite"' manifest.json
+          grep -q '"short_name": "WeredaConnect Lite"' manifest.json
+          grep -q '<title>WeredaConnect Lite</title>' index.html
+          grep -q '<h1 class="wc-name">WeredaConnect Lite</h1>' index.html
+
       # TELEBIRR_LIVE (ESC-44): set it to 'true' as a variable of the GitHub
       # environment (dev, staging) whose server runs with enableTelebirrLive,
       # never at repo level, so one environment going live does not switch the
@@ -67,9 +81,12 @@ jobs:
       # paymentsEnabled and faydaEnabled false), so a dev build is a Lite build. Staging
       # and prod builds are not. infra/test/unit/lite-mode.test.ts keeps this line and
       # that config in step.
+      # APP_VERSION and BUILD_SHA: what the About dialog shows, so a tester can say which build
+      # they hold ("Lite 0.1.0+3 (9a12635)").
       - name: Build Flutter web
         working-directory: mobile
         run: |
+          APP_VERSION="$(sed -n 's/^version: *//p' pubspec.yaml)"
           flutter build web \
             --release \
             --target lib/main_web.dart \
@@ -79,6 +96,8 @@ jobs:
             --dart-define=COGNITO_CLIENT_ID=${{ secrets.COGNITO_CLIENT_ID }} \
             --dart-define=COGNITO_REGION=${{ secrets.COGNITO_REGION }} \
             --dart-define=TELEBIRR_LIVE=${{ vars.TELEBIRR_LIVE == 'true' }} \
+            --dart-define=APP_VERSION="$APP_VERSION" \
+            --dart-define=BUILD_SHA="${GITHUB_SHA::7}" \
             --dart-define=LITE=${{ (github.event.inputs.environment || 'dev') == 'dev' }}
 
       - name: Set AWS region

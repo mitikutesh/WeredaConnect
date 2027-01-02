@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'package:wereda_connect/core/config/environment.dart';
 import 'package:wereda_connect/features/live_trip/presentation/widgets/sharing_default_tile.dart';
 import 'package:wereda_connect/shared/l10n/app_localizations.dart';
 import 'package:wereda_connect/shared/theme/app_theme.dart';
@@ -24,6 +25,8 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    // The product name of this edition: WeredaConnect Lite in a Lite build.
+    final appName = Environment.lite ? l10n.appNameLite : l10n.appName;
     final languageProvider = Provider.of<LanguageProvider>(context);
     final settingsProvider = Provider.of<SettingsProvider>(context);
 
@@ -140,12 +143,16 @@ class SettingsScreen extends StatelessWidget {
                 child: _settingsRow(
                   icon: Icons.info_outline,
                   title: l10n.about,
-                  subtitle: l10n.appName,
+                  subtitle: appName,
                   onTap: () {
                     showAboutDialog(
                       context: context,
-                      applicationName: l10n.appName,
-                      applicationVersion: '1.0.0',
+                      applicationName: appName,
+                      // Edition, version and commit of this build. Empty in a
+                      // local run of the full app, which then shows none.
+                      applicationVersion: Environment.versionLabel.isEmpty
+                          ? null
+                          : Environment.versionLabel,
                       applicationIcon: const Icon(Icons.agriculture, size: 48),
                       children: [
                         Text(l10n.aboutDescription),
