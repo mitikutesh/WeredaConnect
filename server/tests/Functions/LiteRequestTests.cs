@@ -511,7 +511,7 @@ public class LiteRequestTests : LiteSyncTestBase
     public async Task ARatingAlreadyStored_CostsNoQuota()
     {
         RequestIn("settled");
-        Ratings.GetByIdAsync($"{OrderId}:{FarmerId}").Returns(new Dictionary<string, object> { { "ratingId", $"{OrderId}:{FarmerId}" } });
+        Ratings.GetByIdAsync($"{OrderId}:{FarmerId}", true).Returns(new Dictionary<string, object> { { "ratingId", $"{OrderId}:{FarmerId}" } });
 
         await RunAsync(BuyerId, "buyer", RatingOp(BuyerId, FarmerId, "farmer"));
 

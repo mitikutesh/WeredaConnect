@@ -670,7 +670,9 @@ public class SyncFunctionRatingTests
     public async Task DailyCap_ARatingAlreadyStored_CostsNoQuota_AndAnswersConflictAsBefore()
     {
         OrderReturns();
-        _ratings.GetByIdAsync("order-1:farmer-1").Returns(new Dictionary<string, object> { { "ratingId", "order-1:farmer-1" } });
+        // The resend check is a consistent read: the eventually consistent one may not see a
+        // rating stored a moment ago, and the resend would be charged a second unit.
+        _ratings.GetByIdAsync("order-1:farmer-1", true).Returns(new Dictionary<string, object> { { "ratingId", "order-1:farmer-1" } });
         _ratings.CreateAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object>>())
             .Returns(AuthResult<Dictionary<string, object>>.Failure(409, "RATING_EXISTS", "Rating already exists."));
         _limits.IncrementAsync(Arg.Any<string>(), Arg.Any<int>()).Returns(11);
@@ -679,6 +681,46 @@ public class SyncFunctionRatingTests
 
         Assert.Contains("\"conflict\"", response.Body);
         await _limits.DidNotReceive().IncrementAsync(Arg.Any<string>(), Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task DailyCap_TheResendCheck_NeverUsesTheEventuallyConsistentRead()
+    {
+        OrderReturns();
+
+        await WithCap().FunctionHandler(Req(RatingOp(), "buyer-1", "buyer"), _ctx);
+
+        await _ratings.Received(1).GetByIdAsync("order-1:farmer-1", true);
+        await _ratings.DidNotReceive().GetByIdAsync("order-1:farmer-1");
+        await _ratings.DidNotReceive().GetByIdAsync("order-1:farmer-1", false);
+    }
+
+    [Fact]
+    public async Task DailyCap_IsTakenAfterTheLinkedAccountsRead_SoNothingBeforeTheWriteCostsQuota()
+    {
+        OrderReturns(status: "settled");
+        var calls = new List<string>();
+        var users = Substitute.For<IUserRepository>();
+        users.GetUserByIdAsync(Arg.Any<string>()).Returns(call =>
+        {
+            calls.Add($"user:{call.ArgAt<string>(0)}");
+            return User(call.ArgAt<string>(0), call.ArgAt<string>(0) == "buyer-1" ? "buyer" : "farmer",
+                call.ArgAt<string>(0) == "buyer-1" ? "+251900000001" : "+251900000002", null, call.ArgAt<string>(0));
+        });
+        _limits.IncrementAsync(Arg.Any<string>(), Arg.Any<int>()).Returns(_ =>
+        {
+            calls.Add("cap");
+            return 1;
+        });
+        var fn = new SyncFunction(_meta, _crop, _ddb, "trips", "deliveries",
+            userRepo: users, orderRepo: _orders, ratingRepo: _ratings)
+        { ReportRateLimits = _limits };
+
+        var response = await fn.FunctionHandler(Req(RatingOp(), "buyer-1", "buyer"), _ctx);
+
+        Assert.Contains("\"success\"", response.Body);
+        Assert.Equal("cap", calls.Last());
+        Assert.Contains("user:buyer-1", calls);
     }
 
     [Fact]

@@ -54,7 +54,9 @@ public partial class SyncFunction
 
         try
         {
-            if (await _ratingRepo!.GetByIdAsync(operation.EntityId) != null)
+            // A consistent read: a resend right behind the first create must see the stored rating,
+            // or it would be charged a second unit before the create answers conflict.
+            if (await _ratingRepo!.GetByIdAsync(operation.EntityId, consistentRead: true) != null)
             {
                 return null;
             }
