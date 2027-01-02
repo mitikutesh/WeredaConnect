@@ -259,6 +259,8 @@ You cannot change these in the console. They are here so that you can answer a u
 | Messages one user can send | 200 per UTC day | The same message |
 | Requests a buyer can send | 20 per UTC day | "You have sent 20 requests today, the most allowed." |
 | Reports one user can send | 10 per day | The report is refused |
+| Ratings one user can give | 10 per UTC day (`RATINGS_DAILY_CAP`) | "You have reached today's limit of ratings. Your rating was not saved. Try again tomorrow." |
+| SMS the whole system sends | 500 per UTC day (`SMS_DAILY_CAP`; `0` sends none) | Nothing: the code does not arrive. See below |
 | Users one account can block | 200 | |
 | Registrations from one IP address | 30 per hour | |
 | A request the farmer does not answer | Cancelled after 7 days | "This request ended because the farmer did not answer in 7 days." |
@@ -266,7 +268,11 @@ You cannot change these in the console. They are here so that you can answer a u
 
 The two expiries are done by the hourly order job.
 
-Sources: server/src/Functions/SyncFunction.Lite.cs (LiteDailyRevealLimit, LiteDailyNewConversationLimit, LiteDailyMessageLimit, LiteMaxBlockedUsers), server/src/Functions/RegisterFunction.cs (LiteIpMaxPerHour), server/src/Helpers/ListingReportRules.cs (DailyLimit), specs/contracts/lite-mode.md (section 2)
+The SMS limit is one counter for everybody: registration codes, resent codes, password reset codes and the new-device notice together. When it is reached no SMS leaves until 00:00 UTC (03:00 in Ethiopia). The app shows no error, because the answers are the same as when an SMS fails: the account is created and waits for its code, and "forgot password" says a code was sent if the number is registered. A user who reports that no code arrived can ask for it again the next day. The server logs one error line per SMS it did not send, with the text `SMS_DAILY_CAP_REACHED`; search the logs of the register, verify-otp, login and password-reset functions for it. Nothing raises an alarm on it yet. On dev the registration and resend codes are never sent (`SMS_ENABLED=false`), so only password reset codes count there.
+
+The ratings limit and the SMS limit are set per environment in the infrastructure code (`infra/lib/stacks/api-stack.ts`); changing one needs a deploy.
+
+Sources: server/src/Functions/SyncFunction.Lite.cs (LiteDailyRevealLimit, LiteDailyNewConversationLimit, LiteDailyMessageLimit, LiteMaxBlockedUsers), server/src/Functions/RegisterFunction.cs (LiteIpMaxPerHour), server/src/Helpers/ListingReportRules.cs (DailyLimit), server/src/Helpers/RatingRules.cs (DefaultDailyCap), server/src/Functions/SyncFunction.RatingCap.cs, server/src/RateLimiting/SmsDailyCap.cs, infra/lib/stacks/api-stack.ts (SMS_DAILY_CAP, RATINGS_DAILY_CAP), specs/contracts/lite-mode.md (sections 2 and 9)
 
 ---
 

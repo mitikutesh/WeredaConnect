@@ -604,7 +604,7 @@ public class SyncFunctionRatingTests
         Assert.All(stamps.Rows.Values, row => Assert.Null(row.ReevaluatedAt));
     }
 
-    // ----- WC-281: the rater's daily cap (rating-api.md 1.8.0) -----
+    // ----- WC-281: the rater's daily cap (lite-mode.md section 9) -----
 
     private static readonly DateTime CapNow = new(2027, 1, 2, 23, 59, 0, DateTimeKind.Utc);
 

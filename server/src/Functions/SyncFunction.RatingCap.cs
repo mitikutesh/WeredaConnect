@@ -5,7 +5,7 @@ using WeredaConnect.Server.Models;
 namespace WeredaConnect.Server.Functions;
 
 /// <summary>
-/// WC-281 (rating-api.md 1.8.0, lite-mode.md section 9): the ratings one account may give in a UTC
+/// WC-281 (lite-mode.md section 9): the ratings one account may give in a UTC
 /// day. A rating needs no identity check in Lite, so without a ceiling two phone-only accounts could
 /// rate each other on every settled request. The rule holds in the full app too: one counter, one
 /// code, whatever the mode.

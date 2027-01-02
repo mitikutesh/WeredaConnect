@@ -60,7 +60,7 @@ The envelope is unchanged. See [Sync operations](../api/sync-operations.md) for 
 | `message` | Crop and trip threads are open: the buyer writes first, the owner replies. More than 200 messages per sender per UTC day, or more than 20 new crop or trip conversations per buyer per UTC day, gets `MESSAGE_RATE_LIMITED`. A message to a user who blocked the sender gets `MESSAGE_BLOCKED`. A CRITICAL buyer opening a new conversation gets `FRAUD_ACCOUNT_HELD`. |
 | `user_block` (new) | `entityId` is the blocked user's id. Actions `create` and `delete`. At most 200 blocked users per account. |
 | `listing_report` | Also takes `listingType: "user"` with `listingId` set to the reported user's id, about a user who has sent the reporter a message or a request. The daily limit of 10 reports is shared with listing reports. |
-| `rating` | Allowed on a `settled` request only. The buyer rates the farmer and the farmer rates the buyer (`rateeRole` is `farmer` or `buyer`). |
+| `rating` | Allowed on a `settled` request only. The buyer rates the farmer and the farmer rates the buyer (`rateeRole` is `farmer` or `buyer`). An account gives at most 10 ratings per UTC day; the next create answers `error` with `RATING_RATE_LIMITED: ...`, permanent for that operation, nothing written (the full app applies the same cap). |
 
 ## Admin routes
 
@@ -73,6 +73,7 @@ The envelope is unchanged. See [Sync operations](../api/sync-operations.md) for 
 
 - `POST /auth/register` needs no `faydaVerificationToken`. One that is sent is ignored. The answer is always `202` with `otpRequired`, followed by `POST /auth/verify-otp`. The per-IP cap is 30 registrations an hour, where the full app allows 10.
 - On the dev environment no SMS is sent and the code `123456` is accepted (`DEV_OTP_BYPASS=true`, `SMS_ENABLED=false`).
+- The system sends at most 500 SMS per UTC day in total (`SMS_DAILY_CAP`; the registration code, `resend-otp`, `forgot-password` and the new-device notice share it). At the ceiling no SMS leaves and no answer changes: register still answers with the account pending verification, and `resend-otp` and `forgot-password` still answer their uniform `200`. There is no error code for it. The full app applies the same ceiling.
 - `GET /user/profile` also returns the caller's own `blockedUserIds`.
 - `GET /orders` and `GET /orders/{id}` carry the other party's phone number to the buyer and the farmer only while the request is `accepted` or `settled`, and never when either has blocked the other.
 - New `cancelReason` values written by the hourly order job: `request_expired` (a `created` request not answered for 7 days) and `request_closed_unconfirmed` (an `accepted` request not completed or cancelled for 14 days).
