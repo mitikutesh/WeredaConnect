@@ -18,6 +18,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
 
   StreamSubscription<void>? _changes;
   String? _conversationId;
+  int _failedSends = 0;
 
   ConversationBloc({required BaseMessageRepository repository})
       : _repository = repository,
@@ -61,10 +62,18 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
         recipientName: event.recipientName,
         body: event.body,
       );
-      await _reload(emit);
     } on Object catch (e) {
-      emit(ConversationError(message: e.toString(), code: mapErrorToCode(e)));
+      emit(
+        ConversationError(
+          message: e.toString(),
+          code: mapErrorToCode(e),
+          unsentBody: event.body,
+          sendAttempt: ++_failedSends,
+        ),
+      );
+      return;
     }
+    await _reload(emit);
   }
 
   Future<void> _reload(Emitter<ConversationState> emit) async {

@@ -33,13 +33,22 @@ class MessageRepository extends BaseMessageRepository {
 
   final _inboundController = StreamController<List<Message>>.broadcast();
 
+  /// The clock, replaceable in tests.
+  final DateTime Function() _now;
+
+  /// WC-281: when the last wide pull succeeded, and for which user.
+  DateTime? _lastDeepPullAt;
+  String? _deepPullUserId;
+
   MessageRepository({
     required Isar isar,
     required SyncQueue syncQueue,
     ApiClient? apiClient,
+    DateTime Function()? now,
   })  : _isar = isar,
         _syncQueue = syncQueue,
-        _apiClient = apiClient;
+        _apiClient = apiClient,
+        _now = now ?? DateTime.now;
 
   @override
   Future<Message> sendMessage({
@@ -176,21 +185,44 @@ class MessageRepository extends BaseMessageRepository {
     final api = _apiClient;
     if (api == null) return 0;
 
-    // Stateless cursor: pull everything newer than the newest message we
-    // already hold (server compares createdAt strictly greater than `since`).
-    final newestLocal =
-        await _isar.messages.where().sortByCreatedAtDesc().findFirst();
-    // On an empty local store, send since='' (not omitted): the server's /messages
-    // endpoint requires either conversationId or since, and treats an empty since as
-    // "no lower bound". Omitting it entirely 400s, so a recipient who never chatted
-    // could never bootstrap their first inbound message. Mirrors the web repository.
-    final since = newestLocal?.createdAt.toUtc().toIso8601String() ?? '';
+    // WC-281: the cursor is the newest message another user sent to me,
+    // never one of my own and never one dated in the future, and every pull
+    // reaches back behind it ([BaseMessageRepository.pullOverlap]): a reply
+    // written before my newest message can reach the server after it. The
+    // server compares createdAt strictly greater than `since`.
+    final now = _now().toUtc();
+    final newestInbound = await _isar.messages
+        .filter()
+        .recipientIdEqualTo(currentUserId)
+        .createdAtLessThan(now, include: true)
+        .sortByCreatedAtDesc()
+        .findFirst();
+    final hadMessages = await _isar.messages.count() > 0;
+    final deep = _deepPullUserId != currentUserId ||
+        BaseMessageRepository.isDeepPullDue(_lastDeepPullAt, now);
+    // Empty store, or a wide pull with no usable inbound: since='' (not
+    // omitted). With only my own messages held, the 60 s poll asks from now
+    // less the overlap instead, so it does not download the whole history. The server's /messages
+    // endpoint requires either conversationId or since, and treats an empty
+    // since as "no lower bound". Omitting it entirely 400s, so a recipient
+    // who never chatted could never bootstrap their first inbound message.
+    // Mirrors the web repository.
+    final since = BaseMessageRepository.pullSince(
+      newestInbound?.createdAt,
+      deep: deep,
+      hasMessages: hadMessages,
+      now: now,
+    );
 
     try {
       final data = await api.get<Map<String, dynamic>>(
         '/messages',
         queryParameters: {'since': since},
       );
+      if (deep) {
+        _lastDeepPullAt = now;
+        _deepPullUserId = currentUserId;
+      }
       final list = (data['messages'] as List?) ?? const [];
       if (list.isEmpty) return 0;
 
@@ -215,7 +247,7 @@ class MessageRepository extends BaseMessageRepository {
         }
       });
       // First hydration of an empty store bootstraps history — not "arrivals".
-      if (newestLocal != null && newInbound.isNotEmpty) {
+      if (hadMessages && newInbound.isNotEmpty) {
         _inboundController.add(newInbound);
       }
       return newCount;

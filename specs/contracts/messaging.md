@@ -4,7 +4,7 @@
 Application step (see `.ai/push-notifications-setup.md`) for push delivery.
 
 ## Version
-1.6.1
+1.6.2
 
 Offline-first, asynchronous chat between the two legitimate parties of a
 marketplace context. There is **no real-time transport**: messages are created
@@ -133,9 +133,30 @@ answer is unchanged.
 | 404 | `MESSAGE_NOT_FOUND` | message does not exist |
 | 500 | `MESSAGE_SERVER_ERROR` | unexpected server failure, including a failed order or delivery read for the read rule (1.3.0) |
 
-Mobile pulls incrementally using its newest local message time as the cursor
-(stateless). Web hydrates a session-scoped in-memory cache on first load, then
-pulls incrementally with the same newest-cached-time cursor.
+Client pull cursor (since 1.6.2, WC-281; the server rule `createdAt > since`
+is unchanged). `createdAt` is the sender's compose time, so a message written
+before the newest one a client holds can reach the server after it (a reply
+sent offline, a sender's clock that runs behind). Both clients therefore
+compute `since` the same way (`BaseMessageRepository.pullSince`):
+
+- The cursor is the newest message **another user sent to the caller** that is
+  not dated after the client's clock. The caller's own messages and
+  future-dated messages never move it.
+- Every pull reaches back 15 minutes behind that cursor. Rows fetched twice
+  are dropped by `messageId`.
+- A wide pull reaches back 7 days behind it. It runs on the first pull of a
+  session and then every 15 minutes. This is the only session state (the time
+  of the last wide pull, in memory); a failed wide pull is tried again on the
+  next pull.
+- With no usable inbound message held: an empty store asks with `since=`
+  (no lower bound). A store that holds messages (only the caller's own, or
+  inbound ones dated in the future) asks with `since=` on the wide pull only,
+  and from now less 15 minutes otherwise, so the 60 s poll does not download
+  the whole history.
+
+Mobile keeps the messages in Isar. Web hydrates a session-scoped in-memory
+cache on first load (`since=`), then pulls with the same cursor. Do not go
+back to "newest local message time": it loses late and future-dated messages.
 
 While the app is foregrounded, both clients poll `GET /messages?since=` every
 60 s (`InboxBloc.defaultPollInterval`); newly discovered inbound messages surface
@@ -237,6 +258,7 @@ decides).
 - A conversation's title and its inbox row show the counterpart's name, or a localized noun ("User", `unnamedUser`) when there is none (1.5.0, FUP-130). The counterpart's id is never shown as a name, and an id held where a name belongs (older order rows) counts as no name. The client does not keep such an id as the local `recipientName` either.
 
 ## Changelog
+- **1.6.2** (2027-01-01): Clients only (WC-281): the pull cursor. `since` is measured from the newest inbound message not dated after the client's clock, less 15 minutes, with a 7 day wide pull on the first pull of a session and every 15 minutes after. A client that holds messages but no usable inbound one asks for everything on the wide pull only. Before, the cursor was the newest local message of any direction, which lost a reply composed before it and froze on a future-dated message. No server or wire change.
 - **1.6.1** (2026-11-30): Fraud signal on a refused read (FUP-111, `fraud-detection-architecture.md` 3.52.0, section 15): `GET /messages/{id}` of a message the caller neither sent nor received records `ROLE_FORBIDDEN` on the caller, the message as the entity. No app reads a message by id. The answer is unchanged. The read rule's refusal (1.3.0, a trucker who was a party) and the send refusal on `/sync` record none.
 - **1.6.0** (2026-11-19): Server only (persona simulation BUG-14): a stored order or delivery message with a phone number before the order is delivered records the weight 0 review flag `CHAT_CONTACT_BEFORE_DELIVERY` on the sender (once per order and sender, no message text). Nothing is refused; wire unchanged.
 - **1.5.0** (2026-11-11): Clients only (FUP-130): the conversation title and the inbox row fall back to a localized noun instead of the counterpart's id; the arrival banner hides an id in a sender name. No server or wire change: `senderName` and `recipientName` were already the profile name or empty.

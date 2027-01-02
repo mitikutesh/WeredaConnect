@@ -107,24 +107,28 @@ class RatingRepository extends BaseRatingRepository {
     required String rateeId,
   }) async {
     final targetId = ratingIdFor(orderId, rateeId);
+    // WC-281: a rating given on this device is rated, whatever the server's
+    // read answers (a Lite farmer reading the rating of a buyer got 403).
+    // Local first also saves the request.
+    final existing =
+        await _isar.ratings.filter().ratingIdEqualTo(targetId).findFirst();
+    if (existing != null) return true;
     // Ratings are immutable (one per order+ratee), so a rating made on another
     // device must gate the button here too. Check the server by the EXACT id via
-    // GET /ratings/{id} (cheap, authoritative) — mirrors the web repo. A paged
-    // rateeId list scan could miss the rating past page 1. Fall back to the local
-    // store when offline (create is idempotent server-side either way).
+    // GET /ratings/{id} (cheap, authoritative), as the web repo does. A paged
+    // rateeId list scan could miss the rating past page 1. Offline, or refused:
+    // not rated as far as this device knows (create is idempotent server-side
+    // either way).
     final api = _apiClient;
     if (api != null) {
       try {
         final data = await api.get<Map<String, dynamic>>('/ratings/$targetId');
         if (data['rating'] != null) return true;
       } on Object catch (e) {
-        // 404 → not rated; network error → fall through to the local check.
         debugPrint('[RatingRepository] hasRated server check: $e');
       }
     }
-    final existing =
-        await _isar.ratings.filter().ratingIdEqualTo(targetId).findFirst();
-    return existing != null;
+    return false;
   }
 
   @override

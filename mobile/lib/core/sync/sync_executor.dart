@@ -14,6 +14,7 @@ import 'package:wereda_connect/core/sync/conflict_resolver.dart';
 import 'package:wereda_connect/core/sync/connectivity_monitor.dart';
 import 'package:wereda_connect/core/sync/delivery_photo_rules.dart';
 import 'package:wereda_connect/core/sync/handoff_check_in_rules.dart';
+import 'package:wereda_connect/core/sync/listing_report_rules.dart';
 import 'package:wereda_connect/core/sync/location_ping_rules.dart';
 import 'package:wereda_connect/core/sync/sync_queue.dart';
 import 'package:wereda_connect/core/sync/user_block_rules.dart';
@@ -1562,9 +1563,20 @@ class SyncExecutor {
         messageContextTypeOf(operation.data),
       );
 
+  /// WC-281 (lite-mode.md section 7): a held account's first message on a
+  /// crop or trip thread is refused with `FRAUD_ACCOUNT_HELD` and nothing is
+  /// stored. Like the other message refusals the local copy is removed and
+  /// the user is told why.
+  static bool _isHeldAccountMessage(SyncOperation operation, String? message) =>
+      operation.entityType == 'message' && isFraudAccountHeldMessage(message);
+
   static bool _revertsLocalChange(SyncOperation operation, String? message) =>
       operation.entityType == 'order' ||
       _isForbiddenListingMessage(operation, message) ||
+      _isHeldAccountMessage(operation, message) ||
+      // WC-281: a refused report has no local row. The handler has nothing
+      // to undo, it only lets the operation leave the "Sync failed" count.
+      operation.entityType == listingReportEntityType ||
       operation.entityType == handoffCheckInEntityType ||
       // WC-281: a refused block or unblock leaves the device's list as it
       // was before.
@@ -1582,16 +1594,22 @@ class SyncExecutor {
   /// user was told why, so nothing is left to act on. A crop listing or trip
   /// for the codes its revert undoes, every delivery the handler gets (it is
   /// always put back, FUP-25), a message refused because its thread is
-  /// closed (removed), a refused arrival check-in (nothing local to put
-  /// back, FUP-285), a refused profile edit (FUP-315) and a refused rating
-  /// (removed, FUP-546). Orders never count.
+  /// closed or, in Lite, because the listing is not open to the sender or
+  /// the sender's account is held (removed, WC-281), a refused arrival
+  /// check-in (nothing local to put back, FUP-285), a refused block, a
+  /// refused report (WC-281), a refused profile edit (FUP-315) and a
+  /// refused rating (removed, FUP-546). Orders never count.
   static bool _leavesFailedCount(SyncOperation operation, String? message) =>
       switch (operation.entityType) {
         'delivery' => true,
         handoffCheckInEntityType => true,
         userBlockEntityType => true,
+        // WC-281: a refused report (no contact with the reported user, the
+        // daily limit) was announced and can never be sent again.
+        listingReportEntityType => true,
         'message' => isMessageRefusedMessage(message) ||
-            _isForbiddenListingMessage(operation, message),
+            _isForbiddenListingMessage(operation, message) ||
+            _isHeldAccountMessage(operation, message),
         'user' => isProfileEditRefusalMessage(message),
         'rating' => isRatingRefusalMessage(message),
         _ => _isRevertableListingOrTripRejection(operation.entityType, message),

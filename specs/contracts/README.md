@@ -72,7 +72,7 @@ Each contract file follows this structure:
 | Push Alerts API (device tokens, `buyer_intent` sync, `GET /intents`) | `push-alerts-api.md` | 1.7.0 | Mobile, Web, Backend, Infrastructure |
 | Notifications API (order, delivery, money and reputation inbox + push) | `notifications-api.md` | 1.13.0 | Mobile, Web, Backend, Infrastructure |
 | Live Trip (`location_ping` check-ins, track, admin trail, `truck_nearby`) | `live-trip-api.md` | 1.1.3 | Mobile, Web, Backend, Infrastructure, Admin |
-| In-App Messaging (context-scoped chat) | `messaging.md` | 1.6.1 | Mobile, Backend, Admin |
+| In-App Messaging (context-scoped chat) | `messaging.md` | 1.6.2 | Mobile, Backend, Admin |
 | Data Models | `data-models.md` | 1.32.0 | Mobile, Backend |
 | Listing Reports (`listing_report` sync entity, admin queue) | `listing-report-api.md` | 1.1.0 | Mobile, Web, Backend, Admin, Infrastructure |
 | Admin Manual (`GET /admin/manual/{slug}`, the administrator manual in the admin console) | `admin-manual-api.md` | 1.0.0 | Admin, Backend, Infrastructure, Docs |

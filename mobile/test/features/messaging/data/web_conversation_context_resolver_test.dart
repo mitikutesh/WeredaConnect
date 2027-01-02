@@ -33,7 +33,19 @@ void main() {
       final info = await resolver.resolve('crop', 'crop-1');
       expect(info, isNotNull);
       expect(info!.cropTypeKey, 'teff');
-      expect(info.quantityKg, 100);
+      // WC-281: the API field holds quintals (crop-listing-api.md), the
+      // label reads kg.
+      expect(info.quantityKg, 10000);
+    });
+
+    test('crop context reads the sync shape (quantity) as quintals too',
+        () async {
+      stubGet('/crops/crop-2', {
+        'crop': {'cropId': 'crop-2', 'cropType': 'chickpea', 'quantity': 4},
+      });
+
+      final info = await resolver.resolve('crop', 'crop-2');
+      expect(info!.quantityKg, 400);
     });
 
     test('order context reads the denormalized crop off the order', () async {
@@ -58,7 +70,7 @@ void main() {
       final info = await resolver.resolve('delivery', 'delivery-1');
       expect(info, isNotNull);
       expect(info!.cropTypeKey, 'maize');
-      expect(info.quantityKg, 75);
+      expect(info.quantityKg, 7500);
     });
 
     test('a role-gated chained lookup (403) falls back to null', () async {

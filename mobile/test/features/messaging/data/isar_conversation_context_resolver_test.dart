@@ -61,7 +61,8 @@ void main() {
       final info = await resolver.resolve('crop', 'crop-1');
       expect(info, isNotNull);
       expect(info!.cropTypeKey, 'teff');
-      expect(info.quantityKg, 100);
+      // WC-281: the listing holds 100 quintals, the label reads kg.
+      expect(info.quantityKg, 10000);
       // Cached for synchronous reads after the first resolve.
       expect(resolver.peek('crop', 'crop-1'), isNotNull);
     });
@@ -139,7 +140,8 @@ void main() {
       final info = await resolver.resolve('delivery', 'delivery-1');
       expect(info, isNotNull);
       expect(info!.cropTypeKey, 'teff');
-      expect(info.quantityKg, 100);
+      // The chained listing's quintals, in kg.
+      expect(info.quantityKg, 10000);
     });
 
     test('delivery whose crop is not held locally falls back to null',

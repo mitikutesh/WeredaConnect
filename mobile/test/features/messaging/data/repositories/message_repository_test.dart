@@ -309,6 +309,269 @@ void main() {
       expect(arrivals.length, 1);
     });
 
+    // WC-281: createdAt is the sender's compose time, so the pull cursor
+    // must not trust the newest local row.
+    group('pull cursor', () {
+      late _MockApiClient api;
+      late DateTime now;
+      late MessageRepository pulling;
+      late List<String> sinces;
+      late List<Map<String, dynamic>> served;
+
+      Map<String, dynamic> wire(
+        String id,
+        DateTime at, {
+        String senderId = 'farmer-1',
+        String recipientId = 'buyer-1',
+      }) =>
+          {
+            'messageId': id,
+            'conversationId': 'crop:crop-1:buyer-1:farmer-1',
+            'contextType': 'crop',
+            'contextId': 'crop-1',
+            'senderId': senderId,
+            'recipientId': recipientId,
+            'body': id,
+            'createdAt': at.toIso8601String(),
+            'version': 1,
+          };
+
+      Future<List<String>> storedIds() async =>
+          (await isar.messages.where().sortByCreatedAt().findAll())
+              .map((m) => m.messageId)
+              .toList();
+
+      setUp(() {
+        api = _MockApiClient();
+        now = DateTime.utc(2026, 12, 20, 12);
+        sinces = [];
+        served = [];
+        pulling = MessageRepository(
+          isar: isar,
+          syncQueue: syncQueue,
+          apiClient: api,
+          now: () => now,
+        );
+        when(
+          () => api.get<Map<String, dynamic>>(
+            '/messages',
+            queryParameters: any(named: 'queryParameters'),
+          ),
+        ).thenAnswer((inv) async {
+          final query =
+              inv.namedArguments[#queryParameters] as Map<String, dynamic>;
+          final since = query['since'] as String;
+          sinces.add(since);
+          // The server's rule: createdAt strictly greater than since.
+          return {
+            'messages': [
+              for (final m in served)
+                if (since.isEmpty ||
+                    (m['createdAt'] as String).compareTo(since) > 0)
+                  m,
+            ],
+          };
+        });
+      });
+
+      test('an empty store asks with an empty since', () async {
+        await pulling.pullMessages('buyer-1');
+        expect(sinces, ['']);
+      });
+
+      test(
+          'a reply written before my newest message, arriving after it, '
+          'is still pulled', () async {
+        served = [wire('in-1', DateTime.utc(2026, 12, 20, 9))];
+        await pulling.pullMessages('buyer-1');
+
+        // I send at 10:02. The farmer replied offline at 10:00 and syncs
+        // at 10:05.
+        await isar.writeTxn(
+          () async => isar.messages.put(
+            Message()
+              ..messageId = 'out-1'
+              ..conversationId = 'crop:crop-1:buyer-1:farmer-1'
+              ..contextType = 'crop'
+              ..contextId = 'crop-1'
+              ..senderId = 'buyer-1'
+              ..recipientId = 'farmer-1'
+              ..body = 'mine'
+              ..createdAt = DateTime.utc(2026, 12, 20, 10, 2)
+              ..version = 1,
+          ),
+        );
+        served.add(wire('in-late', DateTime.utc(2026, 12, 20, 10)));
+        now = DateTime.utc(2026, 12, 20, 12, 1);
+
+        expect(await pulling.pullMessages('buyer-1'), 1);
+
+        expect(await storedIds(), ['in-1', 'in-late', 'out-1']);
+        // Measured from the newest inbound message (09:00), not from my
+        // own 10:02, and reaching back behind it.
+        expect(sinces.last, '2026-12-20T08:45:00.000Z');
+      });
+
+      test('a message dated in the future does not freeze the inbox', () async {
+        served = [
+          wire('in-1', DateTime.utc(2026, 12, 20, 9)),
+          wire('in-2030', DateTime.utc(2030)),
+        ];
+        await pulling.pullMessages('buyer-1');
+        expect(await storedIds(), ['in-1', 'in-2030']);
+
+        served.add(wire('in-2', DateTime.utc(2026, 12, 20, 12, 0, 30)));
+        now = DateTime.utc(2026, 12, 20, 12, 1);
+        expect(await pulling.pullMessages('buyer-1'), 1);
+
+        expect(await storedIds(), ['in-1', 'in-2', 'in-2030']);
+        expect(sinces.last, '2026-12-20T08:45:00.000Z');
+      });
+
+      test('rows fetched again by the overlap are stored once', () async {
+        served = [wire('in-1', DateTime.utc(2026, 12, 20, 11, 55))];
+        await pulling.pullMessages('buyer-1');
+        final arrivals = <List<Message>>[];
+        final subscription = pulling.watchInbound().listen(arrivals.add);
+        addTearDown(subscription.cancel);
+
+        now = DateTime.utc(2026, 12, 20, 12, 1);
+        // The overlap returns in-1 again: not new, not an arrival.
+        expect(await pulling.pullMessages('buyer-1'), 0);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(await storedIds(), ['in-1']);
+        expect(arrivals, isEmpty);
+      });
+
+      test(
+          'the first pull of a session reaches back a week, the next ones '
+          '15 minutes, and a wide one runs again after 15 minutes', () async {
+        await isar.writeTxn(
+          () async => isar.messages.put(
+            Message()
+              ..messageId = 'in-0'
+              ..conversationId = 'crop:crop-1:buyer-1:farmer-1'
+              ..contextType = 'crop'
+              ..contextId = 'crop-1'
+              ..senderId = 'farmer-1'
+              ..recipientId = 'buyer-1'
+              ..body = 'held'
+              ..createdAt = DateTime.utc(2026, 12, 20, 11)
+              ..version = 1,
+          ),
+        );
+        // Written four days ago, stuck in the sender's queue until now.
+        served = [wire('in-old', DateTime.utc(2026, 12, 16, 8))];
+
+        expect(await pulling.pullMessages('buyer-1'), 1);
+        now = now.add(const Duration(minutes: 1));
+        await pulling.pullMessages('buyer-1');
+        now = now.add(const Duration(minutes: 15));
+        await pulling.pullMessages('buyer-1');
+
+        expect(sinces, [
+          '2026-12-13T11:00:00.000Z',
+          '2026-12-20T10:45:00.000Z',
+          '2026-12-13T11:00:00.000Z',
+        ]);
+      });
+
+      test(
+          'with only my own messages held, the poll does not download the '
+          'whole history each time', () async {
+        await isar.writeTxn(
+          () async => isar.messages.put(
+            Message()
+              ..messageId = 'out-1'
+              ..conversationId = 'crop:crop-1:buyer-1:farmer-1'
+              ..contextType = 'crop'
+              ..contextId = 'crop-1'
+              ..senderId = 'buyer-1'
+              ..recipientId = 'farmer-1'
+              ..body = 'mine'
+              ..createdAt = DateTime.utc(2026, 12, 20, 11)
+              ..version = 1,
+          ),
+        );
+
+        // The wide pull of the session still asks for everything.
+        await pulling.pullMessages('buyer-1');
+        now = now.add(const Duration(minutes: 1));
+        await pulling.pullMessages('buyer-1');
+        // A reply written two minutes before that poll is still found.
+        served = [wire('in-1', DateTime.utc(2026, 12, 20, 12))];
+        now = now.add(const Duration(minutes: 1));
+        expect(await pulling.pullMessages('buyer-1'), 1);
+
+        expect(sinces, [
+          '',
+          '2026-12-20T11:46:00.000Z',
+          '2026-12-20T11:47:00.000Z',
+        ]);
+      });
+
+      test(
+          'with only a future-dated inbound held, the poll does not download '
+          'the whole history each time', () async {
+        served = [wire('in-2030', DateTime.utc(2030))];
+        await pulling.pullMessages('buyer-1');
+        now = now.add(const Duration(minutes: 1));
+        await pulling.pullMessages('buyer-1');
+        now = now.add(const Duration(minutes: 15));
+        await pulling.pullMessages('buyer-1');
+
+        // Empty store, then the short window, then the wide pull again.
+        expect(sinces, ['', '2026-12-20T11:46:00.000Z', '']);
+      });
+
+      test('a failed wide pull is tried again on the next pull', () async {
+        await isar.writeTxn(
+          () async => isar.messages.put(
+            Message()
+              ..messageId = 'in-0'
+              ..conversationId = 'crop:crop-1:buyer-1:farmer-1'
+              ..contextType = 'crop'
+              ..contextId = 'crop-1'
+              ..senderId = 'farmer-1'
+              ..recipientId = 'buyer-1'
+              ..body = 'held'
+              ..createdAt = DateTime.utc(2026, 12, 20, 11)
+              ..version = 1,
+          ),
+        );
+        final offline = MessageRepository(
+          isar: isar,
+          syncQueue: syncQueue,
+          apiClient: api,
+          now: () => now,
+        );
+        var fail = true;
+        when(
+          () => api.get<Map<String, dynamic>>(
+            '/messages',
+            queryParameters: any(named: 'queryParameters'),
+          ),
+        ).thenAnswer((inv) async {
+          sinces.add(
+            (inv.namedArguments[#queryParameters]
+                as Map<String, dynamic>)['since'] as String,
+          );
+          if (fail) throw Exception('offline');
+          return {'messages': const <Map<String, dynamic>>[]};
+        });
+
+        expect(await offline.pullMessages('buyer-1'), 0);
+        fail = false;
+        await offline.pullMessages('buyer-1');
+
+        expect(sinces, [
+          '2026-12-13T11:00:00.000Z',
+          '2026-12-13T11:00:00.000Z',
+        ]);
+      });
+    });
+
     test('loadConversations groups distinct contexts separately', () async {
       await repository.sendMessage(
         contextType: 'crop',

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:wereda_connect/core/errors/app_error.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
@@ -15,6 +16,7 @@ void main() {
   late WebRatingRepository repository;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     api = _MockApiClient();
     repository = WebRatingRepository(api: api);
   });
@@ -90,5 +92,94 @@ void main() {
     answerSync({'status': 'success', 'serverVersion': 1});
 
     await expectLater(rate(), completes);
+  });
+
+  // WC-281: a Lite farmer's read of the rating they gave a buyer was
+  // refused (403), so "Rate buyer" came back after every rating.
+  group('hasRated when the read is refused', () {
+    void refuseReads() {
+      when(() => api.get<Map<String, dynamic>>(any())).thenThrow(
+        const AuthException(
+          'You can only read your own ratings.',
+          403,
+          'RATING_FORBIDDEN',
+        ),
+      );
+    }
+
+    Future<bool> rated() =>
+        repository.hasRated(orderId: 'order-1', rateeId: 'buyer-1');
+
+    Future<void> rateBuyer() => repository.createRating(
+          orderId: 'order-1',
+          raterId: 'farmer-1',
+          rateeId: 'buyer-1',
+          rateeRole: 'buyer',
+          stars: 4,
+        );
+
+    test('not rated before, rated right after the rating is sent', () async {
+      refuseReads();
+      answerSync({'status': 'success', 'serverVersion': 1});
+      expect(await rated(), isFalse);
+
+      await rateBuyer();
+
+      expect(await rated(), isTrue);
+    });
+
+    test('still rated after a reload of the page', () async {
+      refuseReads();
+      answerSync({'status': 'success', 'serverVersion': 1});
+      await rateBuyer();
+
+      // A new repository: the session is gone, the browser's storage stays.
+      final reloaded = WebRatingRepository(api: api);
+      expect(
+        await reloaded.hasRated(orderId: 'order-1', rateeId: 'buyer-1'),
+        isTrue,
+      );
+      // Another order is not touched.
+      expect(
+        await reloaded.hasRated(orderId: 'order-2', rateeId: 'buyer-1'),
+        isFalse,
+      );
+    });
+
+    test('an "already rated" answer is remembered too', () async {
+      refuseReads();
+      answerSync({
+        'status': 'conflict',
+        'serverVersion': 1,
+        'message': 'Rating already exists.',
+      });
+
+      await expectLater(rateBuyer(), throwsA(isA<AlreadyRatedException>()));
+
+      expect(await rated(), isTrue);
+    });
+
+    test('a refused rating is not remembered', () async {
+      refuseReads();
+      answerSync({
+        'status': 'error',
+        'message': 'RATING_VALIDATION: stars must be 1 to 5.',
+      });
+
+      await expectLater(rateBuyer(), throwsA(isA<SyncRejectedException>()));
+
+      expect(await rated(), isFalse);
+    });
+
+    test('the server still answers for a rating given elsewhere', () async {
+      when(() => api.get<Map<String, dynamic>>('/ratings/order-1:buyer-1'))
+          .thenAnswer(
+        (_) async => {
+          'rating': {'ratingId': 'order-1:buyer-1'},
+        },
+      );
+
+      expect(await rated(), isTrue);
+    });
   });
 }

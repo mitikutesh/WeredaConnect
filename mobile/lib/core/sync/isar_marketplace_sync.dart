@@ -726,7 +726,10 @@ class IsarMarketplaceSync implements MarketplaceSync {
       return;
     }
     if (operation.entityType == 'message') {
+      // WC-281: a held account's refused message (`FRAUD_ACCOUNT_HELD`) was
+      // never stored by the server either, so it goes too.
       if (isMessageRefusedMessage(message) ||
+          isFraudAccountHeldMessage(message) ||
           isLiteListingMessageForbidden(
             message,
             messageContextTypeOf(operation.data),

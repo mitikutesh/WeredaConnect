@@ -11,6 +11,7 @@ class ConversationContextInfo {
   final String contextType;
 
   /// Crop threads: the raw crop key (`teff`, `wheat`, …) and quantity in kg.
+  /// A listing stores quintals, so a resolver converts before it sets this.
   final String? cropTypeKey;
   final double? quantityKg;
 

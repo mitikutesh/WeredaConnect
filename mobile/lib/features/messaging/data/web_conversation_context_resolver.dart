@@ -1,5 +1,6 @@
 import 'package:wereda_connect/core/models/order.dart';
 import 'package:wereda_connect/core/models/order_status_wire.dart';
+import 'package:wereda_connect/core/models/trip_capacity.dart';
 import 'package:wereda_connect/core/models/user.dart';
 import 'package:wereda_connect/core/network/api_client.dart';
 import 'package:wereda_connect/features/messaging/domain/conversation_context_resolver.dart';
@@ -80,12 +81,15 @@ class WebConversationContextResolver extends ConversationContextResolver {
     final data = await _api.get<Map<String, dynamic>>('/crops/$listingId');
     final crop = _unwrap(data, 'crop');
     if (crop == null) return null;
+    final quintals = (crop['quantity'] as num?)?.toDouble() ??
+        (crop['quantityKg'] as num?)?.toDouble();
     return ConversationContextInfo(
       contextType: contextType,
       cropTypeKey: crop['cropType'] as String?,
-      // API uses "quantityKg"; sync-shaped payloads use "quantity".
-      quantityKg: (crop['quantity'] as num?)?.toDouble() ??
-          (crop['quantityKg'] as num?)?.toDouble(),
+      // API uses "quantityKg"; sync-shaped payloads use "quantity". Both
+      // hold the listing's quintals (crop-listing-api.md); the label reads
+      // kg.
+      quantityKg: quintals == null ? null : quintals * kgPerQuintal,
     );
   }
 
