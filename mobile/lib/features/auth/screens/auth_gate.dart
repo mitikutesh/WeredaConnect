@@ -145,7 +145,8 @@ class _LoadingSplash extends StatelessWidget {
               ),
               const SizedBox(height: 20),
               Text(
-                l10n?.appName ?? 'WeredaConnect',
+                (Environment.lite ? l10n?.appNameLite : l10n?.appName) ??
+                    Environment.appTitle,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 28,

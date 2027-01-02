@@ -1,6 +1,7 @@
 {
   "app": {
     "title": "WeredaConnect Admin",
+    "titleLite": "WeredaConnect Lite Admin",
     "subtitle": "Platform Administration",
     "tagline": "Agritech Logistics Platform for Ethiopian Rural Communities"
   },

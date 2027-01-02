@@ -37,6 +37,59 @@ void main() {
     });
   });
 
+  group('edition', () {
+    test('follows the Lite switch', () {
+      expect(Environment.edition, AppEdition.full);
+      expect(Environment.appTitle, 'WeredaConnect');
+      Environment.debugLiteOverride = true;
+      expect(Environment.edition, AppEdition.lite);
+      expect(Environment.appTitle, 'WeredaConnect Lite');
+    });
+
+    test('the ids are the words /health answers with', () {
+      expect(AppEdition.lite.id, 'lite');
+      expect(AppEdition.full.id, 'full');
+    });
+
+    test('the version label names the edition, the version and the commit', () {
+      expect(
+        Environment.versionLabelFor(
+          AppEdition.lite,
+          version: '0.1.0+3',
+          sha: '9a12635',
+        ),
+        'Lite 0.1.0+3 (9a12635)',
+      );
+      expect(
+        Environment.versionLabelFor(
+          AppEdition.full,
+          version: '0.1.0+3',
+          sha: '9a12635',
+        ),
+        '0.1.0+3 (9a12635)',
+      );
+    });
+
+    test('a missing part is left out of the label', () {
+      String label(
+        AppEdition edition, {
+        String version = '',
+        String sha = '',
+      }) =>
+          Environment.versionLabelFor(edition, version: version, sha: sha);
+
+      expect(label(AppEdition.lite), 'Lite');
+      expect(label(AppEdition.full), isEmpty);
+      expect(label(AppEdition.lite, version: ' 1.0.0 '), 'Lite 1.0.0');
+      expect(label(AppEdition.full, sha: 'abc1234'), '(abc1234)');
+    });
+
+    test('a test run has no version defines, so Lite shows only its name', () {
+      Environment.debugLiteOverride = true;
+      expect(Environment.versionLabel, 'Lite');
+    });
+  });
+
   group('phone numbers in text', () {
     test('the full app refuses them', () {
       expect(refusesContactInText('call 0911234567'), isTrue);

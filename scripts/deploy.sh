@@ -145,6 +145,11 @@ if [[ "$ENV" == "dev" ]]; then
   DART_DEFINES="$DART_DEFINES --dart-define=LITE=true"
 fi
 
+# Edition identity (lite-mode.md section 10): the version and the commit the About dialog shows.
+APP_VERSION="$(sed -n 's/^version: *//p' pubspec.yaml)"
+BUILD_SHA="$(git rev-parse --short=7 HEAD 2>/dev/null || true)"
+DART_DEFINES="$DART_DEFINES --dart-define=APP_VERSION=$APP_VERSION --dart-define=BUILD_SHA=$BUILD_SHA"
+
 # shellcheck disable=SC2086
 flutter build web --release --no-tree-shake-icons --target lib/main_web.dart $DART_DEFINES
 echo "Web build complete: $MOBILE_DIR/build/web/"

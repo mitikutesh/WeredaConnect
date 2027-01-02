@@ -303,7 +303,7 @@ Future<void> _runWeb({
             // The whole app wears the signed-in role's colours.
             final role = watchSignedInRole(context);
             return MaterialApp.router(
-              title: 'WeredaConnect',
+              title: Environment.appTitle,
               locale: langProvider.locale,
               localizationsDelegates: const [
                 AppLocalizations.delegate,

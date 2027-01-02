@@ -4,6 +4,10 @@
   "@appName": {
     "description": "The application name (kept in English as brand name)"
   },
+  "appNameLite": "WeredaConnect Lite",
+  "@appNameLite": {
+    "description": "The application name in a Lite build (no Fayda, no escrow). Lite is part of the brand name"
+  },
   "appTitle": "WeredaConnect",
   "@appTitle": {
     "description": "The application title shown in app bar"

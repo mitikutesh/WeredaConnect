@@ -12,6 +12,9 @@ class AppLocalizationsAm extends AppLocalizations {
   String get appName => 'ወረዳ ኮነክት';
 
   @override
+  String get appNameLite => 'ወረዳ ኮነክት ላይት';
+
+  @override
   String get appTitle => 'ወረዳ ኮነክት';
 
   @override

@@ -12,6 +12,9 @@ class AppLocalizationsOm extends AppLocalizations {
   String get appName => 'WeredaConnect';
 
   @override
+  String get appNameLite => 'WeredaConnect Lite';
+
+  @override
   String get appTitle => 'WeredaConnect';
 
   @override

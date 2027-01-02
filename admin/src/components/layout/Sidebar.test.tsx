@@ -221,6 +221,21 @@ describe("Sidebar in Lite mode", () => {
     vi.unstubAllEnvs();
   });
 
+  it("names itself WeredaConnect Lite Admin and shows the edition with the commit", () => {
+    vi.stubEnv("VITE_BUILD_SHA", "9a1263590e0f4d5c");
+    renderSidebar();
+
+    expect(screen.getAllByText("WeredaConnect Lite Admin").length).toBeGreaterThan(0);
+    expect(screen.queryByText("WeredaConnect Admin")).toBeNull();
+    expect(screen.getAllByTestId("build-label")[0].textContent).toBe("Lite 9a12635");
+  });
+
+  it("shows the edition alone when the build carries no commit", () => {
+    renderSidebar();
+
+    expect(screen.getAllByTestId("build-label")[0].textContent).toBe("Lite");
+  });
+
   it("links only the pages Lite keeps", () => {
     renderSidebar();
 
@@ -241,5 +256,27 @@ describe("Sidebar in Lite mode", () => {
     await user.click(screen.getByRole("link", { name: "go to an escrow" }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(api.get).not.toHaveBeenCalled();
+  });
+});
+
+/* Edition identity: the full admin keeps its name and carries no edition word. */
+describe("Sidebar of the full admin", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("is WeredaConnect Admin, with no build label when there is no commit", () => {
+    renderSidebar();
+
+    expect(screen.getAllByText("WeredaConnect Admin").length).toBeGreaterThan(0);
+    expect(screen.queryByText("WeredaConnect Lite Admin")).toBeNull();
+    expect(screen.queryByTestId("build-label")).toBeNull();
+  });
+
+  it("shows the commit alone", () => {
+    vi.stubEnv("VITE_BUILD_SHA", "9a1263590e0f4d5c");
+    renderSidebar();
+
+    expect(screen.getAllByTestId("build-label")[0].textContent).toBe("9a12635");
   });
 });

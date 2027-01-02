@@ -1,3 +1,5 @@
+using WeredaConnect.Server.Helpers;
+
 // Assembly attribute to enable AOT-compatible Lambda JSON serialization.
 // Uses source-generated serialization instead of reflection-based DefaultLambdaJsonSerializer.
 [assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.SourceGeneratorLambdaJsonSerializer<WeredaConnect.Server.Functions.HealthCheckJsonContext>))]
@@ -24,6 +26,8 @@ public partial class HealthCheckJsonContext : JsonSerializerContext
 /// </summary>
 public class HealthCheckFunction
 {
+    /// <summary>Whether this deployment is the Lite release (lite-mode.md). A test sets it instead of the environment.</summary>
+    public bool Lite { get; init; } = LiteFlags.IsLite;
 
     /// <summary>
     /// Lambda function handler for health check endpoint.
@@ -35,7 +39,8 @@ public class HealthCheckFunction
         var response = new HealthCheckResponse
         {
             Status = "healthy",
-            Timestamp = DateTime.UtcNow
+            Timestamp = DateTime.UtcNow,
+            Edition = LiteFlags.EditionFor(Lite)
         };
 
         return new APIGatewayProxyResponse
@@ -63,5 +68,10 @@ public record HealthCheckResponse
 {
     public required string Status { get; init; }
     public required DateTime Timestamp { get; init; }
-}
 
+    /// <summary>
+    /// Which product answers: <c>lite</c> or <c>full</c>. The edition only: no version and no commit,
+    /// this route is public.
+    /// </summary>
+    public string? Edition { get; init; }
+}

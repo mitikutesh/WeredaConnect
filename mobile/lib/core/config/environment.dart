@@ -10,6 +10,22 @@ enum AppEnvironment {
   production,
 }
 
+/// The product a build is: WeredaConnect Lite (no Fayda, no escrow, WC-281) or
+/// the full app. An edition is not a version: each edition has its own
+/// releases, tagged `lite-v<version>` and `v<version>`.
+enum AppEdition {
+  lite('lite', 'WeredaConnect Lite'),
+  full('full', 'WeredaConnect');
+
+  const AppEdition(this.id, this.productName);
+
+  /// The stable id, the same word the server's `/health` answers with.
+  final String id;
+
+  /// The untranslated product name.
+  final String productName;
+}
+
 /// Global environment configuration
 class Environment {
   const Environment._({
@@ -83,6 +99,41 @@ class Environment {
   /// `tearDown`. Never set in production code.
   @visibleForTesting
   static bool? debugLiteOverride;
+
+  /// Which product this build is. Derived from [lite], so there is one switch
+  /// and the name, the version label and the behaviour cannot disagree.
+  static AppEdition get edition => lite ? AppEdition.lite : AppEdition.full;
+
+  /// The product name outside the widget tree (the `MaterialApp` title, which
+  /// is the browser tab on web). Screens show the translated `appNameLite` or
+  /// `appName` instead.
+  static String get appTitle => edition.productName;
+
+  /// The release version, `--dart-define=APP_VERSION` (CI passes the
+  /// `version:` of `pubspec.yaml`). Empty in a local run.
+  static const String appVersion = String.fromEnvironment('APP_VERSION');
+
+  /// The short commit the build was made from, `--dart-define=BUILD_SHA`.
+  /// Empty in a local run.
+  static const String buildSha = String.fromEnvironment('BUILD_SHA');
+
+  /// What the About dialog shows as the version, so a tester can say exactly
+  /// which build they hold: `Lite 0.1.0+3 (9a12635)`.
+  static String get versionLabel =>
+      versionLabelFor(edition, version: appVersion, sha: buildSha);
+
+  /// [versionLabel] for given parts. The full app carries no edition word, a
+  /// missing part is left out, and a local run of the full app has no label.
+  static String versionLabelFor(
+    AppEdition edition, {
+    required String version,
+    required String sha,
+  }) =>
+      [
+        if (edition == AppEdition.lite) 'Lite',
+        if (version.trim().isNotEmpty) version.trim(),
+        if (sha.trim().isNotEmpty) '(${sha.trim()})',
+      ].join(' ');
 
   /// [telebirrLive] for a raw `ENVIRONMENT` define. A production build is
   /// always live: the server refuses mock payments there. The environment is

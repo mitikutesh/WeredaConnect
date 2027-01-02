@@ -66,6 +66,8 @@ jobs:
           VITE_COGNITO_REGION: ${{ secrets.COGNITO_REGION }}
           # Lite (specs/contracts/lite-mode.md): the dev environment runs the Lite release, without the money pages.
           VITE_LITE: ${{ (github.event.inputs.environment || 'dev') == 'dev' && 'true' || 'false' }}
+          # The commit the sidebar shows next to the edition ("Lite 9a12635").
+          VITE_BUILD_SHA: ${{ github.sha }}
 
       - name: Set AWS region
         id: region

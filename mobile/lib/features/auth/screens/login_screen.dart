@@ -620,7 +620,7 @@ class _LoginHeader extends StatelessWidget {
                   const SizedBox(width: 10),
                   Flexible(
                     child: Text(
-                      l10n.appName,
+                      Environment.lite ? l10n.appNameLite : l10n.appName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(

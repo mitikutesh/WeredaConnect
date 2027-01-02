@@ -54,7 +54,8 @@ class SplashScreen extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     Text(
-                      l10n?.appName ?? 'WeredaConnect',
+                      (Environment.lite ? l10n?.appNameLite : l10n?.appName) ??
+                          Environment.appTitle,
                       style: const TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
