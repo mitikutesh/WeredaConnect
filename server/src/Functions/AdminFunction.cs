@@ -2444,9 +2444,17 @@ public partial class AdminFunction
                     continue;
                 }
 
-                // The page is full. Rows of this read that were not looked at yet come next time: the
+                // The page is full. If a row of this read that was not looked at yet matches too, the
                 // next page starts after the last row taken (the users table's key is userId alone).
-                if (i < items.Count - 1 && items[i].TryGetValue("userId", out var lastTaken))
+                // If none does, the read's own key stands: the next page starts after this read, or
+                // there is no next page when this read was the table's last.
+                var moreInThisRead = false;
+                for (var rest = i + 1; rest < items.Count && !moreInThisRead; rest++)
+                {
+                    moreInThisRead = needle.Matches(items[rest]);
+                }
+
+                if (moreInThisRead && items[i].TryGetValue("userId", out var lastTaken))
                 {
                     nextKey = new Dictionary<string, AttributeValue> { ["userId"] = lastTaken };
                 }
